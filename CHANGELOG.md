@@ -51,6 +51,12 @@ come only in minor releases, marked **Breaking** here.
   replacement unless it starts `\0`-`\9`, `\&`, or `\\`, as Ruby does.
   `"a".sub("a", "x\\y")` now gives `x\y` instead of `xy`.
 
+### Fixed
+
+- An error inside `#{...}` on a later line of a multi-line string literal
+  reports the column on that line, and the caret points at it. The column
+  used to count on from the literal's first line (#692).
+
 ## 1.7.0
 
 ### Added

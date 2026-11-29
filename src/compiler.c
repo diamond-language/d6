@@ -2300,9 +2300,18 @@ uint16_t parse_string(Compiler *compiler) {
         DiamondLexer outer_lexer=compiler->lexer;
         const DiamondToken outer_current=compiler->current;
         const DiamondToken outer_previous=compiler->previous;
+        /* The interpolation's own line and column: a newline inside the literal restarts
+         * the column count, which otherwise runs on from the opening quote. */
+        size_t line=span.line;
+        size_t column=span.column+(index-span.start)+2;
+        for(size_t scan=span.start;scan<index;scan++) {
+            if(compiler->source[scan]!='\n')continue;
+            line++;
+            column=index-scan+2;
+        }
         DiamondLexer embedded={.source=compiler->source,.current=index+2,
-            .start=index+2,.line=span.line,.column=span.column+(index-span.start)+2,
-            .token_line=span.line,.token_column=span.column+(index-span.start)+2};
+            .start=index+2,.line=line,.column=column,
+            .token_line=line,.token_column=column};
         compiler->lexer=embedded;
         compiler->current=diamond_lexer_next(&compiler->lexer);
         const uint16_t value=parse_expression(compiler);
