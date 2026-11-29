@@ -1,6 +1,6 @@
 # markdown
 
-Renders Markdown to HTML. It is the renderer the [d6 documentation](https://rolld6.codes/docs/)
+Render Markdown to HTML. It is the renderer the [d6 documentation](https://rolld6.codes/docs/)
 is built with, so it covers what technical writing uses rather than all of CommonMark.
 Needs d6 1.0.1 or later.
 
@@ -14,10 +14,15 @@ puts(Markdown.render("# Notes\n\nSome *emphasis* and `code`."))
 
 ## Installation
 
+From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+
 ```sh
+facet init myapp          # once, if the project has no Cutfile yet
 facet add markdown
 facet install
 ```
+
+This installs the cut into `cuts/markdown/`; load it with `require_cut "markdown"`.
 
 ## What it renders
 

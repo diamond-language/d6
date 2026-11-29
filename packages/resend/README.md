@@ -14,14 +14,15 @@ delivered once.
 
 ## Installation
 
+From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+
 ```sh
-facet add resend --registry https://cuts.rolld6.codes --version "^0.1.0"
+facet init myapp          # once, if the project has no Cutfile yet
+facet add resend
 facet install
 ```
 
-```ruby
-require_cut "resend"
-```
+This installs the cut into `cuts/resend/` along with `http`; load it with `require_cut "resend"`.
 
 ## With heimdall
 

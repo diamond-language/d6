@@ -1,12 +1,20 @@
 # cancellation
 
 Cooperative cancellation, monotonic deadlines, and scopes that join their tasks.
+Needs d6 1.4.0 or later. It is experimental: while its version is below 1.0, a minor
+release may change the API.
 
 ## Installation
 
-Add it with `facet add cancellation`, then load it with `require_cut "cancellation"`. It is experimental: while its version is below 1.0, a minor release may change the API.
+From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
 
-Version 0.6.0 requires a d6 runtime with channel readiness waits and cancellation options for `IO.poll`, `TCPSocket.connect_nonblocking`, `DNS.resolve`, and `TLSSocket.start_handshake`.
+```sh
+facet init myapp          # once, if the project has no Cutfile yet
+facet add cancellation
+facet install
+```
+
+This installs the cut into `cuts/cancellation/`; load it with `require_cut "cancellation"`.
 
 ## Usage
 
@@ -31,77 +39,82 @@ end
 Cancellation.scope(run, 5)
 ```
 
-`Source.new(parent_token = nil, timeout_seconds = nil)` creates a source;
-`source.token()` exposes checkpoints and `source.cancel()` broadcasts to all
-copies. A child source observes its parent without cancelling it. Tokens and
-sources can cross thread/channel boundaries; scopes stay in their owning thread.
+## Sources and tokens
 
-- `token.checkpoint()` raises `Cancellation::Cancelled` or its subclass
+`Source.new(parent_token = nil, timeout_seconds = nil)` creates a source. `source.token()`
+returns its token, and `source.cancel()` cancels every copy of that token. A child source
+sees its parent's cancellation without cancelling the parent. Tokens and sources can cross
+threads and channels; scopes stay in the thread that owns them.
+
+- `token.checkpoint()` raises `Cancellation::Cancelled`, or its subclass
   `Cancellation::DeadlineExceeded`.
-- `token.sleep(seconds)`, `token.receive(channel)`, and
-  `token.send(channel, value)` are cancellation-aware waits.
-- `token.poll(readables, writables)` waits on pollable I/O with cancellation and
-  the earliest inherited deadline. Readiness is a hint and can be all false.
-- `token.read(socket, count)` returns up to `count` bytes or `nil` at EOF;
-  `token.write(socket, string)` writes the entire string and returns its byte
-  count. Both retry nonblocking TCP `Socket` operations. A cancelled write may
-  have sent a prefix already; close owned sockets in `ensure`. Blocking File/TLS
-  handles are rejected by these helpers.
-- `Cancellation.scope(body, timeout_seconds = nil)` joins all spawned children.
-  Body failure cancels them; child failure cancels siblings. Cleanup runs before
-  propagating errors, including non-Exception raised values.
-- Explicit `Scope.new(parent, timeout)`, `spawn`, `cancel`, `join`, and `close`
-  support owners such as services; ensure `close()` runs when leaving the owner.
+- `token.sleep(seconds)`, `token.receive(channel)` and `token.send(channel, value)`
+  wait until they finish or the token is cancelled.
+- `token.poll(readables, writables)` waits on pollable I/O, up to the earliest inherited
+  deadline. Readiness is a hint: every entry can come back false.
+- `token.read(socket, count)` returns up to `count` bytes, or `nil` at end of input.
+  `token.write(socket, string)` writes the whole string and returns its byte count.
+  Both retry nonblocking TCP `Socket` operations and reject blocking File and TLS handles.
+  A cancelled write may already have sent part of the string, so close sockets you own in
+  `ensure`.
 
-Waits use native channel notifications and the earliest inherited monotonic
-deadline. Ordinary workers do not poll periodically. A VM with `Signal.trap`
-handlers returns at most every 10 ms of requested waiting to dispatch signals;
-this is not a hard response-latency guarantee. CPU loops need checkpoints.
-Existing blocking native calls
-are not interrupted; uncooperative tasks can prevent scope exit. Cancellation
-can race with successful operations. Expected child cancellation is absorbed at
-the task boundary, while scope deadline expiry still propagates from `scope`.
+## Scopes
 
-Use `ensure` for resource cleanup and handle cancellation before generic retry
-rescues. Scope bodies may capture locals; spawned callables must satisfy normal
-Thread transfer rules. The [design](https://github.com/diamond-language/d6/blob/main/docs/cancellation.md) defines error
-precedence, deadline behavior, limitations, and the native wait lifetime protocol.
+- `Cancellation.scope(body, timeout_seconds = nil)` joins every task the body spawns.
+  If the body fails, its children are cancelled; if a child fails, its siblings are.
+  Cleanup runs before the error propagates, including raised values that are not
+  exceptions.
+- For a longer-lived owner, such as a service, use `Scope.new(parent, timeout)` with
+  `spawn`, `cancel`, `join` and `close`, and make sure `close()` runs when the owner exits.
+- Scope bodies may capture locals. Spawned callables follow the normal Thread transfer rules.
+- A child's expected cancellation ends at its task boundary. A scope's own deadline expiry
+  still propagates out of `scope`.
 
-Run `DIAMOND_BIN=/absolute/path/to/diamond bash test.sh` for interpreted and
-compiled tests.
+## What cancellation can't interrupt
+
+Waits use native channel notifications and the earliest inherited monotonic deadline, so
+idle workers don't poll. Some things still need cooperation:
+
+- CPU loops need `token.checkpoint()` calls.
+- Blocking native calls already in progress are not interrupted, and a task that never
+  checks its token can keep a scope from exiting.
+- Cancellation can race with an operation that succeeds.
+- With `Signal.trap` handlers installed, a wait returns at least every 10 ms to dispatch
+  signals. This is not a latency guarantee.
+
+Clean up resources in `ensure`, and handle `Cancellation::Cancelled` before any generic
+retry `rescue`. The [design](https://github.com/diamond-language/d6/blob/main/docs/cancellation.md)
+covers error precedence, deadlines, limitations and the native wait lifetime protocol.
+
+Run the interpreted and compiled tests with
+`DIAMOND_BIN=/absolute/path/to/diamond bash test.sh`.
 
 ## DNS and outbound TCP connections
 
-Version 0.5.0 adds `token.resolve(host)`, returning unique IPv4/IPv6 address
-strings in system resolver order. `token.connect(host, port)` accepts either a
-hostname or a numeric IP literal, tries addresses in order after connection
-failures, and returns a connected nonblocking `Socket`. DNS and every connection
-attempt share the token's existing deadline, including inherited deadlines.
-There is no per-address timeout reset or parallel Happy Eyeballs racing.
+`token.resolve(host)` returns the host's unique IPv4 and IPv6 addresses as strings, in the
+system resolver's order. `token.connect(host, port)` takes a hostname or a numeric IP,
+tries each address in turn after a failed connection, and returns a connected nonblocking
+`Socket`.
 
-Cancellation promptly stops waiting for DNS. A libc lookup already in progress
-may continue in a native worker, but it retains no VM objects and cannot delay
-VM cleanup or process exit. At most eight native lookups can be outstanding
-process-wide, including abandoned lookups. If all are busy, another hostname
-lookup raises `IOError` immediately. Slots and native buffers are reclaimed when
-those lookups finish. Numeric IP literals bypass the worker limit. Resolution
-uses the system resolver, including local hosts configuration; this cut adds no
-DNS cache.
+- DNS and every connection attempt share the token's deadline, including inherited ones.
+  The deadline does not reset per address, and addresses are not raced (no Happy Eyeballs).
+- Cancellation stops the wait for DNS at once. A libc lookup already running may finish
+  in a native worker, but it holds no VM objects and can't delay cleanup or exit.
+- At most eight native lookups can be outstanding per process, abandoned ones included.
+  When all eight are busy, another hostname lookup raises `IOError` at once. Numeric IPs
+  don't count against the limit.
+- Lookups use the system resolver, including the local hosts file. The cut adds no DNS cache.
+- Failed and cancelled attempts close their descriptors. After success the caller owns the
+  socket and closes it in `ensure`; `token.read` and `token.write` work on it.
+- `token.connect_address` connects to a numeric address directly.
 
-Failed and cancelled connection attempts close their descriptors. After
-success, the caller owns the socket and closes it in `ensure`; token `read` and
-`write` helpers work as before. For numeric-only callers, `token.connect_address`
-retains the direct connection path. Use `connect_tls` below to include TLS negotiation.
-See [outbound TCP](https://github.com/diamond-language/d6/blob/main/docs/networking.md#nonblocking-outbound-tcp) for an example.
+[Outbound TCP](https://github.com/diamond-language/d6/blob/main/docs/networking.md#nonblocking-outbound-tcp)
+has an example.
 
 ## Cancellable TLS handshakes
 
-Version 0.6.0 adds `token.connect_tls(host, port, options = nil)`. DNS, TCP,
-and TLS negotiation share the token's original inherited deadline. The original
-hostname is used for SNI and certificate identity checks; numeric hosts verify
-IP subject alternative names. Peer verification is always enabled. Trust-store,
-client-certificate, ALPN, session and application read/write timeout options
-match `TLSSocket.connect`; `connect_timeout_ms` is unsupported on this path.
+`token.connect_tls(host, port, options = nil)` adds TLS negotiation to `connect`. DNS, TCP
+and the handshake share the token's inherited deadline.
 
 ```ruby
 source = Cancellation::Source.new(nil, 5.0)
@@ -113,17 +126,23 @@ ensure
 end
 ```
 
-Cancellation or any handshake failure closes the owned connection. Cleanup uses
-`TLSSocket#abort`, which does no TLS shutdown exchange. On success, the caller
-owns a regular **blocking** TLS socket: application reads/writes are not yet
-cancellable and the existing token read/write helpers still reject TLS sockets.
-Local trust/certificate file loading is synchronous; deadlines are checked before
-and after setup, but cannot interrupt that filesystem work.
+- The hostname is used for SNI and certificate checks; a numeric host is checked against
+  the certificate's IP subject alternative names. Peer verification is always on.
+- Options match `TLSSocket.connect` (trust store, client certificate, ALPN, session, and
+  application read/write timeouts), except that `connect_timeout_ms` is not supported.
+- Cancellation or any handshake failure closes the connection with `TLSSocket#abort`,
+  which skips the TLS shutdown exchange.
+- On success the caller owns an ordinary **blocking** TLS socket. Its reads and writes are
+  not cancellable, and `token.read` and `token.write` reject it.
+- Loading trust and certificate files is synchronous. The deadline is checked before and
+  after, but can't interrupt the file reads.
 
-The low-level API is `TLSSocket.start_handshake(connected_socket, host, options)`.
-It transfers the TCP descriptor out of the supplied Socket. Call
-`finish_handshake()` until it returns nil, polling the TLS socket for the returned
-`"read"` or `"write"` direction between attempts. Application methods are rejected
-while pending. On completion, blocking I/O is restored and TLS polling is rejected.
-`abort()` is idempotent and closes either a pending or completed TLS socket without
-protocol I/O; ordinary `close()` retains graceful shutdown after completion.
+The low-level API is `TLSSocket.start_handshake(connected_socket, host, options)`, which
+takes the TCP descriptor from the socket you pass:
+
+- Call `finish_handshake()` until it returns `nil`. Between calls, poll the TLS socket in
+  the direction it returned (`"read"` or `"write"`).
+- Application methods are rejected while the handshake is pending. Once it completes, I/O
+  is blocking again and polling the TLS socket is rejected.
+- `abort()` closes a pending or completed TLS socket without protocol I/O, and can be
+  called more than once. `close()` still shuts down gracefully after completion.

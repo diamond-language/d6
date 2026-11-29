@@ -7,6 +7,17 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Fixed
+
+- Cut READMEs read more consistently: the ones that differed now share the standard Installation section
+  (`facet init`, `facet add`, `facet install`, then the `require_cut` line), and the
+  long ones are split into lists. `html` 0.1.2 fixes its example, which used `require`
+  instead of `require_cut` and failed in an installed project. `gremlin` 0.5.14 shows
+  keyword arguments instead of positional ones and drops a stale note that
+  `cancellation` wasn't on the registry. `cancellation` 0.7.3 and `registry` 0.3.4 are
+  restructured. `heimdall` 0.1.1 and `resend` 0.1.1 drop a redundant `--registry` flag.
+  `markdown` 0.1.1, `mustache` 0.1.1 and `terminal` 0.1.1 gain the standard install steps.
+
 ## 1.8.0
 
 ### Added

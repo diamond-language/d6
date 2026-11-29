@@ -16,21 +16,22 @@ It works on SQLite and PostgreSQL, with integer or string ids.
 
 ## Installation
 
+From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+
 ```sh
-facet add heimdall --registry https://cuts.rolld6.codes --version "^0.1.0"
+facet init myapp          # once, if the project has no Cutfile yet
+facet add heimdall
 facet install
 ```
 
-```ruby
-require_cut "heimdall"
-```
+This installs the cut into `cuts/heimdall/` along with `mjolnir` and `graphql`; load it with `require_cut "heimdall"`.
 
 Hashing a password needs `BCrypt.hash`. That works on glibc Linux with
 libxcrypt, which the d6 packages use, and in the static portable build, which
 bundles libxcrypt. A d6 built natively on musl, FreeBSD or macOS can't
 generate a bcrypt salt, so sign-up and password changes fail there with
 "BCrypt.hash is not supported", while sign-in still works
-([portability](../../docs/portability.md)).
+([portability](https://github.com/diamond-language/d6/blob/main/docs/portability.md)).
 
 ## Tables
 
