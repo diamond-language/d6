@@ -73,32 +73,25 @@ raises `ThreadError`.
 
 ## Per-thread initialization
 
-Runtime mutations made before `Thread.new` are not copied into the new heap.
-In particular, a class variable a method sets in the parent (a `configure`
-call) remains unset in the child. A class variable that a class body sets
-(`@@cache = {}` beside the `def`s) is the exception: like a constant, the
-thread gets a copy of its value when it starts, and changes only its own copy.
-A value that cannot cross (a database handle, a socket) is `nil` there.
-Initialize repositories, clients, and other mutable services separately in
-each worker; a lazy per-thread accessor is usually the simplest pattern.
+A spawned thread has every definition (top-level methods, classes, modules), but never
+runs the program's top-level statements. What it starts with:
 
-This also applies to multi-threaded Gremlin servers: startup configuration in
-the calling thread does not configure every request worker. Program
-definitions are available in every thread, so top-level methods, classes, and
-modules can be called normally. It is their mutable runtime state that remains
-isolated.
+- **Constants** defined before `Thread.new` arrive as deep copies, including a `Regexp`,
+  which is compiled again. The copy is the thread's own: changing a constant's array in
+  one thread doesn't show in another.
+- **Class variables a class body sets** (`@@cache = {}` beside the `def`s) are copied the
+  same way when the thread starts.
+- A constant defined after `Thread.new` is unset in the thread, and reading it raises
+  `uninitialized constant`. A constant or class variable whose value can't cross (a
+  `File`, a `Socket`, a database handle) is unset too (`nil` for a class variable).
+- **Everything else the parent changed at run time** is not copied. A class variable a
+  method set in the parent (a `configure` call) is unset in the child.
+- A `Supervisor` child gets the constants defined when `add_child` ran, as a fresh copy
+  for every restart.
 
-Module-level constants are the exception that makes the above workable. A
-spawned thread never runs the program's top-level statements, which is what
-sets constants, so `Thread.new` hands the thread a deep copy of every constant
-already defined when it is called (including a `Regexp`, which is compiled
-again). A constant defined after `Thread.new`, or whose value cannot cross
-the boundary (a `File`, a `Socket`, ...), is unset in that thread, and reading
-it there raises `uninitialized constant`. The copy is the thread's own, like
-an argument: mutating a constant's array in one thread does not show in
-another. A `Supervisor` child gets the constants defined when `add_child` ran, a fresh copy
-for every restart. Class variables a class body set are copied the same way,
-when the thread starts.
+So set up repositories, clients and other mutable services in each worker; a lazy
+per-thread accessor is usually simplest. The same holds for multi-threaded Gremlin
+servers: configuration done in the calling thread doesn't configure the request workers.
 
 ## Results and exceptions
 
@@ -121,14 +114,17 @@ end
 
 An internal VM failure is reported as `ThreadError` at `join()`.
 
-Standard input and output are process-wide native streams. Concurrent writes
-are memory-safe but may interleave, so applications should serialize output
-when ordering matters. The OS signal disposition is
-process-wide, while `Signal.trap` closures live in their installing VM. A VM
-without a matching trap leaves the pending signal for one that has it. If
-multiple VMs trap the same signal, one eligible VM claims each pending delivery;
-keep signal handling in one owner and broadcast cancellation through Channels
-when all workers need to stop.
+## Shared process state
+
+Heaps are separate, but some things belong to the whole process:
+
+- **Standard input and output.** Concurrent writes are memory-safe but may interleave, so
+  serialize output when order matters.
+- **Signals.** How the OS handles a signal is process-wide, but a `Signal.trap` closure
+  lives in the VM that installed it. A VM without a matching trap leaves the signal for
+  one that has it, and when several VMs trap the same signal, one of them claims each
+  delivery. Keep signal handling in one owner, and broadcast cancellation through
+  Channels when every worker needs to stop.
 
 ## Channels
 
@@ -157,33 +153,32 @@ end
 worker.join()
 ```
 
-`send(value)` blocks while the channel is full; `receive()` blocks while it's
-empty. Both unblock the moment the channel is `close()`d: a blocked `send`
-raises `IOError`, and a blocked `receive` returns `nil` once every already-
-queued value has been drained -- the same "nothing left, ever" signal
-`File#read`'s own EOF-as-`nil` convention already uses, distinct from "wait
-a bit and it might arrive" (see `try_send`/`try_receive` below).
+- `send(value)` blocks while the channel is full, and `receive()` blocks while it's empty.
+- `close()` wakes both: a blocked `send` raises `IOError`, and `receive` returns `nil` once
+  every queued value has been taken. `nil` means "nothing left, ever", like end of file.
+- `close()` can be called more than once. `closed?()` and `size()` answer without blocking.
 
-`try_send(value)`/`try_receive()` are the non-blocking pair: instead of
-waiting, a full `send`/empty `receive` raises `WouldBlockError` immediately
--- the same convention non-blocking socket reads/writes already use. Combine
-these with readiness waits below for timeout- or signal-responsive waiting;
-a plain blocking `receive` (like `Thread#join`) does not service `Signal.trap`
-handlers while parked.
+### Without blocking
 
-`wait_readable(cancellations, deadline)` and `wait_writable(cancellations,
-deadline)` wait for a readiness hint without consuming a value or reserving
-capacity. `cancellations` must be an Array of Channels (duplicates allowed);
-closing any of them wakes the wait. `deadline` is a finite Float absolute
-`Time.monotonic()` timestamp in seconds, or `nil` for no deadline. Both methods
-return `nil` on readiness, target closure, cancellation-source closure, deadline
-expiry, or a spurious wakeup. Recheck cancellation/deadlines and retry the
-nonblocking operation after each return. A VM with installed signal handlers
-returns periodically to dispatch them. Most callers should use the cancellation
-cut instead of managing these low-level readiness hints themselves.
+`try_send(value)` and `try_receive()` raise `WouldBlockError` at once instead of waiting
+for room or a value, as nonblocking socket calls do.
 
-`close()` is idempotent -- closing an already-closed channel is a no-op, not
-an error. `closed?()` and `size()` report status without blocking.
+A blocking `receive`, like `Thread#join`, doesn't run `Signal.trap` handlers while it
+waits. For a wait that responds to signals or a timeout, combine the `try_` calls with the
+readiness waits:
+
+- `wait_readable(cancellations, deadline)` and `wait_writable(cancellations, deadline)`
+  wait for a readiness hint, without taking a value or reserving room.
+- `cancellations` is an Array of Channels (duplicates allowed); closing any of them wakes
+  the wait. `deadline` is an absolute `Time.monotonic()` time in seconds, as a finite
+  Float, or `nil` for none.
+- Both return `nil` for every reason they wake: readiness, the channel closing, a
+  cancellation channel closing, the deadline, or a spurious wakeup. After each return,
+  check your cancellation and deadline, then retry the `try_` call.
+- A VM with signal handlers installed returns from them periodically to run the handlers.
+
+Most programs should use the [cancellation cut](../packages/cancellation/README.md) rather
+than these low-level hints.
 
 ### Rendezvous channels: `Channel.new(0)`
 
@@ -310,29 +305,24 @@ sup = Supervisor.new()
 sup.add_child(fetch_loop, "https://example.com/feed")
 ```
 
-`add_child(callable, *args)` starts a supervised worker immediately and
-returns its index (an `Int`, `0`, `1`, `2`, ...) for later use with
-`restart_count`/`last_error`/`alive?`. The callable rules are identical to
-`Thread.new`'s: it must accept the supplied arguments and must not capture
-local state. Each worker gets its own isolated heap per attempt, exactly
-like a `Thread` -- nothing is shared between one crash and the next restart
-except whatever was originally passed to `add_child` (re-copied fresh into
-each attempt's own heap, so a `Channel` argument stays the same channel
-across restarts, but a plain Array argument does not accumulate mutations
-from a previous, crashed attempt).
+`add_child(callable, *args)` starts a supervised worker at once and returns its index (`0`,
+`1`, `2`...) for `restart_count`, `last_error` and `alive?`.
 
-Generic singleton references with no captured value cells may carry immutable
-type bindings from their factory. Threads copy these binding graphs along with
-Callable workers, arguments, and results. A supervisor keeps its worker's saved
-bindings across attempts rather than inferring replacements from restart arguments.
-
-A clean, non-raising return ends that child for good -- v1 restarts on
-crash only, never on an ordinary return. By default there is a fixed 20ms
-delay between a crash and the next restart attempt, a safety valve bounding
-CPU use if a worker crashes immediately every time, and a child that crashes
-forever is restarted forever; see [Restart policy](#restart-policy) to bound
-both. A `Supervisor` accepts at most 32 children, raising `SupervisorError`
-past that.
+- The callable follows `Thread.new`'s rules: it must accept the arguments and must not
+  capture local state.
+- Every attempt gets its own heap, like a `Thread`. Nothing carries from a crashed
+  attempt to the next except the `add_child` arguments, copied fresh each time: a
+  `Channel` argument stays the same channel, but a plain Array doesn't keep a crashed
+  attempt's changes.
+- A generic singleton reference with no captured value cells may carry immutable type
+  bindings from its factory. Threads copy those along with workers, arguments and
+  results, and a supervisor keeps a worker's saved bindings across attempts.
+- A clean return ends that child for good; only a crash restarts it.
+- By default each restart waits 20 ms after a crash, so a worker that crashes at once
+  can't spin the CPU, and a child that always crashes is restarted forever. A
+  [restart policy](#restart-policy) bounds both.
+- A `Supervisor` takes at most 32 children; past that, `add_child` raises
+  `SupervisorError`.
 
 <!-- doc-check: skip -->
 ```ruby
@@ -357,45 +347,52 @@ sup.alive?(0)         # => true while child 0 is still running/restarting;
 
 ### Stop with a deadline
 
-`stop(timeout_ms)` bounds the explicit stop wait. It stops restarts, gives the current
-attempts up to `timeout_ms` milliseconds (`0` to `2147483647`) to finish by
-themselves, then interrupts whatever is still running and joins. It returns
-`true` if every child finished within the timeout and `false` if it had to
-interrupt one. An interrupted child has `alive?` false, no restart counted and
-a `last_error` of `"stopped: Supervisor#stop timed out"`; `stop(0)` interrupts
-immediately.
+`stop(timeout_ms)` puts a limit on the wait. It stops restarts, gives the current attempts
+up to `timeout_ms` milliseconds (`0` to `2147483647`) to finish by themselves, then
+interrupts whatever is still running and joins.
+
+- It returns `true` if every child finished in time, and `false` if it had to interrupt
+  one. `stop(0)` interrupts at once.
+- An interrupted child has `alive?` false, no restart counted, and a `last_error` of
+  `"stopped: Supervisor#stop timed out"`.
 
 <!-- doc-check: skip -->
 ```ruby
 sup.stop(5000)  # => true if everything wound down within 5 seconds
 ```
 
-The interruption is the one a sibling restart uses: the attempt's VM stops at
-its next instruction and cannot be rescued, so `ensure` blocks do not run. It
-ends an infinite loop or a crash loop, and it also wakes a worker parked in a
-blocking native call: `Channel#receive`/`#send`/`#wait_readable`, `IO.poll` (and
-so a sleep built on it), `Thread#join`, `TCPServer#accept`, a read from a socket
-(`read`, `gets`), `UDPSocket#receive`, a TCP or TLS connect (including its host-name lookup), a TLS handshake (client or
-`accept`), a TLS read or write, `Process.run` (the child is
-killed) and a SQLite, PostgreSQL or MySQL/MariaDB query (cancelled with `sqlite3_interrupt` /
-`PQcancel`, or by shutting the connection's socket down, which leaves that connection unusable). Such a wait sleeps in slices of 20 ms, so the interruption lands
-within about that long. A thread the interrupted worker started is interrupted
-too, instead of being waited for.
+#### What an interruption reaches
 
-`MySQL.open`'s host-name lookup, connect and handshake are interrupted too: the
-connector runs on a helper thread, and an abandoned attempt cleans itself up when
-the connector returns. Reads from a pipe or device the worker opened itself (a
-named pipe, say) are interrupted, as is `gets()` on standard input. Native stdin
-reads serialize access and wait for each byte without changing the inherited
-descriptor's flags. If an interrupted reader consumed part of a line, the next
-`gets()` finishes that line. A worker waiting behind another stdin reader can
-also be interrupted. No input helper is left running after the worker stops.
-Code running in the opt-in JIT is
-interrupted at the next loop iteration (a backward jump or a function's own tail
-call). Native Array block loops and C-driven iterators also check before entering
-each compiled block, even if the block itself has no loop. A compiled function
-with no such polling point and no blocking call runs to its end. Use [cancellation](cancellation.md)
-tokens for those waits.
+A sibling restart uses the same interruption. The attempt's VM stops at its next
+instruction. It isn't an exception, so nothing can rescue it, and `ensure` blocks don't
+run. It ends an infinite loop or a crash loop, and it wakes a worker parked in any of
+these blocking calls:
+
+- `Channel#receive`, `#send` and `#wait_readable`;
+- `IO.poll`, and so any sleep built on it;
+- `Thread#join` (a thread the interrupted worker started is interrupted too, rather than
+  waited for);
+- `TCPServer#accept`, socket reads (`read`, `gets`), and `UDPSocket#receive`;
+- a TCP or TLS connect, including its host-name lookup, a TLS handshake (client or
+  `accept`), and TLS reads and writes;
+- `Process.run`, whose child is killed;
+- a SQLite, PostgreSQL or MySQL/MariaDB query, cancelled with `sqlite3_interrupt` or
+  `PQcancel`, or by shutting the connection's socket down, which leaves that connection
+  unusable;
+- `MySQL.open`'s host-name lookup, connect and handshake. The connector runs on a helper
+  thread, and an abandoned attempt cleans up after itself when the connector returns;
+- reads from a pipe or device the worker opened itself (a named pipe, say);
+- `gets()` on standard input, including a worker queued behind another reader. A
+  partial line an interrupted reader consumed is finished by the next `gets()`, and no
+  input helper is left running afterwards.
+
+Those waits sleep in 20 ms slices, so the interruption lands within about that long.
+
+Code running in the opt-in JIT is interrupted at its next loop iteration (a backward jump,
+or a function's own tail call). Native Array block loops and C-driven iterators also check
+before entering each compiled block, even a block with no loop. A compiled function with
+no polling point and no blocking call runs to its end; use [cancellation](cancellation.md)
+tokens for that case.
 
 ### Restart policy
 
@@ -419,15 +416,16 @@ sup.restart_policy({"max_restarts": 5, "within_ms": 10000,
   child whose attempt stays up longer than `max_backoff_ms` starts over at
   `backoff_ms`.
 
-When the supervisor gives up it stops restarting anything and interrupts its
-other children the way a sibling restart does (cooperatively, so a worker
-parked in a blocking call is stopped once that call returns). Those children
-get `alive?` false and a `last_error` of `"stopped: the supervisor's restart
-intensity was exceeded"`. `failed?()` is then `true`, `add_child` raises
-`SupervisorError`, and `join()` raises `SupervisorError` with the crash count,
-the window and the last error, which is how a program waiting on a supervisor
-learns it failed. `stop()` never raises. `restart_count` does not count the
-crash that made it give up, since nothing was restarted after it.
+When the supervisor gives up:
+
+- it stops restarting anything and interrupts its other children the way a sibling
+  restart does. Those children get `alive?` false and a `last_error` of
+  `"stopped: the supervisor's restart intensity was exceeded"`;
+- `failed?()` becomes `true`, and `add_child` raises `SupervisorError`;
+- `join()` raises `SupervisorError` with the crash count, the window and the last error.
+  That is how a program waiting on a supervisor learns it failed. `stop()` never raises;
+- `restart_count` leaves out the crash that made it give up, since nothing restarted
+  after it.
 
 Invalid options raise `TypeError`: an unknown key, a value that is not an
 `Int` in range, or a `max_backoff_ms` below `backoff_ms`.
@@ -446,27 +444,24 @@ Invalid options raise `TypeError`: an unknown key, a value that is not an
 Any other value raises `TypeError`. Children that already finished with a
 clean return stay finished under every strategy.
 
-A sibling is restarted by interrupting its current attempt: its VM stops at
-the next instruction and the attempt is discarded (the interruption is not
-an exception, so a `rescue` cannot swallow it). Like `stop()`, this is
-cooperative -- a sibling parked in one of the native waits listed under
-`stop(timeout_ms)` is woken within about 20 ms, one parked in a call that list
-leaves out is restarted only once that call returns, and code running in the
-opt-in JIT is interrupted at its next loop iteration. A restarted sibling's
-`restart_count` goes up and its `last_error` becomes `"restarted: a sibling
-crashed"`; it restarts without the 20ms crash delay, since the attempt was
-not failing on its own.
+A sibling is restarted by [interrupting](#what-an-interruption-reaches) its current
+attempt, which is then discarded.
 
-A `Supervisor` cannot cross a `Thread.new`/`Channel` boundary -- passing
-one raises `TypeError`, same as `Thread`, `File`, and the other native-
-resource handles in [Isolated heaps](#isolated-heaps) above. Combined with
-`add_child`'s own no-capture rule, this means a supervised child can never
-obtain a handle back to the `Supervisor` that spawned it.
+- A sibling parked in one of the calls listed there wakes within about 20 ms. One parked
+  in any other call restarts only once that call returns, and JIT code stops at its next
+  loop iteration.
+- The sibling's `restart_count` goes up, and its `last_error` becomes
+  `"restarted: a sibling crashed"`.
+- It restarts without the crash delay, since it wasn't failing on its own.
 
-Genuine supervision *trees* -- a supervisor whose own children are
-themselves supervised -- need no special nesting support: a supervised
-child is just an ordinary closure running on its own thread, and that
-closure is free to create and manage its own `Supervisor` internally:
+A `Supervisor` can't cross a `Thread.new` or `Channel` boundary; passing one raises
+`TypeError`, as for `Thread`, `File` and the other handles in
+[Isolated heaps](#isolated-heaps). Together with `add_child`'s no-capture rule, that means a
+supervised child can never get a handle back to its own supervisor.
+
+Supervision *trees*, where a supervisor's children are themselves supervised, need nothing
+special: a supervised child is an ordinary callable on its own thread, and it can create
+and manage a `Supervisor` of its own:
 
 ```ruby
 def managed_subsystem(config)

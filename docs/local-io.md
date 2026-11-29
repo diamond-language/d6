@@ -5,6 +5,10 @@
 This guide covers standard streams, files, and path manipulation. See the
 [I/O index](io.md) for networking, databases, time, and processes.
 
+Every built-in name on this page (`print`, `puts`, `warn`, `p`, `gets`, `File.open` and the
+rest) is an ordinary name, not a keyword: a local variable or function of the same name
+shadows it. `def print(x) ... end` replaces the built-in entirely.
+
 ## stdout: `print`/`puts`
 
 ```ruby
@@ -12,56 +16,36 @@ print("hello, ")
 puts("world")
 ```
 
-`print(value)` writes `value`'s stringified form to stdout with no
-trailing newline; `puts(value)` writes it with one. Both take exactly one
-argument and both return `nil`.
+`print(value)` writes `value` as text to stdout with no trailing newline; `puts(value)` adds
+one. Both take exactly one argument and return `nil`.
 
-Stringification reuses the exact mechanism string interpolation (`#{}`)
-and the `DIAMOND_OP_TO_STRING` opcode already use, via a shared
-`stringify_value` helper in `src/vm.c`: a `String` value passes through
-unchanged; an instance with a `to_s()` method has it called (and its
-return value must be a `String`, or a rescuable `TypeError`); everything
-else falls back to the same formatter used by string interpolation
-(`nil`, `true`/`false`, integers, and `[...]`/`{...}` for arrays/hashes).
-A `to_s` with the wrong arity raises a rescuable `ArgumentError`, exactly
-as calling it any other way would.
+### How a value becomes text
 
-`print`/`puts` are recognized in the compiler's `parse_name`, the same
-place `Fiber.new` and `redefine_method` are — gated on the identifier not
-already being a local or a user-defined function, so `def print(x) ...
-end` shadows the builtin entirely (no reserved keyword). They compile to
-a single `DIAMOND_OP_PRINT dest, source, flags` instruction; `flags` is a
-compile-time-constant byte of `DIAMOND_PRINT_*` bits (`0` for `print`, `1`
-for `puts`), not a runtime value.
+`print`, `puts`, `warn`, `File#write` and `#{}` interpolation all turn a value into text the
+same way:
 
-`puts` (`newline=1`) flushes stdout after writing; `print` (`newline=0`)
-does not. stdout is fully buffered, not line-buffered, once it isn't a
-terminal — redirected to a file, a pipe, whatever a test harness or
-`> log` capture uses — so without this, a `puts("ready")` written right
-before a program blocks in a native call (`.accept()`, `IO.poll`, a
-`UDPSocket#receive` loop) could sit in the buffer indefinitely: nothing
-forces a flush until the buffer fills or the process exits, and a
-process blocked waiting for someone to *see* its own "ready" line is
-exactly the case that never reaches either. Found this the hard way
-while building the signals test below (see its own section) — a
-"server prints ready, test harness polls the captured output for that
-line" pattern already used throughout `tests/run.sh` and the
-`packages/*` test scripts, which happened to keep working anyway
-wherever the thing being waited on (`bind`, mostly) completes fast
-enough that the *lack* of an early flush didn't matter, until it did.
-`print` stays fully buffered — matching ordinary line-buffered-on-a-
-terminal behavior unconditionally (rather than only when `isatty()`)
-only for the newline-terminated case, so building up a line
-incrementally via repeated `print` calls doesn't pay a flush cost per
-fragment.
+- a `String` is written unchanged;
+- an instance with a `to_s()` method has it called. It must return a `String`, or the call
+  raises `TypeError`, and a `to_s` that takes arguments raises `ArgumentError`;
+- anything else uses the interpolation formatter: `nil`, `true`/`false`, numbers, and
+  `[...]`/`{...}` for arrays and hashes.
 
-A write failure — most commonly `EPIPE` from a reader that closed its end
-of a pipe — raises a rescuable `IOError` (`"write error: %s"` with
-`strerror(errno)`), the same convention `File#write` already uses,
-instead of being silently dropped or killing the process outright.
-`diamond_vm_init` ignores `SIGPIPE` process-wide (not just for the TLS
-write path elsewhere in this document), so a write past a closed reader
-always surfaces as a plain, catchable error:
+### Flushing
+
+`puts` flushes stdout after every write; `print` does not.
+
+Once stdout isn't a terminal (a file, a pipe, a test harness capturing `> log`), the C
+library buffers it fully. Without the flush, a `puts("ready")` written just before the
+program blocks (in `.accept()`, `IO.poll`, a `UDPSocket#receive` loop) could sit in the
+buffer until the process exits, and a harness waiting to see "ready" would wait forever.
+`print` stays buffered so that building a line from many `print` calls doesn't pay a flush
+per fragment.
+
+### Write failures
+
+A failed write raises `IOError` (`"write error: <reason>"`), as `File#write` does. The most
+common cause is `EPIPE`, from a reader that closed its end of a pipe. d6 ignores `SIGPIPE`
+for the whole process, so that case always arrives as an exception you can rescue:
 
 ```ruby
 begin
@@ -73,9 +57,9 @@ rescue e: IOError
 end
 ```
 
-When nothing rescues it and the failed write was to stdout or stderr (`d6 prog.d6 | head`),
-the program ends quietly with status 141, as a C tool killed by SIGPIPE does, instead of
-printing the error to a terminal that asked for less output.
+When nothing rescues it and the write was to stdout or stderr (`d6 prog.d6 | head`), the
+program ends quietly with status 141, as a C tool killed by SIGPIPE does, rather than
+printing the error.
 
 ## stderr: `warn`
 
@@ -83,12 +67,9 @@ printing the error to a terminal that asked for less output.
 warn("config file not found; using defaults")
 ```
 
-`warn(value)` writes `value`'s stringified form and a newline to stderr,
-using the same stringification as `puts`, and returns `nil`. Use it for
-diagnostics that shouldn't mix into a program's stdout, which may be piped
-somewhere else. It compiles to the same `DIAMOND_OP_PRINT` instruction with
-the stderr flag set, and like `print`/`puts` a local or user-defined function
-named `warn` takes precedence over the built-in.
+`warn(value)` writes `value` and a newline to stderr, turned into text as `puts` does, and
+returns `nil`. Use it for diagnostics that shouldn't mix into stdout, which may be piped
+somewhere else.
 
 ## Terminals: `IO.tty?`
 
@@ -97,22 +78,26 @@ color = IO.tty?(:stdout) && ENV["NO_COLOR"] == nil
 puts(color ? "\e[32mok\e[0m" : "ok")
 ```
 
-`IO.tty?(stream)` is true when `:stdin`, `:stdout` or `:stderr` is a
-terminal (`isatty`), and false when it is a file or a pipe -- the usual
-test before printing colour or prompting for input. Any other name raises
-`TypeError`.
+`IO.tty?(stream)` is true when `:stdin`, `:stdout` or `:stderr` is a terminal (`isatty`), and
+false for a file or a pipe: the usual test before printing colour or prompting. Any other
+name raises `TypeError`.
 
 ### Full-screen programs
 
-`STDIN.raw() do ... end` puts the terminal in raw mode for the block, so a program sees
-each key as it is typed; `STDIN.readpartial(n)` reads what has arrived (one key, or an
-escape sequence such as `"\e[A"` for Up); `IO.poll([STDIN], [], ms)` waits for a key with
-a timeout; `STDOUT.winsize()` is `[rows, columns]`; and `Signal.trap("WINCH", handler)`
-runs `handler` when the window is resized. Drawing is ANSI escape sequences written to
-`STDOUT`: `"\e[?1049h"` switches to the alternate screen, `"\e[ROW;COLH"` moves the
-cursor. The terminal is restored when the raw block ends, even when the program exits
-inside it, but a program killed by a signal it does not trap leaves it raw (`reset`
-fixes that), so trap `TERM` and `HUP` too.
+- `STDIN.raw() do ... end` puts the terminal in raw mode for the block, so the program sees
+  each key as it is typed.
+- `STDIN.readpartial(n)` reads what has arrived: one key, or an escape sequence such as
+  `"\e[A"` for Up.
+- `IO.poll([STDIN], [], ms)` waits for a key with a timeout.
+- `STDOUT.winsize()` is `[rows, columns]`, and `Signal.trap("WINCH", handler)` runs
+  `handler` when the window is resized.
+- Drawing is ANSI escape sequences written to `STDOUT`: `"\e[?1049h"` switches to the
+  alternate screen, and `"\e[ROW;COLH"` moves the cursor.
+
+The terminal is restored when the raw block ends, even if the program exits inside it. A
+signal the program doesn't trap leaves it raw (`reset` fixes that), so trap `TERM` and
+`HUP` too. The [`terminal` cut](../packages/terminal/README.md) builds key names, column
+fitting and a redrawing screen on top of these.
 
 ## Debug printing: `p`
 
@@ -120,10 +105,13 @@ fixes that), so trap `TERM` and `HUP` too.
 total = p(price * quantity) + shipping   # prints 42, then adds
 ```
 
-`p(value)` writes `value.inspect()` and a newline to stdout and evaluates to `value`, so it can wrap
-any expression while you debug. Strings print quoted with escapes and `nil` prints as `nil`, unlike
-`puts`. It takes exactly one argument (no `p a`, no `p(a, b)`). It is the last resort for the name: a
-local, a function, or a method of the surrounding class or its superclass named `p` takes precedence.
+`p(value)` writes `value.inspect()` and a newline to stdout and evaluates to `value`, so it
+can wrap any expression while you debug.
+
+- Unlike `puts`, Strings print quoted with escapes, and `nil` prints as `nil`.
+- It takes exactly one argument: no `p a`, no `p(a, b)`.
+- It gives way to anything else named `p`: a local, a function, or a method of the
+  surrounding class or its superclass.
 
 ## stdin: `gets()`
 
@@ -132,29 +120,25 @@ name = gets()
 puts("hi #{name}")
 ```
 
-`gets()` takes no arguments and reads one line from stdin, returning it
-as a `String` with the trailing line ending stripped — both `\n` and
-`\r\n` are handled, and stripping happens on the accumulated line rather
-than per underlying read, so it's correct regardless of where an
-internal buffer boundary happens to fall relative to the ending. Returns
-`nil` only when zero bytes were read before EOF; a final line with no
-trailing newline still returns its content, matching Ruby's `gets`.
-Compiles to a single `DIAMOND_OP_GETS dest` instruction. Recognized with
-the same shadowing precedent as `print`/`puts`.
+`gets()` takes no arguments and reads one line from stdin, without its line ending.
 
-On native builds, `Supervisor#stop(timeout_ms)` and sibling restarts interrupt
-a worker blocked in `gets()`, including one waiting behind another reader.
-Readers share one serialized stdin stream; an interrupted reader leaves any
-partial line for the next `gets()` to finish. The inherited descriptor's flags
-are unchanged. The terminal debugger uses the same reader. Embedders should not
-mix these reads with buffered C stdio reads on `stdin`, since stdio read-ahead
-is invisible to descriptor readiness checks. WebAssembly keeps its direct
-stdio reader and does not support threads or supervisors.
+- Both `\n` and `\r\n` are stripped, wherever an internal buffer boundary falls.
+- It returns `nil` only when no bytes were read before end of input. A last line with no
+  newline still comes back, as in Ruby.
+- Lines have no length limit.
 
-Line length is not capped — reading grows a buffer across as many
-underlying `fgets` calls as a line needs, the same growable-buffer
-pattern (`StringBuilder`) already used for value formatting elsewhere
-in `src/vm.c`.
+### `gets()` with threads and supervisors
+
+On native builds, `Supervisor#stop(timeout_ms)` and sibling restarts interrupt a worker
+blocked in `gets()`, including one queued behind another reader.
+
+- Readers share one serialized stdin stream. An interrupted reader leaves any partial line
+  for the next `gets()` to finish.
+- The inherited descriptor's flags are not changed. The terminal debugger reads through the
+  same reader.
+- Embedders shouldn't mix these reads with buffered C stdio reads on `stdin`: stdio's
+  read-ahead is invisible to the readiness checks.
+- WebAssembly keeps a direct stdio reader, and has no threads or supervisors.
 
 ## Files: `File.open`/`.read`/`.gets`/`.write`/`.close`
 
@@ -169,64 +153,38 @@ g.read()   # => "hello, world"
 g.close()
 ```
 
-`File.open(path, mode)` opens a file via the C `fopen(path, mode)`
-convention directly — `mode` is passed through unvalidated (`"r"`,
-`"w"`, `"a"`, `"r+"`, and so on all work exactly as they would in C; an
-invalid mode fails the same way a missing path does). A failed open
-raises a rescuable `IOError` with `strerror(errno)` in the message, the
-same phrasing the CLI's own `require`/file-loading errors already use
-(`cannot open '<path>': <reason>`).
+`File.open(path, mode)` opens with C's `fopen(path, mode)`. `mode` is passed through as is:
+`"r"`, `"w"`, `"a"`, `"r+"` and the rest behave as in C, and an invalid mode fails like a
+missing path. A failed open raises `IOError`: `cannot open '<path>': <reason>`.
 
-A `File` value is a new GC-managed heap object kind
-(`DIAMOND_OBJECT_FILE`), a thin wrapper around a `FILE *` — the same
-shape as `Fiber`'s `DiamondFiberHandle` around a `DiamondFiber *`.
-Unlike `Fiber`, nothing inside a `DiamondFileHandle` references another
-d6 value, so `mark_object` needs no dedicated branch for it; sweeping
-an unreached handle whose stream is still open calls `fclose` on it as a
-safety net, the same role sweep-time cleanup plays for an unclosed
-`Fiber`'s native stack.
+- `.read()` reads everything from the current position to the end as one `String`.
+  `.read(n)` reads up to `n` bytes and stops, which is how to read a fixed-size chunk (an
+  HTTP body of known `Content-Length`) without waiting on whatever comes next.
+- `.gets()` reads one line, by the same rules as the global `gets()`.
+- `.write(value)` writes `value` as text, the way `print` does.
+- `.close()` can be called more than once; closing a closed file does nothing.
+- `.pos()` is the byte offset the next read or write starts from, and `.seek(offset)` moves
+  to a byte offset from the start. A pipe or socket raises `IOError`.
 
-`File.open` is recognized in the compiler the same way `Fiber.new` is
-(shadowable by a local or a top-level function of the same name),
-compiling to a single
-`DIAMOND_OP_FILE_OPEN dest, path, mode` instruction. `.read()`/`.gets()`/
-`.write(value)`/`.close()` are native `DIAMOND_OP_INVOKE` dispatch on a
-`DIAMOND_OBJECT_FILE` receiver, the same mechanism `Fiber`'s `.resume`/
-`.status`/`.alive?` use:
+Any other call on a closed file raises `IOError`, and so does a real read or write failure
+(checked with `ferror`, not inferred from a short result).
 
-- `.read()` reads all remaining bytes from the current position to EOF
-  as one `String`; `.read(n)` reads up to `n` bytes and stops instead —
-  needed for reading a fixed-size chunk (e.g. an HTTP request body of
-  known `Content-Length`, as the `packages/http` package does) without
-  also blocking on or consuming whatever the other side sends next on a
-  still-open connection.
-  On a noncanonical terminal configured with `VMIN=0` and a read timeout,
-  an empty result can mean the timeout expired. Later reads on the same
-  handle still accept input; this transient result does not stick as EOF.
-  Ordinary file and socket EOF behavior is unchanged.
-- `.gets()` reads one line, sharing the exact `read_line` helper stdin's
-  global `gets()` uses (same EOF/`nil`, CRLF-stripping, and no-line-
-  length-cap behavior).
-- `.write(value)` stringifies `value` via `stringify_value` (same as
-  `print`) and writes it.
-- `.close()` is idempotent — closing an already-closed handle is a no-op,
-  not an error.
-- `.pos()` is the byte offset the next read or write starts from, and
-  `.seek(offset)` moves to a byte offset from the start (a pipe or socket
-  raises `IOError`). A regular file read to its end can be read again after
-  it grows: `.read()` and `.gets()` try once more instead of keeping the
-  end-of-file a previous read reached, which is how a program follows a log.
+Two reads may come back empty without meaning end of file for good:
 
-Any operation other than `.close()` on an already-closed handle, or a
-genuine read/write failure (checked via `ferror`, not just a short
-return value), raises a rescuable `IOError`.
+- A regular file read to its end can be read again after it grows: `.read()` and `.gets()`
+  try once more instead of remembering the earlier end of file. That's how a program
+  follows a log.
+- On a terminal in noncanonical mode with `VMIN=0` and a read timeout, an empty result can
+  mean the timeout expired. Later reads on the same handle still see input.
+
+A `File` value is a garbage-collected wrapper around a `FILE *`. If one becomes unreachable
+while still open, the collector closes it.
 
 ## Files compiled in: `File.embed`
 
-`File.embed("schema.graphql")` is the file's contents as a String, read when the
-program is compiled rather than when it runs. A `d6 build` binary or a bytecode cache
-carries the text with it, so a schema, a SQL migration or a template can ship inside one
-executable:
+`File.embed("schema.graphql")` is the file's contents as a String, read when the program is
+compiled rather than when it runs. A `d6 build` binary or a bytecode cache carries the text
+with it, so a schema, a SQL migration or a template can ship inside one executable:
 
 ```ruby
 SCHEMA = File.embed("schema.graphql")   # next to this source file
@@ -264,41 +222,25 @@ File.expand_path("../b", "/a/x")     # => "/a/b"
 File.expand_path("relative/path")    # => cwd + "/relative/path"
 ```
 
-Pure String manipulation — none of these touch the filesystem or
-require `path` to actually exist, except `.expand_path` calling
-`getcwd()` when resolving a relative `path` with no `base` (or a
-relative `base`) given. All six are recognized in the compiler the same
-way `File.open`/`Fiber.new` are (shadowable by a local or a top-level
-function of the same name); `.join`'s variable-length argument list
-compiles to `DIAMOND_OP_FILE_JOIN dest, base, count` (the same
-contiguous-register-run shape `Thread.new`'s own argument list uses),
-and the other five share one `DIAMOND_OP_FILE_PATH dest, arg1, arg2,
-selector` instruction (the `DIAMOND_OP_MATH_UNARY`/`_BINARY` "one opcode
-+ a selector byte" shape, reused here for `.dirname`/`.extname`, taking
-one argument, and `.basename`/`.expand_path`, taking an optional
-second).
+These work on the String alone: none touches the filesystem or needs the path to exist.
+The one exception is `.expand_path`, which asks for the working directory (`getcwd()`)
+when it has to resolve a relative path with no absolute `base`.
 
-- `.join(*parts)` skips empty-string parts entirely and collapses a
-  redundant `/` at each seam — not bug-for-bug identical to Ruby's own
-  `File.join` (which treats a leading `""` part as still contributing a
-  separator), a deliberately simpler and more predictable rule instead.
-- `.dirname(path)` / `.basename(path, suffix = nil)` / `.extname(path)`
-  follow Ruby's own rules: no separator at all → `"."` for `dirname`;
-  a path made entirely of separators (`"/"`) stays `"/"`, never reduced
-  to `""`; a dotfile's own leading dot(s) never start an `extname`
-  (`".bashrc"` → `""`). `suffix` is stripped from `basename` only on an
-  exact literal match (no Ruby-style `".*"` wildcard support).
-- `.absolute?(path)` is `path` starting with `/` — no drive-letter or
-  UNC handling, since this VM only targets POSIX platforms.
-- `.expand_path(path, base = nil)` resolves `path` to an absolute,
-  lexically-normalized path: an absolute `path` is normalized as-is
-  (`base` is then irrelevant); otherwise `path` is joined onto `base`
-  (itself resolved against the current working directory first if
-  `base` is relative) or directly onto the current working directory
-  when `base` is nil. Normalization then walks the combined path
-  dropping empty and `"."` segments and popping the previous real
-  segment on `".."` — kept literally only when there is nothing left to
-  pop, so this can never climb above the root, matching Ruby.
+- `.join(*parts)` skips empty parts and collapses a doubled `/` where parts meet. This is
+  simpler than Ruby's `File.join`, where a leading `""` part still adds a separator.
+- `.dirname(path)`, `.basename(path, suffix = nil)` and `.extname(path)` follow Ruby:
+  - a path with no separator has `dirname` `"."`;
+  - a path of only separators (`"/"`) stays `"/"`, never `""`;
+  - a dotfile's leading dots never start an extension (`".bashrc"` gives `""`);
+  - `suffix` is removed from `basename` only on an exact match (no `".*"` wildcard).
+- `.absolute?(path)` means `path` starts with `/`. There's no drive-letter or UNC handling;
+  d6 targets POSIX systems only.
+- `.expand_path(path, base = nil)` returns an absolute, normalized path:
+  - an absolute `path` is normalized as is, and `base` is ignored;
+  - otherwise `path` is joined onto `base` (itself resolved against the working directory
+    if relative), or onto the working directory when `base` is nil;
+  - normalizing drops empty and `"."` segments, and `".."` removes the segment before it.
+    A `".."` with nothing left to remove stays, so the path never climbs above the root.
 
 ## Filesystem: `File.exist?`/`.directory?`/`.delete`, `Dir.entries`
 
@@ -315,27 +257,18 @@ File.delete("/tmp/scratch.txt")      # => true, or false if already gone
 Dir.entries("/tmp")                  # => ["a.txt", "b.txt", ...] -- excludes "." and ".."
 ```
 
-Unlike the pure-string path helpers above, these three touch the
-filesystem. `File.exist?(path)` and `File.directory?(path)` are `stat()`-backed; a `stat()`
-failure (the path doesn't exist, permission denied, ...) reads as
-`false`, not an error, matching Ruby's own `File.directory?` and
-letting it sit directly in a condition with nothing to rescue.
-`File.delete(path)` removes a file (`remove()`); a file that's already
-gone returns `false` rather than raising (treated as a normal outcome,
-not something to rescue around), but a genuine failure (permission
-denied, path is a non-empty directory, ...) raises a rescuable
-`IOError`, the same convention `File.open` uses. `Dir.entries(path)`
-lists one directory's immediate entries as an `Array[String]`
-(`opendir`/`readdir`/`closedir`, excluding `"."`/`".."`) without
-recursing; a directory that doesn't exist (or otherwise fails to open)
-raises a rescuable `IOError`. `Dir.glob("content/**/*.md")` searches a
-tree with a shell-style pattern and returns the sorted matches (see the
-[Dir reference](api/dir.md)).
+These touch the filesystem, and `--sandbox` gates them under its `filesystem` capability
+(see [Sandbox mode](sandbox.md)).
 
-All three are recognized in the compiler the same way `File.open`/
-`Fiber.new` are (shadowable by a local or a top-level function of the
-same name). See [Sandbox mode](sandbox.md) for how `--sandbox` gates
-all three under its `filesystem` capability.
+- `File.exist?(path)` and `File.directory?(path)` call `stat()`. A failure (a missing path,
+  permission denied) is `false`, not an error, as in Ruby, so they sit directly in a
+  condition.
+- `File.delete(path)` removes a file and returns `true`. A file that is already gone returns
+  `false`; a real failure (permission denied, a non-empty directory) raises `IOError`.
+- `Dir.entries(path)` lists one directory's entries as an `Array` of Strings, without `"."`
+  and `".."` and without recursing. A directory that can't be opened raises `IOError`.
+- `Dir.glob("content/**/*.md")` searches a tree with a shell-style pattern and returns the
+  sorted matches (see the [Dir reference](api/dir.md)).
 
 ### Files and directories: `File.copy`, `File.size`, `File.mtime`, `File.sha256`, `File.file?`, `File.symlink?`, `Dir.mkdir`, `Dir.delete`, `Dir.sync`
 
@@ -350,68 +283,74 @@ Dir.sync("backup")                 # fsync the directory so its entries are dura
 Dir.delete("backup")               # rmdir: an empty directory only
 ```
 
-- `Dir.mkdir(path, mode = 0o777)` creates one directory (the mode is subject to
-  the umask). An existing path, or a missing parent, raises `IOError`; nothing
-  is created recursively.
-- `Dir.mkdir_p(path, mode = 0o777)` creates the directory and any missing
-  parents, like `mkdir -p`, and returns the path. A directory that already
-  exists is fine; a file in the way raises `IOError`.
-- `File.copy(from, to)` creates `to` exclusively with the source's permission
-  bits (subject to the umask) and copies the bytes. An existing destination is
-  never replaced (`IOError`), and a failed copy removes the partial file. The
-  source must be a regular file.
-- `File.sha256(path)` is the lowercase hex SHA-256 of the file, read in chunks so a large file never has to fit in memory (`Digest.sha256(File.read(path))` gives the same digest).
-- `File.mode(path)` is the permission bits as an `Int` (`File.mode(p) & 0o077 == 0` for a private file).
-- `File.mtime(path)` is when the file was last modified, as a `Time`. Comparing it with an earlier
-  reading is the cheap way to notice a change; `File.sha256` reads the whole file.
-- `File.chmod(path, mode)` sets the permission bits and returns the path. It follows a symlink, and raises `IOError` when the file is missing or not yours.
-- `File.size` reads the size through a symlink and raises `IOError` when the
-  path cannot be read. `File.file?` and `File.symlink?` read as `false`, not an
-  error, for a missing path, like `File.exist?`. `File.file?(p) &&
-  !File.symlink?(p)` is "a regular file that is not a link".
-- `Dir.delete` removes an empty directory; `Dir.sync` flushes the directory
-  itself (`File.sync` flushes a file and its parent).
-- `Dir.delete_tree(path)` removes a directory and everything in it (`rm -r`, never
-  following a symlink) and returns `false` when nothing is there. `Dir.mktmpdir(prefix =
-  "d6-")` creates a private directory under `$TMPDIR` (or `/tmp`) and returns its path.
+All of these are gated by the `filesystem` sandbox capability.
 
-All are gated by the `filesystem` sandbox capability.
+Directories:
+
+- `Dir.mkdir(path, mode = 0o777)` creates one directory (the mode is subject to the umask).
+  An existing path, or a missing parent, raises `IOError`.
+- `Dir.mkdir_p(path, mode = 0o777)` creates the directory and any missing parents, like
+  `mkdir -p`, and returns the path. An existing directory is fine; a file in the way raises
+  `IOError`.
+- `Dir.delete(path)` removes an empty directory. `Dir.delete_tree(path)` removes a directory
+  and everything in it (`rm -r`, never following a symlink), and returns `false` when
+  nothing is there.
+- `Dir.sync(path)` flushes the directory itself to disk.
+- `Dir.mktmpdir(prefix = "d6-")` creates a private directory under `$TMPDIR` (or `/tmp`) and
+  returns its path.
+
+Files:
+
+- `File.copy(from, to)` creates `to` with the source's permission bits (subject to the
+  umask) and copies the bytes. The source must be a regular file. An existing destination
+  is never replaced (`IOError`), and a failed copy removes the partial file.
+- `File.size(path)` is the size in bytes, read through a symlink. An unreadable path raises
+  `IOError`.
+- `File.file?(path)` and `File.symlink?(path)` are `false` for a missing path, like
+  `File.exist?`. `File.file?(p) && !File.symlink?(p)` means "a regular file that isn't a
+  link".
+- `File.sha256(path)` is the lowercase hex SHA-256 of the file, read in chunks so a large
+  file never has to fit in memory (`Digest.sha256(File.read(path))` gives the same digest).
+- `File.mode(path)` is the permission bits as an `Int` (`File.mode(p) & 0o077 == 0` for a
+  private file). `File.chmod(path, mode)` sets them and returns the path; it follows a
+  symlink, and raises `IOError` for a missing file or one you don't own.
+- `File.mtime(path)` is when the file was last modified, as a `Time`. Comparing it with an
+  earlier reading is the cheap way to notice a change; `File.sha256` reads the whole file.
 
 ## Atomic creation: `File.publish(path, bytes)`
 
-Publishes a complete String as a new file and returns its path. Both arguments
-are required Strings; the path must be nonempty and contain no NUL. Binary
-content, including NUL bytes, is preserved. Existing files, directories, and
-symlinks at the destination cause `IOError` and are never replaced.
+`File.publish(path, bytes)` writes a complete String as a new file and returns its path.
 
-The parent directory must exist and be trusted. This operation creates a
-mode-0600 temporary file there, writes and synchronizes it, uses a hard link
-for atomic publication, removes the temporary name, and synchronizes the
-parent directory before returning. It requires a filesystem supporting hard
-links and directory `fsync`. It is gated by the `filesystem` sandbox capability.
+- Both arguments are required Strings. The path must be nonempty and contain no NUL; the
+  content may be any bytes, NUL included.
+- Anything already at the destination (a file, a directory, a symlink) raises `IOError` and
+  is never replaced.
+- It is gated by the `filesystem` sandbox capability.
 
-An interrupted process may leave `.diamond-publish-*` temporary files. Remove
-these only with writers stopped. Errors after the link can leave a complete
-published destination; callers must inspect it before retrying. Durability
-is subject to the filesystem and storage device honoring synchronization.
+The parent directory must exist and be trusted. The steps are: create a mode-0600
+temporary file there, write and sync it, hard-link it to the destination, remove the
+temporary name, then sync the directory. So it needs a filesystem with hard links and
+directory `fsync`, and its durability depends on the filesystem and device honoring
+those syncs.
+
+- An interrupted process can leave `.diamond-publish-*` temporary files. Remove them only
+  while no writer is running.
+- An error after the link can leave a complete file at the destination. Check it before
+  retrying.
 
 ## Flushing writes: `File#flush`
 
-`file.flush()` hands everything written so far to the operating system
-(`fflush`) and returns the file, so another reader -- or the same program
-after a crash -- sees it without waiting for `close()`. It doesn't force
-the data to disk; `File.sync(path)` does that. A failure raises `IOError`.
+`file.flush()` hands everything written so far to the operating system (`fflush`) and
+returns the file, so another reader, or the same program after a crash, sees it without
+waiting for `close()`. It doesn't force the data to disk; `File.sync(path)` does that. A
+failure raises `IOError`.
 
 ## Atomic replacement: `File.rename(from, to)`
 
-Renames `from` to `to` with `rename(2)` and returns `to`. An existing file at
-`to` is replaced atomically: a reader sees the old contents or the new ones,
-never a partial write. That makes it the way to update a file safely --
-write the new contents to a temporary file in the same directory, then
-rename it over the original. Both paths must be nonempty Strings without NUL
-(`TypeError` otherwise) and on the same filesystem; any failure (missing
-source, permission denied, a cross-device rename, ...) raises `IOError`. It
-is gated by the `filesystem` sandbox capability.
+`File.rename(from, to)` renames with `rename(2)` and returns `to`. An existing file at `to`
+is replaced atomically: a reader sees the old contents or the new, never a partial write.
+That makes it the safe way to update a file: write the new contents to a temporary file in
+the same directory, then rename it over the original.
 
 ```ruby
 temporary = "#{path}.tmp"
@@ -421,11 +360,20 @@ file.close()
 File.rename(temporary, path)
 ```
 
+- Both paths must be nonempty Strings without NUL (`TypeError` otherwise), on the same
+  filesystem.
+- Any failure (a missing source, permission denied, a rename across devices) raises
+  `IOError`.
+- It is gated by the `filesystem` sandbox capability.
+
 ## Recovery synchronization: `File.sync(path)`
 
-Synchronizes an existing regular file and its containing directory, returning
-its path. It rejects empty or NUL-containing paths with `TypeError`, and missing
-files, symlinks, nonregular files, and synchronization failures with `IOError`.
-The directory must be trusted. This is gated by the `filesystem` capability.
-Registry retries use it after verifying an orphan blob and before committing a
-new database reference. This operation does not itself validate file contents.
+`File.sync(path)` syncs an existing regular file and the directory that holds it to disk,
+and returns the path. It checks nothing about the file's contents.
+
+- An empty path or one containing NUL raises `TypeError`.
+- A missing file, a symlink, anything but a regular file, or a failed sync raises `IOError`.
+- The directory must be trusted. It is gated by the `filesystem` capability.
+
+The registry uses it when it retries a publish: after verifying an orphan blob, and before
+committing a new database reference to it.
