@@ -7,8 +7,14 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+## 1.8.0
+
 ### Added
 
+- The `resend` cut sends email through the Resend HTTPS API, with no SMTP
+  server or host mail queue. `Resend.sender` is a `Heimdall::Mailer` sender,
+  `Resend.deliver` sends one text/plain message, and `bin/resend-sendmail.d6`
+  stands in for sendmail. Each message's SHA-256 is its idempotency key.
 - The `heimdall` cut: accounts for GraphQL apps on mjolnir, taken from Pheint's
   account code. It provides:
   - bcrypt passwords, with sign-in timing that doesn't reveal which emails exist;
@@ -56,6 +62,9 @@ come only in minor releases, marked **Breaking** here.
 - An error inside `#{...}` on a later line of a multi-line string literal
   reports the column on that line, and the caret points at it. The column
   used to count on from the literal's first line (#692).
+- `gremlin` 0.5.12 reads large request bodies in linear time. A 9 MB upload
+  took about 2 seconds directly and 9 behind a proxy; a 6 MB body now takes
+  0.14 seconds.
 
 ## 1.7.0
 
