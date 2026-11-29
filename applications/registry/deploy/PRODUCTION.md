@@ -672,3 +672,13 @@ snapshot was taken first; the publication only added rows. The published sha256s
 `d4c216662fbd7ad368feec74d8bef541f22c4f15998c66ffa515af701aee52cd` for gremlin) match
 `docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6` passed for all 29
 public cuts.
+
+Nine README-only patch releases (#698: consistent install steps, clearer long pages, and
+html's example fixed to use `require_cut`) were published on 2026-11-29 UTC from main
+`0c469ee2`: cancellation 0.7.3, gremlin 0.5.14, heimdall 0.1.1, html 0.1.2, markdown 0.1.1,
+mustache 0.1.1, registry 0.3.4, resend 0.1.1 and terminal 0.1.1. One 30-minute credential for
+`diamond-language` carried the nine `publish:<name>` scopes (id 60, revoked afterwards). A
+verified snapshot was taken first
+(`~/diamond-registry-backups/cutbackup-2026-11-29-190228-pre-readme-cuts`). Every published
+sha256 matches `docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6`
+passed for all 29 public cuts.
