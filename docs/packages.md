@@ -1,52 +1,30 @@
 # Cuts
 
-`.d6` is d6's default and preferred source extension, including for new
-cuts. Backward compatibility with `.di` source files and published cuts is
-retained. The loader prefers `lib/<name>.d6`, then
-`<name>.d6`, then the corresponding legacy `.di` paths. Facet accepts and
-audits both source suffixes so immutable releases remain installable.
+d6's packages are called **cuts**. A project lists them in its `Cutfile`, `facet` installs
+them into `cuts/`, and code loads one with `require_cut "name"`.
 
-For the publishable package contract and registry design history, see
-[cut-contract.md](cut-contract.md) and
-[package-registry-plan.md](package-registry-plan.md). This page documents the
-currently implemented behavior.
+- `facet` is a separate program (`build/facet`, built from `tools/facet*.c`), not part of
+  the `d6` runtime, the way RubyGems' `gem` is separate from `ruby`.
+- The public registry is [cuts.rolld6.codes](https://cuts.rolld6.codes), and it is facet's
+  default.
+- `.d6` is the source extension for new cuts. Older `.di` sources still load, and facet
+  accepts both, so immutable releases stay installable.
 
-`facet check <cut-directory> [--files]` validates the first publishable layout,
-manifest, and runtime file inventory without installing dependencies or
-creating an archive. `--files` prints the sorted candidate artifact file list.
-`facet pack <cut-directory> <output.tar>` packages that exact list as a
-deterministic ustar archive and prints its SHA-256 digest. Neither command
-publishes to a registry.
-`facet verify <archive.tar> [--sha256 <digest>]` checks a packed artifact
-without extracting it. The expected digest is required when verifying bytes
-against a trusted lockfile or registry record.
-See [cut-contract.md](cut-contract.md) for its current scope.
+For the publishable package contract and the registry's design history, see
+[cut-contract.md](cut-contract.md) and [package-registry-plan.md](package-registry-plan.md).
+This page covers what is implemented today.
 
-`facet publish <cut-directory> --registry <https-url> --token <token>` runs the
-same local checks, then sends the verified archive to the registry's publish
-endpoint. The token is used only for that request and is not stored in the
-project.
+## Quick start
 
-For a local checkout without a registry service,
-`tools/install_local_cuts.sh <project-directory>` installs all bundled cuts as
-verified artifacts from `packages/` into that project's `cuts/` directory.
-This development bootstrap does not
-resolve registry versions or write a registry lockfile.
+```sh
+facet init myapp      # once: writes a Cutfile
+facet add csv         # adds the newest csv release as "^x.y.z"
+facet install         # fetches it into cuts/csv/ and writes Cutfile.lock
+```
 
-An existing `Cutfile.lock` may pin a registry artifact with `source`, `registry`,
-`version`, `sha256`, and `size`. `facet install` uses `curl` to fetch only that
-digest-addressed HTTPS archive, validates it with the same checks as
-`facet verify`, and stages every cut before replacing installed copies. With a
-lock in place it does not query the version index; `facet update` does (see below).
-
-This document covers d6's package resolution — packages are called
-**cuts**, resolved from a `cuts/` directory via `require_cut`, a require
-form separate from and never competing with ordinary `require` — plus the
-optional manifest a cut can declare its identity with, and `facet`, the
-standalone tool that fetches and installs cuts. `facet` is a separate
-program (its own binary, `build/facet`, built from `tools/facet*.c`), not
-part of the `d6` runtime or its release — the same relationship
-RubyGems' `gem` has to `ruby`.
+```ruby
+require_cut "csv"
+```
 
 ## `require_cut "name"`
 
@@ -55,36 +33,31 @@ require_cut "greeter"
 greet("world")
 ```
 
-`require_cut` is a require form of its own, distinct from plain `require`
-— parsed the same textual way (`src/loader.c`'s `expand()`), but resolved
-completely differently: `require_cut "name"` looks first for
-`cuts/name/lib/name.d6` in the working directory, not the requiring
-file's directory: cuts belong to the project, not to one file. When the
-working directory has no cut of that name, the loader tries the `cuts/` of the
-entry file's project (the nearest directory above the entry file holding a
-`Cutfile`), so `d6 ~/tools/report/main.d6` works from anywhere once
-`facet install` has run in `~/tools/report`. In each place it also accepts
-the flat `cuts/name/name.d6` layout and the legacy `.di` paths. If nothing
-resolves, `require_cut` fails with a clear "cannot require_cut" error
-rather than silently doing nothing.
+`require_cut` looks for the cut in the project, not next to the requiring file, because
+cuts belong to the project:
 
-`name` must be a bare cut name — a `require_cut "sub/greeter"` containing
-a `/` is rejected outright, before any filesystem lookup, with a clear
-error. There is no path-like form of `require_cut`; a cut is always
-addressed purely by its own name.
+1. `cuts/name/lib/name.d6` under the working directory.
+2. If the working directory has no such cut, the `cuts/` of the entry file's project: the
+   nearest directory above the entry file that holds a `Cutfile`. So
+   `d6 ~/tools/report/main.d6` works from anywhere once `facet install` has run in
+   `~/tools/report`.
 
-**`require` and `require_cut` never compete.** Plain `require "name"`
-means exactly what it always has — resolve `name` relative to the
-requiring file (or as an absolute path) — full stop, with no fallback of
-any kind. It never looks inside `cuts/`, even for a bare name with no
-`/`. A `cuts/greeter/` directory sitting next to a file that does
-`require "greeter"` changes nothing about what that `require` resolves
-to; the two are simply unrelated. This is deliberate: earlier, a bare
-`require "name"` first tried a relative file and silently fell back to a
-package lookup if that failed — that ambiguity (was this a local file or
-a dependency?) is exactly what `require_cut` as a *separate, explicit*
-form removes. Every existing `require "name"` in every existing program
-keeps meaning exactly what it always meant.
+In each place it also accepts the flat `cuts/name/name.d6` layout and the legacy `.di`
+paths. When nothing matches, it fails with a "cannot require_cut" error.
+
+`name` must be a bare cut name. One containing `/` (`require_cut "sub/greeter"`) is
+rejected before any lookup; there is no path form.
+
+### `require` and `require_cut` never compete
+
+`require "name"` resolves `name` relative to the requiring file (or as an absolute path),
+with no fallback. It never looks in `cuts/`, even for a bare name, and `require_cut` never
+looks anywhere else. A file and a cut with the same name can sit side by side without
+affecting each other.
+
+This is on purpose. A bare `require "name"` used to try a relative file and then quietly
+fall back to a package, which left it unclear whether a line loaded a local file or a
+dependency. A separate, explicit `require_cut` removes that question.
 
 ## Layout convention
 
@@ -97,28 +70,26 @@ cuts/
       helpers.d6        # implementation components
 ```
 
-The public entry point is resolved from `lib/<name>.d6`. A cut's own code
-can require sibling components with ordinary relative paths from that
-`lib/` directory. The loader retains the flat `<name>.d6` location (no
-`lib/` subdirectory) as a compatibility fallback for cuts that have not
-migrated yet.
+The public entry point is `lib/<name>.d6`, and a cut's own code requires its other files
+with ordinary relative paths from `lib/`. The flat `<name>.d6` location, with no `lib/`,
+still loads for cuts that haven't moved.
 
 ### Documenting a cut
 
-Write a `##` comment directly above each public `class`, `module`, `struct` or
-`def`. The text is Markdown:
+Write a `##` comment directly above each public `class`, `module`, `struct` or `def`. The
+text is Markdown:
 
 ```ruby
 ## Sends a GET request and returns the response Hash.
 def http_get(url: String, options: Hash = {}) -> Hash
 ```
 
-A blank line or any other line between the comment and the declaration
-detaches it, and ordinary `#` comments are never read, so internal notes stay
-out of the reference. For the cuts in this repository, the docs site
-([All cuts](https://rolld6.codes/docs/cuts/index.html)) shows each cut's README
-followed by an API reference built from these comments, listing only what is
-documented.
+- A blank line or any other line between the comment and the declaration detaches it.
+- Ordinary `#` comments are never read, so internal notes stay out of the reference.
+
+For the cuts in this repository, the docs site
+([All cuts](https://rolld6.codes/docs/cuts/index.html)) shows each cut's README followed by
+an API reference built from these comments, listing only what is documented.
 
 ## Manifests
 
@@ -127,44 +98,31 @@ documented.
 {"name": "greeter", "version": "0.1.0"}
 ```
 
-A cut may optionally include `cuts/<name>/Cutfile` — a fixed filename,
-not parameterized by the cut's own name, since the same file also has to
-work unmodified as the manifest sitting at a dependency's own repository
-root before `facet` ever installs it anywhere (see "`facet`" below). If
-present, it must contain a data-only `Hash` with a String `name` key matching
-the cut's own directory exactly; a cut whose
-manifest disagrees with its own directory name fails the whole
-`require_cut` with a clear error rather than silently loading anyway
-(this is the manifest's actual payoff today: catching a cut that was
-copied or renamed incorrectly during a manual install). An optional
-`version` key, if present, must be a String — validated for type only;
-nothing reads its value (see "What's deliberately out of scope so far"
-for why).
+A `Cutfile` is one data-only Hash literal. The loader and `facet` read it without running
+any d6 code, so expressions, calls, interpolation, duplicate keys, trailing code, and
+`require` are all rejected. It may be pretty-printed across lines, and a trailing comma is
+accepted.
 
-An optional `d6` key gives the range of d6 versions the cut works with, in
-the same syntax as a dependency range:
+The filename is fixed, not named after the cut, because the same file serves as the
+manifest at a dependency's repository root and, unchanged, after facet installs it.
 
-```ruby
-{"name": "greeter", "version": "0.2.0", "d6": ">=1.4.0"}
-```
+| Key | Meaning |
+|---|---|
+| `name` | Must match the cut's directory exactly. A mismatch fails `require_cut`, which catches a cut copied or renamed by hand. |
+| `version` | A String. The loader only checks its type, but facet requires a valid version (no leading `v`) to check, pack or publish a cut, the registry stores it as the release version, and `d6 build` records it in a binary's `--version`. |
+| `d6` | The d6 versions the cut works with, as a range: `">=1.4.0"`. |
+| `dependencies` | What `facet` fetches; see below. The loader ignores it. |
 
-`facet` won't install a cut whose range leaves out the d6 it came with; the
-error names both versions. A development build counts as the release it leads
-up to, so 1.4.0-dev installs a cut that needs 1.4.0. When the registry is asked
-for versions, it leaves out the ones the asking d6 can't use, so an older d6
-keeps getting the cut's last release that works for it.
+A cut with no `Cutfile` loads as if manifests didn't exist.
 
-A manifest must contain a single data-only Hash literal. The loader and
-`facet` parse it without compiling or running d6 code. Expressions,
-calls, interpolation, duplicate keys, and trailing code are rejected.
-`require` and `require_cut` are not supported inside metadata.
+About the `d6` range:
 
-If no `Cutfile` exists at all, none of this applies — the cut resolves
-exactly as it would with no manifest support at all.
-
-A manifest can be pretty-printed across multiple lines. Whitespace is allowed
-around keys, colons, values, commas, and braces. A trailing comma is accepted
-for compatibility with existing `Cutfile.lock` files.
+- `facet` won't install a cut whose range excludes the d6 it came with, and the error names
+  both versions.
+- A development build counts as the release it leads up to, so 1.4.0-dev installs a cut
+  that needs 1.4.0.
+- The registry leaves out releases the asking d6 can't use, so an older d6 keeps getting
+  the last release that works for it.
 
 ### Dependencies
 
@@ -173,46 +131,33 @@ for compatibility with existing `Cutfile.lock` files.
 {"name": "myapp", "version": "0.1.0", "dependencies": {"greeter": {"git": "https://example.com/user/greeter", "tag": "v1.0.0"}}}
 ```
 
-An optional `dependencies` key, read only by `facet` (see below) — the
-runtime's own manifest validation ignores it entirely, so adding it to
-an existing manifest changes nothing about how `require_cut` behaves. It's
-a `Hash` from cut name to a spec `Hash` with a required String
-`git` key and **exactly one** of `tag`, `branch`, `commit`, or `version`
-(also String), or a `registry` HTTPS URL with exactly one `version` constraint.
-Git and registry fields cannot be mixed. Ambiguous or missing source/ref/version
-keys are rejected before anything is fetched. `facet update` resolves registry
-version indexes and transitive release metadata into a complete lock before it
-downloads any package archive. An existing registry lock installs without
-consulting the mutable version index.
+`dependencies` maps each cut name to a spec Hash, from one of two sources:
 
-`version` is a semver range/constraint instead of a pinned ref —
-`^1.2.3` (compatible-with, semver's own "don't change the left-most
-non-zero digit" rule), `~1.2.3` (patch-level only), `>=1.0.0 <2.0.0`
-(one or two whitespace-separated comparator terms), or an exact
-`1.2.3`. For a git dependency the available versions
-come from `git ls-remote --tags --refs` against its own repository,
-filtered to tags that parse as semver (with or without a leading `v`).
-When two different requesters in the dependency graph constrain the
-same cut, `facet` intersects both ranges and picks the *highest*
-available tag satisfying the result, deterministically. If a requester
-imposing a tighter range is only discovered *after* the cut already
-resolved to a tag that range excludes, `facet` retries the whole
-resolution rather than treating that as unrecoverable — see "real
-backtracking" below. An empty intersection (no version satisfies both,
-independent of resolution order) is still an immediate hard error
-naming both requesters and their own ranges; mixing an exact ref and a
-`version` constraint for the same cut is also a hard error, except when
-whichever side resolved first happens to already satisfy the other's
-own constraint too — that one is never resolved by backtracking (see
-below). See `src/semver.h` for the exact range grammar and
-[`tools/facet_resolve.c`](../tools/facet_resolve.c) for the resolver implementation.
+- **Registry**: `{"registry": "https://...", "version": "^0.1.0"}`, with exactly one
+  version constraint. This is what `facet add` writes.
+- **Git**: a `git` URL plus **exactly one** of `tag`, `branch`, `commit` or `version`.
 
-Declaring a dependency here does **not** implicitly `require_cut` it —
-`require_cut` and `dependencies` are separate mechanisms. A project that
-uses a dependency's functions still needs its own explicit
-`require_cut "greeter"`, exactly as if that cut were installed by hand;
-`dependencies` only tells `facet` what to fetch and where to put it so
-that `require_cut` can find it.
+The two kinds can't be mixed in one spec, and a missing or ambiguous source, ref or version
+is rejected before anything is fetched.
+
+Declaring a dependency doesn't load it. Code that uses a cut still needs its own
+`require_cut "greeter"`; `dependencies` only tells `facet` what to fetch so `require_cut`
+can find it.
+
+#### Version constraints
+
+A `version` is a range rather than a pinned ref:
+
+- `^1.2.3`: compatible releases (the left-most non-zero digit stays the same, so `^0.1.0`
+  excludes 0.2.x);
+- `~1.2.3`: patch releases only;
+- `>=1.0.0 <2.0.0`: one or two comparators separated by whitespace;
+- `1.2.3`: exactly that version.
+
+For a registry dependency, the versions come from the registry's index. For a git
+dependency they come from the repository's tags (`git ls-remote --tags --refs`), counting
+only tags that parse as versions, with or without a leading `v`. `src/semver.h` has the
+exact grammar.
 
 ### Development dependencies
 
@@ -224,114 +169,92 @@ next to `Cutfile`. Its only key is `dependencies`, in the format above:
 {"dependencies": {"checker": {"registry": "https://cuts.rolld6.codes", "version": "^0.1.0"}}}
 ```
 
-`facet install` and `facet update` read it only in the project they run in. A
-dependency's own `Cutfile.dev` is never read, so the cuts it tests itself
-with are not installed into projects that use it. Development dependencies
-resolve in the same graph as `Cutfile`'s (a cut both name, directly or
-transitively, gets one version) and are recorded in the same `Cutfile.lock`. A name
-may be in only one of the two files.
-
-`Cutfile.dev` is never part of a published cut: `facet pack` takes only
-`Cutfile`, `README.md`, `LICENSE`, `lib/`, `bin/` and `assets/`. It is a
-separate file, not a key in `Cutfile`, because every released facet rejects
-an unknown key in a cut archive's `Cutfile`.
+- `facet install` and `facet update` read it only in the project they run in. A
+  dependency's own `Cutfile.dev` is never read, so the cuts it tests itself with don't land
+  in projects that use it.
+- Development dependencies resolve in the same graph as `Cutfile`'s (a cut both reach gets
+  one version) and are recorded in the same `Cutfile.lock`. A name may be in only one of
+  the two files.
+- `Cutfile.dev` is never published: `facet pack` takes only `Cutfile`, `README.md`,
+  `LICENSE`, `lib/`, `bin/` and `assets/`. It is a separate file, not a key in `Cutfile`,
+  because every released facet rejects unknown keys in a cut archive's `Cutfile`.
 
 ## `facet`
 
-`facet install` reads `Cutfile` in the current directory, resolves
-every dependency (recursively — a dependency's own `dependencies` are
-followed too), fetches each one via `git clone`/`checkout` (never a
-shell — arguments go straight to `execvp`, so a URL or ref pulled from
-a manifest can never be interpreted as shell syntax), and installs the
-result into `cuts/<name>/` with `.git/` stripped (the lockfile below is
-the source of truth for "what commit," not a live repository sitting
-inside `cuts/`). Because a resolved dependency's own cloned checkout is
-moved into place as-is (`rename`, not a re-copy that could rewrite
-anything), its manifest keeps the same fixed `Cutfile` filename it had at
-its own repository root — this is exactly why that filename isn't
-parameterized by the cut's own name. It writes `Cutfile.lock` alongside
-`Cutfile` as one line of JSON, which is also a d6 `Hash` literal, so `JSON.parse` and other
-tools can read it. `facet` itself always writes it compact/single-line (it's machine-generated, not
-something you're meant to hand-edit), but reads one back the same way it
-reads any manifest, so a hand-edited lockfile can be pretty-printed too
-if you ever want to:
+### Installing
+
+`facet install` reads the `Cutfile` (and `Cutfile.dev`) in the current directory, resolves
+every dependency, including dependencies' own, installs each into `cuts/<name>/`, and
+writes `Cutfile.lock`.
+
+- A registry cut is fetched with `curl` as a digest-addressed HTTPS archive and checked
+  the same way `facet verify` checks one. Every cut is staged before any installed copy is
+  replaced.
+- A git cut is cloned with `git`, run directly rather than through a shell, so a URL or
+  ref from a manifest can never act as shell syntax. It is moved into place with `.git/`
+  removed; the lock, not a live repository, records which commit it is.
+- A fetched cut's `Cutfile` must name the key it was fetched as, the same rule
+  `require_cut` enforces, so a renamed dependency fails at install time.
+
+### The lockfile
 
 ```ruby
 # Cutfile.lock
 {"greeter": {"source": "git", "git": "https://example.com/user/greeter", "commit": "a1b2c3d..."}}
 ```
 
-a flat map of every resolved cut (the whole transitive set, already
-flattened) to its exact commit. Once `Cutfile.lock` exists, `facet
-install` installs exactly what it says without re-resolving anything —
-the fast, reproducible path, unaffected by a tag or branch moving in
-the meantime — as long as the lock still covers `Cutfile` and
-`Cutfile.dev`. When a direct dependency is missing from the lock, comes
-from a different source, is locked outside its version constraint, or names a
-different commit, `facet install` says so and resolves again, keeping each
-locked registry version that still fits. A changed tag or branch is not
-visible in the lock, which records only the commit; `facet update` picks it up.
-`facet update` always re-resolves from `Cutfile` (picking up anything a tracked branch has
-moved to), moves every registry cut to the newest release its constraint allows, and
-rewrites the lock. `facet update <name>...` moves only the named cuts (a name must already
-be in the lock) and keeps every other locked version that still fits, as `facet install`
-does when it re-resolves.
+`Cutfile.lock` maps every resolved cut, the whole transitive set, to exactly what was
+installed:
 
-New Git locks mark each entry with `"source": "git"`. Older Git locks without
-that key remain readable. Registry entries use `"source": "registry"` plus
-their pinned source, version, digest, and archive size. Unknown source types
-and lockfile fields fail explicitly.
+- a git entry has `"source": "git"` and the commit (older locks without `source` still
+  read);
+- a registry entry has `"source": "registry"`, the registry, the version, the archive's
+  `sha256`, and its `size`;
+- an unknown source type or field is an error.
 
-For Git dependencies, resolving *is* fetching: discovering a dependency's own
-transitive dependencies requires a clone of it to read its `Cutfile`.
-Registry dependencies use their metadata API during `facet update`, so their
-complete graph is resolved before any archive is downloaded.
+facet writes it as one line of JSON, which is also a d6 Hash literal, so `JSON.parse` reads
+it. It reads a lock back like any manifest, so a pretty-printed one works too.
 
-**Exact-ref conflicts are hard errors, never resolved.** If two
-different requesters in the dependency graph want a different `git`/
-exact ref (`tag`/`branch`/`commit`) for the same cut name, `facet`
-reports both requesters by name and stops — it can never pick one over
-the other, because of the same flat-namespace constraint noted above:
-two versions of one cut name could never coexist in a single compiled
-d6 program anyway, so there is no "resolve to whichever" fallback
-to fall back to. Two `version`-constrained requesters, by contrast,
-intersect (see "Dependencies" above) rather than conflicting outright,
-as long as some version satisfies both ranges. A cycle in the
-dependency graph (A depends on B depends on A) terminates safely with
-no special handling — the second time the walk reaches an
-already-resolved (or already-pending) name it just stops, the same
-check that would catch a genuine conflict.
+With a lock that still covers `Cutfile` and `Cutfile.dev`, `facet install` installs exactly
+what it records, without consulting any version index or moved tag. It resolves again
+only when a direct dependency is missing from the lock, comes from a different source, is
+locked outside its constraint, or names a different commit; it says so, and keeps each
+locked registry version that still fits. A tag or branch that moved isn't visible in the
+lock, which records only the commit.
 
-Because a version-constrained dependency's own transitive dependencies
-can't be discovered without first picking (and cloning) one concrete
-version of it, and that choice depends on every requester's constraint
-— some of which may not be discovered until later in the walk — `facet`
-resolves exact-ref dependencies immediately (as always) but defers each
-version-constrained name until the exact-ref-reachable part of the
-graph runs dry, then resolves one pending name at a time, folding
-whatever new work that uncovers back in, until nothing pending remains.
+`facet update` always resolves from scratch: it picks up moved branches, takes every
+registry cut to the newest release its constraint allows, and rewrites the lock.
+`facet update <name>...` moves only the named cuts, which must already be locked, and keeps
+every other locked version that still fits.
 
-**Real backtracking**: it's still possible for a name to resolve (clone
-a concrete tag) before every requester's own constraint on it is known
-— a requester reached only through a *different* pending name, resolved
-later, can turn out to want a tighter range the already-chosen tag
-doesn't satisfy. Rather than treating that as unrecoverable, `facet`
-wipes its ephemeral scratch clones and re-resolves the whole graph from
-scratch, carrying forward the full intersected constraint history for
-every version-constrained name across attempts — so a later attempt
-already knows everything an earlier one discovered about that name,
-however late, and resolves it correctly the first time that attempt
-reaches it. This converges quickly in practice (at most one retry per
-name that's ever affected) and is bounded (a resolver-internal error,
-not a manifest problem, if it somehow doesn't). A genuinely disjoint
-pair of constraints is unaffected by any of this — that's still an
-immediate hard error, not a reason to retry.
+### How resolution works
 
-A cloned dependency's own `Cutfile` must declare a `name` matching
-the dependency key it was fetched as — the same rule `require_cut` already
-enforces for hand-installed cuts (see above) — so a misconfigured
-or renamed dependency fails clearly at `facet install` time rather than
-surprising `require_cut` later.
+- Registry dependencies resolve from metadata during `facet update`, so the whole graph is
+  settled before any archive downloads. For git dependencies, resolving *is* fetching: a
+  dependency's own dependencies are in its `Cutfile`, which needs a clone to read.
+- When two requesters constrain the same cut with ranges, facet intersects them and picks
+  the highest available version that satisfies both. An empty intersection is an error
+  naming both requesters and their ranges.
+- Two requesters asking for different exact refs (`git` URL, `tag`, `branch`, `commit`)
+  of one cut is an error naming both. facet can't pick one, because two versions of a cut
+  can't coexist in one program (see [below](#whats-deliberately-out-of-scope-so-far)).
+  Mixing an exact ref and a range for one cut is also an error, unless whichever resolved
+  first already satisfies the other.
+- A cycle (A depends on B depends on A) ends safely: the walk stops at a name it has
+  already seen.
+
+A ranged dependency's own dependencies aren't known until one version of it is picked,
+and that choice depends on every requester's constraint, some of which may turn up later.
+So facet resolves exact refs at once, defers each ranged name until nothing else is left,
+then resolves the deferred names one at a time, folding in whatever each uncovers.
+
+Even so, a name can be picked before a requester found later wants a tighter range that
+excludes it. Then facet **backtracks**: it throws away its scratch clones and resolves
+the whole graph again, carrying every constraint learned so far, so the next attempt picks
+correctly the first time it reaches that name. That takes at most one retry per affected
+name. A resolver that somehow doesn't converge stops with an internal error rather than
+looping. A truly disjoint pair of ranges is still an immediate error, not a reason to
+retry. [`tools/facet_resolve.c`](../tools/facet_resolve.c) is the implementation.
 
 ### `facet new`
 
@@ -340,12 +263,12 @@ facet new <kind> <path>
 facet new graphql <path> --auth
 ```
 
-`facet new` creates a project directory at `<path>` with code, tests and a
-README that work as generated, once `facet install` has fetched the cuts it
-names. The project name is the path's last component.
-It follows the cut-name rules (lowercase ASCII letters, digits and underscores,
-starting with a letter). The parent directory must already exist, and `<path>`
-must not.
+`facet new` creates a project directory at `<path>` with code, tests and a README that
+work as generated, once `facet install` has fetched the cuts it names.
+
+- The project name is the path's last component, and it follows the cut-name rules
+  (lowercase ASCII letters, digits and underscores, starting with a letter).
+- The parent directory must exist, and `<path>` must not.
 
 | Kind | What it creates |
 | --- | --- |
@@ -373,19 +296,21 @@ Every kind shares one layout:
 ```
 
 The tests load the `minitest` cut with `require_cut "minitest"`. It is listed in
-[`Cutfile.dev`](#development-dependencies), so `facet install` fetches it
-for the project's own tests, but a `lib` project's users never install it.
-`test.sh` stops with a reminder when `cuts/minitest` is missing.
+[`Cutfile.dev`](#development-dependencies), so `facet install` fetches it for the project's
+own tests, but a `lib` project's users never install it. `test.sh` stops with a reminder
+when `cuts/minitest` is missing.
 
-The project's module is the name in CamelCase (`my_app` becomes `MyApp`), so
-`facet new` refuses a name whose module would hide a built-in such as `File`,
-`Time` or `StandardError`, collide with minitest's classes, or, for `web` and
-`graphql`, collide with a dependency cut or one of its classes. A `graphql` project also
-can't take the names of the classes its template defines (`note` would collide with
-`struct Note`), nor, with or without `--auth`, `heimdall`, `mjolnir`, `arel` or the
-`--auth` template's classes. `tests/facet_new_test.sh`
-builds every kind, runs its tests and entry point, and checks that the
-reserved list still matches the compiler and library sources.
+The project's module is the name in CamelCase (`my_app` becomes `MyApp`), so `facet new`
+refuses a name whose module would collide with:
+
+- a built-in such as `File`, `Time` or `StandardError`, or minitest's classes;
+- for `web` and `graphql`, a dependency cut or one of its classes;
+- for `graphql`, the classes its template defines (`note` would collide with
+  `struct Note`) and, with or without `--auth`, `heimdall`, `mjolnir`, `arel` or the
+  `--auth` template's classes.
+
+`tests/facet_new_test.sh` builds every kind, runs its tests and entry point, and checks
+that the reserved list still matches the compiler and library sources.
 
 ### `facet init` and `facet add`
 
@@ -397,92 +322,73 @@ facet add <name> [--dev] [--registry <https-url>] [--version <constraint>]
 facet add <name> [--dev] --git <url> (--tag <ref> | --branch <ref> | --commit <ref> | --version <constraint>)
 ```
 
-Without `--git`, the dependency comes from a registry: `--registry`, or the
-public registry at `https://cuts.rolld6.codes`. Without `--version`, `facet add`
-asks the registry for the newest release that is not yanked and writes `^` plus
-that version, so `facet update` takes compatible releases only.
+`facet init` writes a `Cutfile`, and refuses if one exists.
 
-Several names (`facet add toml csv http`) add each one as separate commands would,
-with the same `--dev` and `--registry`. `--version`, `--git` and the refs describe a
-single cut, so they take one name. If a name fails, the ones before it stay added.
+`facet add` needs a `Cutfile` (from `facet init`, or written by hand):
 
-`--dev` adds the dependency to `Cutfile.dev` instead, creating it if needed
-(see "Development dependencies" above); the name must not already be in either
-file.
+- Without `--git`, the dependency comes from `--registry`, or the public registry at
+  `https://cuts.rolld6.codes`. Without `--version`, it asks the registry for the newest
+  release that isn't yanked and writes `^` plus that version, so `facet update` takes
+  compatible releases only.
+- Several names (`facet add toml csv http`) are added as if by separate commands, with the
+  same `--dev` and `--registry`. `--version`, `--git` and the refs describe one cut, so
+  they take one name. If a name fails, the ones before it stay added.
+- `--dev` writes to `Cutfile.dev`, creating it if needed. The name must not already be in
+  either file.
+- A name that is already present is an error: edit or remove the existing entry by hand.
+- It checks what it writes the way `facet install` would: exactly one of `--tag`,
+  `--branch`, `--commit` or `--version` for a git dependency, and a `--version` that
+  parses as a constraint.
 
-`facet init` refuses to run if `Cutfile` already exists — it never
-overwrites one. `facet add` requires one to already exist (`facet init`
-first, or hand-write one), parses it, appends the new dependency (a hard
-error if that name is already present — edit the existing entry by hand,
-or remove it first, rather than guessing you meant to replace it), and
-rewrites the file. Both validate what they write the same way `facet
-install` would reject it later: for a git dependency exactly one of `--tag`/`--branch`/
-`--commit`/`--version`, and a `--version` value that actually parses as a
-constraint (`src/semver.h`'s own grammar) — so a mistake is caught
-immediately, not at the next `facet install`.
+`facet add` rewrites the **whole** `Cutfile` from its parsed form, so comments and unusual
+formatting don't survive; the new file is pretty-printed. Every existing dependency keeps
+its exact kind (a `branch` dependency stays a `branch`), because getting that wrong would
+silently change what a dependency tracks.
 
-`facet add` rewrites the **entire** `Cutfile`, not just the one entry
-being added — there's no Hash-literal-aware text editor here, only a
-parse-the-whole-thing-and-regenerate-it round trip (mirroring how `facet
-install`/`update` already regenerate `Cutfile.lock` from scratch every
-time). Any hand-added comment or unusual formatting in an existing
-`Cutfile` does not survive a `facet add`; the regenerated file uses
-the same pretty-printed, multi-line style described above. It does
-round-trip every existing dependency's own ref kind exactly (a `branch`
-dependency stays a `branch` dependency after adding an unrelated one) —
-this is the one thing worth getting right in a full-file rewrite, since
-guessing wrong here would silently change *what a dependency actually
-tracks*, not just how the file looks.
+### Checking, packing and publishing
 
-### A real example: `packages/http`
+- `facet check <cut-directory> [--files]` validates a cut's publishable layout, manifest
+  and file inventory, without installing dependencies or building an archive. `--files`
+  prints the sorted list of files that would be packed.
+- `facet pack <cut-directory> <output.tar>` packs exactly that list as a deterministic
+  ustar archive and prints its SHA-256.
+- `facet verify <archive.tar> [--sha256 <digest>]` checks a packed archive without
+  extracting it. Pass the expected digest when checking bytes against a trusted lockfile
+  or registry record.
+- `facet publish <cut-directory> --registry <https-url> --token <token>` runs the same
+  checks, then sends the verified archive to the registry. The token is used for that
+  request only and is not stored in the project.
 
-HTTP support is an ordinary cut rather than part of the runtime. The bundled
-example at `packages/http` has its own `Cutfile`, README, and tests, and is
-loaded with `require_cut` rather than discovered by the core `require` path.
+[cut-contract.md](cut-contract.md) describes what these check. A git dependency's whole
+repository becomes the installed cut; there is no way to name a subdirectory of a larger
+repository as the cut root.
 
-To use it from another project the same way any `facet` dependency
-works, either copy `packages/http/` into that project's
-`cuts/http/` directly, or give it its own git remote and point a
-`dependencies` entry at that:
-
-```ruby
-{"name": "myapp", "dependencies": {"http": {"git": "<url-of-a-remote-for-packages/http>", "tag": "v0.1.0"}}}
-```
-
-`facet` has no notion of "a subdirectory of a larger repo is the
-cut root" — a `git` dependency's whole repo becomes the installed
-cut, so the above only works against a remote whose root actually
-is `packages/http`'s own contents, not this repo's.
-
-## `require` and `require_cut` never shadow each other
-
-A relative file and a same-named cut can sit side by side without either
-one affecting the other — `require "greeter"` only ever considers a
-relative file (or absolute path), and `require_cut "greeter"` only ever
-considers `cuts/greeter/`. There is no precedence question to resolve
-between them, because there is no path along which they could compete in
-the first place.
+In a checkout of this repository, `tools/install_local_cuts.sh <project-directory>`
+installs every bundled cut from `packages/` into that project's `cuts/` as verified
+archives, with no registry and no lockfile.
 
 ## Packages in this repository
 
-Each lives in `packages/NAME` with its own `Cutfile`, README and tests, and installs
-with `facet` like any other cut. The public ones each have a page under
-[All cuts](https://rolld6.codes/docs/cuts/index.html).
+Each lives in `packages/NAME` with its own `Cutfile`, README and tests, and installs with
+`facet` like any other cut. The published ones each have a page under
+[All cuts](https://rolld6.codes/docs/cuts/index.html). Six were taken down and are not
+published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
+`active_tagging` and `dials`.
 
 | Package | What it is |
 | --- | --- |
-| `active_auth` | Account, session, password reset, and recovery-code models |
-| `active_discussion` | Threaded comments, karma votes, and moderation signals |
-| `active_karma` | Project trust signals into persona state |
+| `active_auth` | Account, session, password reset, and recovery-code models (not published) |
+| `active_discussion` | Threaded comments, karma votes, and moderation signals (not published) |
+| `active_karma` | Project trust signals into persona state (not published) |
 | `active_record` | SQL repositories, models, validation, and migrations |
-| `active_social` | Follower relationships backed by ActiveRecord |
-| `active_tagging` | Normalized tags and tagging relationships |
+| `active_social` | Follower relationships backed by ActiveRecord (not published) |
+| `active_tagging` | Normalized tags and tagging relationships (not published) |
 | `arel` | Immutable SQL builder with dialect visitors and a [prepared statement cache](databases.md#reusable-postgresql-and-mysql-statements) |
 | `cancellation` | Cooperative cancellation tokens, deadlines, and task scopes |
 | `cookies` | Cookie parsing, signing, encryption, and session helpers |
 | `csv` | Read and write CSV, including files too large to load at once |
 | `database_config` | Load JSON database configuration and open a connection |
-| `dials` | HTTP routing and controller responses |
+| `dials` | HTTP routing and controller responses (not published) |
 | `div` | Compile view templates into d6 source |
 | `graphql` | GraphQL schema and query execution |
 | `graphsql` | GraphQL-aware SQL selection and association preloading |
@@ -502,39 +408,21 @@ with `facet` like any other cut. The public ones each have a page under
 | `rack` | Compose HTTP request middleware |
 | `redis` | Redis client using RESP2 and RESP3 |
 | `registry` | Cut registry storage primitives |
+| `resend` | Email through the Resend HTTPS API, as a heimdall mailer or a sendmail command |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |
 | `websocket` | WebSocket handshake and framing with [custom client transports](networking.md#http-and-websocket-client-transports) |
 
 ## What's deliberately out of scope so far
 
-- **A manifest's own top-level `version` key** (`{"name": "greeter",
-  "version": "0.1.0"}` — a cut declaring its own version) is still
-  validated to be a String and nothing more; nothing compares, selects,
-  or otherwise consumes it. Don't confuse this with a `dependencies`
-  entry's own `version` key (a *requester's* constraint on some other
-  cut, "Dependencies" above) — that one is real now. A cut's own
-  top-level `version` staying inert isn't an oversight sharing the same
-  gap: `facet` learns what versions a dependency actually has from its
-  git tags, never from a `Cutfile` string the requester would have
-  to trust regardless.
-- **Two versions of the same cut coexisting** is architecturally
-  constrained, not just unbuilt: d6 compiles every `require`/
-  `require_cut`d file into *one* flat namespace with small, global,
-  shared tables (`DIAMOND_MAX_FUNCTIONS`, `DIAMOND_MAX_CLASSES`,
-  `DIAMOND_MAX_MODULES` in `src/vm.h`), so two versions of the same cut
-  could never coexist in one compiled program — same function/class
-  names would collide. This is why an exact-ref conflict is still a hard
-  error rather than something to resolve (two *version*-constrained
-  requesters intersect instead, since a range genuinely can pick one
-  version satisfying both — see "Dependencies" above): there is no such
-  thing as "both," so nothing could ever be resolved *to* when the
-  refs themselves disagree.
-- **A default registry and search in `facet`**: `facet install greeter` by short
-  name, or a search command, with no explicit registry. The public registry at
-  [cuts.rolld6.codes](https://cuts.rolld6.codes) is live, but a registry dependency
-  resolves only against the explicit HTTPS source in a manifest, and `facet` has no
-  built-in default and no search command.
+- **Two versions of one cut in a program.** This is a constraint, not just unbuilt work:
+  d6 compiles every `require`d and `require_cut` file into one flat namespace with shared
+  global tables (`DIAMOND_MAX_FUNCTIONS`, `DIAMOND_MAX_CLASSES` and `DIAMOND_MAX_MODULES`
+  in `src/vm.h`), so the same function and class names would collide. That is why
+  conflicting exact refs are an error, while two ranges can still meet on one version.
+- **Search and install by name.** There is no `facet search`, and `facet install` takes no
+  cut name: add a dependency with `facet add NAME`, which uses the public registry by
+  default, then run `facet install`.
 
-Each of these is a plausible next slice, sized independently rather than
-attempted together.
+Each of these is a plausible next slice, sized independently rather than attempted
+together.
