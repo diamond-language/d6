@@ -2,12 +2,25 @@
 
 [I/O and native services](io.md) · Previous: [Networking and signals](networking.md) · Next: [Time](time.md)
 
-Applications can load and open any supported connection from JSON with the
-[`database_config` package](../packages/database_config/README.md). A
-reproducible Podman comparison of the networked drivers lives in the
-[database benchmark](../bench/databases/README.md).
+d6 has three native database drivers: `SQLite3`, `PostgreSQL`, and `MySQL` (which also
+talks to MariaDB). They share one shape: `open`, then `execute`, `query`, `prepare`,
+`last_insert_row_id` and `close`, with `?` placeholders in every driver.
 
-## SQLite3: `SQLite3.open`/`.execute`/`.query`/`.prepare`/`.last_insert_row_id`/`.close`
+- The [`database_config` package](../packages/database_config/README.md) opens any of them
+  from a JSON configuration.
+- The [database benchmark](../bench/databases/README.md) is a reproducible Podman
+  comparison of the networked drivers.
+- The [Database API reference](api/database.md) lists every method.
+
+| | SQLite3 | PostgreSQL | MySQL / MariaDB |
+|---|---|---|---|
+| Opened with | a file path | a libpq conninfo String | five positional arguments |
+| C library | system `libsqlite3` | system `libpq` | MariaDB Connector/C |
+| Placeholders | `?` or `:name` | `?` (translated to `$1`, `$2`...) | `?` |
+| Errors | `SQLite3Error` | `PostgreSQLError` | `MySQLError` |
+| `last_insert_row_id` | `sqlite3_last_insert_rowid` | `SELECT lastval()` | `mysql_insert_id` |
+
+## SQLite3
 
 ```ruby
 db = SQLite3.open("data.db")
@@ -30,136 +43,91 @@ readonly.close()
 db.close()
 ```
 
-`SQLite3.open(path)` opens (creating if missing, sqlite3's own default)
-via `sqlite3_open`, the system `libsqlite3` — a genuinely external C
-dependency, unlike `Regexp`'s in-repo `reginold`, linked as a plain
-`-lsqlite3` rather than a bundled static archive. `SQLite3.open(path,
-mode)` opens via `sqlite3_open_v2` instead, with `mode` a `String`: `"r"`
-(read-only, error if missing), `"rw"` (read-write, error if missing), or
-`"rwc"` (read-write, created if missing — spelling out `sqlite3_open`'s
-own default explicitly). An unrecognized or non-`String` `mode` raises
-`TypeError` (a d6-level call-shape mistake, checked at runtime since
-`mode` is an arbitrary expression, not a compile-time literal) — this is
-the same "string mode, runtime-validated" shape `File.open`'s own `mode`
-argument already uses, not a new mechanism. A failed open raises a
-rescuable `SQLite3Error` — a dedicated exception class, not `IOError`,
-since a corrupt or unopenable database file is a sqlite-specific
-condition and every other failure this type can raise (a bad statement,
-a bind/step error) is `SQLite3Error` too, giving callers one class to
-`rescue` against for anything this type raises.
+### Opening
 
-A `SQLite3` value is a new GC-managed heap object kind
-(`DIAMOND_OBJECT_SQLITE3`), a thin wrapper around a `sqlite3 *` — the
-same shape as `File`'s `DiamondFileHandle` around a `FILE *`, including
-the same closed/open sentinel (`db` nulled by `#close()`, checked before
-any other operation) and the same "sweeping an unreached-but-still-open
-handle closes it as a safety net" GC behavior. `#close()` closes via
-`sqlite3_close_v2`, not plain `sqlite3_close`: a `Statement` prepared
-from this connection (`#prepare`, below) is an independent GC object
-that can outlive the connection's own d6-level reachability, and
-plain `sqlite3_close` fails (leaving the real OS-level connection open
-and leaked, since this call site never checked its return code) with
-any unfinalized statement still outstanding. `_v2` never fails: it
-closes immediately if nothing is outstanding, or defers the actual close
-until every associated `Statement` is itself finalized — sqlite3's own
-documented idiom for exactly this ownership shape, and the reason a
-`Statement` can keep being used (see below) after its owning connection
-is already d6-level `#close()`d.
+`SQLite3.open(path)` opens the file, creating it if it is missing (sqlite3's default). The
+driver links the system `libsqlite3`; unlike `Regexp`'s engine, it is not bundled.
 
-`SQLite3.open` is recognized in the compiler the same way `File.open`
-is, compiling to a single `DIAMOND_OP_SQLITE3_OPEN dest, path, mode`
-instruction (`mode` a compile-time `NIL` when omitted from the call, the
-sentinel the VM reads as "use plain `sqlite3_open`, unchanged"; the same
-compile-time-default-when-omitted shape `exit()`'s optional argument
-already uses). `.execute`/`.query`/`.prepare`/`.last_insert_row_id`/
-`.close` are native `DIAMOND_OP_INVOKE` dispatch on a
-`DIAMOND_OBJECT_SQLITE3` receiver, the same mechanism `File`'s own
-methods use:
+`SQLite3.open(path, mode)` takes a `mode` String instead:
 
-- `.execute(sql)` / `.execute(sql, params)` prepares and runs one
-  statement and returns the number of rows it changed (`sqlite3_changes`)
-  as an `Int` — the useful return value for `INSERT`/`UPDATE`/`DELETE`/DDL.
-  A query-shaped statement (a `SELECT`, or anything else that produces a
-  result set) raises `TypeError` instead of silently discarding its rows
-  and returning an unrelated leftover change-count — use `.query` for
-  those. `PRAGMA` set-statements (`journal_mode`, `busy_timeout`, ...)
-  are exempt, since SQLite legitimately echoes their new value back as a
-  one-row result even though they're a settings change, not a read.
-- `.query(sql)` / `.query(sql, params)` prepares and runs one statement,
-  collecting every row into `Array[Hash]` (column name → typed value).
-- `.prepare(sql)` compiles `sql` once and returns a reusable `Statement`
-  (below), for running the same statement many times without repaying
-  `sqlite3_prepare_v2`'s parse/plan cost on every call — see "Statement"
-  below.
-- `.last_insert_row_id()` returns the `Int` rowid of the most recent
-  successful `INSERT` on this connection (`sqlite3_last_insert_rowid`).
-- `.close()` is idempotent, exactly like `File#close`.
+- `"r"`: read-only; the file must exist.
+- `"rw"`: read-write; the file must exist.
+- `"rwc"`: read-write, created if missing (the same as leaving `mode` out).
 
-`params`, when given to `.execute`/`.query`, is either an `Array` bound
-*positionally* to a statement's `?` placeholders (1-indexed, sqlite3's
-own convention), or a `Hash` bound *by name* to `:name` placeholders
-(`sqlite3_bind_parameter_index`, looked up with the `:` sigil prepended
-to each d6 `String` key — only the `:name` spelling is recognized
-at the d6 level, not `@name`/`$name`, matching the bare-name-key
-convention most host-language sqlite3 drivers already use). Either form
-is the injection-safe way to include a value in a query; never
-interpolate a value directly into the SQL string. In both forms, a
-parameter-count mismatch raises `ArgumentError`; for named binds, a Hash
-key with no matching `:name` placeholder in the statement also raises
-`ArgumentError`, and a non-`String` Hash key raises `TypeError`. An
-unsupported d6 value anywhere in `params` (anything but
-`Int`/`Float`/`String`/`Bool`/`Nil`) raises `TypeError`. Anything other
-than `Array`/`Hash`/omitted for `params` itself is `TypeError`. Bind/
-column type mapping:
+Any other `mode`, or one that isn't a String, raises `TypeError`, as `File.open` does. A
+failed open raises `SQLite3Error`. Every error this driver raises (a bad statement, a bind
+or step failure) is a `SQLite3Error`, so one `rescue` covers them all.
+
+### Methods
+
+- `.execute(sql, params = nil)` runs one statement and returns the number of rows it
+  changed (`sqlite3_changes`), for `INSERT`, `UPDATE`, `DELETE` and DDL.
+  - A statement that returns rows (a `SELECT`) raises `TypeError` rather than throwing
+    the rows away; use `.query` for those.
+  - `PRAGMA` settings (`journal_mode`, `busy_timeout`) are allowed, though SQLite echoes
+    their new value back as a row.
+- `.query(sql, params = nil)` runs one statement and returns every row as an `Array` of
+  Hashes (column name to typed value).
+- `.prepare(sql)` compiles `sql` once and returns a reusable [`Statement`](#statement),
+  so repeated runs skip the parse and planning cost.
+- `.last_insert_row_id()` returns the `Int` rowid of the last successful `INSERT` on this
+  connection.
+- `.close()` can be called more than once, like `File#close`.
+
+Each call takes exactly one statement. `sqlite3_prepare_v2` would compile the first and
+quietly skip the rest, so `.execute`, `.query` and `.prepare` raise `SQLite3Error` when
+anything but whitespace follows it.
+
+### Parameters
+
+`params` is how a value gets into a query safely. Never interpolate a value into the SQL
+string.
+
+- An `Array` binds by position to `?` placeholders.
+- A `Hash` binds by name to `:name` placeholders: the key `"name"` fills `:name`. The
+  `@name` and `$name` spellings are not recognized.
+
+Errors:
+
+- The wrong number of parameters raises `ArgumentError`, and so does a Hash key with no
+  matching `:name` placeholder.
+- A Hash key that isn't a String raises `TypeError`.
+- A value other than `Int`, `Float`, `String`, `Bool` or `Nil` raises `TypeError`, and so
+  does a `params` that is neither an `Array` nor a `Hash`.
 
 | d6 → sqlite3 (`params`) | sqlite3 → d6 (`query` results) |
 |---|---|
 | `Int` → `sqlite3_bind_int64` | `INTEGER` → `Int` |
 | `Float` → `sqlite3_bind_double` | `FLOAT` → `Float` |
-| `String` → `sqlite3_bind_text` | `TEXT`/`BLOB` → `String` (a d6 `String` is already a raw byte buffer, so a blob's raw bytes need no separate representation) |
+| `String` → `sqlite3_bind_text` | `TEXT`/`BLOB` → `String` (a d6 `String` is already raw bytes) |
 | `Bool` → bound as `Int` 0/1 | `NULL` → `Nil` |
 | `Nil` → `sqlite3_bind_null` | |
 
-`sqlite3_prepare_v2` only compiles the first statement up to a `;` and
-leaves the rest unexecuted — silently dropping a second statement
-chained after the first would be a real correctness trap, so
-`.execute`/`.query`/`.prepare` reject anything left over besides
-trailing whitespace with a clear `SQLite3Error` rather than ignoring it.
-`.execute`/`.query` each do their own prepare→bind→step→finalize.
+### Statement
 
-### `Statement`: `SQLite3#prepare`'s `.execute`/`.query`/`.close`
+`db.prepare(sql)` returns a `Statement`, with the same one-statement rule as `.execute`.
 
-`db.prepare(sql)` compiles `sql` once with `sqlite3_prepare_v2` and returns
-a `Statement`. It uses the same single-statement guard as
-`.execute` and `.query`. Closing it, collecting it, or shutting down the
-VM releases the native statement.
+- `.execute(params = nil)` and `.query(params = nil)` take the same `params` and return
+  the same values as the connection's methods. Each call first resets the statement and
+  clears its old bindings, so a value from a previous call is never reused by accident.
+- `.close()` can be called more than once. Closing the statement, collecting it, or
+  shutting down the VM releases the native statement.
 
-- `.execute(params = nil)` / `.query(params = nil)` — same argument
-  shape, return values, and bind semantics as the connection's own
-  `.execute`/`.query` above (positional `Array`, named `Hash`, or
-  omitted), except bound against the *already-prepared* statement rather
-  than compiling it fresh: `sqlite3_reset` + `sqlite3_clear_bindings`
-  rewind and clear any previous call's bind state first (so an omitted
-  bind on this call can't accidentally reuse a stale value bound on a
-  previous one), then the new `params` are bound and the statement is
-  stepped — never finalized, so it stays ready for the next call.
-- `.close()` is idempotent, exactly like `SQLite3#close`.
+A `Statement` can outlive its connection. You can let the connection go out of scope, or
+`close()` it, and keep using the statement. `close()` uses `sqlite3_close_v2`, which waits
+to close the real connection until its last statement is finalized.
 
-A `Statement` holds no back-reference to its owning `SQLite3` connection
-value (`sqlite3_db_handle(stmt)` recovers the real `sqlite3*` for error
-messages when needed) — its lifetime is independent, per the `#close()`
-`_v2` note above: preparing a statement, letting the `SQLite3` connection
-value itself go out of d6-level scope (or explicitly `#close()`ing
-it) while the `Statement` is still reachable and in use, is well-defined
-and worked out via `sqlite3_close_v2`'s deferred-close semantics, not
-merely untested.
+### How it works
+
+A `SQLite3` value is a garbage-collected wrapper around a `sqlite3 *`, built like `File`'s
+handle: a closed connection rejects every other call, and the collector closes a handle
+that is unreachable but still open. A `Statement` holds no reference to its connection.
 
 ## Reusable PostgreSQL and MySQL statements
 
-`PostgreSQL#prepare(sql)` and `MySQL#prepare(sql)` return a `Statement`
-compiled on the connection's server session. MySQL and MariaDB use the
-same interface. Use the SQL and positional `?` binds you would pass to
-the connection's `execute` or `query` methods.
+`PostgreSQL#prepare(sql)` and `MySQL#prepare(sql)` return a `Statement` compiled in the
+connection's server session. MySQL and MariaDB use the same interface. Write the SQL and
+positional `?` parameters you would pass to the connection's `execute` or `query`.
 
 <!-- doc-check: skip -->
 ```ruby
@@ -171,8 +139,7 @@ insert.close()
 db.close()
 ```
 
-This example works with either database when `people` has `name` and `age`
-columns and `db` is an open connection.
+This works with either database, given a `people` table with `name` and `age` columns.
 
 <!-- doc-check: skip -->
 ```ruby
@@ -185,25 +152,28 @@ ensure
 end
 ```
 
-Each call takes fresh arguments. An omitted argument or `nil` means zero
-parameters. `execute` returns the affected row count and `query` returns
-rows using the connection's usual decoding rules. MySQL procedures
-return rows from the first result set. The driver drains subsequent result
-sets before reusing the statement or connection.
+- Each call takes fresh arguments. Leaving them out, or passing `nil`, means no
+  parameters.
+- `execute` returns the affected row count, and `query` returns rows decoded by the
+  connection's usual rules.
+- A MySQL procedure returns the rows of its first result set. The driver drains the
+  remaining result sets before the statement or connection is used again.
 
-Closing a network statement is idempotent. A reachable statement keeps
-its connection alive. Closing the connection invalidates its statements.
-Garbage collection queues abandoned statements for release before a later
-operation. PostgreSQL releases those names when the session is idle, so
-closing a statement during a transaction does not issue SQL on that transaction.
-PostgreSQL reserves server statement names starting with `d6_statement_`.
+Lifetimes:
 
-Prepare fresh statements when you replace a connection. Arel 0.35.7 caches
-statements on the connection that prepared them. Arel uses direct execution
-when the connection does not implement `prepare`.
-[Database API reference](api/database.md#statement)
+- Closing a network statement can be done more than once.
+- A reachable statement keeps its connection alive, and closing the connection
+  invalidates its statements.
+- The collector queues an abandoned statement, and it is released before a later
+  operation. PostgreSQL releases those names when the session is idle, so closing a
+  statement inside a transaction sends no SQL on that transaction.
+- PostgreSQL statement names starting with `d6_statement_` are reserved.
 
-## PostgreSQL: `PostgreSQL.open`/`.execute`/`.query`/`.prepare`/`.last_insert_row_id`/`.close`
+Prepare new statements when you replace a connection. Arel 0.35.7 caches statements on the
+connection that prepared them, and executes directly when a connection has no `prepare`.
+See the [Database API reference](api/database.md#statement).
+
+## PostgreSQL
 
 ```ruby
 db = PostgreSQL.open("host=localhost dbname=myapp user=myuser password=secret")
@@ -215,65 +185,45 @@ db.query("SELECT * FROM people WHERE age >= ?", [18])
 db.close()
 ```
 
-`PostgreSQL.open(conninfo)` connects via `PQconnectdb`, the system `libpq`
-(via `-lpq`) — a genuinely external C dependency exactly like `SQLite3`'s
-`libsqlite3`. `conninfo` is passed through untouched to libpq itself, so
-either its keyword/value form (`"host=... port=... dbname=... user=...
-password=..."`) or a `postgresql://user:pass@host:port/dbname` URI works,
-whatever libpq's own parser accepts. A failed connection raises a
-rescuable `PostgreSQLError` — a dedicated exception class, not `IOError`,
-for the same reason `SQLite3Error` exists: every failure this type can
-raise (a bad conninfo, a malformed statement, a bind/exec error) is
-`PostgreSQLError`, giving callers one class to `rescue` against.
+### Opening
 
-A `PostgreSQL` value is a new GC-managed heap object kind
-(`DIAMOND_OBJECT_POSTGRES`), a thin wrapper around a `PGconn *` — the
-same shape as `SQLite3`'s `DiamondSqlite3Handle` around a `sqlite3 *`,
-including the same closed/open sentinel (`conn` nulled by `#close()`,
-checked before any other operation) and the same "sweeping an
-unreached-but-still-open handle closes it as a safety net" GC behavior.
+`PostgreSQL.open(conninfo)` connects through the system `libpq` (`PQconnectdb`). The
+conninfo String goes to libpq unchanged, so its keyword form
+(`"host=... port=... dbname=... user=... password=..."`) and
+`postgresql://user:pass@host:port/dbname` URIs both work. A failed connection raises
+`PostgreSQLError`, as does every other failure in this driver.
 
-`PostgreSQL.open` is recognized in the compiler the same way `SQLite3.open`
-is, compiling to a single `DIAMOND_OP_POSTGRES_OPEN dest, conninfo`
-instruction. `.execute`/`.query`/`.prepare`/`.last_insert_row_id`/`.close` are native
-`DIAMOND_OP_INVOKE` dispatch on a `DIAMOND_OBJECT_POSTGRES` receiver, the
-same mechanism `SQLite3`'s own methods use:
+### Methods
 
-- `.execute(sql)` / `.execute(sql, params)` runs one statement via
-  `PQexecParams` and returns the number of rows it affected (`PQcmdTuples`,
-  parsed as an `Int`; `""` — e.g. from `CREATE TABLE` — means `0`) as an
-  `Int`, the useful return value for `INSERT`/`UPDATE`/`DELETE`/DDL.
-- `.query(sql)` / `.query(sql, params)` runs one statement and collects
-  every row into `Array[Hash]` (column name → typed value), same shape
-  `SQLite3#query` produces.
+- `.execute(sql, params = nil)` runs one statement through `PQexecParams` and returns the
+  number of rows it affected. A statement that reports no count (`CREATE TABLE`) returns
+  `0`.
+- `.query(sql, params = nil)` returns every row as an `Array` of Hashes, like
+  `SQLite3#query`.
 - `.prepare(sql)` returns a [reusable statement](#reusable-postgresql-and-mysql-statements).
-- `.last_insert_row_id()` runs `SELECT lastval()` and returns its `Int`
-  result — Postgres has no direct equivalent of `sqlite3_last_insert_
-  rowid`, so this approximates it for a `serial`/`GENERATED ALWAYS AS
-  IDENTITY` column. It raises `PostgreSQLError` (`lastval` itself failing
-  with "lastval is not yet defined in this session") if no sequence has
-  been used yet on this connection — the more idiomatic Postgres pattern
-  for a specific insert's id is `INSERT ... RETURNING id` via `.query()`
-  directly, not this method.
-- `.close()` is idempotent, exactly like `SQLite3#close`.
+- `.last_insert_row_id()` runs `SELECT lastval()`, which covers a `serial` or
+  `GENERATED ALWAYS AS IDENTITY` column. It raises `PostgreSQLError` if no sequence has
+  been used on this connection yet. For a specific insert's id, prefer
+  `INSERT ... RETURNING id` through `.query()`.
+- `.close()` can be called more than once.
 
-`params`, when given, is an `Array` bound *positionally* — but unlike
-`SQLite3`, which binds directly to sqlite3's own native `?` placeholders,
-Postgres's C API (`PQexecParams`) requires numbered `$1`/`$2`/...
-placeholders. `SQLite3`'s `?` spelling is kept at the d6 level anyway,
-for API consistency between the two drivers and so either is a drop-in
-target for the same `#query(sql, params)` contract (see
-[`packages/arel/README.md`](../packages/arel/README.md)): the driver
-translates `?` to `$1`/`$2`/... internally before calling `PQexecParams`,
-skipping any `?` inside a single-quoted string literal (`''` is the
-standard SQL escaped quote). A `?` used outside a string literal always
-counts as a placeholder — Postgres's own JSONB "key exists" `?` operator,
-for instance, isn't distinguishable from one here and isn't usable through
-the params-array call form. A parameter-count mismatch raises
-`ArgumentError`; an unsupported d6 value in `params` (anything but
-`Int`/`Float`/`String`/`Bool`/`Nil` — notably including a bignum-promoted
-`Int`, matching `SQLite3`'s own same restriction) raises `TypeError`. Bind/
-column type mapping:
+`PQexecParams` refuses more than one SQL command per call, and that refusal surfaces as a
+`PostgreSQLError`.
+
+### Parameters
+
+`params` is an `Array` bound by position. PostgreSQL's C API wants `$1`, `$2`...
+placeholders, but d6 keeps `?` so the same SQL works in every driver (the
+[`arel` package](../packages/arel/README.md) relies on that). The driver rewrites each `?`
+to `$N` before sending:
+
+- A `?` inside a single-quoted string literal is left alone (`''` is an escaped quote).
+- Every other `?` is a placeholder. PostgreSQL's JSONB "key exists" `?` operator therefore
+  can't be used in a call that passes `params`.
+
+The wrong number of parameters raises `ArgumentError`. A value other than `Int`, `Float`,
+`String`, `Bool` or `Nil` raises `TypeError`; that includes an `Int` too big for 64 bits,
+as in SQLite3.
 
 | d6 → Postgres (`params`, text format) | Postgres → d6 (`query` results, by OID) |
 |---|---|
@@ -284,19 +234,17 @@ column type mapping:
 | `Nil` → SQL `NULL` (a null `paramValues` entry) | `NULL` → `Nil` |
 | | any other type (`date`/`timestamp`/`json`/`jsonb`/`uuid`/`bytea`/arrays/...) → the raw `String` libpq's text format already returns |
 
-The last row is a deliberate, documented scope cut, not silent data loss:
-`bytea` in particular stays Postgres's default hex-text spelling
-(`\x...`), not decoded to raw bytes. `PQexecParams` itself refuses more
-than one SQL command per call regardless of parameter count, so unlike
-`SQLite3` (which needs an explicit tail-content check after
-`sqlite3_prepare_v2`), no separate multi-statement guard is needed here —
-Postgres's own rejection surfaces as an ordinary `PostgreSQLError`.
+Other types arrive as libpq's text on purpose. `bytea`, for example, stays in
+PostgreSQL's hex spelling (`\x...`) rather than raw bytes.
 
-The driver uses positional parameters, synchronous connections, and
-text-format result decoding. Arel's PostgreSQL dialect visitor uses
-this driver and its statement cache.
+### How it works
 
-## MySQL: `MySQL.open`/`.execute`/`.query`/`.prepare`/`.last_insert_row_id`/`.close`
+Connections are synchronous, parameters positional, and results decoded from text. A
+`PostgreSQL` value wraps a `PGconn *` the way `SQLite3` wraps its handle: a closed
+connection rejects other calls, and the collector closes one left open. Arel's PostgreSQL
+visitor uses this driver and its statement cache.
+
+## MySQL
 
 ```ruby
 db = MySQL.open("localhost", "myuser", "secret", "myapp", 3306)
@@ -308,62 +256,38 @@ db.query("SELECT * FROM people WHERE age >= ?", [18])
 db.close()
 ```
 
-`MySQL.open(host, user, password, database, port)` connects via
-`mysql_real_connect`, MariaDB Connector/C (via `-lmariadb`, libmysqlclient-API-
-compatible) — a genuinely external C dependency exactly like `SQLite3`'s
-`libsqlite3` and `PostgreSQL`'s `libpq`. Unlike `PostgreSQL.open`'s single
-conninfo `String` (libpq parses that key=value format itself), these are five
-required, explicit positional arguments — MariaDB Connector/C's
-`mysql_real_connect` takes discrete fields with no such conninfo string to
-parse, so this driver takes them the same explicit way rather than inventing
-a DSN mini-language it would then own the parsing/escaping/documentation of.
-`port` has no default; a bind port default would hide a real, easy-to-get-
-wrong choice (`3306` vs. a nonstandard port) rather than a rarely-needed
-knob. A failed connection raises a rescuable `MySQLError` — a dedicated
-exception class for the same reason `SQLite3Error`/`PostgreSQLError` exist:
-every failure this type can raise (unreachable host, bad credentials, a
-malformed statement, a bind/exec error) is `MySQLError`, giving callers one
-class to `rescue` against.
+### Opening
 
-A `MySQL` value is a new GC-managed heap object kind
-(`DIAMOND_OBJECT_MYSQL`), a thin wrapper around a `MYSQL *` — the same shape
-as `SQLite3`/`PostgreSQL`'s own handles, including the same closed/open
-sentinel (`conn` nulled by `#close()`, checked before any other operation)
-and the same "sweeping an unreached-but-still-open handle closes it as a
-safety net" GC behavior.
+`MySQL.open(host, user, password, database, port)` connects through MariaDB Connector/C
+(`mysql_real_connect`), which speaks the libmysqlclient API to both MySQL and MariaDB.
 
-`MySQL.open` is recognized in the compiler the same way `SQLite3.open`/
-`PostgreSQL.open` are, compiling to a single
-`DIAMOND_OP_MYSQL_OPEN dest, host, user, password, database, port`
-instruction. `.execute`/`.query`/`.prepare`/`.last_insert_row_id`/`.close` are native
-`DIAMOND_OP_INVOKE` dispatch on a `DIAMOND_OBJECT_MYSQL` receiver, the same
-mechanism `SQLite3`/`PostgreSQL`'s own methods use:
+- The five arguments are all required. The C library takes separate fields, not a
+  connection string, so the driver does too rather than inventing a DSN format.
+- `port` has no default, because `3306` versus a nonstandard port is an easy choice to get
+  wrong silently.
+- A failed connection raises `MySQLError`, as does every other failure in this driver
+  (an unreachable host, bad credentials, a malformed statement).
 
-- `.execute(sql)` / `.execute(sql, params)` prepares and executes one
-  statement (via `mysql_stmt_*`, MariaDB Connector/C's real out-of-band
-  binary parameter binding — not string interpolation/escaping) and returns
-  `mysql_stmt_affected_rows` as an `Int`, the useful return value for
-  `INSERT`/`UPDATE`/`DELETE`/DDL.
-- `.query(sql)` / `.query(sql, params)` runs one statement and collects
-  every row into `Array[Hash]` (column name → typed value), same shape
-  `SQLite3#query`/`PostgreSQL#query` produce.
+### Methods
+
+- `.execute(sql, params = nil)` prepares and runs one statement with real binary parameter
+  binding (`mysql_stmt_*`, not string escaping), and returns the affected row count.
+- `.query(sql, params = nil)` returns every row as an `Array` of Hashes, like the other
+  drivers.
 - `.prepare(sql)` returns a [reusable statement](#reusable-postgresql-and-mysql-statements).
-- `.last_insert_row_id()` is a direct `mysql_insert_id(conn)` call —
-  simpler than `PostgreSQL#last_insert_row_id`'s own `SELECT lastval()`
-  round-trip, since MySQL's client library tracks the connection's last
-  `AUTO_INCREMENT` value itself. Unlike `lastval()`, it has no "not yet
-  defined this session" failure mode: an unused connection just reads
-  back `0`.
-- `.close()` is idempotent, exactly like `SQLite3#close`/`PostgreSQL#close`.
+- `.last_insert_row_id()` returns the connection's last `AUTO_INCREMENT` value
+  (`mysql_insert_id`). On a connection that hasn't inserted anything it returns `0`
+  rather than raising.
+- `.close()` can be called more than once.
 
-`params`, when given, is an `Array` bound *positionally* through real
-prepared-statement parameter binding — MySQL's own placeholder spelling is
-already `?`, the same as `SQLite3`'s, so (unlike `PostgreSQL`) no
-translation step is needed. A parameter-count mismatch (checked against
-`mysql_stmt_param_count` after preparing) raises `ArgumentError`; an
-unsupported d6 value in `params` (anything but
-`Int`/`Float`/`String`/`Bool`/`Nil`, matching both other drivers' same
-restriction) raises `TypeError`. Bind/column type mapping:
+The connection never sets `CLIENT_MULTI_STATEMENTS`, so a second statement after a
+semicolon is a syntax error, raised as `MySQLError`.
+
+### Parameters
+
+`params` is an `Array` bound by position. MySQL already spells its placeholders `?`, so
+nothing is rewritten. The wrong number of parameters raises `ArgumentError`, and a value
+other than `Int`, `Float`, `String`, `Bool` or `Nil` raises `TypeError`.
 
 | d6 → MySQL (`params`, prepared-statement binary protocol) | MySQL → d6 (`query` results, by field type) |
 |---|---|
@@ -373,27 +297,16 @@ restriction) raises `TypeError`. Bind/column type mapping:
 | `Bool` → `MYSQL_TYPE_TINY` (`0`/`1`) | (no native boolean type — see below) |
 | `Nil` → `MYSQL_TYPE_NULL` | `NULL` → `Nil` |
 
-The last result row is a deliberate, documented scope cut, not silent data
-loss: dates/times/JSON/bit fields all stay MySQL's own text spelling. MySQL
-has no native boolean type — `TINYINT(1)` is only a convention, indistinguishable
-at the protocol level from any other `TINYINT` column — so every integer
-type decodes as `Int` here, the same tradeoff `SQLite3` (also boolean-less)
-already makes, unlike `PostgreSQL`'s real `bool` OID. This connection is
-never opened with `CLIENT_MULTI_STATEMENTS`, so unlike `SQLite3` (which
-needs an explicit tail-content check) or `PostgreSQL` (whose `PQexecParams`
-refuses multiple commands itself), a semicolon-separated second statement
-here is simply a syntax error `mysql_stmt_prepare` itself raises as an
-ordinary `MySQLError`.
+- Dates, times, JSON and bit fields arrive as MySQL's text spelling, on purpose.
+- MySQL has no boolean type. `TINYINT(1)` is only a convention that the protocol can't
+  tell apart from any other `TINYINT`, so every integer column decodes as `Int`, as in
+  SQLite3.
 
-An Arel dialect visitor for MySQL now exists --
-`Arel::MySQLVisitor` (`packages/arel/lib/arel/mysql_visitor.d6`), verified against a
-live MySQL 8 server (`packages/arel/README.md`,
-`packages/arel/ROADMAP.md`) -- reusing this driver unchanged, since it
-was never MariaDB-specific at the native layer. MariaDB gets its own
-`Arel::MariaDBVisitor` (`packages/arel/lib/arel/mariadb_visitor.d6`),
-not a `MySQLVisitor` alias: it diverges enough (MariaDB-only `RETURNING`,
-different upsert and pagination rendering) to need real per-statement
-overrides, verified against a live MariaDB 11 server. Still out of scope for
-this driver, deliberately, for the same reasons `PostgreSQL`'s own scope
-cuts are: connection pooling and `unix_socket`/`CLIENT_MULTI_STATEMENTS`
-connection options.
+### How it works
+
+A `MySQL` value wraps a `MYSQL *` the same way as the other drivers. Arel has two
+visitors on this driver: `Arel::MySQLVisitor`, checked against a live MySQL 8 server, and
+`Arel::MariaDBVisitor`, checked against MariaDB 11. MariaDB gets its own visitor because
+it differs enough (MariaDB-only `RETURNING`, different upsert and pagination) to need its
+own rendering. Connection pooling and the `unix_socket` and `CLIENT_MULTI_STATEMENTS`
+connection options are out of scope.
