@@ -2,6 +2,13 @@
 
 [Language reference](syntax.md) · Previous: [Functions, closures, and calls](callables.md) · Next: [Gradual typing and exceptions](types-and-errors.md)
 
+- [Constants](#constants)
+- [Classes](#classes)
+- [Sealed classes](#sealed-classes)
+- [`struct` declarations](#struct-declarations)
+- [Operator overloading](#operator-overloading)
+- [Modules](#modules)
+
 ## Constants
 
 Uppercase names assigned at the top level or in a class or module define
@@ -17,11 +24,16 @@ end
 puts(Config::LIMIT)
 ```
 
-Functions and methods can read constants. Unqualified lookup checks the
-current class or module, its enclosing namespaces, the ancestors of the
-current class or module (superclasses and included modules), then the top
-level. A namespace's constant shadows one with the same name outside it, and
-an enclosing namespace's constant beats an inherited one:
+Functions and methods can read constants. An unqualified name is looked up in
+this order:
+
+1. the current class or module
+2. its enclosing namespaces
+3. its ancestors (superclasses and included modules)
+4. the top level
+
+So a namespace's constant shadows one with the same name outside it, and an
+enclosing namespace's constant beats an inherited one:
 
 ```ruby
 class Shape
@@ -33,19 +45,23 @@ end
 puts(Triangle::SIDES)   # 0
 ```
 
-A subclass can redefine an inherited constant for itself (`SIDES = 3`);
-that does not change the superclass's. Use
-`Config::LIMIT` to access a constant explicitly, including from other files
-loaded with `require`. Top-level constants are shared by the loaded program,
-not private to a file.
+- A subclass can redefine an inherited constant for itself (`SIDES = 3`)
+  without changing the superclass's.
+- `Config::LIMIT` names a constant explicitly, including from other files loaded
+  with `require`.
+- Top-level constants are shared by the whole loaded program, not private to a
+  file.
 
-Constants may be referenced by methods defined before the constant's
-assignment, but the assignment must execute before the value is read.
-Reading an uninitialized constant raises `RuntimeError`. Executing the same
-constant assignment more than once also raises `RuntimeError`.
-Reassigning a constant is an error, and constants cannot be defined inside
-functions. Arrays and hashes held by constants are **not frozen**: their
-contents remain mutable.
+Rules for assignment:
+
+- A method may refer to a constant assigned later in the source, but the
+  assignment must run before the value is read. Reading an uninitialized
+  constant raises `RuntimeError`.
+- Running the same constant assignment twice raises `RuntimeError`, and
+  reassigning a constant is an error.
+- Constants cannot be defined inside functions.
+- Arrays and Hashes held by constants are **not frozen**; their contents stay
+  mutable.
 
 ## Classes
 
@@ -66,30 +82,37 @@ class LoudNamed < Named
 end
 ```
 
-`@ivar` instance fields, `initialize` as the constructor, single inheritance
-via `<`, and `super(...)`. Inside an instance method, `self.` is optional
-when calling another method of the same object: `render_row(item)` means
-`self.render_row(item)` when the class, a superclass, or an included module
-has a `render_row` method, including a private one. A top-level function of
-the same name takes precedence. The same holds inside a module's instance
-method, where self is whichever class included the module: the call
-dispatches on that object at run time, so the class's own method or an
-override answers. It is still a compile error when no class or module
-defines a method of that name.
+Classes have `@ivar` instance fields, `initialize` as the constructor, single
+inheritance with `<`, and `super(...)`.
 
-A program can reopen a built-in (prelude) class or module to add to it,
-the same as its own: `class Range ... def middle() ... end` or
-`module Math ... def self.double(x) = x * 2 ... end`. Classes are compile-time metadata, not
-first-class heap values, with two narrow exceptions:
-`ClassName.redefine_method(name, callable)` repoints an existing method's
-compiled body at runtime (the callable may come from `compile_method`, as
-long as its arity matches), and `ClassName.define_method(name, callable)`
-adds a brand-new method under a name the class didn't already have. Both
-take the same "patch-factory" shaped `callable` -- a nested, named
-function (d6 has no anonymous closure literal) that captures no
-variables and was compiled inside the same class, typically returned
-from a `def self.x_factory()` that declares the nested `def` and then
-evaluates to its bare name:
+Inside an instance method, `self.` is optional when calling another method of
+the same object. `render_row(item)` means `self.render_row(item)` when the class,
+a superclass, or an included module has a `render_row` method, private ones
+included.
+
+- A top-level function of the same name takes precedence.
+- Inside a module's instance method, `self` is whichever object included the
+  module. The call dispatches on that object at run time, so the class's own
+  method or an override answers.
+- A name that no class or module defines is a compile error.
+
+A program can reopen a built-in (prelude) class or module to add to it, as with
+its own: `class Range ... def middle() ... end` or
+`module Math ... def self.double(x) = x * 2 ... end`.
+
+### Adding methods at run time
+
+Classes are compile-time metadata, not heap values, but two calls change their
+methods at run time:
+
+- `ClassName.redefine_method(name, callable)` points an existing method at a new
+  body. The callable's arity must match.
+- `ClassName.define_method(name, callable)` adds a method under a new name.
+
+Both take a "patch-factory" callable: a named nested function that captures no
+variables and was compiled inside the same class. It is usually returned from a
+`def self.x_factory()` that declares the nested `def` and ends with its bare
+name:
 
 ```ruby
 class Greeter
@@ -109,23 +132,23 @@ Greeter.define_method("greet", Greeter.greet_factory())
 g.greet()  # => "hello, Ada"
 ```
 
-`define_method` fails if the name already exists (use `redefine_method`
-for that) or if the callable captures a variable, isn't a method of
-`ClassName` itself, or the class already has the maximum number of
-methods. Unlike `redefine_method`, there's no arity to match against a
-prior definition -- the new method simply takes the callable's own arity,
-the same as an ordinary `def` would. The new method is visible to every
-instance immediately, including ones already constructed before the
-call, since dispatch looks the method up by class and name at call time
-rather than snapshotting anything at construction time.
+`define_method` fails when:
 
-Inside a class's own `def self.x` method, `self.new(...)` builds an
-instance of whichever class `self` is (so an inherited factory builds the
-subclass it was called on; a sealed class still refuses), and
-`self.define_method`,
-`self.redefine_method`, and `self.compile_method` act on whichever class
-`self` is at run time -- so a base class can generate methods for each
-subclass it's called on:
+- the name already exists (use `redefine_method`)
+- the callable captures a variable, or isn't a method of `ClassName` itself
+- the class already has the maximum number of methods
+
+The new method takes the callable's own arity. Every instance sees it at once,
+including instances built before the call, because dispatch looks methods up by
+class and name at call time.
+
+Inside a class's own `def self.x` method, these calls act on whichever class
+`self` is at run time:
+
+- `self.new(...)` builds an instance of that class, so an inherited factory
+  builds the subclass it was called on. A sealed class still refuses.
+- `self.define_method`, `self.redefine_method`, and `self.compile_method` work
+  on that class, so a base class can generate methods for each subclass:
 
 ```ruby
 class Record
@@ -142,13 +165,10 @@ Book.fields(["title"])   # only Book gains #title
 
 ### `compile_method`
 
-`ClassName.compile_method(name, params, body_source, bound_values)` closes
-the one gap `define_method` leaves: its callable normally has to be an
-already-compiled nested `def`, physically written in the source, so there's
-no way to build a method body from a runtime string. `compile_method` does
-that -- it compiles `body_source` as if it were a method on `ClassName` and
-returns a `Callable` ready to hand to `define_method`, the same as the
-factory idiom above:
+`define_method` needs a nested `def` written in the source.
+`ClassName.compile_method(name, params, body_source, bound_values)` builds a
+method body from a string instead. It compiles `body_source` as a method on
+`ClassName` and returns a `Callable` for `define_method`:
 
 ```ruby
 class Greeter
@@ -175,43 +195,38 @@ Greeter.define_method("greeting", callable)
 Greeter.new("Ada").greeting("Hello, ")  # => "Hello, Ada"
 ```
 
-The name may end in `=`, `?`, or `!` like any `def` (`"title="` generates a
-writer that `record.title = value` calls).
-`params` is a plain list of parameter names (`String`s) -- no types,
-defaults, splats, or block parameters. `body_source` can reference `self`,
-call other methods on it, and read/write the class's *existing* `@fields`,
-but it can't grow the class's field layout: referencing a field the class
-doesn't already have fails with `ArgumentError` before anything is
-installed, as does a syntax error in `body_source`. It also can't name
-another class directly (`body_source` compiles in its own isolated
-program, which doesn't know any class but `ClassName` exists) or close over
-the calling scope's locals -- `bound_values`, a `Hash` of already-evaluated
-values (capped at 8 entries), is how you thread those in instead; they're
-spliced on as trailing parameters the installed method's own callers never
-supply:
+- The name may end in `=`, `?`, or `!` like any `def`. `"title="` makes a writer
+  that `record.title = value` calls.
+- `params` is a list of parameter names as Strings, with no types, defaults,
+  splats, or block parameters.
+- `body_source` can use `self`, call its methods, and read and write the class's
+  existing `@fields`.
+- It cannot add fields. Naming a field the class doesn't have raises
+  `ArgumentError` before anything is installed, as does a syntax error.
+- It compiles as its own program, so it cannot name another class or see the
+  caller's locals.
+
+Pass outside values through `bound_values`, a Hash of up to 8 entries. They
+become extra trailing parameters that the method's callers never supply:
 
 ```ruby
 callable = Other.compile_method("boxed_label", [], "formatter.wrap(self.label())",
   {"formatter": formatter})
 ```
 
-Out of scope: `self.`-owned singleton methods (instance methods
-only) and any sandboxing -- `body_source` runs as ordinary compiled
-bytecode with full language access, the same trust level Ruby's own
-`class_eval`/`define_method` assume. Meant for programmer-authored
-metaprogramming (see `packages/active_record`'s `has_many`), not for
-compiling untrusted input.
+`compile_method` makes instance methods only, not singleton methods. It has no
+sandbox: the body runs as ordinary bytecode with full language access, like
+Ruby's `class_eval`. Use it for metaprogramming you write yourself (see
+`packages/active_record`'s `has_many`), never for untrusted input.
 
 ### `closure name() ... end`
 
-A plain nested `def`, as above, is built for exactly one job: a detached
-patch, meant to be handed to `define_method`/`redefine_method` and given
-a real `self` later, at installation. Called directly instead -- in
-place, never installed anywhere -- its `self`/`@ivar` references don't
-mean anything: nothing ever supplied a receiver for them. `closure name()
-... end` is the other case: an ordinary closure, called immediately, that
-also closes over `self` (and therefore `@ivar` and `self.foo(...)`) the
-same way it already closes over an ordinary outer local:
+A plain nested `def` is a detached patch: it gets a real `self` only when
+installed with `define_method` or `redefine_method`. Called directly, its `self`
+and `@ivar` references mean nothing.
+
+`closure name() ... end` is an ordinary closure, called in place, that also
+captures `self`, so it can use `@ivar` and `self.foo(...)`:
 
 ```ruby
 class Widget
@@ -231,33 +246,24 @@ end
 Widget.new(10).run(5)  # => 20
 ```
 
-Legal only where `self` already exists -- inside an instance method or a
-class-owned `def self.x` -- a `closure` declared at top level, or inside
-a plain top-level `def`, is a compile error rather than something that
-silently compiles into nonsense. `self.foo(...)` inside one dispatches
-correctly whether the captured `self` is an instance or (inside a
-`def self.x`, directly -- not nested any deeper, the same depth-1 limit
-`redefine_method`'s own patch-factory idiom already has) a class value.
+- It is legal only where `self` exists: inside an instance method or a
+  class-owned `def self.x`. At the top level or in a plain top-level `def`, it
+  is a compile error.
+- In a `def self.x`, the captured `self` is the class, and `self.foo(...)`
+  dispatches correctly. This works one level deep only, the same limit the
+  patch-factory idiom has.
+- Its value is an ordinary capturing Callable. It can't cross `Thread.new` (see
+  [Threads](threads.md)) and can't be passed to `define_method` or
+  `redefine_method`, which need capture-free callables.
 
-`closure`'s value is an ordinary `Callable` like any other capturing
-closure -- which means it still can't cross a `Thread.new` boundary
-(`Thread.new`'s own capture-free requirement, see "Threads"), and it
-still can't be handed to `define_method`/`redefine_method` (both require
-a capture-free callable too) -- `closure` and plain nested `def` solve
-two different problems and aren't interchangeable.
-
-One real, separate limitation `closure` inherits from plain nested `def`,
-not something this feature fixes: redeclaring either one a second time
-inside the same loop body raises a runtime `TypeError` at the second
-declaration.
+Like a nested `def`, declaring a `closure` a second time in the same loop body
+raises a `TypeError` at the second declaration.
 
 ### Reopening
 
-A second `class Name ... end` (or `module Name ... end`) for a name that
-already exists adds to it -- new methods, new `@ivar`-backed fields, new
-nested classes -- rather than erroring, whether the second declaration
-is later in the same file or (the more common reason to want this) in a
-separate file pulled in by `require`:
+A second `class Name ... end` (or `module Name ... end`) for an existing name
+adds to it: new methods, new `@ivar` fields, new nested classes. The second
+declaration can be later in the same file or in a file loaded with `require`:
 
 ```ruby
 class Widget
@@ -278,26 +284,19 @@ w.rename("grace")
 w.name()  # => "grace"
 ```
 
-Redefining a method that already exists is still a compile error
-(`duplicate or excessive method definition`) -- reopening only ever
-*adds*, it doesn't loosen this. A reopen's own `< Super` clause (if any)
-is checked against whatever superclass the class already has (from an
-earlier declaration this compile), not re-applied: omit it to leave the
-existing superclass alone, restate the same one for a harmless no-op, or
-name a different one to get a compile error (`superclass mismatch for
-reopened class`) rather than silently changing what the class inherits
-from underneath already-written code. Interfaces don't support
-reopening -- a second `interface Name` is still a hard error.
+- Reopening only adds. Redefining an existing method is still a compile error
+  (`duplicate or excessive method definition`).
+- A `< Super` clause on a reopen is checked against the existing superclass.
+  Omit it, or repeat the same one. A different one is a compile error
+  (`superclass mismatch for reopened class`).
+- Interfaces can't be reopened.
 
 ### `self` inside `def self.x`
 
-A `def self.x` method declared directly inside a class (not a module --
-see below) can use `self`, and `self.method_name(...)` dispatches
-virtually: it looks `method_name` up against `self`'s *actual* class,
-walking that class's own superclass chain, rather than resolving to
-whatever's lexically visible where the calling method happens to be
-defined. This is what lets one method shared on a base class reach each
-subclass's own override:
+In a `def self.x` method declared directly in a class (not a module),
+`self.method_name(...)` dispatches on `self`'s actual class and walks its
+superclass chain. A method shared on a base class reaches each subclass's
+override:
 
 ```ruby
 class Model
@@ -320,22 +319,23 @@ Author.describe()  # => "authors" -- describe is inherited from Model,
 Model.describe()    # => "model_default"
 ```
 
-`self` also works as an ordinary value with no following call (it holds
-the class itself, comparable with `==`, printing as its name, and usable
-anywhere a value is expected; `self.name()` and `self.to_s()` return the
-name as a String unless the class defines its own singleton of that name) -- but a Class value has no general-purpose literal syntax of
-its own. `self` inside a class-owned singleton method is one way to
-obtain one; a bare class name as a `case`/`when` pattern (`when Dog`,
-[core syntax](core-syntax.md)) is the other. Neither is a general
-expression -- there is still no way to store a class in a variable
-outside those two positions, pass one as an ordinary argument, or name
-one dynamically by a computed string (see docs/internal/design.md's
-`DIAMOND_VALUE_CLASS` section, and docs/roadmap.md's "Explicitly
-deferred" section for why that stays out of scope).
+`self` alone is the class itself. It compares with `==`, prints as its name, and
+works anywhere a value does. `self.name()` and `self.to_s()` return the name as a
+String unless the class defines its own singleton of that name.
 
-Inside a class-owned singleton method, `self.foo(...)` and a bare `foo(...)`
-mean the same thing: both dispatch on `self`'s actual class at run time, so a
-subclass's override wins and an inherited singleton method is found:
+A class value appears in only two places:
+
+- `self` inside a class-owned singleton method
+- a bare class name as a `case`/`when` pattern (`when Dog`, see
+  [core syntax](core-syntax.md))
+
+You can't store a class in a variable elsewhere, pass one as an argument, or look
+one up by a computed name. Runtime class synthesis is out of scope; see the
+roadmap's "Explicitly deferred" section.
+
+Inside a class-owned singleton method, `self.foo(...)` and a bare `foo(...)` mean
+the same thing. Both dispatch on `self`'s class at run time, so a subclass's
+override wins and an inherited singleton method is found:
 
 ```ruby
 class Greeter
@@ -348,30 +348,30 @@ end
 Shouter.greet("b")   # => "HEY b"
 ```
 
-The bare form needs a singleton method of that name on the class or a
-superclass (defined above or below the caller) and, like the instance-method
-form, never overrides a function of the same name: a top-level `def foo`
-still wins. A name with no match is the usual `undefined function` compile
-error. (Bare sibling calls were once an error here: they used to reach a
-sibling by accident, and giving `self` a real value closed that accident.
-They now resolve deliberately, through `self`.)
+- The bare form needs a singleton method of that name on the class or a
+  superclass, defined above or below the caller.
+- A top-level function of the same name still wins.
+- A name with no match is the usual `undefined function` compile error.
 
-Module namespace singletons (`def self.name` inside a `module` block) are
-unaffected by any of this -- `self` still isn't accessible there, and
-`ModuleName.name(...)` still resolves entirely at compile time. Modules
-have no superclass chain and nothing to virtually dispatch against.
+Module singletons (`def self.name` in a `module`) work differently. `self` isn't
+available there, and `ModuleName.name(...)` resolves at compile time, since
+modules have no superclass chain.
 
-Class singleton declarations are visible throughout their class body. A
-method or constant initializer can call a later `ClassName.method(...)`
-definition, and singleton methods can call each other recursively. Calls
-and bare method references support this ordering, including explicit
-generic arguments. Module functions (`module_function` and `def self.name`)
-also support forward positional calls and references such as
-`Helpers.identity[Int](42)` or `Helpers.identity[Int]`; the final compilation
-pass validates the discovered signature. Forward calls also accept keyword
-and spread arguments, including mixed positional/keyword calls and trailing
-blocks. Defaults, generic inference, and parameter checks work as they do for
-calls to earlier declarations. Duplicate definitions remain errors.
+### Declaration order
+
+Class singleton declarations are visible throughout the class body:
+
+- A method or constant initializer can call a `ClassName.method(...)` defined
+  later, and singleton methods can call each other recursively.
+- Calls and bare method references both work this way, including with explicit
+  generic arguments.
+- Module functions (`module_function` and `def self.name`) support forward
+  calls and references too, such as `Helpers.identity[Int](42)` or
+  `Helpers.identity[Int]`. The final compile pass checks the signature.
+- Forward calls accept keyword and spread arguments and trailing blocks.
+  Defaults, generic inference, and parameter checks work as for earlier
+  declarations.
+- Duplicate definitions are still errors.
 
 ### Bare singleton method references
 
@@ -386,29 +386,29 @@ handler = AuthorsController.show   # no call -- a Callable[3] value
 handler(request, context, params)  # invoked later, elsewhere
 ```
 
-`ClassName.method`/`ModuleName.method`, with no `(...)` following, is a
-`Callable` value referencing that singleton method -- a small, zero-capture
-wrapper matching the method's required/optional and variadic arity. Works for
-a class `self.` method and a module singleton function alike. Variadic wrappers
-collect and forward through singleton spread. Generic references accept
-explicit bindings at the reference site (`Tools.identity[Int]`); the wrapper
-bakes concrete bindings into its forwarded call and snapshots enclosing generic
-bindings when necessary (`Tools.identity[T]` inside a generic factory). These
-saved type graphs also survive thread transfers when the reference has no captured
-value cells. A direct, statically resolved
-Callable argument may instead provide those bindings contextually. Without
-either source, a bare unbound generic reference remains a compile error.
+`ClassName.method` or `ModuleName.method` without `(...)` is a Callable for that
+singleton method. It is a small wrapper with no captures that matches the
+method's required, optional, and variadic arity.
+
+- Variadic wrappers collect their arguments and forward them with a spread.
+- Generic references take explicit bindings (`Tools.identity[Int]`), or save the
+  enclosing bindings (`Tools.identity[T]` in a generic factory).
+- With no captured values, these references and their type bindings can move
+  between threads.
+- A typed Callable parameter can supply the bindings instead. Without either, a
+  bare unbound generic reference is a compile error.
 
 ### Bound instance-method references
 
-`receiver.method`, with no `(...)`, captures the evaluated receiver once and
-returns a variadic Callable. Calling it later performs ordinary dynamic method
-lookup and forwards all positional arguments, so overrides, inheritance,
-visibility, `method_missing`, variadic methods, and native receivers behave as
-they do at a direct call site. Explicit bindings are retained:
-`converter.identity[Int]` produces a bound generic-method Callable. Bound
-method Callables are capturing closures and therefore retain the ordinary
-capturing-Callable restrictions for `Thread.new`.
+`receiver.method` without `(...)` captures the receiver once and returns a
+variadic Callable. Calling it does ordinary dynamic lookup and forwards every
+positional argument, so overrides, inheritance, visibility, `method_missing`,
+variadic methods, and native receivers behave as at a direct call.
+
+- Explicit bindings are kept: `converter.identity[Int]` is a bound generic
+  Callable.
+- Bound method references are capturing closures, with the usual limit on
+  passing those to `Thread.new`.
 
 ### Class variables
 
@@ -431,45 +431,37 @@ Counter.new()
 Counter.count()  # => 2
 ```
 
-`@@cvar` is ordinary mutable storage shared by every instance method,
-`def self.` method, and `initialize` call in a class — a plain per-class
-slot, not a per-instance field. Reading one that's never been assigned
-gives `nil`, the same default an instance field gets; there's no
-separate declaration step. The class body can set one (`@@count = 0`
-beside the `def`s), which runs once where the class is defined, like a
-constant. Two different classes' own `@@x` never
-collide, even with the same name — each class gets its own slot.
-`@@cvar[index] = value` and `@ivar[index] = value` (indexed assignment
-into the variable itself, as opposed to reassigning the whole variable)
-both work: `@current[key] = value` loads `@current`'s existing Hash/Array
-into a register and mutates it in place through `DIAMOND_OP_INDEX_SET`,
-the same way indexing a plain local already did — there's no extra
-"write the mutated value back to the ivar/cvar" step needed, since
-Hash/Array are heap-allocated reference values in the first place.
+`@@cvar` is mutable storage shared by every instance method, `def self.` method,
+and `initialize` call in a class. It is one slot per class, not per instance.
 
-In a `module`, `@@cvar` belongs to the module: its `def self.` functions
-and the instance methods it mixes into classes all share the same
-variables (each module has its own). `@@cvar` outside any class or module
-(a bare top-level `def`) is a compile error — there's no implicit global
-scope it could fall back to. That's also why a `threads: N` server (see
-`packages/gremlin/README.md`) can't use a class variable to share state
-across `Thread.new`-spawned workers: each spawned thread gets its own class variables (a copy of the ones
-a class body set, nil for the rest), and changes only those,
-the same way it gets its own heap and its own everything else (see
-`docs/threads.md`) —
-consistent, not a special case, but worth knowing going in if the goal
-is one counter shared across all workers rather than one counter per
-worker.
+- An unassigned class variable reads as `nil`. There is no declaration step.
+- The class body can set one (`@@count = 0` beside the `def`s). That runs once,
+  where the class is defined, like a constant.
+- Two classes' `@@x` never collide; each class has its own slot.
+- Indexed assignment works on class and instance variables:
+  `@current[key] = value` changes the Hash or Array in place.
+
+In a `module`, `@@cvar` belongs to the module. Its `def self.` functions and the
+instance methods it mixes into classes share the same variables. `@@cvar` outside
+any class or module is a compile error.
+
+Each thread has its own class variables: a copy of the ones the class body set,
+and `nil` for the rest. So a `threads: N` server (see
+`packages/gremlin/README.md`) can't share one counter across workers through a
+class variable; each worker counts on its own. See [Threads](threads.md).
 
 ### Method visibility
 
-`public`, `protected`, and `private` change the visibility of following
-methods in a class or module. They also accept existing method names, such as
-`protected compare, token`. Public methods are callable everywhere. Protected
-methods may use an explicit receiver only while executing an instance method
-inside the declaring class hierarchy. Private methods remain restricted to
-the current implicit/self receiver. `respond_to?` reports public and protected
-methods, but not private methods.
+`public`, `protected`, and `private` set the visibility of the methods that
+follow them in a class or module. They also take existing method names:
+`protected compare, token`.
+
+- **Public** methods can be called anywhere.
+- **Protected** methods take an explicit receiver only while an instance method
+  of the declaring class hierarchy is running.
+- **Private** methods can only be called on the implicit `self`.
+
+`respond_to?` reports public and protected methods, not private ones.
 
 <a id="object-utilities"></a>
 
@@ -501,25 +493,33 @@ point.frozen?()         # => true
 point.dup().frozen?()   # => false -- dup never carries freeze over
 ```
 
-`tap` yields the receiver to a block and returns the receiver itself
-(not the block's own result) — works on any receiver, native or
-user-defined, primitives included (`5.tap() do |x| ... end` is valid).
+A class's own method with any of these names always takes priority over the
+built-in behavior.
 
-`dup` returns a shallow copy: a distinct `Array`/`Hash`/`Instance` (same
-elements/fields, independently mutable afterward), or the same value
-back unchanged for anything already immutable (`Int`, `String`, `Symbol`,
-and every other primitive). Only defined for `Array`, `Hash`, `Instance`,
-and primitives — native resource-backed types (`Regexp`, `Time`, `File`,
-`Socket`, ...) don't support it, since "shallow copy" isn't a
-well-defined operation for those. A class that defines its own `dup`
-always wins over this default.
+#### `tap`
 
-`freeze()` marks an `Array`, `Hash`, or `Instance` immutable and returns
-the receiver (chainable); `frozen?()` reports whether it's marked. Every
-native mutation those three kinds support -- `Array#push`/`#pop`, `[]=`
-on an `Array` or `Hash` (single index or a range), and an instance
-variable write -- raises a rescuable `FrozenError` instead of proceeding
-once the receiver is frozen:
+`tap` passes the receiver to a block and returns the receiver, not the block's
+result. It works on any receiver, including primitives:
+`5.tap() do |x| ... end`.
+
+#### `dup`
+
+`dup` returns a shallow copy: a separate Array, Hash, or Instance with the same
+elements or fields. An immutable value (`Int`, `String`, `Symbol`, other
+primitives) comes back unchanged.
+
+Native resource types (`Regexp`, `Time`, `File`, `Socket`, ...) don't support
+`dup`, since a shallow copy of them has no clear meaning.
+
+#### `freeze` and `frozen?`
+
+`freeze()` makes an Array, Hash, or Instance immutable and returns it, so it
+chains. `frozen?()` reports whether it is frozen. On a frozen value, every
+native mutation raises a rescuable `FrozenError`:
+
+- `Array#push` and `#pop`
+- `[]=` on an Array or Hash, with an index or a range
+- an instance variable write
 
 ```ruby
 values = [1, 2, 3].freeze()
@@ -530,68 +530,54 @@ rescue error: FrozenError
 end
 ```
 
-Every other Array/Hash method d6 has is either already read-only
-(`length`, `each`, `[]`, `slice`, `keys`, ...) or -- like `delete_at`,
-built from `[]=` and `pop` in the standard library -- raises the same
-way by hitting one of those two primitives internally; there's no
-separate list of "mutating methods" to keep in sync, since d6's own
-`Array`/`Hash` have no in-place `!`-suffixed methods at all (`sort`,
-`reverse`, `uniq`, and friends already return a new collection, same as
-Ruby's own non-`!` forms). `freeze`/`frozen?` mirror `dup`'s own
-"already immutable" precedent for a primitive or an already-immutable
-`String`/`Symbol`: `freeze()` is a harmless no-op, `frozen?()` is always
-`true` -- never an "undefined method" error, matching how `5.dup()`
-already works today. Not defined for native resource-backed types
-(`Regexp`, `Time`, `File`, `Socket`, ...), the same set `dup` itself
-excludes. A class that defines its own `freeze`/`frozen?` always wins
-over this default, exactly like `dup`.
+Other Array and Hash methods either only read (`length`, `each`, `[]`, `slice`,
+`keys`, ...) or are built on `[]=` and `pop`, like `delete_at`, so they raise the
+same way. d6's collections have no in-place `!` methods: `sort`, `reverse` and
+`uniq` return new collections.
 
-`dup` **never** carries a source's frozen status to the copy -- a
-`dup` of a frozen value is itself unfrozen and freely mutable, the same
-distinction Ruby draws between `dup` and `clone`. Freezing is also
-**shallow**: freezing a `Hash`/`Array`/`Instance` only marks that one
-value -- a `Hash` it merely holds a reference to (in a value, or an
-ivar) stays exactly as mutable as it was.
+- On a primitive, or an immutable `String` or `Symbol`, `freeze()` does nothing
+  and `frozen?()` is always `true`.
+- Native resource types don't support them, as with `dup`.
+- `dup` **never** copies frozen status. A `dup` of a frozen value is unfrozen,
+  as with Ruby's `dup` (as opposed to `clone`).
+- Freezing is **shallow**. A Hash held inside a frozen value stays mutable.
 
-`deep_freeze()` is the transitive version: it freezes the receiver and
-every `Array` element, `Hash` key/value, and `Instance` field reachable
-from it, then returns the receiver. It terminates on cyclic graphs (a node
-whose descendant refers back to it) and does not recurse the C stack, so
-very deep structures are fine. It still descends into a value that was
-already shallowly frozen, so `x.freeze()` followed by `x.deep_freeze()`
-freezes what `x` holds. Nested instances are frozen directly -- a nested
-instance's own `freeze` override is not called -- while a class that
-defines its own `deep_freeze` always wins for the receiver, like `dup`.
-Immutable values and primitives are left alone (no-op), and native
-resource-backed types are skipped rather than traversed.
+#### `deep_freeze`
 
-`respond_to?(name)` takes a `Symbol` or a `String` and checks whether the receiver's
-class defines a method by that name — `false` for a private method, same
-as Ruby's own default (there is no `include_private` second argument). Any
-other argument raises a `TypeError`. On a
-`String`, `Array`, `Hash`, `Int` or `Float` it is `true` for a native method, a
-prelude method, or a program's own `string_x`/`array_x`/`hash_x`/`integer_x`/`float_x`
-extension function, and the name may be a `Symbol` or a `String`:
-`"abc".respond_to?(:upcase)`. Other native values (`File`, `Process`, a Socket) do not
-answer it.
+`deep_freeze()` freezes the receiver and every Array element, Hash key and
+value, and Instance field reachable from it, then returns the receiver.
 
-A module or class answers `respond_to?(name)` for its own `def self.` functions, and a
-class also for its superclasses' singleton methods. Instance methods don't count:
-`Point.respond_to?(:x)` is `false`. Modules and classes are not values, so the compiler
-answers from their declarations: a Symbol literal becomes `true` or `false` at compile
-time, and a computed name is checked at run time.
+- It handles cycles, and deep structures can't overflow the C stack.
+- It descends into values that were already shallowly frozen.
+- Nested instances are frozen directly, without calling their own `freeze`. A
+  class's own `deep_freeze` still wins for the receiver.
+- Immutable values are left alone, and native resource types are skipped.
 
-Like `tap`, a class's own method of the same name always takes priority
-over `dup`/`respond_to?`/`public_send`'s own built-in behavior, checked first.
+#### `respond_to?`
 
-`public_send(name, *arguments)` invokes the method named by a `Symbol` or
-`String`. It follows ordinary dynamic dispatch for native and user-defined
-receivers, including inheritance, overrides, variadic methods, and
-`method_missing`. Only public targets are callable: private and protected
-methods are rejected even when `public_send` itself is called from within the
-target's class hierarchy. d6 intentionally provides no visibility-
-bypassing `send` counterpart. A user class may define its own `public_send`;
-that method takes priority over the universal behavior.
+`respond_to?(name)` takes a Symbol or a String and checks whether the receiver's
+class defines a method by that name. It is `false` for private methods, as in
+Ruby, with no `include_private` argument. Any other argument type raises
+`TypeError`.
+
+- On a String, Array, Hash, Int, or Float it is `true` for a native method, a
+  prelude method, or the program's own `string_x`, `array_x`, `hash_x`,
+  `integer_x`, or `float_x` extension: `"abc".respond_to?(:upcase)`.
+- Other native values (`File`, `Process`, a Socket) don't answer it.
+- A module or class answers for its own `def self.` functions, and a class also
+  for its superclasses' singleton methods. Instance methods don't count:
+  `Point.respond_to?(:x)` is `false`. The compiler answers a Symbol literal at
+  compile time and checks a computed name at run time.
+
+#### `public_send`
+
+`public_send(name, *arguments)` calls the method named by a Symbol or String. It
+uses ordinary dynamic dispatch, including inheritance, overrides, variadic
+methods, and `method_missing`.
+
+Only public methods can be called. Private and protected methods are refused,
+even when `public_send` is called from inside the class hierarchy. d6 has no
+`send` that bypasses visibility, on purpose.
 
 ### `method_missing`
 
@@ -606,26 +592,23 @@ g = Ghost.new()
 g.anything()        # => "called anything with 0 args"
 ```
 
-`def method_missing(name, args)` on a class is consulted whenever ordinary
-instance-method dispatch finds no method by that name anywhere on the
-receiver's class or its ancestors -- `name` is the attempted method as a
-`Symbol`, `args` an `Array` of the call's own arguments (the receiver
-itself isn't included). A real method of that name always wins first, on
-any ancestor, so `method_missing` can never intercept a call to something
-the class actually defines. Without one, a dispatch miss raises
-`NoMethodError`, same as before this feature existed; if `method_missing`
-itself doesn't take exactly two required parameters, a miss raises
-`ArgumentError` instead. It's found via ordinary inherited lookup, so one
-defined on a superclass covers every subclass too. Scoped to this one
-dispatch site only -- not operator overloading, `to_s`, `super`, or
-`self.`-singleton calls, each of which already has its own fallback.
+`def method_missing(name, args)` runs when instance-method dispatch finds no
+method of that name on the receiver's class or its ancestors. `name` is the
+method as a Symbol, and `args` an Array of the call's arguments, not including
+the receiver.
+
+- A real method of that name, on any ancestor, always wins.
+- It is inherited, so one on a superclass covers every subclass.
+- Without it, a miss raises `NoMethodError`. If `method_missing` doesn't take
+  exactly two required parameters, a miss raises `ArgumentError`.
+- It covers ordinary method calls only, not operators, `to_s`, `super`, or
+  singleton calls, which have their own fallbacks.
 
 When the receiver has a method one or two edits from the missing name (a swapped
-pair of letters counts as one edit), the error names it:
-`undefined method 'brak' for an instance of Dog -- did you mean 'bark'?`. Strings,
-Arrays, Hashes, Ints and Floats get the same hint from their built-in methods and
-their extension functions (`string_*`, `array_*`, ...). Names under three
-characters get no hint.
+pair of letters counts as one), the error suggests it:
+`undefined method 'brak' for an instance of Dog -- did you mean 'bark'?`.
+Strings, Arrays, Hashes, Ints and Floats get the same hint from their built-in
+methods and extension functions. Names under three characters get no hint.
 
 ## Sealed classes
 
@@ -644,49 +627,32 @@ class Square < Shape
 end
 ```
 
-`sealed class Name ... end` marks a class an author intends as a closed,
-fixed set of subclasses -- an algebraic sum type built from ordinary
-classes rather than an explicit `A | B` union annotation. It composes
-normally with an explicit superclass, generics, and interfaces; `sealed`
-only ever sets one flag, nothing else about class-header parsing changes.
-Reopening (see above) is a one-way ratchet -- a class sealed by any one
-of its declarations stays sealed even if a later reopening omits the
-keyword, never the other way around.
+`sealed class Name ... end` marks a class whose subclasses form a closed set: a
+sum type built from ordinary classes instead of an explicit `A | B` union.
 
-**Two effects, both narrow:**
+- It works with an explicit superclass, generics, and interfaces.
+- If any declaration of a class is sealed, the class stays sealed, even when a
+  later reopening leaves the keyword out.
+
+It has two effects:
 
 - `Shape.new(...)` is a compile error (`cannot instantiate a sealed class
-  directly`) -- only a subclass can be constructed. This is what makes
-  the second effect below sound: with no possible direct-`Shape`
-  instance, every runtime value handed to something typed `shape: Shape`
-  is provably one of its subclasses.
-- A `case` subject whose plain (non-union) type names a sealed class
-  becomes eligible for [exhaustiveness checking](core-syntax.md#exhaustiveness-checking)
-  over that class's own direct subclasses, the same way an explicit
-  `Circle | Square` union already is -- see that section for exactly
-  which `when` forms count as coverage, and for the two conditions
-  (zero or more than 256 direct subclasses) that leave a sealed hierarchy
-  unchecked instead of erroring.
+  directly`); only subclasses can be built. So every value typed `Shape` is one
+  of its subclasses.
+- A `case` on a value whose plain (non-union) type is a sealed class gets
+  [exhaustiveness checking](core-syntax.md#exhaustiveness-checking) over the
+  direct subclasses, as an explicit `Circle | Square` union does. That section
+  lists which `when` forms count, and the two cases that skip the check: zero
+  direct subclasses, or more than 256.
 
-**Deliberately not a module/file-boundary enforcement mechanism, unlike
-Kotlin's or Rust's own sealed/closed types** -- and this isn't a smaller
-version of that feature, it's a different one for a real architectural
-reason. d6's own compiled source has no per-file or per-module
-boundary that survives past `require` expansion at all (the top-level
-[README](../README.md)'s own pipeline: `source -> require expansion ->
-lexer -> Pratt compiler` splices every required file's text into one flat
-buffer before lexing begins), and there is no separate/incremental
-compilation model either --
-every program is compiled fresh, as one flat unit, every single run. The
-classic justification for sealed types elsewhere (a consumer, compiled
-*separately* and *later*, could otherwise add a subclass a library's own
-exhaustive `case` never accounted for) simply doesn't apply here: there is
-no "later, separately compiled" consumer to guard against. Whatever
-subclasses exist when a program is compiled are, by construction, the
-complete set for that one compile -- `sealed` is an explicit, opt-in
-author promise plus the one restriction needed to make matching just the
-direct subclasses sound, not a barrier against some external boundary
-that doesn't exist in this language.
+### Why it isn't a module boundary
+
+In Kotlin or Rust, sealed types stop code compiled separately and later from
+adding a subclass that an exhaustive `case` never handled. d6 has no such
+consumer. `require` splices every file into one source before lexing, and every
+program is compiled whole, fresh, on each run. The subclasses that exist at
+compile time are the complete set, so `sealed` is an author's promise plus the
+one restriction that makes matching direct subclasses sound.
 
 ## `struct` declarations
 
@@ -701,32 +667,32 @@ p1 == p2              # true
 p1.to_s()             # "Point(x: 1, y: 2)"
 ```
 
-`struct Name(field: Type, ...) ... end` declares an ordinary class (no
-runtime class synthesis -- see [roadmap.md](roadmap.md)'s "Explicitly
-deferred" section on why that approach was ruled out) with one field per
-declared member, and generates four methods for it automatically:
+`struct Name(field: Type, ...) ... end` declares an ordinary class with one field
+per member and generates four kinds of method:
 
-- `initialize` -- checks each argument against its field's type and
-  assigns it to its matching field, in order.
-  `Point.new(1, 2)` and the keyword form `Point.new(x: 1, y: 2)` both
-  work, the same as a hand-written `def initialize(x: Int, y: Int)`.
-- One reader per field (`x`, `y` above) -- exactly what `attr_reader`
-  would generate, including the declared field type.
-- `==(other)` -- `true` only when `other` is exactly the same class (checked
-  first; comparing against an unrelated type, a different class, or a
-  subclass instance is `false`, never a raised error) *and* every field is
-  `==` to its counterpart.
-- `to_s()` -- `"Point(x: 1, y: 2)"`: the class name, then each field as
-  `name: value.to_s()`, comma-separated.
+- **`initialize`** checks each argument against its field's type and assigns it,
+  in order. `Point.new(1, 2)` and `Point.new(x: 1, y: 2)` both work, as with a
+  hand-written `def initialize(x: Int, y: Int)`.
+- **A reader per field** (`x` and `y` above), as `attr_reader` would make, with
+  the declared type.
+- **`==(other)`** is `true` only when `other` is exactly the same class and every
+  field is `==`. An unrelated type, another class, or a subclass instance gives
+  `false`, never an error.
+- **`to_s()`** gives `"Point(x: 1, y: 2)"`: the class name, then each field as
+  `name: value.to_s()`.
 
-Fields added later are covered too. A plain class that inherits from a struct
-gets its own generated `==` over every field when it adds fields (an `@tag`
-its `initialize` assigns, say), and a generated `to_s` with its own name and
-every field; so does a struct whose own body assigns fields beyond the declared
-ones. A hand-written or included `==`/`to_s`, in the class or in any class
-between it and the struct, is kept instead, and its subclasses inherit it.
+Fields added later are covered too:
 
-Generic structs declare one or two parameters before the field list:
+- A plain class that inherits from a struct and adds fields (an `@tag` its
+  `initialize` sets, say) gets its own generated `==` and `to_s` over every
+  field.
+- So does a struct whose body assigns fields beyond the declared ones.
+- A hand-written or included `==` or `to_s`, in the class or any class between it
+  and the struct, is kept instead, and its subclasses inherit it.
+
+### Generic structs
+
+A generic struct declares one or two parameters before the field list:
 
 ```ruby
 struct Result[T](value: T, error: String | Nil)
@@ -738,14 +704,14 @@ puts(result.value())
 puts(result == explicit)
 ```
 
-Generated initializers and readers check fields using the instance's fixed
-binding. Construction supports inference and explicit arguments just like generic
-classes. Generated equality compares class identity and field values; it does not
-compare type arguments separately. Structs generate readers; body methods retain
-the existing class mutation and freeze behavior. Reopening is rejected.
+- Generated initializers and readers check fields against the instance's
+  binding. Construction infers or takes explicit arguments, as generic classes
+  do.
+- Generated `==` compares class and field values, not type arguments.
+- Generic structs can't be reopened.
 
-Generic structs can inherit earlier structs using fixed, forwarded, reordered,
-mixed, or transformed parent arguments:
+A generic struct can inherit an earlier struct with fixed, forwarded, reordered,
+mixed, or wrapped parent arguments:
 
 ```ruby
 struct Cell[T](value: T)
@@ -759,32 +725,33 @@ puts(tagged.tag())
 puts(tagged == TaggedCell[Int, String].new(42, "answer"))
 ```
 
-The generated constructor takes inherited fields first and new fields last.
-Parent field annotations are specialized into the child's parameter namespace,
-so `TaggedCell` infers `T` from `value` and `U` from its own `tag` field. Inherited
-readers and methods keep the parent bindings; generated `==` and `to_s` include
-all fields. Repeated parent parameters share one inferred binding; parameters
-used only by new fields need not appear in the parent arguments. For example,
-`struct TaggedPair[T, U](tag: U) < Pair[T, T]` infers the shared `T` from both
-inherited fields and infers `U` independently from `tag`. A generic
-child may also extend a nongeneric or fixed struct parent. A nongeneric child
-can fix a generic parent's arguments, for example
-`struct NamedInt(name: String) < Cell[Int]`.
+- The generated constructor takes inherited fields first and new fields last.
+- Parent field annotations are rewritten in the child's parameters, so
+  `TaggedCell` infers `T` from `value` and `U` from `tag`.
+- Inherited readers and methods keep the parent bindings. Generated `==` and
+  `to_s` include every field.
+- A repeated parent parameter shares one binding. Parameters used only by new
+  fields need not appear in the parent arguments:
+  `struct TaggedPair[T, U](tag: U) < Pair[T, T]` infers `T` from both inherited
+  fields and `U` from `tag`.
+- A generic child can extend a non-generic or fixed parent, and a non-generic
+  child can fix a generic parent: `struct NamedInt(name: String) < Cell[Int]`.
 
-A struct composes normally with everything else: `.freeze()`/
-`.frozen?()` work on an instance like any other
-([tap / dup / freeze / frozen? / respond_to? / public_send](#object-utilities)),
-a struct's own class can appear in a `Type | Type` union and participate
-in [exhaustiveness checking](core-syntax.md#exhaustiveness-checking) the
-same way any other class does, and a field's declared type may refer to
-the struct's own name (`struct Node(value: Int, rest: Node | Nil)`) --
-the class is registered before its field list is parsed specifically so
-this resolves.
+### Structs with everything else
 
-**A struct's own body can supplement the generated methods** -- ordinary
-`def`/`attr`/`attr_reader`/`attr_writer`/`attr_accessor`/`attr_predicate`/
-`include`/`private`/`protected`/`public`/`alias_method`/`delegate` lines
-between the field list and `end`, exactly as a `class` body accepts:
+- `.freeze()` and `.frozen?()` work on instances, as on any object
+  ([object utilities](#object-utilities)).
+- A struct's class can appear in a `Type | Type` union and in
+  [exhaustiveness checking](core-syntax.md#exhaustiveness-checking).
+- A field's type may name the struct itself:
+  `struct Node(value: Int, rest: Node | Nil)`.
+
+### Struct bodies
+
+A struct's body can add to the generated methods. It accepts the same lines as a
+`class` body: `def`, `attr`, `attr_reader`, `attr_writer`, `attr_accessor`,
+`attr_predicate`, `include`, `private`, `protected`, `public`, `alias_method`,
+and `delegate`:
 
 ```ruby
 module Greetable
@@ -804,9 +771,8 @@ struct Point(x: Int, y: Int)
 end
 ```
 
-A hand-written `def ==` or `def to_s` **replaces** the generated one (the
-generated `==` compares every field; a struct that should compare by
-identity of some fields only, or print differently, says so in its body):
+A hand-written `def ==` or `def to_s` **replaces** the generated one, for a struct
+that should compare on some fields only or print differently:
 
 ```ruby
 struct Point(x: Int, y: Int, label: String)
@@ -815,32 +781,27 @@ struct Point(x: Int, y: Int, label: String)
 end
 ```
 
-Everything else stays add-only: `def initialize`, or a `def`/`attr`
-matching a field's own generated reader name, is still a compile error
-("duplicate or excessive method definition" / "attribute method is already
-defined"), since replacing the constructor or a reader would break the
-field list the rest of the struct relies on.
+Everything else only adds. A `def initialize`, or a `def` or `attr` with a
+field's reader name, is a compile error ("duplicate or excessive method
+definition" or "attribute method is already defined"). Replacing the constructor
+or a reader would break the field list.
 
-**Deliberately narrow for this first pass:**
+### Struct limits
 
-- **A superclass must be another struct** declared earlier:
-  `struct Point3D(z: Int) < Point`. The parent's fields come first, then
-  the struct's own, and the generated `initialize` (`Point3D.new(1, 2, 3)`),
-  `==` and `to_s` cover all of them; the parent's readers and methods carry
-  over. A field repeating one of the parent's is a compile error. A plain
-  class is accepted as a parent only when it has no fields and no
-  `initialize`, as with a `sealed class Shape` whose variants are structs:
-  `struct Circle(radius: Float) < Shape`. (An ordinary `class` can still
-  subclass a struct's class the normal way.)
-- **No reopening.** A second `struct Point(...)` for an already-declared
-  name is a compile error, unlike a plain `class`. Regenerating
-  `initialize`/`==`/`to_s` for a redeclared field list has no obviously
-  correct semantics, so it's simply disallowed rather than guessed at.
-- **Field types are required.** `struct Point(x, y)` (no `: Type`) is a
-  compile error -- this is what lets the generated readers carry a real
-  return type and keeps `==`/`to_s` simple.
-- A field cannot be named `initialize`, `==`, or `to_s` (it would
-  collide with a generated method).
+- **A superclass must be a struct declared earlier:**
+  `struct Point3D(z: Int) < Point`. The parent's fields come first, and the
+  generated `initialize` (`Point3D.new(1, 2, 3)`), `==` and `to_s` cover all of
+  them. A field that repeats a parent's is a compile error.
+- A plain class can be a parent only when it has no fields and no `initialize`,
+  like a `sealed class Shape` whose variants are structs:
+  `struct Circle(radius: Float) < Shape`. An ordinary `class` can still subclass
+  a struct.
+- **No reopening.** A second `struct Point(...)` is a compile error. There is no
+  obviously right way to regenerate `initialize`, `==` and `to_s` for a changed
+  field list.
+- **Field types are required.** `struct Point(x, y)` is a compile error. The
+  types give the readers real return types.
+- A field can't be named `initialize`, `==`, or `to_s`.
 
 ## Operator overloading
 
@@ -867,29 +828,21 @@ Vector.new(1, 2) + Vector.new(3, 4)  # => #<Vector x=4, y=6>
 -Vector.new(1, 2)                    # => #<Vector x=-1, y=-2>
 ```
 
-A class can define `+`, `-`, `*`, `/`, `%`, `==`, `<`, `<=`, `>`, `>=` as
-ordinary instance methods, and d6's own operator syntax (`a + b`, `a ==
-b`, ...) dispatches to them — same mechanism as any other method (inherited,
-overridable, reachable through `super`, and satisfies an `interface` that
-requires a method of the same name). Unary minus (`-x`) is a method named
-`negate`, not Ruby's `-@` spelling — a plain identifier, since `-` alone
-already names the binary form and d6 doesn't need new lexer syntax to
-tell them apart by name (they're already told apart by arity: `negate`
-takes no extra arguments, `-` takes exactly one).
+A class can define `+`, `-`, `*`, `/`, `%`, `==`, `<`, `<=`, `>`, and `>=` as
+ordinary instance methods, and `a + b`, `a == b` and so on call them. They are
+inherited, overridable, reachable through `super`, and satisfy interfaces like
+any method.
 
-Dispatch is receiver-based only, same as every other method call in
-d6: `a + b` checks whether `a` is an instance whose class defines `+`.
-There's no coercion protocol — if `a` is a plain `Int`/`Float`/`String` and
-`b` is an instance, `a + b` still raises `TypeError`; the instance has to be
-on the left. `!=` isn't separately overloadable — it's always the negation
-of `==`'s result (run through the same truthiness `if`/`while` use, not
-required to be exactly `Bool`), matching Ruby's own default. Two instances
-of a class that doesn't define `==` still compare by identity, exactly as
-before this feature existed — defining `==` only changes behavior for
-classes that opt in.
+Unary minus (`-x`) is a method named `negate`, not Ruby's `-@`.
 
-`<<` isn't overloadable (see below for why). `[]`/`[]=` and `<=>` **are** —
-see their own sections below.
+- Dispatch looks only at the left operand. With a plain `Int`, `Float` or
+  `String` on the left and an instance on the right, `a + b` raises `TypeError`.
+  There is no coercion protocol.
+- `!=` can't be overloaded. It is always the negation of `==`, by truthiness, as
+  in Ruby.
+- Instances of a class without `==` compare by identity.
+
+`<<` can't be overloaded (see below). `[]`, `[]=` and `<=>` can.
 
 ### `[]`/`[]=` indexing
 
@@ -909,52 +862,43 @@ box["a"] = 1
 box["a"]  # => 1
 ```
 
-`x[i]` dispatches to `x`'s own `[]` method (one required parameter, the
-index); `x[i] = v` dispatches to `[]=` (two required parameters, index
-then value) — same mechanism as every other overloadable operator above,
-so inheritance/`super`/interface-satisfaction all work the same way.
-`x[i] += v` and chained `x[a][b] = v` need no special support: each is
-already just ordinary reads (`[]`) and one final write (`[]=`) under the
-hood, and both already dispatch through the receiver correctly. As with
-every other operator here, there's no coercion — whatever sits between
-the brackets (an `Int`, a `Range`, anything) is handed to `[]`/`[]=`
-verbatim, with none of `Array`'s own `Range`-based slicing behavior
-applied. `x[i] = v`'s own value as an expression is always `v` itself,
-regardless of what `[]=` returns — matching Ruby's own `[]=` semantics,
-and matching how `x[i] = v` already worked before this feature existed
-for `Array`/`Hash`. A class that defines neither still raises `TypeError`
-on `x[i]`/`x[i] = v`, exactly as before this feature existed.
+`x[i]` calls `x`'s `[]` method with one argument, and `x[i] = v` calls `[]=` with
+the index and the value.
 
-This mechanism (a user-defined class's own instance methods) is the
-only way *user code* opts into operator support. [`Time`](time.md) is the one
-**native**, non-`Instance` type with real
-`+`/`-`/comparison support — implemented directly in the VM's own
-arithmetic/comparison opcodes, not through this dispatch, since a
-native type has no instance methods for it to reach. `<<` is native the
-same way, on two types: `Int << Int` is a bitwise left shift (the amount
-must be `0..1048576`, else `RangeError`, and a result past 64 bits promotes
-to an arbitrary-precision `Int` like any other overflow); `Array << value` pushes
-`value` and returns the array itself, the same as `Array#push`, letting
-pushes chain (`arr << 1 << 2 << 3`). `<<` binds tighter than comparisons
-but looser than `+`/`-` (`1 + 2 << 3` is `(1 + 2) << 3`, matching Ruby).
-Any other left operand (a `String`, an `Instance`, ...) is a `TypeError`
-— no other native type (`Hash`, `File`, `SQLite3`, ...) gets operators
-this way; each would need its own dedicated VM-level support, same as
-`Time` and `<<` did.
+- `x[i] += v` and `x[a][b] = v` work without extra support; they are reads with
+  `[]` and one write with `[]=`.
+- The index is passed as is. A Range gets none of Array's slicing behavior.
+- `x[i] = v` evaluates to `v`, whatever `[]=` returns, as in Ruby.
+- A class with neither method raises `TypeError` on `x[i]` or `x[i] = v`.
 
-`>>`/`&`/`|`/`^` are `Int`-only bitwise operators sharing `<<`'s own
-scope cut: not user-overloadable, no quickening. They work on
-arbitrary-precision `Int`s too, with Ruby's infinite two's-complement
-semantics for negative operands (`-1 & x` is `x`). `>>` is arithmetic
-(sign-extending, matching Ruby's `Integer#>>` — `-8 >> 1` is `-4`, and a
-shift past the width gives `0`, or `-1` for a negative value); a negative
-shift amount raises `RangeError`. `&`/`|`/`^` are ordinary bitwise and/or/xor;
-either operand not an `Int` is `TypeError`. All four share `<<`'s own
-precedence tier (no separate tier per bitwise op). `&`/`|` also have
-unrelated meanings elsewhere in the grammar (`&block` parameter-
-forwarding, `do |x| ... end` block params, `TypeError | NoMethodError`
-rescue-clause union types) — none of those go through general
-expression parsing, so there's no ambiguity with the operator form.
+### Native operators
+
+User classes get operators only through their instance methods. A few native
+types have operators built into the VM instead:
+
+- **[`Time`](time.md)** supports `+`, `-` and comparisons.
+- **`Int << Int`** is a left shift. The shift must be in `0..1048576` (else
+  `RangeError`), and a result past 64 bits becomes an arbitrary-precision `Int`.
+- **`Array << value`** pushes `value` and returns the array, so pushes chain:
+  `arr << 1 << 2 << 3`.
+
+`<<` binds tighter than comparisons and looser than `+` and `-`:
+`1 + 2 << 3` is `(1 + 2) << 3`, as in Ruby. Any other left operand raises
+`TypeError`. Other native types, such as `Hash`, `File` or `SQLite3`, have no
+operators.
+
+`>>`, `&`, `|` and `^` are bitwise operators on `Int` only, not overloadable.
+
+- They work on arbitrary-precision Ints, with Ruby's infinite two's-complement
+  rules for negative numbers: `-1 & x` is `x`.
+- `>>` is arithmetic, as in Ruby: `-8 >> 1` is `-4`. A shift past the width gives
+  `0`, or `-1` for a negative value. A negative shift raises `RangeError`.
+- A non-Int operand to `&`, `|` or `^` raises `TypeError`.
+- All four share `<<`'s precedence.
+
+`&` and `|` also appear in `&block` parameters, `do |x|` block parameters, and
+`rescue` unions, but none of those are expressions, so they don't clash with the
+operators.
 
 ### `<=>` and `Comparable`
 
@@ -973,53 +917,49 @@ Box.new(5).between?(Box.new(1), Box.new(10))  # => true
 Box.new(15).clamp(Box.new(1), Box.new(10)).size()  # => 10
 ```
 
-`a <=> b` returns `-1`/`0`/`1` (an `Int`), or `Nil` for a pair with no
-defined ordering — never a raised error on its own, unlike every other
-comparison operator. Built in for `Int`/`Float` (including
-arbitrary-precision `Int`s and mixed `Int`/`Float` operands; `NaN` on
-either side is `Nil`, matching `Float::NAN <=> 1` in Ruby), for
-`String` (byte-lexicographic, the same ordering as C's `strcmp`/
-Ruby's own `String#<=>` — not UTF-8/locale-aware, matching `String`
-being a raw byte buffer everywhere else in the language), and for any
-`Instance` whose class defines its own `<=>` method — anything else
-(`Time`, an `Instance` with no `<=>`, a `String`/`Int` pair with
-mismatched types, ...) is `Nil` too, not `TypeError`. `String` also has
-native `<`/`<=`/`>`/`>=` built directly on the same byte comparison
-(not derived through `Comparable`, since `String` is a native type with
-no instance methods for `include` to reach) — `["banana", "apple",
-"cherry"].sort_by() do |s| s end` works directly, with no need to
-extract a sortable key first.
+`a <=> b` returns `-1`, `0` or `1`, or `nil` for a pair with no ordering. Unlike
+the other comparison operators, it never raises. It is built in for:
 
-`include Comparable` derives `<`, `<=`, `>`, `>=`, `==`, `between?`, and
-`clamp` from that one `<=>` method — the same "several methods derived
-from one" relationship `Enumerable` has with `each`. A genuinely
-incomparable pair still surfaces as an error eventually (`(self <=>
-other) < 0` becomes `nil < 0`), just one level removed from `<=>`
-itself.
+- `Int` and `Float`, including arbitrary-precision Ints and mixed operands.
+  `NaN` on either side gives `nil`, as in Ruby.
+- `String`, comparing bytes like C's `strcmp` and Ruby's `String#<=>`. For UTF-8
+  text that is code point order, not locale order.
+- any Instance whose class defines `<=>`.
+
+Anything else gives `nil`, not `TypeError`: `Time`, an Instance without `<=>`, a
+String compared with an Int, and so on.
+
+String also has native `<`, `<=`, `>` and `>=` on the same byte comparison, so
+`["banana", "apple", "cherry"].sort_by() do |s| s end` works directly.
+
+`include Comparable` derives `<`, `<=`, `>`, `>=`, `==`, `between?`, and `clamp`
+from `<=>`, as `Enumerable` derives its methods from `each`. An incomparable pair
+still fails, one step later: `(self <=> other) < 0` becomes `nil < 0`.
 
 ## Modules
 
-A program may declare up to 1,024 distinct modules (and, separately, 1,024
-interfaces), including the prelude and all required cuts. Reopening a module
-does not consume another slot. A class or module may directly include up to
-255 distinct modules.
+`module Name ... end` declares a module, and `include Name` copies its methods
+into the class that includes it. This is mixin composition, not inheritance.
 
-`module Name ... end` declares a module; `include Name` copies its method
-descriptors into the receiving class (mixin-style composition, not
-inheritance). A class's (or module's) own methods always beat
-the ones it includes, whichever comes first in the source: `include` skips a
-module method the receiver already defines itself, so `def ==` written before
-`include Comparable` still wins over Comparable's derived `==`. Two included
-modules that define the same method resolve to the later `include`. (A
-struct's *generated* `==`/`to_s` are defaults, not own methods: an included
-`Comparable`'s derived `==` still replaces the generated one, while a
-hand-written `def ==` in the struct body wins over both.) `super` from a
-method reaches the superclass chain, not an included module. `def self.name` inside a module declares a namespace
-singleton function rather than an instance method: `Name.name(...)`, or a
-bare `name(...)` from inside the module itself -- never a bare call from
-outside it, so `module Geometry ... def self.sqrt(x)` doesn't hijack the
-global `sqrt`. Like a class (see
-"Reopening" above), a module can be reopened -- a second `module Name`
-adds more methods/nested classes to the same module instead of erroring,
-the usual way to split a module's classes across several files while
-keeping one `require`-able entry point.
+- A class's own methods beat included ones, whatever the source order. `def ==`
+  written before `include Comparable` still wins over Comparable's `==`.
+- When two included modules define the same method, the later `include` wins.
+- A struct's generated `==` and `to_s` are defaults, not own methods. An included
+  Comparable's `==` replaces the generated one, while a hand-written `def ==`
+  beats both.
+- `super` reaches the superclass chain, not included modules.
+
+`def self.name` inside a module declares a namespace function, not an instance
+method. Call it as `Name.name(...)`, or as a bare `name(...)` inside the module.
+A bare call from outside never reaches it, so `module Geometry ... def self.sqrt(x)`
+doesn't hide the global `sqrt`.
+
+A module can be reopened like a class (see [Reopening](#reopening)). That is the
+usual way to split a module's classes across files while keeping one entry point
+for `require`.
+
+Limits:
+
+- up to 1,024 modules and, separately, 1,024 interfaces per program, counting the
+  prelude and every required cut. Reopening doesn't use another slot.
+- up to 255 modules directly included by one class or module.

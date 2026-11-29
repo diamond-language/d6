@@ -2,32 +2,56 @@
 
 [Language reference](syntax.md) · Next: [Functions, closures, and calls](callables.md)
 
-An object-oriented, `end`-delimited surface syntax that is expression-oriented and gradually typed — no
-separate "typed" object model, just optional annotations on top of dynamic
-dispatch. This document is a tour of the surface syntax; see
-[Design and VM architecture](internal/design.md) for how it compiles and executes,
-[Object model](object-model.md), [Fibers](fibers.md), and
-[I/O and native services](io.md) for focused guides.
-HTTP is the `packages/http` package, installed with `facet`
-([Cuts](packages.md)): a server and client built on the I/O primitives below.
+d6 is object-oriented, expression-oriented, and gradually typed, with
+`end`-delimited blocks. Types are optional annotations on top of dynamic
+dispatch, not a separate object model.
+
+This page tours the surface syntax. For more, see:
+
+- [Design and VM architecture](internal/design.md) for how programs compile and
+  run
+- [Object model](object-model.md), [Fibers](fibers.md), and
+  [I/O and native services](io.md)
+- [Cuts](packages.md) for packages such as `http`, a server and client built on
+  the I/O primitives, installed with `facet`
+
+Contents:
+
+- [Running a program](#running-a-program)
+- [Source files and imports](#source-files-and-imports)
+- [Basics](#basics)
+- [Strings](#strings)
+- [Heredocs](#heredocs)
+- [Case/when](#casewhen)
+- [Ternary](#ternary)
+- [Method chains across lines](#method-chains-across-lines)
+- [Safe navigation](#safe-navigation)
+- [Endless methods](#endless-methods)
+- [Compound assignment](#compound-assignment)
+- [Writer-call assignment sugar](#writer-call-assignment-sugar)
+- [Multiple assignment](#multiple-assignment)
+- [Numbers](#numbers)
+- [Ranges](#ranges)
+- [inspect](#inspect)
+- [Symbols](#symbols)
 
 ## Running a program
 
-`d6 program.d6` runs the file and prints only what it writes with `puts`
-and the other output calls. The REPL and `d6 -e CODE` also print the value of
-the last top-level expression, so `d6 -e '20 + 22'` prints `42`. Set
-`DIAMOND_PRINT_RESULT` to `1` to make a file run, or an executable from
-`d6 build`, print that value too; the test suite runs its cases that way.
+`d6 program.d6` runs the file and prints only what it writes with `puts` and the
+other output calls.
+
+The REPL and `d6 -e CODE` also print the value of the last top-level expression,
+so `d6 -e '20 + 22'` prints `42`. Set `DIAMOND_PRINT_RESULT` to `1` to make a
+file run, or an executable from `d6 build`, print that value too; the test suite
+runs its cases that way.
 
 ## Source files and imports
 
-`.d6` is d6's default and preferred source extension. `.di` files remain
-supported for backward compatibility, but use `.d6` for new source files.
-Compiled caches for `.d6` sources use `.d6c`.
+`.d6` is the source extension. `.di` files still work for backward
+compatibility, but use `.d6` for new files. Compiled caches use `.d6c`.
 
-For an extensionless `require`, d6 tries `.d6` first and falls back to
-`.di` only if the `.d6` file is absent. For example, put these three files in
-the same directory:
+An extensionless `require` tries `.d6` first and falls back to `.di` only when
+the `.d6` file is missing. For example, with these three files in one directory:
 
 ```ruby
 # helper.d6
@@ -46,9 +70,8 @@ require "helper"
 answer()  # => 42: helper.d6 takes precedence over helper.di
 ```
 
-An explicit `require "helper.di"` loads the legacy file instead, so `answer()`
-returns `99`. If `helper.d6` is absent, `require "helper"` also loads
-`helper.di`.
+An explicit `require "helper.di"` loads the legacy file, so `answer()` returns
+`99`.
 
 ## Basics
 
@@ -63,20 +86,29 @@ while x < 10
 end
 ```
 
-`if`/`while`/`begin` and friends are all expressions — the last line of a
-block is its value. Blocks are `end`-delimited throughout; there are no
-braces. `next`/`break` work inside loops.
-A function can have up to 128 named locals in scope, including parameters.
-Large generated functions also have separate register and bytecode limits.
+- `if`, `while`, `begin` and the rest are expressions; a block's last line is its
+  value.
+- Blocks end with `end`. There are no braces.
+- `next` and `break` work inside loops.
+- A function can have up to 128 named locals in scope, parameters included.
+  Large generated functions also have register and bytecode limits.
 
-A one-line loop puts the condition after the statement: `i += 1 while i < 10` and
-`i -= 1 until i == 0`. As in the block form the condition is tested first, so the statement may
-never run, and the loop evaluates to `nil`. The statement must be an assignment or an expression
-(not `return`, `break`, `next`, a declaration or a block-form `if`/`while`), only one modifier is
-allowed per statement, and `begin ... end while cond` (a body that runs first) is not supported.
+### One-line loops
 
-An assignment in parentheses is an expression whose value is the assigned value, which reads a
-loop's next item in its condition:
+A one-line loop puts the condition after the statement: `i += 1 while i < 10`
+and `i -= 1 until i == 0`.
+
+- As in the block form, the condition is tested first, so the statement may never
+  run. The loop evaluates to `nil`.
+- The statement must be an assignment or an expression, not `return`, `break`,
+  `next`, a declaration, or a block-form `if` or `while`.
+- One modifier per statement.
+- `begin ... end while cond`, with a body that runs first, is not supported.
+
+### Assignment as an expression
+
+An assignment in parentheses is an expression whose value is the assigned value.
+It lets a loop read its next item in the condition:
 
 <!-- doc-check: skip -->
 ```ruby
@@ -85,10 +117,12 @@ while (line = file.gets()) != nil
 end
 ```
 
-The parentheses are required: `if x = value` is an error that asks for them, since without them
-it is usually a mistyped `==`.
+The parentheses are required. `if x = value` is an error that asks for them,
+since without them it is usually a mistyped `==`.
 
-Strings are double-quoted, with `#{expression}` interpolation. These are the escapes:
+## Strings
+
+Double-quoted strings take `#{expression}` interpolation and these escapes:
 
 | Escape | Byte or text |
 |---|---|
@@ -99,27 +133,31 @@ Strings are double-quoted, with `#{expression}` interpolation. These are the esc
 | `\xH`, `\xHH` | one byte, from one or two hex digits |
 | `\uHHHH`, `\u{H...}` | a Unicode code point, stored as UTF-8 |
 
-For example: `"\x89PNG\r\n"`, `"caf\u00e9"`, `"\u{1F600}"`. Any other backslash pair is a
-compile error, so a Windows path needs doubled backslashes: `"C:\\temp"`.
+For example: `"\x89PNG\r\n"`, `"caf\u00e9"`, `"\u{1F600}"`. Any other backslash
+pair is a compile error, so a Windows path needs doubled backslashes:
+`"C:\\temp"`.
 
-Single-quoted strings keep their text as written. They don't interpolate, and only two
-escapes apply: `\\` is one backslash and `\'` is a quote. Every other backslash stays, as in
-Ruby:
+Single-quoted strings keep their text as written. They don't interpolate, and
+only two escapes apply: `\\` is one backslash and `\'` is a quote. Every other
+backslash stays, as in Ruby:
 
 ```ruby
 'C:\temp\#{x}'   # => "C:\\temp\\#{x}"
 'it\'s'          # => "it's"
 ```
 
-`require` and `require_cut` take either kind of quote.
+`require` and `require_cut` take either kind of quote. For String methods, see
+[Collections](collections.md#strings).
 
 ## Heredocs
 
-A heredoc is a String written as the lines below its opener. `<<~NAME` starts one; the
-body is every following line up to the one holding `NAME` alone (indented or not). The
-indentation the body lines share is removed, blank lines aside, so the text can be
-indented with the code around it. The value keeps each line's newline. Escapes and
-`#{}` work as in a `"..."` string, and quotes need no escaping:
+A heredoc is a String written as the lines below its opener. `<<~NAME` starts
+one, and the body runs to the line holding `NAME` alone, indented or not.
+
+- The indentation the body lines share is removed, ignoring blank lines, so the
+  text can be indented with the code around it.
+- Each line keeps its newline.
+- Escapes and `#{}` work as in a `"..."` string, and quotes need no escaping.
 
 ```ruby
 name = "Ada"
@@ -139,11 +177,12 @@ page   # => "<p class=\"greeting\">\n  Hello, Ada!\n</p>\n"
 PATTERN
 ```
 
-The rest of the opener's line is ordinary code, so a heredoc can be an argument or the
-receiver of a call (`puts(<<~TEXT.strip())`). A line that opens two heredocs takes their
-bodies in order. A space and a tab each count as one column of indentation, so mix them
-only if every line uses the same mix. There are no `<<-NAME` or bare
-`<<NAME` forms; `<<~` covers them.
+- The rest of the opener's line is ordinary code, so a heredoc can be an argument
+  or a receiver: `puts(<<~TEXT.strip())`.
+- A line that opens two heredocs takes their bodies in order.
+- A space and a tab each count as one column, so mix them only if every line uses
+  the same mix.
+- There are no `<<-NAME` or bare `<<NAME` forms; `<<~` covers them.
 
 ## Case/when
 
@@ -161,26 +200,30 @@ end
 classify(2)   # => "small"
 ```
 
-`case SUBJECT` matches each `when` pattern against the subject in turn, an
-expression like `if` — the matched branch's last line (or the
-`else` branch, or `nil` if nothing matches and there's no `else`) is the
-whole expression's value. A `when` can list several comma-separated
-values (`when 1, 2, 3`); matching short-circuits left to right, so a
-later value in the list is never even evaluated once an earlier one in
-the same `when` already matched. `when VALUE then BODY` works the same
-as `if COND then BODY`, for a one-line branch.
+`case SUBJECT` tries each `when` pattern against the subject in turn. Like `if`,
+it is an expression: its value is the matched branch's last line, the `else`
+branch, or `nil` when nothing matches and there is no `else`.
 
-Matching follows `===`-style case semantics: a `Range` tests numeric
-inclusion, a `Regexp` searches a String subject, and a user class name matches
-instances of that class or its subclasses. Other patterns use equality, with
-the pattern as receiver, so a user instance can customize matching through
-`def ==(value)`. Native type names such as `String` are not class-pattern
-values because d6's native types are not reified classes. A subject-less
-boolean form (Ruby's `case` with no expression, where each `when`'s own value
-is tested for truthiness instead of compared against a subject) is also
-supported — see below.
+- A `when` can list several values (`when 1, 2, 3`). They are tried left to
+  right, and later ones aren't evaluated after a match.
+- `when VALUE then BODY` gives a one-line branch, like `if COND then BODY`.
 
-Array patterns can match a nested shape and bind lowercase names:
+### How patterns match
+
+Matching follows Ruby's `===` rules:
+
+- A `Range` tests whether the subject is inside it.
+- A `Regexp` searches a String subject.
+- A user class name matches instances of the class or its subclasses.
+- Anything else uses equality with the pattern as receiver, so a class can
+  customize matching with `def ==(value)`.
+
+Native type names such as `String` can't be patterns, because native types are
+not classes.
+
+### Array patterns
+
+Array patterns match a nested shape and bind lowercase names:
 
 ```ruby
 case event
@@ -191,24 +234,25 @@ else
 end
 ```
 
-Every bracketed level must be an Array of exactly the written length unless it
-contains one rest binding. A trailing `[head, *tail]` captures the remaining
-elements; a middle `[head, *middle, tail]` reserves the written suffix and
-captures everything between prefix and suffix. The rest binding accepts zero
-or more elements and receives them as a fresh Array; `*_` accepts and discards
-the same span. Only one rest binding is allowed per Array level. Nested
-entries use the same literal, Range, Regexp, class/subclass, and custom-equality
-matching described above. A lowercase bare name binds that element for the
-branch; `_` ignores it. Prefix an existing lowercase local with `^` to compare
-the element against its current value instead of rebinding it, as in
-`[^expected_kind, payload]`. Pins work at any nested level and may reference a
-captured local. An undefined or non-lowercase pin is a compile error. Bindings
-are written only after the complete pattern
-matches, so a failed later element cannot partially overwrite locals. An Array
-binding pattern must be the sole pattern in its `when` clause; comma-separated
-alternatives remain available for non-binding patterns.
+- Each bracketed level must be an Array of exactly the written length, unless it
+  has a rest binding.
+- `[head, *tail]` captures the remaining elements. `[head, *middle, tail]` keeps
+  the written suffix and captures everything between.
+- A rest binding takes zero or more elements as a fresh Array. `*_` takes them
+  and discards them. One rest binding per level.
+- Nested entries match with the same literal, Range, Regexp, class, and equality
+  rules.
+- A lowercase bare name binds that element for the branch; `_` ignores it.
+- `^name` compares against an existing local's value instead of rebinding it, as
+  in `[^expected_kind, payload]`. Pins work at any depth. An undefined or
+  non-lowercase pin is a compile error.
+- Bindings are written only after the whole pattern matches, so a failed match
+  never half-updates locals.
+- A binding Array pattern must be the only pattern in its `when`.
 
-Hash patterns require each written key while allowing additional keys:
+### Hash patterns
+
+Hash patterns require each written key and allow extra keys:
 
 ```ruby
 case event
@@ -219,16 +263,18 @@ else
 end
 ```
 
-Keys are ordinary expressions and use normal Hash key equality. Values support
-the same literals, nested Array or Hash patterns, lowercase bindings, `_`
-wildcards, and `^local` pins as Array patterns. Missing keys fail the pattern
-even when the requested value pattern would match `nil`. Empty `{}` matches any
-Hash. A trailing `**remaining` binding receives every unmatched entry in a
-fresh Hash; `**_` accepts and discards those entries without allocating a Hash.
-The rest binding must be last and works at nested levels. Bindings remain
-failure-atomic.
+- Keys are ordinary expressions with normal Hash key equality.
+- Values take the same patterns as Array entries: literals, nested patterns,
+  bindings, `_`, and `^local` pins.
+- A missing key fails, even when the value pattern would match `nil`.
+- `{}` matches any Hash.
+- A trailing `**remaining` gets every unmatched entry in a fresh Hash. `**_`
+  accepts them without building a Hash. It must come last, and works at any
+  depth.
 
-Object patterns guard by class and extract values through public readers:
+### Object patterns
+
+Object patterns check the class and read values through public readers:
 
 ```ruby
 case event
@@ -239,13 +285,17 @@ else
 end
 ```
 
-The subject must be an instance of the named class or a subclass. Each written
-reader must exist on that class, accept zero arguments, and be public; otherwise
-the pattern is rejected at compile time. Reader results support nested object,
-Array, and Hash patterns plus bindings, `_`, and `^local`. Empty `Class{}` is a
-class-only guard. Bindings commit only after every reader result matches.
+- The subject must be an instance of the class or a subclass.
+- Each reader must exist on that class, take no arguments, and be public, or the
+  pattern is a compile error.
+- Reader results take nested object, Array, and Hash patterns, bindings, `_`, and
+  `^local`.
+- `Class{}` checks the class only.
+- Bindings are written only after every reader matches.
 
-Any `when` pattern can carry an `if` guard:
+### Guards
+
+Any `when` pattern can have an `if` guard:
 
 ```ruby
 case event
@@ -256,13 +306,14 @@ else
 end
 ```
 
-Collection bindings are visible inside the guard, but remain provisional.
-The guard runs only after the structural pattern matches. A false guard falls
-through to the next `when` without overwriting existing locals or creating new
-binding values. Bindings commit immediately before the selected branch body.
+The guard runs after the pattern matches and can use its bindings. A false guard
+moves on to the next `when` without touching any locals. Bindings are written
+just before the branch body runs.
 
-Comma-separated collection patterns may serve as alternatives when every
-alternative binds exactly the same set of names:
+### Alternatives
+
+Comma-separated collection patterns can be alternatives when each binds exactly
+the same names:
 
 ```ruby
 case message
@@ -273,13 +324,14 @@ else
 end
 ```
 
-Alternatives match from left to right and stop after the first structural
-match. Binding order may differ, but missing or additional binding names are a
-compile error. Values from the selected alternative flow through shared
-provisional registers, so one guard and one atomic commit path serve the whole
-clause. A false guard does not retry later alternatives.
+- Alternatives are tried left to right, and the first structural match wins.
+- Binding order may differ, but a missing or extra name is a compile error.
+- One guard covers the whole clause. A false guard doesn't retry later
+  alternatives.
 
-Omitting the `case` subject creates a boolean case:
+### Case without a subject
+
+Leaving out the subject makes a boolean case:
 
 ```ruby
 case
@@ -292,24 +344,21 @@ else
 end
 ```
 
-Each `when` expression is tested directly for truthiness. Comma-separated
-expressions short-circuit from left to right, and ordinary `if` guards remain
-available. Array and Hash spellings in a subjectless clause are ordinary
-literals, not binding patterns; pattern bindings require a case subject.
+Each `when` expression is tested for truthiness, left to right, and `if` guards
+still work. Array and Hash literals here are ordinary values, not patterns;
+pattern bindings need a subject.
 
 ### Exhaustiveness checking
 
-A `case` whose subject has a known *closed* type must cover every member,
-either with an `else` or with an unguarded `when` naming each one, or it's
-a compile error. There are two independent ways a subject's type counts
-as closed:
+A `case` whose subject has a *closed* type must cover every member, with an
+`else` or an unguarded `when` for each, or it is a compile error. A subject's
+type is closed when it is:
 
-- an explicit union made entirely of `nil` and/or user classes
-  (`shape: Circle | Square`, `shape: Circle | Nil`);
-- a plain (non-union) type naming a [sealed
-  class](classes-and-modules.md#sealed-classes) (`shape: Shape` where
-  `Shape` is `sealed`) — every direct subclass of it is required instead
-  of an explicit union's own members.
+- an explicit union of user classes and `nil` (`shape: Circle | Square`,
+  `shape: Circle | Nil`), or
+- a plain (non-union) type naming a
+  [sealed class](classes-and-modules.md#sealed-classes). Every direct subclass
+  must then be covered.
 
 ```ruby
 def area(shape: Circle | Square)
@@ -322,8 +371,8 @@ def area(shape: Circle | Square)
 end
 ```
 
-Adding `when Square ... end` (or an `else`) fixes it. The sealed-class
-form reads identically, just without writing the union out by hand:
+Adding `when Square ... end` or an `else` fixes it. The sealed-class form works
+the same without writing the union:
 
 ```ruby
 sealed class Shape
@@ -344,61 +393,41 @@ def area(shape: Shape)   # plain type, not a union -- Shape being sealed
 end
 ```
 
-Both forms only ever *add* a compile error to code that previously
-compiled and silently returned `nil` from the uncovered path — they never
-change what a covered `case` does, and neither fires at all outside its
-own specific shape of subject:
+The check only adds errors where an uncovered path would have returned `nil`. It
+never changes what a covered `case` does. The error names every uncovered
+member, including `Nil` and a sealed class's direct subclasses.
 
-- **A single, non-union type naming a class that isn't `sealed` never
-  triggers it** — `case n; when 0 ... end` for a plain `n: Int`, or `case
-  shape; when Circle ... end` for `shape: Shape` when `Shape` is an
-  ordinary (non-sealed) class, both stay exactly as unchecked as they've
-  always been.
-- **A `sealed` class with zero, or more than 256, direct subclasses is left
-  unchecked too**, not an error either way — zero is more likely "this
-  hierarchy isn't built out yet" than an intentional 0-variant type, and
-  256 is the most members the check tracks. A `case` with no
-  `else` over either of these compiles exactly as if `Shape` weren't
-  sealed at all.
-- **A union containing any native scalar/container type (`Int`,
-  `String`, `Array`, ...), interface, or generic type variable is never
-  checked** — there is no `when` syntax that can prove "this whole
-  native type is covered" (native type names aren't class-pattern
-  values, unlike a user class name), so a case like `x: Int | String`
-  is left exactly as unchecked as today rather than either inventing
-  new pattern syntax or producing false positives. A union containing a
-  sealed class as one of several members does not recursively expand
-  into that member's own subclasses either — only the union's own
-  explicit members are required in that case.
-- **A bare class-name or `nil` *scalar* `when` value counts as covering
-  a member, and so does a single, top-level, empty `Circle{}` object
-  pattern** — an empty `Circle{}` is already "any `Circle` instance" per
-  this same section's own case/when semantics, so it covers `Circle` the
-  same way a bare `when Circle` does. So does an object pattern whose
-  readers are all plain bindings or `_` (`Circle{radius: r}`), since it
-  constrains nothing. One with a literal, pin, or nested pattern among its
-  readers (`Circle{radius: 0}`) does not, since it only matches a subset of
-  `Circle`; neither does an Array/Hash pattern (they never name a class
-  at all, so there's no member for them to cover), an empty `Circle{}`
-  nested inside something else (`[Circle{}, x]`'s own top-level shape is
-  an Array pattern), or a guarded `when Circle if ...`/`when Circle{} if
-  ...` clause (the guard could reject the match at runtime, so the type
-  isn't unconditionally covered). Comma-separated alternatives in one
-  `when` are judged one at a time: `when Circle{}, Square{}` covers both
-  classes, and so does `when Circle, Square`, but in `when Circle{r: 1},
-  Square{}` only `Square` is covered, because the `Circle` alternative
-  matches just some circles. (Alternatives must bind the same names, so
-  use `_` for a reader the other alternatives don't have: `when
-  Coin{cents: _}, Select{}`.) Applies identically to both forms.
-- **A superclass `when` covers its subclasses** — a `when` naming a class
-  covers every required member that is that class or descends from it,
-  since the pattern matches subclass instances at runtime. For
-  `shape: Circle | Square` (both `< Shape`), `when Shape` covers both; for a
-  sealed `shape: Shape`, `when Shape` covers every direct subclass at once.
-  Only the class hierarchy counts: a member that is not a descendant of the
-  named class (or `Nil`) still needs its own branch.
-- The compile error names every uncovered member, including `Nil` and direct
-  subclasses of a sealed class.
+**Not checked:**
+
+- A single non-union type naming a class that isn't sealed, such as `n: Int` or
+  an ordinary `shape: Shape`.
+- A sealed class with zero direct subclasses (probably not built out yet) or
+  more than 256 (the most the check tracks).
+- A union containing a native type (`Int`, `String`, `Array`, ...), an
+  interface, or a type variable. No `when` can prove a whole native type is
+  covered.
+- A sealed class inside a larger union is not expanded into its subclasses; only
+  the union's own members are required.
+
+**What covers a member:**
+
+- a bare class name or `nil` as a `when` value
+- a top-level `Circle{}`, or an object pattern whose readers are all plain
+  bindings or `_` (`Circle{radius: r}`)
+- a superclass name: `when Shape` covers every member that is `Shape` or
+  descends from it
+
+**What doesn't:**
+
+- an object pattern with a literal, pin, or nested pattern among its readers
+  (`Circle{radius: 0}`), since it matches only some circles
+- Array and Hash patterns, and a `Circle{}` nested inside one
+- a guarded clause (`when Circle if ...`), since the guard can reject at run time
+
+Comma-separated alternatives are judged one at a time. `when Circle{}, Square{}`
+and `when Circle, Square` cover both, but `when Circle{r: 1}, Square{}` covers
+only `Square`. Alternatives must bind the same names, so use `_` for a reader
+the others lack: `when Coin{cents: _}, Select{}`.
 
 ## Ternary
 
@@ -408,18 +437,18 @@ x > 3 ? "big" : "small"                   # => "big"
 x == 1 ? "one" : x == 2 ? "two" : "other" # => "other", right-associative
 ```
 
-`cond ? a : b` binds looser than every binary operator (including
-`..`/`&&`/`||`) but tighter than assignment, matching Ruby's own
-precedence — `x = a ? b : c` reads as `x = (a ? b : c)`, and `true ||
-false ? "t" : "f"` reads as `(true || false) ? "t" : "f"`. Nested
-ternaries in the false branch (as above) right-associate the way Ruby's
-own does. Both branches are plain expressions, not statement blocks —
-same as everywhere else d6 takes an expression, this rules out
-`x = 5` as a branch, but not another `?:`, a method call, or a literal.
+`cond ? a : b` binds looser than every binary operator, including `..`, `&&` and
+`||`, but tighter than assignment, as in Ruby:
 
-Line continuation follows the same "trailing operator" convention every
-other multi-line expression in d6 uses — put the `?`/`:` at the end
-of the line, not the start:
+- `x = a ? b : c` is `x = (a ? b : c)`.
+- `true || false ? "t" : "f"` is `(true || false) ? "t" : "f"`.
+- Nested ternaries in the false branch associate to the right.
+
+Both branches are expressions, so `x = 5` can't be a branch, but another `?:`, a
+call, or a literal can.
+
+To split a ternary across lines, end each line with the `?` or `:`:
+
 ```ruby
 x > 3 ?
   "big" :
@@ -428,9 +457,10 @@ x > 3 ?
 
 ## Method chains across lines
 
-A line that starts with `.` continues the previous expression, so a long
-chain can be written one call per line. Blank lines and `#` comment lines
-may sit between the links:
+A line that starts with `.` continues the previous expression, so a long chain
+can have one call per line. Blank lines and `#` comment lines may sit between
+the links:
+
 ```ruby
 names = users
   .select() do |user| user.active?() end
@@ -438,13 +468,15 @@ names = users
   .sort_by() do |user| user.created_at() end
   .map() do |user| user.name() end
 ```
-`..` at the start of a line is still a range, not a method call. A line
-that starts with `&.` continues the chain the same way.
+
+`..` at the start of a line is still a range. A line that starts with `&.`
+continues the chain too.
 
 ## Safe navigation
 
-`receiver&.name(args)` calls `name` unless `receiver` is `nil`; then the
-arguments are not evaluated and the whole call is `nil`:
+`receiver&.name(args)` calls `name` unless `receiver` is `nil`. Then the
+arguments are not evaluated, and the whole call is `nil`:
+
 ```ruby
 pets = {"rex": "Rex"}
 pets["rex"]&.upcase()        # => "REX"
@@ -453,31 +485,34 @@ false&.to_s()                # => "false", only nil short-circuits
 ```
 
 - The receiver is evaluated once.
-- Skipped arguments leave existing locals unchanged, including assignments in
-  those arguments. When the receiver may be nil, local type facts after the
-  expression account for both the skipped and executed paths.
-- Each `&.` covers one call. In `a&.b().c()` a nil `a` makes `a&.b()` nil
-  and `c` is then called on that nil, as in Kotlin; write `a&.b()&.c()` to
-  pass nil along the chain.
-- The result type is the method's return type joined with `Nil`, so a nil
-  guard (`if name != nil`) narrows it like any other `T | Nil`. Inside the
-  call the receiver is treated as its non-nil type.
-- A writer works too: `pet&.name = "Max"` assigns only when `pet` is not
-  nil. A call with a block works the same way:
-  `names&.map() do |n| n.upcase() end`.
+- Skipped arguments leave locals unchanged, including assignments inside them.
+  Type facts after the call account for both paths.
+- Each `&.` covers one call. In `a&.b().c()`, a nil `a` makes `a&.b()` nil, and
+  `c` is then called on that nil, as in Kotlin. Write `a&.b()&.c()` to carry nil
+  along.
+- The result type is the method's return type joined with `Nil`, so a nil guard
+  (`if name != nil`) narrows it. Inside the call, the receiver has its non-nil
+  type.
+- Writers work: `pet&.name = "Max"` assigns only when `pet` isn't nil. So do
+  calls with blocks: `names&.map() do |n| n.upcase() end`.
 
 ## Endless methods
 
-`def name(params) = expr` defines a method whose body is one expression, with no `end`. The expression may begin on the
-next line (blank and comment lines may come first), which keeps a long body readable:
+`def name(params) = expr` defines a method whose body is one expression, with no
+`end`. The expression may start on the next line, after blank or comment lines,
+which keeps a long body readable:
+
 ```ruby
 def total_price(items, tax) =
   items.map() do |item| item.price() end.sum() * (1 + tax)
 ```
+
 The parentheses after the name are required, as for any `def`.
 
-The body may also be a `raise`, which suits a method that subclasses must override. A
-postfix condition makes it a guard that returns `nil` when the condition is false:
+The body may be a `raise`, which suits a method that subclasses must override. A
+trailing condition makes it a guard that returns `nil` when the condition is
+false:
+
 ```ruby
 class Shape
   def area() -> Float = raise ArgumentError.new("subclass must define area")
@@ -511,24 +546,25 @@ flag = true
 flag &&= check_something()  # only evaluates/assigns if flag is truthy
 ```
 
-`+=`/`-=`/`*=`/`/=`/`%=` are pure sugar for `x = x <op> y` — same
-semantics, same runtime errors (`x /= 0` raises `ZeroDivisionError` exactly
-like plain `/` does), same operator-overload dispatch for an `Instance`
-target. `||=`/`&&=` are genuinely short-circuit, not sugar for `x = x ||
-y`/`x = x && y` evaluated unconditionally: the right-hand side is only
-evaluated (and the assignment only happens) when the existing value
-doesn't already decide the outcome — `x ||= y` skips `y` entirely when `x`
-is already truthy, `x &&= y` skips `y` entirely when `x` is already falsy.
-Truthy/falsy here means d6's ordinary truthiness (only `nil` and
-`false` are falsy), not specifically "is nil" — `count ||= 99` above is a
-no-op once `count` is `0`, since `0` is truthy, the same way plain `if
-count` would treat it.
+`+=`, `-=`, `*=`, `/=` and `%=` mean `x = x <op> y`, with the same errors
+(`x /= 0` raises `ZeroDivisionError`) and the same operator overloading.
 
-The target can be a plain local, an `@ivar`, or a `@@cvar` — same three
-targets plain `=` and multiple assignment accept. Indexed targets
-(`arr[i] += 1`, `hash[k] ||= default`) are also supported — see "Indexed
-compound assignment" under Ranges below. So is an attribute,
-`counter.count += 1`; see "Writer-call assignment sugar" below.
+`||=` and `&&=` short-circuit. The right side runs, and the assignment happens,
+only when the current value doesn't already decide the result:
+
+- `x ||= y` skips `y` when `x` is truthy.
+- `x &&= y` skips `y` when `x` is falsy.
+
+Only `nil` and `false` are falsy, so `count ||= 99` does nothing once `count` is
+`0`.
+
+Targets:
+
+- a local, an `@ivar`, or a `@@cvar`
+- an index: `arr[i] += 1`, `hash[k] ||= default`. The index expression is
+  evaluated once.
+- an attribute: `counter.count += 1` (see
+  [writer-call assignment](#writer-call-assignment-sugar))
 
 ## Writer-call assignment sugar
 
@@ -542,27 +578,23 @@ ada.name = "Ada Lovelace"   # sugar for ada.name=("Ada Lovelace")
 puts(ada.name())            # => "Ada Lovelace"
 ```
 
-Attributes are declared with the name and its type, `attr_accessor name: String`, not
-with a Symbol (`attr_accessor :name` is an error that says so).
+Declare attributes with a name and type, `attr_accessor name: String`, not a
+Symbol. `attr_accessor :name` is an error that says so.
 
-`receiver.attr = value` is pure sugar for the writer-method call
-`receiver.attr=(value)` — the same call either spelling compiles to, reaching
-any writer method, hand-written or `attr_accessor`-synthesized. Because it's
-just a re-spelling of an ordinary method call rather than new assignment
-semantics, the expression's own value is whatever the writer method actually
-returns (an `attr_accessor`-generated writer returns the value it was just
-given, but a hand-written one is free to return anything). The receiver can
-be any expression, not just a local — `Author.new().name = "Ada"` and
-`book.author().name = "Ada"` both work — and the right-hand side is one
-ordinary expression, parsed exactly like plain assignment's own
-right-hand side (so `attr = [1, 2, 3]` is the array literal, not an
-attempt at generic arguments).
+`receiver.attr = value` is another spelling of the writer call
+`receiver.attr=(value)`. It reaches any writer, hand-written or generated.
 
-Compound assignment works through a reader and writer too: `counter.count += 1`
-calls `counter.count()`, applies `+`, and passes the result to `counter.count=`.
-The receiver is evaluated once, and the expression's value is the new value.
-`label ||= "x"` and `ok &&= y` call the writer only when they evaluate the
-right-hand side.
+- Its value is whatever the writer returns. A generated writer returns the value
+  it was given; a hand-written one may return anything.
+- The receiver can be any expression: `Author.new().name = "Ada"`,
+  `book.author().name = "Ada"`.
+- The right side parses like any assignment's, so `attr = [1, 2, 3]` is an array
+  literal.
+
+Compound assignment works through a reader and writer. `counter.count += 1` calls
+`counter.count()`, applies `+`, and passes the result to `counter.count=`. The
+receiver is evaluated once, and the value is the new value. `label ||= "x"` and
+`ok &&= y` call the writer only when they evaluate the right side.
 
 ## Multiple assignment
 
@@ -576,51 +608,44 @@ lowest, highest = min_max([3, 1, 4, 1, 5])
 [head, *tail] = [1, 2, 3] # tail is [2, 3]
 ```
 
-`t1, t2, ... = expr` unpacks a single `Array`-valued expression across
-several targets in one statement — a natural fit for this codebase's own
-convention of returning `[a, b, ...]` from a function that logically has
-more than one result. Targets can be plain locals, `@ivar`s, or `@@cvar`s
-(freely mixed), and behave exactly like their single-target counterparts
-otherwise — a target that already exists is reassigned, not redeclared;
-a new local is defined; a captured local is written through its cell.
+`t1, t2, ... = expr` unpacks one Array across several targets. It suits
+functions that return `[a, b, ...]`.
 
-The right-hand side must actually be an `Array` (a `Hash`, for instance,
-raises `TypeError` rather than being silently — and almost certainly
-wrongly — read by integer key) and its length must exactly match the
-number of targets, or it raises `ArgumentError`. This is stricter than
-Ruby's own lenient multiple assignment (which pads missing targets with
-`nil` and silently drops extra values) — deliberately, to match this
-language's existing preference for a clear, immediate error over quietly
-doing something the call site probably didn't intend.
+- Targets can be locals, `@ivar`s, or `@@cvar`s, mixed freely. Each behaves as
+  in a single assignment.
+- The right side must be an Array. A Hash, for instance, raises `TypeError`.
+- Its length must match the number of targets exactly, or it raises
+  `ArgumentError`. Ruby pads with `nil` and drops extras; d6 reports the mismatch
+  instead.
 
-Bracketed patterns can nest to unpack structured Array results:
-`[head, [left, right]] = value`. Every bracketed level must independently
-be an Array of exactly the written length. Brackets are optional for the
-outermost legacy form, so `head, [left, right] = value` is equivalent.
-Leaves retain the same local/`@ivar`/`@@cvar` behavior at any depth.
-The complete nested shape is validated before any leaf is assigned, so a
-rescued inner type/length failure cannot leave earlier targets half-updated.
-Any bracketed level may contain one rest target (`[head, *middle, tail]`).
-It requires the fixed prefix and suffix, then assigns a fresh Array containing
-the intervening elements, including an empty Array when the two fixed regions
-touch. The unbracketed outer form supports the same middle-rest placement.
+### Nested and rest patterns
 
-Hash patterns use required keys and may capture unmatched entries:
-`{"name": name, "meta": {"id": id}, **remaining} = value`. The right-hand
-side must be a `Hash`; each written key must be present, while extra keys are
-tolerated. `**remaining` receives a fresh Hash containing only extra entries.
-Nested Array and Hash patterns validate before any leaf store, so failures are
-failure-atomic.
+- Brackets nest: `[head, [left, right]] = value`. Each level must be an Array of
+  exactly the written length. The outer brackets are optional:
+  `head, [left, right] = value`.
+- Any level may have one rest target: `[head, *middle, tail]`. It takes a fresh
+  Array of the elements between the fixed prefix and suffix, which may be empty.
+- The whole shape is checked before anything is assigned, so a failure never
+  leaves targets half-updated.
 
-Comma-separated literal right-hand sides are supported: `a, b = 1, 2` is
-equivalent to destructuring `[1, 2]`, with each expression evaluated once from
-left to right. Indexed leaves are supported at any depth, including chained
-indices: `[head, matrix[row][column]] = value`. Receivers and indices are
-evaluated left to right, while the final indexed writes remain delayed until
-the complete pattern validates. Member-writer leaves are also supported:
-`[record.name, grid[row].score] = value`. Intermediate members in a target path
-are invoked as zero-argument readers; the final member is invoked as its writer.
-All final writer calls remain delayed until validation succeeds.
+### Hash patterns
+
+`{"name": name, "meta": {"id": id}, **remaining} = value` unpacks a Hash.
+
+- The right side must be a Hash.
+- Each written key must be present; extra keys are allowed.
+- `**remaining` gets a fresh Hash of the extra entries.
+- Nested patterns are checked before anything is assigned.
+
+### Other targets and sources
+
+- A comma-separated right side works: `a, b = 1, 2` is `[a, b] = [1, 2]`, with
+  each expression evaluated once, left to right.
+- Indexed targets work at any depth: `[head, matrix[row][column]] = value`.
+- Member writers work: `[record.name, grid[row].score] = value`. Members along
+  the path are called as readers, and the last one as a writer.
+- Receivers and indexes are evaluated left to right. The final writes wait until
+  the whole pattern has been checked.
 
 ## Numbers
 
@@ -634,66 +659,62 @@ to_f(x)      # => 3.0
 to_i(y)      # => 2
 ```
 
-`Int` has no fixed size limit: arithmetic that overflows 64 bits
-transparently promotes to an arbitrary-precision representation, the same
-auto-promoting behavior as Ruby, Python, or Lisp. A literal larger than 64 bits
-(`18446744073709551615`, `0xFFFF_FFFF_FFFF_FFFF_FFFF`) is an arbitrary-precision
-`Int` too. `Float` is an IEEE-754 double. Float
-literals need a digit on both sides of the `.` (`2.5`, not `.5` or `2.`),
-so `5.abs()` still parses as a method call rather than a float literal.
-Both accept `_` digit separators (`1_234.567_8`). `Int` literals can
-also be written in hexadecimal, binary, or octal: `0xFF`, `0b1010_1010`,
-`0o17`. `**` is exponentiation, binding tighter than unary minus and
-right-associative (`-2 ** 2` is `-4`, `2 ** 3 ** 2` is `512`). Exponent notation
-(`1e10`, `1.5e-3`, `2E+7`) is also accepted, with or without a `.`
-fraction, and always produces a `Float`; an `e`/`E` not followed by a
-valid exponent (no digits, e.g. `5e`) is left for the next token
-rather than erroring, the same "peek before committing" rule the `.`
-fraction already uses.
+`Int` has no size limit. Arithmetic that overflows 64 bits promotes to an
+arbitrary-precision Int, as in Ruby or Python, and so does negating the smallest
+64-bit Int. `is Int` and arithmetic work the same on promoted values. `Float` is
+an IEEE-754 double.
 
-Mixing `Int` and `Float` in arithmetic or comparisons auto-promotes the
-`Int` side to `Float` — `3 + 2.5` and `3 == 3.0` both behave as you'd
-expect from Ruby or Python. Division by `0.0` follows IEEE-754 rather
-than raising: `1.0 / 0.0` is `Infinity`, `-1.0 / 0.0` is `-Infinity`,
-`0.0 / 0.0` is `NaN`, and `NaN` compares unequal to everything, including
-itself. Integer division by zero still raises a rescuable
-`ZeroDivisionError`. Integer overflow (including negating the smallest
-representable 64-bit `Int`) no longer raises — it promotes to an
-arbitrary-precision `Int` instead, transparently; `is Int` and arithmetic
-both keep working the same way on a promoted value as on any other `Int`.
+### Literals
 
-Int `/` is *floored* division, matching Ruby (not C's truncating `/`):
-the quotient rounds toward negative infinity, so `-7 / 2` is `-4` and
-`7 / -2` is `-4`, and `(a / b) * b + a % b == a` always holds.
-Arbitrary-precision `Int`s round the same way.
+- A literal past 64 bits (`18446744073709551615`,
+  `0xFFFF_FFFF_FFFF_FFFF_FFFF`) is an arbitrary-precision Int.
+- Float literals need a digit on both sides of the `.` (`2.5`, not `.5` or `2.`),
+  so `5.abs()` is a method call.
+- `_` separates digits: `1_234.567_8`.
+- Ints can be hex, binary, or octal: `0xFF`, `0b1010_1010`, `0o17`.
+- Exponents (`1e10`, `1.5e-3`, `2E+7`) always make a Float. An `e` without a
+  valid exponent (`5e`) is left for the next token.
+- A minus written against a number literal is part of it, as in Ruby:
+  `-2.5.floor()` is `(-2.5).floor()`, which is -3. With a space
+  (`- 2.5.floor()`) or before anything else (`-x.floor()`), it negates the whole
+  call.
 
-`%` is *floored* modulo, matching Ruby (not C's truncating `%`): the
-result always takes the divisor's sign, not the dividend's — `-7 % 3` is
-`2`, not `-1`. Works on `Int`/`Float` and any mix of the two (same
-promotion rule as the other arithmetic operators); `Int % 0` raises
-`ZeroDivisionError`, `Float % 0.0` is `NaN` like IEEE-754 division above.
-User-overloadable like `+`/`-`/`*`/`/` (see "Operator overloading"
-below). Arbitrary-precision `Int`s work on either side, with the same
-floored result (`-(10 ** 30) % 7` is `6`, not `-1`).
+### Arithmetic
 
-`to_f`/`to_i` convert explicitly between the two. `to_i` rejects `NaN` and
-`Infinity` with a rescuable `RangeError` (there's no finite integer to
-convert to), but a finite `Float` outside 64-bit range now promotes to an
-arbitrary-precision `Int` rather than raising, consistent with arithmetic
-overflow. Type annotations stay strict even though arithmetic
-auto-promotes: a parameter declared `x: Float` rejects an `Int` argument
-outright — pass it through `to_f` first.
+- `**` is exponentiation. It binds tighter than unary minus and associates to the
+  right: `-2 ** 2` is `-4`, and `2 ** 3 ** 2` is `512`.
+- Mixing Int and Float promotes the Int: `3 + 2.5` and `3 == 3.0` work as in
+  Ruby or Python.
+- Float division by zero follows IEEE-754: `1.0 / 0.0` is `Infinity`,
+  `-1.0 / 0.0` is `-Infinity`, and `0.0 / 0.0` is `NaN`, which is unequal to
+  everything, itself included.
+- Int division by zero raises `ZeroDivisionError`.
 
-Floats print with a forced `.0` when they'd otherwise look like an
-integer (`3.0`, not `3`), so they stay visually distinct from `Int` in
-`puts` output and string interpolation. Formatting always finds the
-shortest decimal that round-trips back to the exact same value (an
-iterative `%g`-precision search against `strtod`, not a fixed digit
-count), so every `Float` prints exactly and unambiguously — including
-values that need the full 17 significant digits a `double` can carry,
-which a naive fixed-precision format can silently get wrong.
+Int `/` is **floored**, as in Ruby, not truncated as in C. `-7 / 2` is `-4`, and
+`7 / -2` is `-4`, so `(a / b) * b + a % b == a` always holds.
 
-Both numeric types have conversion methods, and `Float` has rounding:
+`%` is **floored** too: the result takes the divisor's sign. `-7 % 3` is `2`, not
+`-1`, and `-(10 ** 30) % 7` is `6`. It works on any mix of Int and Float.
+`Int % 0` raises `ZeroDivisionError`, and `Float % 0.0` is `NaN`. Classes can
+overload it like `+`.
+
+For the truncating remainder, see `mod(a, b)` in
+[Collections](collections.md#numbers-and-math).
+
+### Conversions
+
+`to_f` and `to_i` convert between the two.
+
+- `to_i` raises `RangeError` for `NaN` and `Infinity`.
+- A finite Float past 64 bits becomes an arbitrary-precision Int.
+- Type annotations stay strict: a parameter `x: Float` rejects an Int. Convert it
+  with `to_f` first.
+
+Floats always print with a decimal point (`3.0`, not `3`), so they look different
+from Ints. They print the shortest decimal that reads back as exactly the same
+value, including values that need all 17 significant digits.
+
+### Numeric methods
 
 ```ruby
 42.to_s()            # => "42", the same text interpolation produces
@@ -709,24 +730,16 @@ Both numeric types have conversion methods, and `Float` has rounding:
 3.14159.floor(2)     # => 3.14; ceil(digits) likewise
 ```
 
-`floor`, `ceil`, `round()`, and `to_i` return an `Int` and follow the same
-rules as the global `to_i`: `NaN` and `Infinity` raise a rescuable
-`RangeError`, and a value beyond 64 bits promotes to an arbitrary-precision
-`Int`. `round(digits)`, `floor(digits)` and `ceil(digits)` take an `Int` from
--15 to 15 and return a `Float`;
+- `floor`, `ceil`, `round()` and `to_i` return an Int, with `to_i`'s rules:
+  `NaN` and `Infinity` raise `RangeError`, and large values promote.
+- `round(digits)`, `floor(digits)` and `ceil(digits)` take an Int from -15 to 15
+  and return a Float. They scale by a power of ten, so results carry ordinary
+  binary floating-point error.
+- `to_s` (and `to_s(base)` for bases 2 to 36), `to_i`, `to_f`, `abs`, and the
+  bitwise operators `&`, `|`, `^`, `<<` and `>>` work on promoted Ints.
+  `"ff...".to_i(16)` parses past 64 bits.
 
-because it scales by a power of ten, results inherit ordinary binary
-floating-point imprecision. `to_s` (including `to_s(base)` for bases 2 to 36), `to_i`, `to_f`, and `abs` also work on
-`Int`s that have promoted past 64 bits, as do the bitwise operators `&`, `|`, `^`, `<<` and `>>`;
-`"ff...".to_i(16)` parses digits past 64 bits into one. A minus written right
-against a number literal is part of the literal, as in Ruby: `-2.5.floor()` is
-`(-2.5).floor()`, -3. Written with a space (`- 2.5.floor()`) or in front of
-anything else (`-x.floor()`), it negates the whole call, and `-2 ** 2` is
-`-(2 ** 2)`, -4.
-
-`Int` has three block-consuming iteration methods, dispatched natively
-straight to ordinary prelude functions rather than through any class —
-`Int` isn't a class and can't be reopened:
+`Int` has three iteration methods that take a block:
 
 ```ruby
 5.times() do |i|
@@ -740,8 +753,9 @@ end
 end
 ```
 
-Each returns the receiver (matching Ruby), not the block's own result or
-a collected array — the loop itself is the point.
+Each returns the receiver, as in Ruby. `Int` isn't a class and can't be reopened;
+add methods with an `integer_name` function instead (see
+[Prelude methods](collections.md#prelude-methods)).
 
 ## Ranges
 
@@ -753,63 +767,57 @@ a collected array — the loop itself is the point.
 (1..5).length()        # => 5
 (1...5).length()       # => 4
 (5..1).length()        # => 0, reversed ranges are just empty
+```
 
+`1..5` includes `5`, and `1...5` excludes it. They are
+`Range.new(1, 5, false)` and `Range.new(1, 5, true)`; `Range` is a plain class
+in `lib/core.d6`.
+
+`..` and `...` bind looser than every other binary operator, `&&` and `||`
+included, as in Ruby: `1..n+1` is `1..(n+1)`, and `a > 0 .. b < 10` is
+`(a>0)..(b<10)`.
+
+`Range` includes `Enumerable`, so `select`, `count`, `any?`, `all?`, `map`,
+`reduce` and the rest work on it:
+
+```ruby
 sum = 0
 (1..5).each() do |x| sum += x end
 sum                    # => 15
 ```
 
-`1..5` (inclusive of `5`) and `1...5` (exclusive of `5`) both desugar
-directly at parse time into `Range.new(1, 5, false)` /
-`Range.new(1, 5, true)` — `Range` is a plain class in `lib/core.d6`, the
-same "not a native object" precedent `StringBuilder` already establishes,
-not a new VM value kind. No new bytecode opcode exists for it either:
-the desugaring reuses the exact same `NEW` instruction sequence
-`ClassName.new(...)` already produces.
+Ranges hold Ints only: the start must be an Int, and the end an Int or `nil`.
+Any other type raises `TypeError`.
 
-`..`/`...` bind looser than every other binary operator, including
-`&&`/`||`, matching Ruby's own precedence table: `1..n+1` reads as
-`1..(n+1)`, and `a > 0 .. b < 10` reads as `(a>0)..(b<10)`.
+### Endless ranges
 
-`1..` (nothing after the dots) is an endless range, written as a Range whose end is `nil`: `arr[1..]` is
-everything from index 1 on, `case n when 90.. then ...` matches anything from 90 up, `(1..).each`
-runs forever until a `break`, and `include?`, `first(n)` and `endless?` work. Anything that needs the
-whole range (`to_a`, `length`, `last`, `step`, `reverse_each`) raises `RangeError`. A negative bound
-in an Array or String index counts from the end: `arr[1..-1]` drops the first element, `arr[0...-1]`
-the last.
+`1..`, with nothing after the dots, is an endless range: its end is `nil`.
 
-`Range` includes `Enumerable`, so `.select`/`.count`/`.any?`/`.all?`/
-`.map`/`.reduce` and the rest of `Enumerable`'s methods all work on a range
-the same way they do on any other `Enumerable`-including class (see
-"Collections" below).
+- `arr[1..]` is everything from index 1 on.
+- `case n when 90.. then ...` matches 90 and up.
+- `(1..).each` runs until a `break`.
+- `include?`, `first(n)` and `endless?` work. Methods that need the whole range
+  (`to_a`, `length`, `last`, `step`, `reverse_each`) raise `RangeError`.
 
-Scope, deliberately: `Range` is `Int`-only for v1 (`start` must be an `Int`, `end` an
-`Int` or `nil`) — constructing one with `Float` or any other type raises
-a `TypeError`, the same cut `array_sort` already makes elsewhere.
-Range-based indexing/slicing works for `Array` (not `Hash` — real Ruby
-doesn't support `Hash#[]` with a Range either, `[]` there is always plain
-key lookup): `arr[1..3]` returns a fresh `Array` of the selected elements,
-inclusive or exclusive matching the range's own `..`/`...`. The *start*
-is bounds-checked (`arr[10..20]` on a 3-element array raises `IndexError`,
-even though `start==array.length()` is valid and simply yields an empty
-`Array`), but the implied *length* is silently clamped to whatever's
-actually available — `arr[1..100]` is not an error. Writing a slice
-(`arr[1..3] = [a, b, c]`) requires the replacement to have *exactly* as
-many elements as the range covers (after the same clamping) — no
-Ruby-style grow/shrink splice in this first version; a length mismatch
-raises `TypeError` and leaves the array completely untouched, checked
-before writing any element back.
+### Slicing with ranges
 
-Indexed *compound* assignment against a plain `Int` index is supported,
-though: `arr[i] += 1`, `h[k] -= 1`, and the rest of `+=`/`-=`/`*=`/`/=`/
-`%=`/`||=`/`&&=` all work against an Array element or Hash value, the
-same as plain `arr[i] = v` — the index expression is evaluated exactly
-once either way.
+`arr[1..3]` returns a fresh Array of the selected elements, inclusive or
+exclusive to match the range. Hashes don't take Ranges, as in Ruby.
+
+- A negative bound counts from the end: `arr[1..-1]` drops the first element,
+  and `arr[0...-1]` the last.
+- The start is checked: `arr[10..20]` on a 3-element array raises `IndexError`.
+  A start equal to the length is allowed and gives `[]`.
+- The length is clamped: `arr[1..100]` is not an error.
+
+Writing a slice (`arr[1..3] = [a, b, c]`) needs exactly as many elements as the
+range covers, after clamping. d6 doesn't grow or shrink the array. A mismatch
+raises `TypeError` and leaves the array untouched.
 
 ## inspect
 
-`value.inspect()` is `to_s()` for debugging: it shows what a value *is* rather than how
-it prints. It works on every value.
+`value.inspect()` is `to_s()` for debugging: it shows what a value *is* rather
+than how it prints. It works on every value.
 
 ```ruby
 ["a", "b, c"].to_s()       # => "[a, b, c]"      (ambiguous)
@@ -819,13 +827,14 @@ it prints. It works on every value.
 {"k": [1, nil]}.inspect()  # => "{\"k\": [1, nil]}"
 ```
 
-Strings are double-quoted with `\"`, `\\`, `\n`, `\t`, `\r` and `\xNN` for other control bytes.
-A Symbol keeps its colon. Numbers, `nil` and booleans print as `to_s` does. Collections
-use the same source-like layout as `to_s`, with each element inspected.
-
-An instance shows its fields, `#<Point x=1, y=2>`, and a cycle shows `#<Node ...>`. A class
-can define its own `inspect` and every collection that holds it will use that. `inspect`
-ignores a class's `to_s`; define both if you want both.
+- Strings are double-quoted, with `\"`, `\\`, `\n`, `\t`, `\r`, and `\xNN` for
+  other control bytes.
+- A Symbol keeps its colon. Numbers, `nil` and booleans print as `to_s` does.
+- Collections use the same layout as `to_s`, with each element inspected.
+- An instance shows its fields, `#<Point x=1, y=2>`, and a cycle shows
+  `#<Node ...>`.
+- A class can define its own `inspect`, and collections holding it use that.
+  `inspect` ignores a class's `to_s`; define both if you want both.
 
 ## Symbols
 
@@ -836,27 +845,18 @@ status == "ok"        # => false, different kind entirely
 to_sym("ok") == status # => true
 ```
 
-`:name` is a `Symbol` literal — a small, immutable, name-like value distinct
-from `String`, useful for enum-like constants and Hash keys. `Symbol`
-equality and hashing are by byte content, exactly like `String` (`:ok ==
-:ok` is `true` even across two separately-created `:ok` literals) — unlike
-Ruby, where `Symbol` is interned and pointer-equal. d6 deliberately
-scoped Symbol this way: interning would mean every Symbol ever created lives
-for the rest of the process (Ruby's own tradeoff), and this codebase defers
-that kind of complexity until profiling shows it's actually worth it (see
-`docs/internal/design.md`'s note on why NaN-boxing is likewise deferred).
+`:name` is a Symbol: a small, immutable, name-like value, separate from
+String. Symbols suit enum-like constants and Hash keys.
 
-`to_sym(string)` converts a `String` to a `Symbol`; the reverse direction
-goes through `puts`/string interpolation/a class's `to_s` method, all of
-which print a Symbol as its bare name with **no** leading colon — matching
-Ruby's `to_s`/`puts` convention. This keeps `to_sym` and printing true
-inverses of each other: `to_sym("#{:ok}") == :ok`. The practical tradeoff is
-that a Symbol and a same-named String print identically — Ruby has this
-same tradeoff for the same reason. When you need to tell them apart, use
-[`inspect()`](#inspect).
+Symbols compare and hash by content, like Strings, so two separate `:ok` literals
+are equal. Unlike Ruby, d6 doesn't intern them. Interning would keep every Symbol
+alive for the rest of the process.
 
-A colon starts a Symbol literal only when it isn't immediately glued (no
-space) onto the end of a preceding identifier, digit, or closing
-`)`/`]`/`}`/`"` — so a parameter type annotation (`x:Int`), a hash-literal
-separator (`{"a":b}`), and a `rescue e:Type` binding all keep meaning
-exactly what they meant before Symbols existed, even written with no space.
+`to_sym(string)` turns a String into a Symbol. Going back, `puts`, interpolation
+and `to_s` print a Symbol's bare name with **no** colon, as in Ruby, so
+`to_sym("#{:ok}") == :ok`. A Symbol and a String of the same name print the same;
+use [`inspect()`](#inspect) to tell them apart.
+
+A colon starts a Symbol only when it isn't glued, with no space, to the end of an
+identifier, digit, or closing `)`, `]`, `}` or `"`. So `x:Int` in a parameter,
+`{"a":b}` in a Hash, and `rescue e:Type` keep their meanings even without spaces.
