@@ -89,8 +89,8 @@
       "archive": "logger.tar",
       "dependencies": {},
       "name": "logger",
-      "sha256": "ae4995c4c389f0d25f4c9faf8e10fb12fe34b246f36771563e889fae3c86cc82",
-      "size": 21504,
+      "sha256": "20d49157a5ad089cd2e3813f81c32fbcfe1597bebb77565f9b85747b63dada29",
+      "size": 23040,
       "version": "0.6.0"
     },
     {

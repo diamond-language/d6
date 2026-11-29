@@ -346,4 +346,52 @@ duration = record["duration_ms"]
 [[ "$actual" == "1|request.completed|true" ]]
 count=$((count + 1))
 
+# --- RequestLogging.annotate: a handler's fields land on request.completed, after the
+# --- middleware's own, which win a clash; the text line reads method, path first ---
+actual="$(run_case '
+class CapturingWriter
+  def initialize()
+    @lines = []
+  end
+  def write(value) = @lines.push(value)
+  def lines() = @lines
+end
+writer = CapturingWriter.new()
+RequestLogging.configure(tag: "app", level: "info", output: writer, format: "text")
+def handler(request, context)
+  RequestLogging.annotate(request, {"operation": "Mine"})
+  RequestLogging.annotate(request, {"query_fields": 3, "status": 999})
+  [200, {}, "ok"]
+end
+RequestLogging.call({"method": "POST", "path": "/graphql"}, {}, handler)
+writer.lines()[0]
+')"
+[[ "$actual" =~ INFO\ app:\ request\.completed\ method=POST\ path=/graphql\ status=200\ duration_ms=[0-9.]+\ operation=Mine\ query_fields=3\ request_id=[0-9a-f]{16} ]]
+count=$((count + 1))
+
+# --- RequestLogging.annotate: fields also land on request.failed ---
+actual="$(run_case '
+class CapturingWriter
+  def initialize()
+    @lines = []
+  end
+  def write(value) = @lines.push(value)
+  def lines() = @lines
+end
+writer = CapturingWriter.new()
+RequestLogging.configure(tag: "app", level: "info", output: writer, format: "json")
+def handler(request, context)
+  RequestLogging.annotate(request, {"operation": "Boom"})
+  raise StandardError.new("no")
+end
+begin
+  RequestLogging.call({"method": "POST", "path": "/graphql"}, {}, handler)
+rescue e: StandardError
+end
+record = JSON.parse(writer.lines()[0])
+"#{record["message"]}|#{record["operation"]}|#{record["error_message"]}"
+')"
+assert_contains "$actual" "request.failed|Boom|no"
+count=$((count + 1))
+
 echo "$count logger tests passed"

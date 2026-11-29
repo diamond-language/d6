@@ -35,7 +35,9 @@ come only in minor releases, marked **Breaking** here.
   terminal and JSON everywhere else. `RequestLogging` logs `request.started`
   at debug level, so the info level shows one line per request, and it
   rounds `duration_ms` to two places. `gremlin` 0.5.13 uses `"auto"` for its
-  own lines and needs logger 0.6.
+  own lines and needs logger 0.6. `RequestLogging.annotate(request, fields)` adds a
+  handler's fields, such as the GraphQL operation it ran, to the request's
+  closing line.
 
 ### Changed
 

@@ -42,8 +42,29 @@ class RequestLogging
 
   # request_id/method/path, plus whatever the caller's own `fields`
   # adds -- the shape every log call within a request wants attached.
+  # Ordered for reading a text line: method and path, the caller's
+  # fields, then request_id. The request's own three still win over a
+  # caller field of the same name.
   def self.fields(request, fields: Hash = {})
-    fields.merge({"request_id": request["request_id"], "method": request["method"], "path": request["path"]})
+    head = {"method": request["method"], "path": request["path"]}
+    tail = {"request_id": request["request_id"]}
+    head.merge(fields).merge(tail).merge(head)
+  end
+
+  ## Adds `fields` to the line that ends the request (`request.completed`, `request.upgraded` or
+  ## `request.failed`): what a handler learned that the log should say, such as the GraphQL
+  ## operation it ran. Later calls add to earlier ones.
+  def self.annotate(request, fields: Hash)
+    known = request["log_fields"]
+    request["log_fields"] = if known == nil then fields else known.merge(fields) end
+    nil
+  end
+
+  # `fields` (the middleware's own: status, duration_ms) followed by the
+  # ones `annotate` collected. The middleware's own win a clash.
+  def self.closing(request, fields: Hash)
+    known = request["log_fields"]
+    if known == nil then fields else fields.merge(known).merge(fields) end
   end
 
   ## Logs `event` at debug level with `fields`, adding the request's `request_id`,
@@ -92,15 +113,16 @@ class RequestLogging
       # otherwise crash on it, so it gets its own distinct event instead
       # of a fabricated status.
       if response == nil
-        RequestLogging.info(request, context, "request.upgraded", {"duration_ms": duration_ms})
+        RequestLogging.info(request, context, "request.upgraded", RequestLogging.closing(request, {"duration_ms": duration_ms}))
       else
-        RequestLogging.info(request, context, "request.completed", {"status": response[0], "duration_ms": duration_ms})
+        RequestLogging.info(request, context, "request.completed", RequestLogging.closing(request, {"status": response[0], "duration_ms": duration_ms}))
       end
       context["log_context"] = nil
       response
     rescue error: StandardError
       duration_ms = ((Time.monotonic() - started_at) * 1000.0).round(2)
-      RequestLogging.get(context).error("request.failed", RequestLogging.fields(request, {"error_class": error.class(), "error_message": error.message(), "duration_ms": duration_ms}))
+      failure = {"error_class": error.class(), "error_message": error.message(), "duration_ms": duration_ms}
+      RequestLogging.get(context).error("request.failed", RequestLogging.fields(request, RequestLogging.closing(request, failure)))
       context["log_context"] = nil
       raise error
     end

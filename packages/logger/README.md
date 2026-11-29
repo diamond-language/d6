@@ -78,3 +78,11 @@ gremlin_serve(8080, app)
 
 Handlers log with `RequestLogging.debug/info/warn(request, context, event, fields)`; the
 request's `request_id`, `method`, and `path` are attached to every line.
+
+To put what a handler learned on the request's closing line (`request.completed`,
+`request.upgraded` or `request.failed`), call `RequestLogging.annotate(request, fields)`:
+
+```ruby
+RequestLogging.annotate(request, {"operation": "Inbox", "query_fields": 12})
+# [2026-11-28 17:21:49] INFO app: request.completed method=POST path=/graphql status=200 duration_ms=3.1 operation=Inbox query_fields=12 request_id=ee756af0376266c2
+```
