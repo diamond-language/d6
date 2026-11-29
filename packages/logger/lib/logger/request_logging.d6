@@ -14,7 +14,7 @@
 # fully independent VM/heap, so this has to be looked up per-request,
 # not built once at startup and captured), reused by every log call
 # within a request instead of constructing a fresh Logger per call.
-## `rack` middleware that gives each request a `request_id` and logs
+## `rack` middleware that gives each request a `request_id` and logs (at debug)
 ## `request.started`, then `request.completed` (with `status` and `duration_ms`) or
 ## `request.failed` before re-raising.
 class RequestLogging
@@ -80,10 +80,10 @@ class RequestLogging
     request["request_id"] = SecureRandom.hex(8)
     context["log_context"] = RequestLogging.fields(request)
     started_at = Time.monotonic()
-    RequestLogging.info(request, context, "request.started")
+    RequestLogging.debug(request, context, "request.started")
     begin
       response = forward(request, context)
-      duration_ms = (Time.monotonic() - started_at) * 1000
+      duration_ms = ((Time.monotonic() - started_at) * 1000.0).round(2)
       # `nil` is gremlin_serve's own "a handler already fully handled
       # this response itself" signal (see packages/gremlin's own
       # "Escape hatch: taking over the raw connection" doc comment --
@@ -99,7 +99,7 @@ class RequestLogging
       context["log_context"] = nil
       response
     rescue error: StandardError
-      duration_ms = (Time.monotonic() - started_at) * 1000
+      duration_ms = ((Time.monotonic() - started_at) * 1000.0).round(2)
       RequestLogging.get(context).error("request.failed", RequestLogging.fields(request, {"error_class": error.class(), "error_message": error.message(), "duration_ms": duration_ms}))
       context["log_context"] = nil
       raise error

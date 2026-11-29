@@ -285,4 +285,65 @@ RequestLogging.warn(request, context, "authorization.denied", {"reason": "not_ow
 [[ "$actual" == "2|true|true" ]]
 count=$((count + 1))
 
+# --- text format writes fields as key=value after the message: plain values bare, others
+# --- quoted like JSON, Floats to two places, collections as JSON, nil as nil ---
+actual="$(run_case '
+log = Logger.new("myapp")
+log.info("request.completed", {"path": "/graphql", "status": 200, "duration_ms": 2.65432, "note": "two words", "q": "a=b", "ids": [1, 2], "gone": nil})
+')"
+assert_contains "$actual" 'INFO myapp: request.completed path=/graphql status=200 duration_ms=2.65 note="two words" q="a=b" ids=[1,2] gone=nil'
+count=$((count + 1))
+
+# --- a text line with no fields ends at the message, as before ---
+actual="$(run_case '
+log = Logger.new("myapp")
+log.info("plain")
+')"
+[[ "$actual" == *"INFO myapp: plain"$'\n'* ]]
+count=$((count + 1))
+
+# --- auto is JSON when stdout is not a terminal (as here) or the log goes to an output ---
+actual="$(run_case '
+class CapturingWriter
+  def initialize()
+    @lines = []
+  end
+  def write(value) = @lines.push(value)
+  def lines() = @lines
+end
+log = Logger.new("myapp", "info", nil, "auto")
+to_writer = Logger.new("myapp", "info", CapturingWriter.new(), "auto")
+puts("#{log.format()}|#{to_writer.format()}")
+')"
+assert_contains "$actual" "json|json"
+count=$((count + 1))
+
+# --- auto is text on a terminal: script(1) gives the run one, when it is installed ---
+if command -v script > /dev/null; then
+    actual="$(script -q -c "\"$diamond\" -e 'require \"$(pwd)/lib/logger\"
+puts(Logger.new(\"myapp\", \"info\", nil, \"auto\").format())'" /dev/null)"
+    assert_contains "$actual" "text"
+    count=$((count + 1))
+fi
+
+# --- RequestLogging at info logs one line per request: request.started is debug ---
+actual="$(run_case '
+class CapturingWriter
+  def initialize()
+    @lines = []
+  end
+  def write(value) = @lines.push(value)
+  def lines() = @lines
+end
+writer = CapturingWriter.new()
+RequestLogging.configure(tag: "app", level: "info", output: writer, format: "json")
+def handler(request, context) = [200, {}, "ok"]
+RequestLogging.call({"method": "GET", "path": "/"}, {}, handler)
+record = JSON.parse(writer.lines()[0])
+duration = record["duration_ms"]
+"#{writer.lines().length()}|#{record["message"]}|#{duration == duration.round(2)}"
+')"
+[[ "$actual" == "1|request.completed|true" ]]
+count=$((count + 1))
+
 echo "$count logger tests passed"
