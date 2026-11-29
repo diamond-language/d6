@@ -490,3 +490,13 @@ publication only added rows. The published sha256
 `f807ddbad603069975c53420f173d25963aafcb746e47f4e1513fae9eb3e943e` matches
 `docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6` passed for all 29
 public cuts (resend 0.1.0 joined the launch selection in the same PR).
+
+logger 0.6.0 and gremlin 0.5.13 (#695: text log lines carry their fields, an `"auto"` format,
+`RequestLogging.annotate`; gremlin logs with `"auto"`) were published on 2026-11-29 UTC from main
+`27d5d78d`, logger first, each with its own 30-minute credential for `diamond-language` scoped to
+`publish:logger` (id 58) and `publish:gremlin` (id 59), both revoked afterwards. No registry
+snapshot was taken first; the publication only added rows. The published sha256s
+(`20d49157a5ad089cd2e3813f81c32fbcfe1597bebb77565f9b85747b63dada29` for logger,
+`d4c216662fbd7ad368feec74d8bef541f22c4f15998c66ffa515af701aee52cd` for gremlin) match
+`docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6` passed for all 29
+public cuts.
