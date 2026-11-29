@@ -1,11 +1,10 @@
 # html
 
-Parses HTML into a tree of nodes and finds elements in it with CSS selectors.
-Needs d6 1.2.0 or later. Before d6 1.3.0, parse time grows faster than page size,
-so a megabyte page takes seconds.
+Parse HTML into a tree of nodes and find elements in it with CSS selectors.
+Needs d6 1.4.0 or later.
 
 ```ruby
-require "html"
+require_cut "html"
 
 doc = HTML.parse(File.read("page.html"))
 puts(doc.title())
@@ -17,6 +16,18 @@ puts(heading.text()) if heading != nil
 ```
 
 `HTML.parse` never raises. Like a browser, it reads any input and closes whatever the markup left open.
+
+## Installation
+
+From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+
+```sh
+facet init myapp          # once, if the project has no Cutfile yet
+facet add html
+facet install
+```
+
+This installs the cut into `cuts/html/`; load it with `require_cut "html"`.
 
 ## The tree
 

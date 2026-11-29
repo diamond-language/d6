@@ -21,6 +21,18 @@ Terminal::Screen.open() do |screen|
 end
 ```
 
+## Installation
+
+From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+
+```sh
+facet init myapp          # once, if the project has no Cutfile yet
+facet add terminal
+facet install
+```
+
+This installs the cut into `cuts/terminal/`; load it with `require_cut "terminal"`.
+
 ## Terminal::Keys
 
 `feed(bytes)` returns the keys in the bytes read so far: `"a"`, `"日"`,
