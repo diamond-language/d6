@@ -29,6 +29,15 @@ come only in minor releases, marked **Breaking** here.
   object's method, as it already did inside a class. The call dispatches on
   self at run time, so a class's override answers; a name no class or module
   defines is still a compile error.
+- `logger` 0.6.0: text lines carry their fields as `key=value`
+  (`INFO app: request.completed method=GET path=/ status=200 duration_ms=1.2`).
+  They used to show only the message. A new `"auto"` format writes text on a
+  terminal and JSON everywhere else. `RequestLogging` logs `request.started`
+  at debug level, so the info level shows one line per request, and it
+  rounds `duration_ms` to two places. `gremlin` 0.5.13 uses `"auto"` for its
+  own lines and needs logger 0.6. `RequestLogging.annotate(request, fields)` adds a
+  handler's fields, such as the GraphQL operation it ran, to the request's
+  closing line.
 
 ### Changed
 

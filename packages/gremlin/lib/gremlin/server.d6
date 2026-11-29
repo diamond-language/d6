@@ -97,7 +97,7 @@ def gremlin_worker(port, handler, tick_interval = nil, on_tick = nil, limits = n
   context = {}
   # Server errors share stdout with application logs, so they use the same
   # one-object-per-line contract instead of introducing a text-only line.
-  log = Logger.new("gremlin", "info", nil, "json")
+  log = Logger.new("gremlin", "info", nil, "auto")
   next_tick_at = if tick_interval == nil then nil else Time.monotonic() + tick_interval end
 
   # Graceful shutdown on SIGTERM/SIGINT ("someone asked this process to

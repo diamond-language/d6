@@ -46,19 +46,47 @@ class Logger
     end
   end
 
+  ## The format `"auto"` stands for: `"text"` when the log goes to standard output and that
+  ## is a terminal, `"json"` otherwise (a file, a pipe, journald).
+  def self.resolve_format(format: String, output) -> String
+    if format != "auto" then return format end
+    if output == nil && IO.tty?(:stdout) then "text" else "json" end
+  end
+
+  ## One field value as text writes it: a String bare when it has no spaces, quotes or `=`
+  ## (quoted like JSON otherwise), a Float to two places, a Hash or Array as JSON, nil as `nil`.
+  def self.text_value(value) -> String
+    if value == nil then return "nil" end
+    if value is Float then return value.round(2).to_s() end
+    if value is Hash || value is Array then return JSON.stringify(value) end
+    text = value.to_s()
+    plain = text != "" && !text.include?(" ") && !text.include?("\"") && !text.include?("=") &&
+      !text.include?("\n") && !text.include?("\t")
+    if plain then text else JSON.stringify(text) end
+  end
+
+  ## `fields` as ` key=value` pairs, in the order given; "" when there are none.
+  def self.text_fields(fields: Hash) -> String
+    parts = fields.keys().map() do |key| "#{key}=#{Logger.text_value(fields[key])}" end
+    if parts.empty?() then "" else " " + parts.join(" ") end
+  end
+
   ## `level` is `"debug"`, `"info"`, `"warn"`, `"error"` or `"off"`. `output` is an open
   ## file (standard output when `nil`). `format` is `"text"`
-  ## (`[time] LEVEL tag: message`) or `"json"` (one object per line, with `fields` merged
-  ## in).
+  ## (`[time] LEVEL tag: message key=value ...`), `"json"` (one object per line, with
+  ## `fields` merged in) or `"auto"` (text on a terminal, JSON otherwise).
   def initialize(tag: String, level: String = "info", output = nil, format: String = "text")
     @tag = tag
     @level = Logger.level_rank(level)
     @output = output
-    if format != "text" && format != "json"
-      raise ArgumentError.new("Logger: unknown format '#{format}' -- expected text or json")
+    if format != "text" && format != "json" && format != "auto"
+      raise ArgumentError.new("Logger: unknown format '#{format}' -- expected text, json or auto")
     end
-    @format = format
+    @format = Logger.resolve_format(format, output)
   end
+
+  ## The format lines are written in: `"text"` or `"json"` (`"auto"` already decided).
+  def format() -> String = @format
 
   ## Logs `message` at debug level, with optional extra `fields`.
   def debug(message, fields: Hash = {}) = self.emit("DEBUG", 0, message, fields)
@@ -77,7 +105,7 @@ class Logger
         timestamp = Time.now().strftime("%Y-%m-%dT%H:%M:%S%z")
         JSON.stringify(fields.merge({"timestamp": timestamp, "level": label.downcase(), "tag": @tag, "message": "#{message}"}))
       else
-        "[#{Time.now().strftime("%Y-%m-%d %H:%M:%S")}] #{label} #{@tag}: #{message}"
+        "[#{Time.now().strftime("%Y-%m-%d %H:%M:%S")}] #{label} #{@tag}: #{message}#{Logger.text_fields(fields)}"
       end
       if @output == nil
         puts(line)

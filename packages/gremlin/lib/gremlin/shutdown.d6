@@ -57,7 +57,7 @@ class GremlinShutdown
       @@stop.close()
     end
     unless @@listener == nil then @@listener.close() end
-    Logger.new("gremlin", "info", nil, "json").info("server.shutdown_started", {})
+    Logger.new("gremlin", "info", nil, "auto").info("server.shutdown_started", {})
   end
 
   def self.observe_token()
@@ -168,7 +168,7 @@ class GremlinShutdown
   # itself.
   def self.request()
     if @@requested == true
-      Logger.new("gremlin", "info", nil, "json").info(
+      Logger.new("gremlin", "info", nil, "auto").info(
         "server.shutdown_forced_by_signal", {})
       exit(0)
     end

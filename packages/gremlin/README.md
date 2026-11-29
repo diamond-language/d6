@@ -114,7 +114,7 @@ through GET routes instead, with `request["head"]` set.
 ## Handler errors
 
 A handler that raises answers `500 Internal Server Error` with a plain generic body and
-logs `request.handler_failed` (with the `request_id` and the error message) as JSON. The
+logs `request.handler_failed` (with the `request_id` and the error message): as JSON, or as text when standard output is a terminal. The
 message is never sent to the client, and the server keeps serving other requests. This includes a
 handler that recurses until the call stack overflows (`SystemStackError`, which is not a `StandardError`):
 a request whose input drives a handler that deep gets the same 500 instead of taking the worker down. A handler

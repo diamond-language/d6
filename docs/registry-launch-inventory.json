@@ -89,20 +89,20 @@
       "archive": "logger.tar",
       "dependencies": {},
       "name": "logger",
-      "sha256": "e52c48cb529a15aa99f36e4b90b7bb9c7ddc3b921b78ba3308b02219ebe4d8fa",
-      "size": 19456,
-      "version": "0.5.4"
+      "sha256": "20d49157a5ad089cd2e3813f81c32fbcfe1597bebb77565f9b85747b63dada29",
+      "size": 23040,
+      "version": "0.6.0"
     },
     {
       "archive": "gremlin.tar",
       "dependencies": {
         "http": "^0.2.11",
-        "logger": "^0.5.0"
+        "logger": "^0.6.0"
       },
       "name": "gremlin",
-      "sha256": "f807ddbad603069975c53420f173d25963aafcb746e47f4e1513fae9eb3e943e",
+      "sha256": "d4c216662fbd7ad368feec74d8bef541f22c4f15998c66ffa515af701aee52cd",
       "size": 68608,
-      "version": "0.5.12"
+      "version": "0.5.13"
     },
     {
       "archive": "mjolnir.tar",
