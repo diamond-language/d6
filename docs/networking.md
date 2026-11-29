@@ -2,6 +2,15 @@
 
 [I/O and native services](io.md) · Previous: [Local I/O](local-io.md) · Next: [Databases](databases.md)
 
+d6 has two styles of socket:
+
+- **Blocking**: `TCPSocket`, `TCPServer`, `UDPSocket` and `TLSSocket`. Each call waits
+  until it is done. They're the simplest choice for a script, or a server with one thread
+  per connection.
+- **Nonblocking**: `TCPServer.listen_nonblocking`, `Socket` and `IO.poll`. Calls return at
+  once, and `IO.poll` waits on many sockets together. Fiber-based servers such as
+  [`gremlin`](../packages/gremlin/README.md) are built on these.
+
 ## TCP sockets: `TCPSocket.connect`/`TCPServer.listen`/`.accept`
 
 ```ruby
@@ -17,17 +26,17 @@ client.gets()
 client.close()
 ```
 
-`TCPSocket.connect(host, port)` and `TCPServer.listen(port)` both resolve
-addresses via `getaddrinfo` (protocol-agnostic — IPv4 and IPv6 both work,
-nothing hardcodes `sockaddr_in`), trying each candidate address in turn
-until one succeeds. `port` is an `Int` in both cases (converted to the
-string `getaddrinfo` expects internally); `host` is a `String` hostname
-or address. A connect/bind/listen failure raises a rescuable `IOError`
-with `strerror(errno)` from the actual failing attempt, even when
-multiple addresses were tried.
+`TCPSocket.connect(host, port)` and `TCPServer.listen(port)` resolve addresses with
+`getaddrinfo`, so IPv4 and IPv6 both work, and try each address in turn until one
+succeeds. `port` is an `Int` and `host` a hostname or address String. A failure raises
+`IOError` with the reason from the attempt that actually failed.
 
-`TCPServer.listen(port)` also takes keyword options after the port, in any
-order:
+A connected socket, from `connect` or `accept()`, is a `File` underneath: `.read()`,
+`.read(n)`, `.gets()`, `.write(value)` and `.close()` behave exactly as they do on a file.
+
+### Listening
+
+`TCPServer.listen(port)` takes keyword options after the port, in any order:
 
 <!-- doc-check: skip -->
 ```ruby
@@ -35,94 +44,50 @@ server = TCPServer.listen(0, host: "127.0.0.1", backlog: 16)
 server.port()   # => the port the kernel chose
 ```
 
-- **`host:`** — bind one address (`"127.0.0.1"`, `"::1"`, a hostname)
-  instead of every interface.
-- **`backlog:`** — the `listen(2)` queue length, a positive `Int`
-  (default `SOMAXCONN`).
-- **`reuse_port:`** — `SO_REUSEPORT`, as above.
+- **`host:`** binds one address (`"127.0.0.1"`, `"::1"`, a hostname) instead of every
+  interface.
+- **`backlog:`** is the `listen(2)` queue length, a positive `Int` (default `SOMAXCONN`).
+- **`reuse_port:`** (default `false`) sets `SO_REUSEPORT`, so several listeners can bind
+  the same port and the kernel spreads new connections across them. Without it, a second
+  listener on a bound port raises `IOError`. A multi-threaded server needs it, because a
+  `Listener` can't cross a thread boundary (see [Isolated heaps](threads.md#isolated-heaps)):
+  each worker opens its own listener on the shared port, as `gremlin` does.
 
-`Listener#port()` returns the bound port, which is how a listener opened
-on port `0` is found. `listen_nonblocking` takes the same options.
+`listener.port()` returns the bound port, which is how to find a listener opened on port
+`0`. `listen_nonblocking` takes the same options. A listener is closed by the garbage
+collector if it becomes unreachable while still open.
 
-A connected socket (from `TCPSocket.connect`, `accept`, or a
-`Socket`) has `shutdown_write()`: it flushes what was written and half-closes
-the connection, so the peer reads to EOF while this side can still read the
-reply. Calling it on something that is not a socket raises `IOError`.
+### Connected sockets
 
-`peer_address()` returns the remote end of a connected socket as text: `"203.0.113.7"` or
-`"2001:db8::1"` (an IPv4-mapped IPv6 peer is reported as plain IPv4), the same on a client socket and an
-accepted one. It is `nil` when there is no such address (a socket still connecting, or a Unix-domain
-peer) and raises `IOError` on something that is not a socket. A server that sits behind a proxy sees the
-proxy's address here; use the proxy's forwarding header for the client.
+- `shutdown_write()` flushes what was written and half-closes the connection: the peer
+  reads to end of file, while this side can still read the reply.
+- `peer_address()` is the remote address as text: `"203.0.113.7"` or `"2001:db8::1"`, with
+  an IPv4-mapped IPv6 peer shown as plain IPv4. It is `nil` when there's no such address
+  (a socket still connecting, a Unix-domain peer). Behind a proxy it is the proxy's
+  address; read the client from the proxy's forwarding header.
 
-`TCPSocket.connect(host, port, options)` also takes an optional third
-`options` Hash (defaulting to `nil`, meaning none of this applies —
-existing calls are unaffected):
+Both raise `IOError` on something that isn't a socket.
+
+### Connect options
+
+`TCPSocket.connect(host, port, options)` takes an optional third argument, a Hash:
 
 ```ruby
 client = TCPSocket.connect("example.com", 8080,
     {"connect_timeout_ms": 5000, "read_timeout_ms": 10000})
 ```
 
-- **`recv_buffer_bytes`** / **`send_buffer_bytes`** — `SO_RCVBUF` /
-  `SO_SNDBUF`, set before connecting so the window is negotiated from
-  them. The kernel clamps the value (and Linux doubles it).
-- **`connect_timeout_ms`** — bounds only the `connect(2)` step. Applies
-  per candidate address, not as one aggregate deadline across every
-  address `getaddrinfo` returns (an ordinary connection refusal already
-  moves on to the next candidate; a timeout does the same). Implemented
-  by making the socket non-blocking before connecting and `poll`ing for
-  writability, then restoring blocking mode for every operation after —
-  everything past this point behaves exactly as if the socket had always
-  been an ordinary blocking one.
-- **`read_timeout_ms`**/**`write_timeout_ms`** — `SO_RCVTIMEO`/
-  `SO_SNDTIMEO` on the connected socket, applying to every subsequent
-  `.read()`/`.gets()`/`.write()` on it. A timed-out read/write raises the
-  same rescuable `IOError` an ordinary failed read/write already does, with
-  the message "read error: timed out" (or "write error: timed out").
+- **`recv_buffer_bytes`** / **`send_buffer_bytes`** set `SO_RCVBUF` / `SO_SNDBUF` before
+  connecting, so the window is negotiated from them. The kernel clamps the value (and
+  Linux doubles it).
+- **`connect_timeout_ms`** bounds the `connect(2)` step, per address rather than across
+  all of them: a timeout moves on to the next address, as a refusal does.
+- **`read_timeout_ms`** / **`write_timeout_ms`** set `SO_RCVTIMEO` / `SO_SNDTIMEO`, for
+  every later read and write. A timeout raises `IOError` ("read error: timed out", or
+  "write error: timed out").
 
-Omitting a key leaves the corresponding OS default (block forever)
-untouched. An unrecognized key, or a value of the wrong type, raises a
-`TypeError` rather than being silently ignored — the same "an
-unrecognized name is a mistake, not a no-op" stance `Signal.trap` already
-takes.
-
-The key design decision: a connected socket — whether from
-`TCPSocket.connect` or from `.accept()` — is `fdopen()`'d and wrapped in
-the *exact same* `DiamondFileHandle` a `File` uses. This means
-`.read()`/`.gets()`/`.write(value)`/`.close()` on a connected socket are
-the identical `File` dispatch code already described above; no new
-read/write logic exists for sockets at all. Only connection
-*establishment* is new:
-
-- `TCPServer.listen(port)` produces a different, new heap object kind,
-  `DIAMOND_OBJECT_LISTENER` (`DiamondListenerHandle`, wrapping a raw
-  listening-socket file descriptor rather than a `FILE *`, since a
-  listening socket is never read from or written to). Like `File`,
-  nothing inside it references another d6 value, so it needs no
-  `mark_object` branch; sweeping an unreached handle whose fd is still
-  open closes it, same safety-net role as `File`/`Fiber`.
-- `.accept()` is native `DIAMOND_OP_INVOKE` dispatch on a
-  `DIAMOND_OBJECT_LISTENER` receiver (alongside `.close()`) — the only
-  genuinely new I/O *operation* here. It blocks in `accept(2)`,
-  then hands the resulting connection to the same `fdopen`-and-wrap path
-  `TCPSocket.connect` uses.
-
-`TCPSocket.connect`/`TCPServer.listen` are recognized in the compiler the
-same way `File.open`/`Fiber.new` are.
-
-Both `TCPServer.listen`/`listen_nonblocking` also accept an optional
-trailing `reuse_port: <expr>` keyword, defaulting to `false` — sets
-`SO_REUSEPORT` on the listening socket, letting more than one independent
-listener bind the *same* port (the kernel load-balances new connections
-across them), instead of the default exclusive-ownership behavior where a
-second `listen` on an already-bound port fails with `IOError`. Off by
-default so every existing single-listener server keeps today's stricter
-behavior unless it explicitly opts in — see `docs/threads.md`'s
-"Crossing the heap boundary" section and `packages/gremlin`'s
-`gremlin_worker` for why a caller would want this: each thread in a
-multi-threaded server opens its own listener (a `Listener` can never cross
-a `Thread` boundary), all bound to the same port via this flag.
+A key you leave out keeps the OS default, which waits forever. An unknown key, or a value
+of the wrong type, raises `TypeError`.
 
 ## Non-blocking sockets: `TCPServer.listen_nonblocking`, `Socket`, `IO.poll`
 
@@ -143,90 +108,49 @@ ready = IO.poll([listener], [], -1)   # -1 blocks until something's ready, 0 pol
 ready["readable"][0]   # true/false, one entry per readables input, same order
 ```
 
-Exists specifically to make genuine fiber-driven concurrency possible
-(see `packages/gremlin`, `docs/fibers.md`) — a blocking `.accept()`/
-`.read()`/`.write()` on the ordinary `TCPServer`/`TCPSocket`/`File`
-primitives above blocks the *entire process*, not just one logical
-connection, so a `Fiber`-per-connection design gets no real concurrency
-out of them no matter how many fibers exist. These are the primitives
-that let a fiber's own I/O yield back to a scheduler instead:
+A blocking `.accept()`, `.read()` or `.write()` stops the whole thread, not just one
+connection, so a fiber per connection gains nothing from them. These calls return at once
+instead, which lets each fiber hand control back to a scheduler while it waits.
 
-- **`TCPServer.listen_nonblocking(port)`** — identical to
-  `TCPServer.listen(port)` (same `getaddrinfo`/`socket`/`bind`/`listen`
-  dance, factored into one shared `tcp_listen_helper` in `src/vm.c`) but
-  the resulting fd is also set `O_NONBLOCK` via `fcntl`, and the
-  `DiamondListenerHandle` returned is flagged accordingly. `.accept()` on
-  such a listener returns `nil` instead of blocking when nothing is
-  pending (an ordinary `TCPServer.listen` listener's `.accept()` is
-  unaffected either way — still blocks, same as always).
-- **`Socket`** — a new object kind (`DIAMOND_OBJECT_SOCKET`,
-  `DiamondSocketHandle`), returned by `.accept()` on a
-  `TCPServer.listen_nonblocking` listener or `TCPSocket.connect_nonblocking`. Deliberately *not* the
-  buffered `FILE*` `File`/blocking-socket path reuses — libc stdio
-  buffering and `EAGAIN` don't mix cleanly, since a short buffered read
-  can silently swallow the "nothing available yet" signal a poll-driven
-  caller needs to see on every call, not just the first. `.read(n)`/
-  `.write(value)` are raw `read(2)`/`write(2)` against the fd directly:
-  `.read(n)` returns a `String` of however many bytes were actually
-  available (up to `n`), `nil` at true EOF (the peer closed), or raises
-  `WouldBlockError` (a new `StandardError` subclass) when nothing's
-  ready right now — a real, meaningful distinction `File#read` never
-  needed, since a blocking read can't tell "not yet" from "never." Also
-  accepted on Linux fd never inherits `O_NONBLOCK` from the listener it
-  came from, so `.accept()` sets it explicitly on each accepted fd too.
-  `.write(value)` returns the actual byte count written rather than
-  either succeeding fully or raising — a partial write is a normal,
-  expected outcome on a non-blocking socket whose send buffer filled up
-  mid-write, and the caller (`packages/gremlin`'s
-  `NonblockingConnection#write`) is expected to retry the remainder.
-- **`IO.poll(readables, writables, timeout_ms)`** — a `poll(2)` wrapper
-  accepting two Arrays (of `TCPServer.listen_nonblocking`
-  listeners/`Socket`s, `UDPSocket`s (readable once a datagram is queued,
-  so the following `.receive()` cannot block — this is how a UDP server
-  or client gets a receive timeout), or a `Process.spawn` handle's
-  `ProcessStream`
-  (see the Process section below) — an ordinary blocking listener/File
-  is rejected, since polling a blocking-mode fd is meaningless: nothing
-  in this VM ever puts one in non-blocking mode, so it would always
-  appear either always-ready or never-ready depending on kernel
-  buffering, never the genuine signal a caller needs) and a millisecond
-  timeout (`-1` blocks
-  indefinitely, `0` returns immediately). Returns a `Hash`:
-  `{"readable": [...], "writable": [...]}`, each an Array of `Bool`s the
-  same length and order as the corresponding input — `readable[i]`
-  answers "is `readables[i]` ready," not "which are ready" — deliberately
-  avoiding a design needing `Array#include?`/object-identity comparison
-  on the d6 side, neither of which exists. The same fd can appear in
-  both lists (or twice within one, from two different d6 objects
-  wrapping the same underlying connection) — internally deduplicated by
-  fd and OR'd together into one `pollfd` entry, since `poll(2)` itself
-  keys purely by fd. `POLLHUP`/`POLLERR`/`POLLNVAL` count toward *both*
-  readiness directions: a peer that closed its connection is exactly the
-  condition a caller's next `.read()`/`.write()` needs to be woken up to
-  observe, not a state that would otherwise never produce a `POLLIN`/
-  `POLLOUT` again.
+### `TCPServer.listen_nonblocking(port)`
 
-Building this Hash result safely took real care: every `allocate_*` call
-in `src/vm.c` can trigger a GC collection, and this VM's collector only
-marks reachable values from *rooted* locations (registers, the exception
-slot, fiber frame chains) — a freshly allocated object sitting in a
-plain C local between two further `allocate_*` calls is invisible to it.
-An earlier version of `DIAMOND_OP_IO_POLL`'s result-construction code
-allocated all four pieces (two result Arrays, two `String` keys) before
-ever touching `registers[dest]`, and a real heap-use-after-free in
-`hash_set`/`hash_find` — caught by `make test-sanitize` under
-`DIAMOND_STRESS_GC=1`, not by inspection — was the result. The fix: root
-the `Hash` in `registers[dest]` immediately after allocating it, then for
-each entry, root its key first with a `DIAMOND_NIL` placeholder value
-(nil needs no protection, so this step is always safe) before allocating
-the real value and overwriting the placeholder — `hash_set` already
-updates an existing key's value in place. Nothing is ever more than one
-allocation away from reachability through `registers[dest]`.
+The same as `TCPServer.listen`, except the listening socket is nonblocking: `.accept()`
+returns `nil` instead of waiting when no connection is pending.
 
-`TCPServer.listen_nonblocking`/`IO.poll` are recognized in the compiler
-the same way `TCPServer.listen`/`TCPSocket.connect` are (`IO.poll`
-mirroring `TCPSocket.connect`'s 3-argument shape, since neither is a
-class with real dispatch — see above).
+### `Socket`
+
+`.accept()` on a nonblocking listener, and `TCPSocket.connect_nonblocking`, return a
+`Socket`. Each accepted connection is made nonblocking too, since Linux doesn't pass that
+on from the listener.
+
+- `.read(n)` returns the bytes available now (up to `n`), `nil` at end of file (the peer
+  closed), or raises `WouldBlockError` when nothing has arrived yet. A blocking read can't
+  tell "not yet" from "never"; this one can.
+- `.write(value)` returns the number of bytes actually written. A partial write is normal
+  when the send buffer fills, and the caller retries the rest (as gremlin's
+  `NonblockingConnection#write` does).
+
+A `Socket` isn't a `File`: it reads and writes the descriptor directly, because stdio's
+buffering can hide the "nothing available yet" signal a poll loop depends on.
+
+### `IO.poll(readables, writables, timeout_ms)`
+
+`IO.poll` waits until something in either list is ready, or the timeout passes (`-1` waits
+forever, `0` checks once).
+
+- The lists may hold nonblocking listeners and `Socket`s, `UDPSocket`s, `Channel`s (see
+  below), TLS sockets while a handshake is pending or when opened nonblocking, and a
+  `Process.spawn` handle's streams (see [Processes](processes.md)).
+- A `UDPSocket` is readable once a datagram is queued, so the next `.receive()` can't
+  block. That is how to give a UDP receive a timeout.
+- Blocking listeners and files are rejected: their readiness would mean nothing.
+
+It returns `{"readable": [...], "writable": [...]}`, each an Array of `Bool`s in the same
+order as its input list: `readable[i]` says whether `readables[i]` is ready.
+
+- The same socket may appear in both lists, or twice in one.
+- A hang-up or error on a descriptor counts as ready in both directions, so the next read
+  or write sees it.
 
 ### Wait for sockets and channels together
 
@@ -239,65 +163,70 @@ ready = IO.poll([listener, results], [outbox], -1)
 # ready["writable"][0] is the outbox channel's readiness.
 ```
 
-A channel is readable when it has a value or is closed. It is writable when
-there is room to send, including a waiting receiver for a rendezvous channel,
-or when it is closed. Closure wakes both directions so the next operation can
-observe it. Ready entries are hints. A different thread may take the value or
-space first, so use `try_receive()` or `try_send(value)` and retry on
-`WouldBlockError`. Poll does not consume a value or reserve space.
-
-Duplicates are allowed and the result preserves both input lists' order.
-The integer timeout and cancellation/deadline options work with mixed lists.
-A channel state change or trapped signal may wake the call with all entries
-false. Recheck your conditions and poll again when needed.
+- A channel is readable when it holds a value or is closed, and writable when there is
+  room to send (for a rendezvous channel, a waiting receiver) or it is closed.
+- Readiness is a hint. Another thread may take the value or the room first, so call
+  `try_receive()` or `try_send(value)` and retry on `WouldBlockError`. Polling takes
+  nothing and reserves nothing.
+- A channel change or a trapped signal may wake the call with every entry `false`. Check
+  your conditions and poll again.
 
 ### Cancellation and absolute deadlines
 
-`IO.poll(readables, writables, {"cancellations": channels, "deadline": deadline})`
-uses the same readiness result as the integer-timeout form. `channels` is a
-required Array of Channels; closing any channel wakes the wait. Duplicates and
-an empty array are allowed. `deadline` is a finite Float absolute
-`Time.monotonic()` timestamp, or `nil` (also the default) for no deadline.
-Unknown options and invalid types raise `TypeError`.
+`IO.poll(readables, writables, {"cancellations": channels, "deadline": deadline})` returns
+the same result as the timeout form.
 
-This form registers a notification pipe alongside the supplied descriptors.
-It returns on readiness, cancellation, deadline expiry, or a spurious wakeup;
-it does not raise a cancellation exception or reserve/consume socket data.
-Readiness arrays may contain only `false` after a wakeup. Recheck cancellation
-and retry nonblocking operations. An expired deadline or already closed
-cancellation source returns immediately. Signals return to the VM dispatcher
-after the waiter has unregistered. With descriptor-only lists, VMs with signal
-handlers retain bounded 10 ms returns. Mixed lists return early when a trapped
-signal is pending. Other VMs have no periodic polling timer.
+- `cancellations` is a required Array of Channels (duplicates and an empty Array are
+  fine). Closing any of them wakes the wait.
+- `deadline` is an absolute `Time.monotonic()` time, as a finite Float, or `nil` (the
+  default) for none.
+- An unknown option or a wrong type raises `TypeError`.
 
-The [cancellation cut](../packages/cancellation/README.md) wraps this as
-`token.poll(readables, writables)`, checking the token before and after each
-wait. For accepted nonblocking TCP `Socket`s, use `token.read(socket, count)`
-and `token.write(socket, string)` to retry readiness waits automatically.
-Read returns up to `count` bytes or `nil` at EOF; write returns the byte count
-after writing the entire string. Cancellation during a write may leave a
-prefix on the wire. The caller still owns the socket and should close it in
-`ensure`. Blocking TCP/TLS handles and SQL calls are outside this contract.
+It returns on readiness, cancellation, the deadline, or a spurious wakeup, possibly with
+every entry `false`. It raises nothing for cancellation and consumes no data, so check
+your cancellation and deadline, then retry the nonblocking call. An expired deadline, or a
+cancellation channel already closed, returns at once.
+
+Signals:
+
+- With only descriptors in the lists, a VM with signal handlers returns at least every
+  10 ms to run them.
+- With channels in the lists, a trapped signal ends the wait early.
+- A VM without handlers never wakes on a timer.
+
+The [cancellation cut](../packages/cancellation/README.md) wraps all this:
+
+- `token.poll(readables, writables)` checks the token before and after each wait.
+- `token.read(socket, count)` and `token.write(socket, string)` retry nonblocking TCP
+  `Socket` operations until done. `read` returns up to `count` bytes, or `nil` at end of
+  file; `write` writes the whole string and returns its byte count.
+- A cancelled write may already have sent part of the string. The caller still owns the
+  socket and should close it in `ensure`.
+- Blocking TCP and TLS handles and SQL calls are outside this contract.
 
 ## Nonblocking outbound TCP
 
-`TCPSocket.connect_nonblocking(address, port)` starts a TCP connection and
-immediately returns a nonblocking `Socket`. The address must be a numeric IPv4
-or IPv6 string (for example `"127.0.0.1"` or `"::1"`), and the port an Int from
-1 through 65535. Invalid inputs raise `TypeError`; hostnames are rejected so
-DNS cannot block this operation. IPv4 uses dotted decimal; IPv6 literals use no URL brackets or scope suffix.
-The existing `TCPSocket.connect` API continues to support hostnames and blocking
-buffered I/O.
+`TCPSocket.connect_nonblocking(address, port)` starts a TCP connection and returns a
+nonblocking `Socket` at once.
 
-Call `socket.finish_connect()` to check completion. It returns nil on success,
-raises `WouldBlockError` while pending, or closes the socket and raises
-`IOError` on terminal connection failure. Wait for writable readiness with
-`IO.poll` before retrying; readiness alone does not prove connection success.
-The completion check is idempotent on connected or accepted sockets. Reads and
-writes also check pending connection state. `close()` cancels an outstanding
-connection and remains idempotent. All these sockets stay in their owning VM.
+- `address` must be a numeric IPv4 or IPv6 string (`"127.0.0.1"`, `"::1"`), without URL
+  brackets or a scope suffix. Hostnames are rejected, so DNS can't block the call.
+- `port` is an Int from 1 to 65535. Invalid arguments raise `TypeError`.
 
-For cancellable connections, load the cancellation cut and use its 0.5.0 helper:
+`socket.finish_connect()` reports progress: it returns `nil` once connected, raises
+`WouldBlockError` while pending, and on a final failure closes the socket and raises
+`IOError`.
+
+- Wait for the socket to be writable with `IO.poll` before calling it again. Being
+  writable alone doesn't prove the connection succeeded.
+- It can be called again on a connected or accepted socket. Reads and writes also check a
+  pending connection.
+- `close()` abandons a pending connection, and can be called more than once.
+
+These sockets stay in the VM that created them. For hostnames and blocking buffered I/O,
+use `TCPSocket.connect`.
+
+For a connection you can cancel, use the cancellation cut's `token.connect`:
 
 ```ruby
 source = Cancellation::Source.new(nil, 2.0)
@@ -311,69 +240,71 @@ ensure
 end
 ```
 
-`token.connect` accepts hostnames and numeric IP literals. It resolves the host,
-tries unique IPv4/IPv6 addresses in resolver order after connection failures,
-checks cancellation again after completion, and closes failed or cancelled
-attempts. The earliest inherited deadline covers DNS and all connection attempts
-without restarting. A pending connection uses the remaining deadline; addresses
-are tried sequentially, without Happy Eyeballs racing. On success the caller owns
-the socket. Use `token.connect_tls` to extend the same deadline through TLS negotiation.
+- It takes a hostname or a numeric IP. It resolves the host, then tries each unique IPv4
+  and IPv6 address in resolver order after a failed attempt.
+- The earliest inherited deadline covers DNS and every attempt, and doesn't restart.
+  Addresses are tried one at a time, without Happy Eyeballs racing.
+- Failed and cancelled attempts are closed; on success the caller owns the socket.
+- `token.connect_tls` carries the same deadline through TLS negotiation.
 
 ### Cancellable system DNS
 
-`token.resolve(host)` exposes the same resolution separately. The lower-level
-`DNS.resolve(host, cancellations, deadline)` takes a hostname String, an Array of
-Channels, and a finite Float absolute `Time.monotonic()` deadline or nil. It
-returns unique numeric address strings in system resolver order, or nil if any
-channel closes or the deadline expires. DNS failures and exhausted worker
-capacity raise `IOError`; invalid inputs raise `TypeError`. Empty hosts, embedded
-NULs, URL brackets, and IPv6 scope suffixes are rejected. Network sandbox policy
-also applies to DNS, including numeric literals.
+`token.resolve(host)` does the resolution on its own. Underneath is
+`DNS.resolve(host, cancellations, deadline)`:
 
-Resolution runs in native workers while the calling VM waits with cancellation
-notifications and dispatches its signal handlers. Cancellation abandons the wait;
-it cannot forcibly interrupt libc's resolver. Workers retain only their own C
-buffers and descriptors, never the VM or its heap, and are not joined during VM
-cleanup. The process-wide limit is eight outstanding lookups, including abandoned
-ones. Further hostname requests fail promptly until a worker finishes; numeric
-literals bypass the pool. No new DNS cache is introduced, and system hosts/NSS
-configuration remains in effect.
+- `host` is a hostname String, `cancellations` an Array of Channels, and `deadline` an
+  absolute `Time.monotonic()` Float or `nil`.
+- It returns the unique numeric addresses in the system resolver's order, or `nil` if a
+  channel closes or the deadline passes.
+- A DNS failure, or no free lookup worker, raises `IOError`. Invalid arguments raise
+  `TypeError`: an empty host, an embedded NUL, URL brackets, or an IPv6 scope suffix.
+- The sandbox's network policy applies to DNS, numeric addresses included.
+
+Lookups run in native workers while the calling VM waits and keeps running its signal
+handlers.
+
+- Cancelling abandons the wait but can't stop libc's resolver. A worker holds only its own
+  C buffers and descriptors, never the VM, and isn't joined when the VM shuts down.
+- At most eight lookups can be outstanding per process, abandoned ones included. Further
+  hostname lookups fail at once until a worker finishes; numeric addresses skip the pool.
+- There is no DNS cache, and the system's hosts and NSS configuration apply.
 
 ### Cancellable client TLS handshakes
 
-Cancellation 0.6.0 adds `token.connect_tls(host, port, options = nil)`. It resolves
-and connects using the token, then negotiates TLS using that same deadline and
-cancellation channels. Certificate verification is mandatory, using the original
-hostname (or IP subject alternative name for numeric hosts), not a resolved IP
-substituted for the hostname. TLS trust, client-certificate, ALPN, session, and
-application read/write timeout options match `TLSSocket.connect`.
-`connect_timeout_ms` is rejected: the token owns the connection deadline.
+`token.connect_tls(host, port, options = nil)` resolves and connects with the token, then
+negotiates TLS under the same deadline and cancellation channels.
 
-`TLSSocket.start_handshake(socket, host, options = nil)` is the native building
-block. It takes a connected nonblocking `Socket` and transfers descriptor ownership
-once input validation passes. Subsequent setup failure closes that descriptor;
-validation failure leaves it owned by the original socket. The returned TLS socket
-allows `finish_handshake()`, `close()`, and `abort()` while pending. Each finish call
-returns `"read"`, `"write"`, or nil (complete). Poll only the requested direction,
-then retry. Terminal errors close the connection immediately; completed calls are
-idempotent. `IO.poll` accepts TLS sockets during a pending handshake, and afterwards
-when they are nonblocking (the `"nonblocking" => true` option: see the
-[networking reference](api/network.md#nonblocking-tls)).
+- Certificate verification is mandatory, against the original hostname (or the IP subject
+  alternative names for a numeric host), never a resolved IP.
+- Trust store, client certificate, ALPN, session, and application read and write timeout
+  options match `TLSSocket.connect`. `connect_timeout_ms` is rejected, since the token owns
+  the deadline.
+- It checks cancellation before each attempt and after completion. On failure it calls
+  `abort()`, which closes without a TLS shutdown exchange.
+- A successful handshake returns an ordinary blocking TLS socket, owned by the caller. Its
+  reads and writes aren't cancellable, and loading trust and certificate files is still
+  synchronous.
 
-The token checks cancellation before each attempt and after completion. Its failure
-cleanup calls `abort()`, an idempotent close without any TLS shutdown exchange.
-Successful handshakes return a regular blocking TLS socket, owned by the caller;
-application reads/writes remain outside the cancellation contract. Local trust-store
-and certificate loading also remain synchronous filesystem work.
+`TLSSocket.start_handshake(socket, host, options = nil)` is the native building block. It
+takes a connected nonblocking `Socket`:
+
+- Once the arguments pass validation, the descriptor belongs to the TLS socket, and a later
+  setup failure closes it. A validation failure leaves it with the original socket.
+- While pending, the TLS socket allows only `finish_handshake()`, `close()` and `abort()`.
+- `finish_handshake()` returns `"read"` or `"write"` (poll that direction, then call it
+  again) or `nil` when done. A final error closes the connection at once, and calling it
+  after completion does nothing.
+- `IO.poll` accepts the TLS socket while the handshake is pending, and afterwards if it
+  was opened nonblocking (the `"nonblocking" => true` option; see the
+  [networking reference](api/network.md#nonblocking-tls)).
 
 ## Gremlin HTTP and timing
 
-Gremlin 0.5.11 can keep HTTP/1.1 connections open between requests. Enable
-`keep_alive: true` on a server that benefits from repeated requests on one
-socket. Each request gets its own deadline. Idle sockets expire, and a busy
-connection serves up to 100 requests before closing.
+The [`gremlin`](../packages/gremlin/README.md) cut can keep HTTP/1.1 connections open
+between requests with `keep_alive: true`. Each request gets its own deadline, idle sockets
+expire, and a busy connection serves up to 100 requests before closing.
 
-Pass `on_event:` a callable that accepts the event and worker context.
+`on_event:` takes a callable that receives each timing event and the worker context:
 
 <!-- doc-check: skip -->
 ```ruby
@@ -399,17 +330,17 @@ gremlin_serve(8080, handler, tick_interval: 1.0, on_tick: tick,
   host: "127.0.0.1", keep_alive: true, on_event: observe)
 ```
 
-The measurements are seconds on the monotonic clock. A request's
-`accepted_at` belongs to the socket and is shared by any requests it serves.
-Use `parse_started_at` to measure a single request. The worker runs observers
-synchronously, so keep them short. With multiple workers, use a callable
-that does not capture local variables.
+- Times are seconds on the monotonic clock.
+- A request's `accepted_at` belongs to its socket, shared by every request that socket
+  serves, so time one request from `parse_started_at`.
+- Observers run synchronously in the worker, so keep them short. With several workers, use
+  a callable that captures no local variables.
 
 ## HTTP and WebSocket client transports
 
-HTTP 0.2.12 and WebSocket 0.2.6 let an application provide the connected
-stream. Use a connector when an application already owns socket readiness
-and wants to share its connection logic between HTTP and WebSocket clients.
+The [`http`](../packages/http/README.md) and [`websocket`](../packages/websocket/README.md)
+clients can use a stream your application connects itself. Use a connector when the
+application already manages socket readiness and wants one connection path for both.
 
 | Client | Where to pass the connector |
 |---|---|
@@ -429,17 +360,21 @@ response = session.request("GET", "https://example.com/status")
 ws = websocket_connect("wss://example.com/live", connector: connect_transport)
 ```
 
-The connector receives `(host, port, tls, options)` for each new connection.
-Its stream must return lines without line endings from `gets()`, fill
-`read(n)` unless it reaches EOF, send the entire string in `write(bytes)`,
-and release the socket in `close()`. Handle readiness waits and partial
-writes inside the adapter. For HTTPS and WSS the connector also establishes
-TLS and verifies the certificate for the original host.
+The connector receives `(host, port, tls, options)` for each new connection, and returns a
+stream whose:
 
-With an HTTP session, `"retry_stale" => "safe"` retries GET, HEAD, OPTIONS,
-and TRACE once after an I/O error on an existing socket. Use `"never"`
-to disable retries, or `"always"` only for operations your application can
-safely replay. Redirect handling is configured separately.
+- `gets()` returns a line without its line ending;
+- `read(n)` returns `n` bytes, fewer only at end of file;
+- `write(bytes)` sends the whole string;
+- `close()` releases the socket.
+
+Readiness waits and partial writes are the adapter's job. For HTTPS and WSS, the connector
+also sets up TLS and verifies the certificate for the original host.
+
+An HTTP session's `"retry_stale"` option controls retries after an I/O error on a reused
+socket: `"safe"` (the default) retries GET, HEAD, OPTIONS and TRACE once, `"never"` turns
+retries off, and `"always"` is only for requests your application can safely replay.
+Redirects are configured separately.
 
 ## UDP sockets: `UDPSocket.bind`/`UDPSocket.open`, `.send`/`.receive`
 
@@ -457,69 +392,24 @@ reply = client.receive(1024)
 client.close()
 ```
 
-UDP is connectionless — one socket sends and receives datagrams to/from
-whatever address each individual call names, with no handshake and no
-ordering/delivery guarantee, so the API shape is necessarily different
-from the stream-oriented `TCPSocket`/`TCPServer` above:
+UDP has no connection, no handshake, and no ordering or delivery guarantee. One socket
+sends to and receives from whatever address each call names.
 
-- **`UDPSocket.bind(port)`** — resolves and binds to a specific local
-  port (the same `getaddrinfo`/`AI_PASSIVE`/try-each-candidate dance
-  `TCPServer.listen` uses, `SOCK_DGRAM` instead of `SOCK_STREAM`, no
-  `listen(2)` call — UDP has no equivalent, there's nothing to listen
-  *for*, just a socket ready to send and receive immediately). The
-  "server" side: binds to a port callers already know to reach it at.
-  Every interface by default; `UDPSocket.bind(port, host: "127.0.0.1")`
-  binds one address or hostname instead, like `TCPServer.listen`'s
-  `host:`. A `host:` that is not a String raises `TypeError`.
-- **`.port()`** — the local port the socket is bound to, so a server bound
-  to port `0` (the kernel picks a free one) can say where it is listening.
-  On a `UDPSocket.open()` socket it is the ephemeral port once the first
-  `.send` has assigned one, and `0` before that.
-- **`UDPSocket.open()`** — opens a socket with no local address, letting
-  the OS assign an ephemeral port on first use. The "client" side: don't
-  care what port this sends from, just need to reach someone else's. A
-  real scope cut, not an oversight: `open()` creates a plain `AF_INET`
-  socket rather than resolving anything (there's no destination yet to
-  resolve `AF_UNSPEC`/`getaddrinfo` against), so it can only reach IPv4
-  destinations later — `UDPSocket.bind` has no such limit, since
-  `AI_PASSIVE` resolution naturally produces whichever families the local
-  machine actually supports.
-- Both return the same new object kind, `DIAMOND_OBJECT_UDP_SOCKET`
-  (`DiamondUdpSocketHandle`) — a raw fd, like the non-blocking `Socket`
-  above, not `File`'s buffered `FILE*`: `sendto(2)`/`recvfrom(2)` need
-  the peer address on every call, which buffered stdio read/write has no
-  way to carry.
-- **`.send(data, host, port)`** — resolves `host`/`port` via
-  `getaddrinfo` (`AF_UNSPEC`, so both IPv4 and IPv6 destinations resolve)
-  and tries `sendto` against each candidate in turn on this *same*
-  existing socket until one succeeds — the send-time equivalent of
-  `TCPSocket.connect`'s own multi-candidate resilience, needed here
-  specifically because a socket opened via `UDPSocket.open()` might not
-  share a family with whatever `host` resolves to first. Returns the
-  `Int` byte count actually sent.
-- **`.receive(n)`** — blocks until a datagram arrives, then returns a
-  `Hash`: `{"data": ..., "host": ..., "port": ...}` — the payload (up to
-  `n` bytes; a UDP datagram larger than the buffer is silently truncated
-  by the kernel, standard `recvfrom` behavior, not something d6 adds
-  handling for) plus the sender's own address, extracted via
-  `getnameinfo(..., NI_NUMERICHOST|NI_NUMERICSERV)` so `host` is always a
-  plain address string, never a reverse-DNS lookup that could block or
-  fail independently of the receive itself.
-- **`.close()`** — idempotent, same as every other native handle here.
-
-Building `.receive`'s three-key `Hash` result needed the exact same care
-`IO.poll`'s own result did (see above): the `Hash` is rooted in
-`registers[dest]` immediately after allocating it, and each `String`-
-valued entry (`data`, `host`) roots its key with a `DIAMOND_NIL`
-placeholder before allocating the real value — `port` is a scalar `Int`
-with no allocation of its own, so its key and value go in with one
-`hash_set` call, no placeholder needed, since nothing can trigger a
-collection between allocating the key and calling `hash_set` on the very
-next line.
-
-`UDPSocket.bind`/`UDPSocket.open` are recognized in the compiler the same
-way, one parser handling both forms (`bind` takes the port and an optional
-`host:` keyword, `open` takes none) and erroring on anything else.
+- **`UDPSocket.bind(port)`** binds a known local port, the "server" side. It listens on
+  every interface; `UDPSocket.bind(port, host: "127.0.0.1")` binds one address or hostname
+  instead, like `TCPServer.listen`'s `host:`. A `host:` that isn't a String raises
+  `TypeError`.
+- **`UDPSocket.open()`** opens a socket with no local address, the "client" side: the OS
+  picks an ephemeral port on first use. It is IPv4-only, because there is no destination
+  yet to choose an address family from. `bind` has no such limit.
+- **`.port()`** is the local port, so a server bound to port `0` can say where it is. On an
+  `open()` socket it is `0` until the first `.send` assigns one.
+- **`.send(data, host, port)`** resolves `host` (IPv4 or IPv6) and tries each address on the
+  same socket until one works, and returns the number of bytes sent.
+- **`.receive(n)`** waits for a datagram and returns `{"data": ..., "host": ..., "port": ...}`.
+  A datagram longer than `n` is truncated by the kernel. `host` is always a numeric
+  address, never a reverse-DNS lookup that could block or fail.
+- **`.close()`** can be called more than once.
 
 ## Signals: `Signal.trap`
 
@@ -534,59 +424,43 @@ end
 run()
 ```
 
-`Signal.trap(name, handler)` registers a `Callable[0]` to run when the
-named signal arrives — deliberately a small, fixed set of names rather
-than every signal POSIX knows about: `"INT"` (Ctrl+C), `"TERM"` (`kill`),
-`"HUP"` (terminal/controlling-process hangup). These three cover "someone
-asked this process to stop," the motivating use case (a server closing
-its listening socket and finishing in-flight work before exiting, rather
-than just dying mid-request). `SIGKILL`/`SIGSTOP` can't be caught at the
-OS level regardless; everything else (`SIGSEGV`, `SIGCHLD`, real-time
-signals, ...) cannot be trapped. `name` must be a
-`String`, `handler` a `Callable` (a nested `def`, per the usual
-top-level-`def`-isn't-a-value rule), or a rescuable `TypeError`; an
-unrecognized name is also a `TypeError` rather than silently doing
-nothing.
+`Signal.trap(name, handler)` runs a `Callable[0]` when the named signal arrives. The names
+are a small fixed set:
 
-**Why a genuinely blocked native call needs separate handling from
-CPU-bound code.** The actual OS signal handler installed by `Signal.trap`
-only does what POSIX guarantees is async-signal-safe: set a
-`volatile sig_atomic_t` and return (`diamond_signal_handler`, `src/vm.c`)
-— resolving which d6 closure to call and actually calling it happens
-later, synchronously. For CPU-bound d6 code, "later" means within a
-few instructions: `run_chunk` checks a single cheap flag (almost always
-false, negligible steady-state cost) on every backward jump, every call
-and every pass through its dispatch loop's top, so any loop or recursion
-reaches a check promptly, and, if set, invokes the pending handler(s) via the
-same nested-`run_chunk` mechanism `DIAMOND_OP_CALL_CLOSURE` itself uses.
-But a program genuinely blocked in a native call — `TCPServer#accept`,
-`IO.poll`, `UDPSocket#receive`, a socket `read` — might not reach "the next instruction"
-for an arbitrarily long time (an idle server with nothing connecting,
-by design, waits forever). So `Signal.trap`'s own `sigaction` call
-deliberately omits `SA_RESTART`: the signal actually interrupts the
-blocking syscall (`EINTR`) instead of the kernel silently resuming it as
-if nothing happened, and each of those call sites has its own
-small retry loop that dispatches any pending signal(s) — running the
-d6 handler — before transparently retrying the syscall. A signal that
-lands just before the wait starts is caught too: the wait runs the
-handler instead of sleeping through it. From the caller's own
-perspective, `.accept()` still either blocks until a real connection or
-raises a real error; it's just no longer *unresponsive* while doing so.
-`TCPSocket.connect` and buffered `File`/stdin reads are not hardened
-this way: a signal arriving while blocked in one of those is handled
-when the call completes on its own.
+| Name | Sent by |
+|---|---|
+| `"INT"` | Ctrl+C |
+| `"TERM"` | `kill` |
+| `"HUP"` | a terminal or controlling process hanging up |
+| `"WINCH"` | a terminal window resize |
 
-A trapped handler that raises an uncaught exception propagates exactly
-like any other mid-dispatch failure (through the same `catch_exception`/
-`VM_RETURN` machinery every other opcode uses) — rescuable at whatever
-enclosing `rescue` was active when the interrupted instruction was about
-to run, same as an ordinary exception from that point in the program
-would be.
+The first three cover "someone asked this process to stop": a server closing its listener
+and finishing in-flight work rather than dying mid-request. `SIGKILL` and `SIGSTOP` can't
+be caught by anything, and no other signal can be trapped. A `name` that isn't a String, a
+`handler` that isn't a `Callable` (a nested `def`), or an unknown name raises `TypeError`.
 
-When testing `Signal.trap` from a shell script, remember that bash starts
-asynchronous commands with `SIGINT` and `SIGQUIT` ignored. That disposition
-survives `exec`, so `kill -INT` will not reach a d6 handler in a process
-started with a plain `... &`. Reset the signal before executing the program:
+### When a handler runs
+
+The OS-level handler only sets a flag, which is all POSIX allows. d6 runs your handler
+later, synchronously:
+
+- **Running code** checks the flag on every backward jump, every call, and each pass
+  through the dispatch loop, so a loop or recursion runs the handler within a few
+  instructions.
+- **Blocking calls** (`TCPServer#accept`, `IO.poll`, `UDPSocket#receive`, a socket read)
+  could wait forever, so d6 installs its handlers without `SA_RESTART`. The signal
+  interrupts the system call, d6 runs the handler, then retries the call. A signal that
+  arrives just before the wait starts is caught too. To the caller, `.accept()` still
+  waits for a connection or raises a real error; it just stays responsive meanwhile.
+- `TCPSocket.connect` and buffered `File` and stdin reads don't do this: a signal that
+  arrives while one is blocked is handled when the call returns.
+
+A handler that raises an uncaught exception behaves like an exception raised at the
+interrupted point: whatever `rescue` was active there can catch it.
+
+When testing `Signal.trap` from a shell script, remember that bash starts background
+commands with `SIGINT` and `SIGQUIT` ignored, and that survives `exec`, so `kill -INT`
+won't reach a d6 handler started with a plain `... &`. Reset the signal first:
 
 ```sh
 (trap - INT; exec ./build/d6 signal_test.d6) &
@@ -610,24 +484,17 @@ puts(conn.read())
 conn.close()
 ```
 
-Built on OpenSSL (the project's one non-vendored external dependency —
-see the README's build prerequisites) rather than hand-rolled, unlike
-most of the rest of this codebase: TLS is exactly the kind of thing where
-"implemented from scratch" is a real security liability, not just extra
-work, so this is a deliberate exception to the project's usual
-zero-external-dependencies stance.
+TLS uses the system's OpenSSL rather than code of d6's own: writing TLS from scratch would
+be a security liability, not just extra work.
 
 ### Connect as a client
 
-`TLSSocket.connect(host, port, options)` resolves the host and connects using
-the same candidate-address loop as `TCPSocket.connect`. It accepts
-`connect_timeout_ms`, `read_timeout_ms`, and `write_timeout_ms`, then performs
-the TLS handshake.
+`TLSSocket.connect(host, port, options)` resolves and connects like `TCPSocket.connect`,
+accepting `connect_timeout_ms`, `read_timeout_ms` and `write_timeout_ms`, then performs the
+TLS handshake.
 
-The peer certificate must chain to a trusted CA and match `host`. d6 passes
-the host to OpenSSL for certificate verification and SNI. An untrusted
-certificate or a host mismatch raises `IOError`. You can supply a trust
-store and a client certificate through `options`.
+The peer certificate must chain to a trusted CA and match `host`, which d6 also sends as
+SNI. An untrusted certificate or a host mismatch raises `IOError`.
 
 ```ruby
 conn = TLSSocket.connect("internal.example.com", 443,
@@ -637,28 +504,18 @@ conn = TLSSocket.connect("example.com", 443,
     {"cert": "client-cert.pem", "key": "client-key.pem"})
 ```
 
-- **`ca_file`**/**`ca_path`** — load a caller-supplied CA bundle file
-  and/or directory (`SSL_CTX_load_verify_locations`) as the trust
-  anchor instead of the system trust store, for an internal CA or a
-  hermetic test server. Neither given keeps the original default
-  (`SSL_CTX_set_default_verify_paths`, honoring `$SSL_CERT_FILE`/
-  `$SSL_CERT_DIR` — how `tests/run.sh`'s own TLS tests point this at a
-  hermetic test CA instead of the real system store). Verification
-  itself is never optional either way — this only changes *which*
-  trust store is consulted, not whether one is.
-
-- **`cert`**/**`key`** — a client certificate chain and private key
-  (both PEM files) for mutual TLS, presented only if the server
-  actually requests one during the handshake (ordinary TLS
-  negotiation — this never forces client-cert auth on a server that
-  doesn't ask). Must be given together; a lone `cert` or `key` is a
-  `TypeError`, checked before any network activity. A missing or
-  unreadable file, or a key that doesn't match the certificate, raises
-  a rescuable `IOError`.
-
-- **`alpn`** — an Array of protocol name Strings (RFC 7301, 1-255 bytes
-  each), offered to the server in preference order for Application-
-  Layer Protocol Negotiation:
+- **`ca_file`** / **`ca_path`** load a CA bundle file and/or directory as the trust store
+  instead of the system's, for an internal CA or a test server. Without them, the system
+  store is used, honouring `$SSL_CERT_FILE` and `$SSL_CERT_DIR` (which is how d6's own TLS
+  tests use a test CA). Verification is never optional; these only choose the store.
+- **`cert`** / **`key`** are a client certificate chain and private key (PEM files) for
+  mutual TLS, sent only if the server asks for one.
+  - They go together: one without the other raises `TypeError`, before any network
+    activity.
+  - A missing or unreadable file, or a key that doesn't match the certificate, raises
+    `IOError`.
+- **`alpn`** is an Array of protocol names (1–255 bytes each) to offer, in preference
+  order, for Application-Layer Protocol Negotiation:
 
   <!-- doc-check: skip -->
   ```ruby
@@ -666,173 +523,109 @@ conn = TLSSocket.connect("example.com", 443,
   conn.alpn_protocol()   # => "h2", or nil if nothing was negotiated
   ```
 
-  Validated (non-empty, every element a 1-255-byte String) before any
-  network activity, same as the `cert`/`key` pairing check. Which
-  protocol actually gets picked is the *server's* call
-  (`SSL_select_next_proto`, the standard algorithm both this client and
-  `TLSServer.listen` below use): the first entry in the *server's* own
-  list that the client also offered, not the client's own preference
-  order. A client and server with no protocol in common is a fatal
-  handshake failure (`IOError`), not a silent "no protocol negotiated"
-  — there's nothing left to fall back to once neither side will accept
-  what the other proposed.
+  - The list is checked before any network activity.
+  - The server chooses: the first protocol in *its* list that the client also offered.
+  - No protocol in common is a handshake failure (`IOError`), not a silent fallback.
+- **`session`** is a blob saved by `#session` (below), to try resuming that session. It is
+  best-effort: a blob that doesn't parse (corrupt, from another OpenSSL build, or for a
+  rotated ticket key) is ignored, and TLS does a full handshake instead.
+  `#session_reused?` tells you which happened.
 
-- **`session`** — a previously-serialized session blob (see `#session`
-  below) to attempt resumption with. Always best-effort: a blob that
-  fails to parse (corrupt, or from an incompatible OpenSSL build or a
-  since-rotated server ticket key) is silently ignored rather than
-  raising — TLS itself transparently falls back to an ordinary full
-  handshake when resumption doesn't happen, exactly the same outcome as
-  if this option had never been given. `#session_reused?` (below) tells
-  the caller which actually happened.
-
-As with `TCPSocket.connect`, an unrecognized `options` key or a value
-of the wrong type is a `TypeError`, and `options` itself may be `nil`
-(the default) for the original, unchanged behavior.
+An unknown key, or a value of the wrong type, raises `TypeError`, and `options` may be
+`nil` (the default).
 
 ### Read the negotiated protocol
 
-**`TLSSocket#alpn_protocol()`** — the negotiated ALPN protocol name as
-a `String`, or `nil` if ALPN wasn't offered or nothing was negotiated.
-Works the same way on both a client connection and a
-`TLSServer.listen` listener's accepted connection.
+`TLSSocket#alpn_protocol()` is the negotiated ALPN protocol name, or `nil` if ALPN wasn't
+offered or nothing was agreed. It works on client and accepted connections alike.
 
 ### Save a resumable session
 
-**`TLSSocket#session()`** — serializes the connection's current session
-(DER-encoded via OpenSSL's `i2d_SSL_SESSION`, an opaque `String` blob)
-for later resumption via a future `TLSSocket.connect`'s own `session`
-option, or `nil` if no session is available yet. **Call this only
-after the connection has done at least one read** (`.gets()`/`.read()`)
-— a TLS 1.3 session ticket normally arrives as a post-handshake message
-that OpenSSL only actually processes (via a callback registered
-internally) during a later read, not synchronously inside
-`SSL_connect`/`SSL_accept` itself, so `#session` called immediately
-after connecting, with no read in between, can legitimately still
-return `nil` even though a ticket is about to arrive.
+`TLSSocket#session()` returns the current session as an opaque String, to pass as a later
+`TLSSocket.connect`'s `session` option, or `nil` if there is none yet.
+
+**Call it only after at least one read** (`.gets()` or `.read()`). Under TLS 1.3, the
+session ticket arrives after the handshake and OpenSSL processes it during a later read, so
+calling `session()` straight after connecting can return `nil` even though a ticket is on
+its way.
 
 ### Inspect the peer certificate
 
-**`TLSSocket#peer_subject()`** / **`#peer_fingerprint()`** — who is on
-the other end, from the certificate the peer presented: `peer_subject`
-is its subject in RFC 2253 form (most specific name first, e.g.
-`O=Acme,CN=alice`), `peer_fingerprint` its SHA-256 fingerprint as 64
-lowercase hex characters (what `openssl x509 -fingerprint -sha256`
-prints, minus the colons and upcasing), a stable identity to pin or look
-up. On a connection accepted from a `TLSServer.listen` listener with
-`client_ca` this is the client's verified certificate; on a
-`TLSSocket.connect` connection it is the server's. Both return `nil`
-when the peer presented no certificate (an accepted connection on a
-listener without `client_ca`). On a closed `TLSSocket` both raise
-`IOError`, like the other methods.
+`TLSSocket#peer_subject()` and `#peer_fingerprint()` describe the certificate the peer
+presented:
+
+- `peer_subject` is its subject in RFC 2253 form, most specific name first
+  (`O=Acme,CN=alice`).
+- `peer_fingerprint` is its SHA-256 fingerprint as 64 lowercase hex characters (what
+  `openssl x509 -fingerprint -sha256` prints, without the colons or capitals): a stable
+  identity to pin or look up.
+
+On a connection accepted by a listener with `client_ca`, that is the client's verified
+certificate; on a `TLSSocket.connect` connection, the server's. Both are `nil` when the
+peer presented no certificate, and raise `IOError` on a closed socket.
 
 ### Read the SNI host name
 
-**`TLSSocket#server_name()`** — the host name from the SNI extension: on
-an accepted connection, the name the client asked for (`nil` when it sent
-none, as it does not for an IP address); on a client connection, the name
-it requested.
+`TLSSocket#server_name()` is the SNI host name: on an accepted connection, the name the
+client asked for (`nil` if it sent none, as for an IP address); on a client connection,
+the name it requested.
 
 ### Check session resumption
 
-**`TLSSocket#session_reused?()`** — `Bool`, whether this connection
-actually resumed a previous session (`SSL_session_reused`) rather than
-performing a full handshake. The one reliable way to confirm resumption
-worked, since a `session` option that fails to resume (an expired
-ticket, say) doesn't raise — the connection just silently falls back to
-a full handshake instead.
+`TLSSocket#session_reused?()` says whether the connection resumed an earlier session
+rather than doing a full handshake. It is the only reliable check, because a `session`
+that fails to resume (an expired ticket, say) doesn't raise.
 
 ### Listen as a server
 
-**`TLSServer.listen(port, cert_path, key_path, options)`** — binds and
-listens like `TCPServer.listen`, then loads a certificate chain and
-private key (both PEM files) into one `SSL_CTX` reused across every
-`.accept()` on this listener, so a broken cert/key pair fails loudly at
-`.listen()` time rather than on whichever connection happens to arrive
-first, and the (potentially expensive) cert/key parsing happens once,
-not per connection. `options` (optional, a `Hash` or `nil`) supports
-two keys:
+`TLSServer.listen(port, cert_path, key_path, options)` binds and listens like
+`TCPServer.listen`, then loads a certificate chain and private key (PEM files) once, for
+every connection. A broken certificate or key fails at `listen` rather than on the first
+connection. `options` (a Hash, or `nil`) takes two keys:
 
-- **`alpn`** — an Array of protocol name Strings this server is willing
-  to negotiate, in *this server's own* preference order (see
-  `#alpn_protocol` above for how a mismatch is handled).
+- **`alpn`** is the protocols this server will negotiate, in its own preference order.
+- **`client_ca`** is the path to a PEM file of the CAs client certificates must chain to.
+  It turns on mutual TLS:
+  - the server asks every client for a certificate and **refuses the connection unless one
+    arrives that verifies**; there is no optional mode;
+  - a refusal makes `.accept()` raise `IOError` ("peer did not return a certificate",
+    "certificate verify failed"), which a server loop should rescue and carry on from;
+  - under TLS 1.3 the client learns of the refusal only on its first read, as an `IOError`
+    such as "certificate required" or "unknown ca", because its own handshake finishes
+    before the server judges the certificate;
+  - the file is loaded at `listen`, so a bad path fails there (`cannot load client CA '...'`),
+    and a non-String raises `TypeError`.
 
-- **`client_ca`** — a String path to a PEM file of the certificate
-  authorities client certificates must chain to. Giving it turns on
-  mutual TLS: the server requests a client certificate in every
-  handshake and **refuses the connection unless one arrives that
-  verifies against this CA** (`SSL_VERIFY_PEER |
-  SSL_VERIFY_FAIL_IF_NO_PEER_CERT`; there is no "optional" mode). A
-  refusal makes the server's `.accept()` raise a rescuable `IOError`
-  ("peer did not return a certificate" / "certificate verify failed"),
-  which a server loop should rescue and carry on from. The client sees
-  it too, but under TLS 1.3 only on its first read after connecting (its
-  own handshake completes before the server has judged the certificate),
-  as an `IOError` such as "certificate required" or "unknown ca". The CA
-  file is loaded at `.listen()` time, so a bad path fails there
-  (`cannot load client CA '...'`), and a non-String value is a
-  `TypeError`. Without `client_ca` a server never asks for a client
-  certificate, as before.
-Session resumption needs no server-side option at all: reusing one
-`SSL_CTX`/session-ticket key across every `.accept()` on a listener,
-which `TLSServer.listen` already does, is the entire server-side
-requirement — a returning client's `TLSSocket.connect(..., {"session":
-...})` just works against it.
+Without `client_ca`, the server never asks for a client certificate.
+
+Session resumption needs no server option: a listener reuses one TLS context and ticket
+key for every connection, so a returning client's `session` simply works against it.
 
 ### Accept a connection
 
-**`.accept()`** on a `TLSServer.listen` listener does the same blocking
-`accept()` a plain `TCPServer.listen` listener does (including the
-signal-interruptible retry loop from the Signals section above — a
-server genuinely idle with nothing connecting still responds promptly
-to a trapped signal), then a server-side TLS handshake.
+`.accept()` on a TLS listener waits for a connection like `TCPServer#accept`, staying
+responsive to trapped signals while it waits, then performs the server-side handshake.
 
-`TLSServer.listen_nonblocking` is unavailable. For a cancellable client
-handshake, use `TLSSocket.start_handshake`.
+There is no `TLSServer.listen_nonblocking`. For a cancellable client handshake, use
+`TLSSocket.start_handshake`.
 
 ### Read, write, and close a TLS connection
 
-`connect()` and `accept()` both return the same new object kind, `DIAMOND_OBJECT_TLS_SOCKET` —
-`.read(n)`/`.read()`/`.gets()`/`.write(value)`/`.close()`, the exact
-same method surface and semantics as `File` (bounded/unbounded read,
-line read, EOF-as-nil), not `Socket`'s raw-fd/non-blocking shape — a
-completed TLS connection uses blocking application I/O, so `packages/http`'s own
-`conn.gets()`/`conn.read()`/`conn.write()` calls work unchanged against
-either kind of connection. Internally a raw fd plus an OpenSSL `SSL *`
-rather than a buffered `FILE *`: `SSL_read`/`SSL_write` need to own the
-fd's I/O directly, not share it with libc stdio buffering underneath.
+`connect()` and `accept()` both return a TLS socket with the same methods and behaviour as
+a `File`: `.read(n)`, `.read()`, `.gets()` (with `nil` at end of file), `.write(value)` and
+`.close()`. A completed connection does blocking I/O, so code such as the `http` cut's
+`conn.gets()` and `conn.write()` works on plain and TLS connections alike.
 
-`.close()` calls `SSL_shutdown` (best-effort, one call, sends this
-side's own `close_notify` without blocking on the peer's) then
-`SSL_free` then `close(fd)` — both steps are required; `SSL_free` alone
-neither sends a `close_notify` nor closes the fd on its own.
+`.close()` sends this side's `close_notify` once, without waiting for the peer's, then
+frees the connection and closes the descriptor.
+
 ### Writes after a peer reset
 
-A write to a connection whose peer has already reset it (not just
-cleanly closed) raises `SIGPIPE` by default, which would otherwise kill
-the whole process outright — this is what actually surfaced needing a
-fix here, not something specific to TLS: OpenSSL servers send a
-post-handshake `NewSessionTicket` message automatically for TLS 1.3,
-and a peer that disconnects without ever reading it (any short-lived
-connection that errors out or drops right after the handshake — the
-first realistic case in this codebase's own tests, from a TLS error
-test that deliberately raises immediately post-handshake) leaves that
-message unread in the kernel receive buffer at close time, which is
-Linux's own trigger for sending `RST` instead of a plain `FIN`.
+d6 ignores `SIGPIPE` for the whole process, so a write to a connection the peer has reset
+raises `IOError` (`EPIPE`) instead of killing the process. That applies to TCP, UDP and
+standard output too (see [Local I/O](local-io.md#write-failures)).
 
-`diamond_vm_init` now ignores `SIGPIPE` process-wide (once, idempotent)
-so a write like this returns a plain `EPIPE`/`IOError` instead — every
-write-capable I/O path already turns a failed write into a catchable
-error via `errno`/`SSL_get_error`, so this was a straightforward latent
-bug fix, not a new behavior choice; it applies to the plain TCP/UDP
-write paths too, which had the same exposure but no test that happened
-to trigger it before now.
-
-### Compiler dispatch
-
-`TLSSocket`/`TLSServer` are recognized in the compiler the same way
-`TCPSocket`/`TCPServer`/`UDPSocket` already are (gated on the identifier
-not already being a local/function, so a variable or function actually
-named `TLSSocket` shadows the builtin entirely). `TLSSocket.connect`
-compiles to `DIAMOND_OP_TLS_CONNECT`; `TLSServer.listen` to
-`DIAMOND_OP_TLS_LISTEN`.
+TLS is where this showed up first. A TLS 1.3 server sends a session ticket right after the
+handshake, and a client that disconnects without reading it leaves the ticket unread in
+the kernel buffer, which makes Linux send a reset instead of a normal close. The server's
+next write then hits the reset.
