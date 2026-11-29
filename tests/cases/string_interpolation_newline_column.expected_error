@@ -1,0 +1,3 @@
+string_interpolation_newline_column.d6:2:10: error: undefined local variable
+second #{nope} line"
+         ^
