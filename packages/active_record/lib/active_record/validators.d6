@@ -45,6 +45,16 @@ module ActiveRecord
   ## Each takes an optional `message` that replaces the default error text.
   class Validators
     ## Fails when the field is `nil` or `""`.
+    ##
+    ## A validator is a function; call it directly to see what it reports:
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## name_required = ActiveRecord::Validators.presence("name")
+    ## name_required({"name": ""}, nil)                  # => ["name is required"]
+    ## name_required({"name": "Ada"}, nil)               # => []
+    ## ActiveRecord::Validators.presence("name", "Please enter your name")({}, nil)   # => ["Please enter your name"]
+    ## ```
     def self.presence(field: String, message = nil)
       def check(attributes, exclude_id)
         value = attributes[field]
@@ -65,6 +75,17 @@ module ActiveRecord
     # real ActiveRecord uses.
     ## Fails when the field's `length()` is below `minimum` or above `maximum`. A
     ## `nil` value passes.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## username = ActiveRecord::Validators.length("username", 3, 20)
+    ## username({"username": "al"}, nil)    # => ["username is too short (minimum 3)"]
+    ## username({"username": nil}, nil)     # => []
+    ## ```
+    ##
+    ## Pair it with `presence` when the field is required.
     def self.length(field: String, minimum = nil, maximum = nil, message = nil)
       def check(attributes, exclude_id)
         value = attributes[field]
@@ -89,6 +110,15 @@ module ActiveRecord
     # #presence's job, not this one's, matching ActiveRecord's default
     # (allow_nil: false).
     ## Fails unless the field is an Int or Float (`nil` fails).
+    ##
+    ## Values from a form arrive as Strings, so convert before validating:
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## price = ActiveRecord::Validators.numericality("price")
+    ## price({"price": "12"}, nil)   # => ["price must be numeric"]
+    ## price({"price": 12}, nil)     # => []
+    ## ```
     def self.numericality(field: String, message = nil)
       def check(attributes, exclude_id)
         value = attributes[field]
@@ -107,6 +137,15 @@ module ActiveRecord
     # allocation needed just to check a match). nil fails -- there is
     # nothing for a pattern to match against.
     ## Fails unless the field matches the Regexp `pattern` (`nil` fails).
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## email = ActiveRecord::Validators.format("email", /\A[^@\s]+@[^@\s]+\z/, "is not an email address")
+    ## email({"email": "ada@example.com"}, nil)   # => []
+    ## email({"email": "ada"}, nil)               # => ["is not an email address"]
+    ## ```
     def self.format(field: String, pattern, message = nil)
       def check(attributes, exclude_id)
         value = attributes[field]
@@ -121,6 +160,14 @@ module ActiveRecord
     end
 
     ## Fails unless the field is one of `values`.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## role = ActiveRecord::Validators.inclusion("role", ["member", "admin"])
+    ## role({"role": "owner"}, nil)   # => ["role is not included in the list"]
+    ## ```
     def self.inclusion(field: String, values: Array, message = nil)
       def check(attributes, exclude_id)
         value = attributes[field]
@@ -149,6 +196,18 @@ module ActiveRecord
     # named differently.
     ## Fails when another row in `table` has the same value for the field, excluding
     ## the record being updated (matched on `id_column`). Queries `db` on each check.
+    ##
+    ## The check excludes the record being updated, so saving an unchanged email is fine. Back it with a unique index too: two requests at once can both pass the check.
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE)")
+    ## db.execute("INSERT INTO users (email) VALUES (?)", ["ada@example.com"])
+    ## unique_email = ActiveRecord::Validators.uniqueness(db, Arel.table("users"), "email")
+    ## unique_email({"email": "ada@example.com"}, nil)   # => ["email has already been taken"]
+    ## unique_email({"email": "ada@example.com"}, 1)     # => []
+    ## ```
     def self.uniqueness(db, table: Arel::Table, field: String, visitor = nil, message = nil, id_column: String = "id")
       def check(attributes, exclude_id)
         value = attributes[field]
@@ -171,6 +230,18 @@ module ActiveRecord
     # combinator standing in for what multiple `validates` calls would do
     # declaratively in real ActiveRecord.
     ## Runs every validator and returns all their errors.
+    ##
+    ## Every message is collected, so a form can show them all at once:
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## signup = ActiveRecord::Validators.combine([
+    ##   ActiveRecord::Validators.presence("name"),
+    ##   ActiveRecord::Validators.format("email", /@/),
+    ##   ActiveRecord::Validators.inclusion("plan", ["free", "pro"])
+    ## ])
+    ## signup({"name": "", "email": "nope", "plan": "free"}, nil)   # => ["name is required", "email is invalid"]
+    ## ```
     def self.combine(validators: Array)
       def check(attributes, exclude_id)
         errors = []
@@ -187,4 +258,11 @@ module ActiveRecord
   end
 
 end
+
+
+
+
+
+
+
 

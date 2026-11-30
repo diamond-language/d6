@@ -25,6 +25,23 @@ module ActiveRecord
     end
 
     ## The target records joined to `owner_id`.
+    ##
+    ## Tags on a book, through a `book_tags` join table:
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT)")
+    ## db.execute("CREATE TABLE book_tags (book_id INTEGER, tag_id INTEGER)")
+    ## db.execute("INSERT INTO tags (label) VALUES ('math'), ('history')")
+    ## db.execute("INSERT INTO book_tags VALUES (1, 1), (1, 2), (2, 2)")
+    ## def book_tag_row(row) = row
+    ## tags = ActiveRecord::Repository.new(Arel.table("tags"), book_tag_row)
+    ## tags_of = ActiveRecord::HasManyThrough.new(tags, Arel.table("book_tags"), "book_id", "tag_id")
+    ## labels = tags_of.all(db, 1).map() do |tag| tag["label"] end
+    ## labels   # => ["math", "history"]
+    ## ```
     def all(db, owner_id)
       target_table = @target_repository.table()
       join_predicate = @join_table.column(@join_target_key).eq(
@@ -50,6 +67,21 @@ module ActiveRecord
     ## One join query for many owners: a Hash of each owner id to its Array of
     ## records. The join table's owner column is added to the projection, so it must
     ## not share a name with a target column.
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT)")
+    ## db.execute("CREATE TABLE book_tags (book_id INTEGER, tag_id INTEGER)")
+    ## db.execute("INSERT INTO tags (label) VALUES ('math'), ('history')")
+    ## db.execute("INSERT INTO book_tags VALUES (1, 1), (1, 2), (2, 2)")
+    ## def preloaded_tag_row(row) = row
+    ## tags_of = ActiveRecord::HasManyThrough.new(ActiveRecord::Repository.new(Arel.table("tags"), preloaded_tag_row),
+    ##   Arel.table("book_tags"), "book_id", "tag_id")
+    ## by_book = tags_of.preload(db, [1, 2])
+    ## by_book[2].length()   # => 1
+    ## ```
     def preload(db, owner_ids: Array)
       target_table = @target_repository.table()
       join_predicate = @join_table.column(@join_target_key).eq(
@@ -71,4 +103,6 @@ module ActiveRecord
   end
 
 end
+
+
 

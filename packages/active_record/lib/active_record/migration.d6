@@ -114,6 +114,36 @@ module ActiveRecord
     ## Applies every migration not yet recorded, in order, each in its own
     ## transaction. A failure rolls back that migration only and re-raises; earlier
     ## ones stay applied. Safe to call repeatedly.
+    ##
+    ## Keep migrations in one list in the order they were written, and run it at every boot:
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## def create_posts(db)
+    ##   db.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
+    ## end
+    ## def drop_posts(db)
+    ##   db.execute("DROP TABLE posts")
+    ## end
+    ## def add_post_body(db)
+    ##   db.execute("ALTER TABLE posts ADD COLUMN body TEXT")
+    ## end
+    ## def remove_post_body(db)
+    ##   db.execute("ALTER TABLE posts DROP COLUMN body")
+    ## end
+    ## def blog_migrations() = [
+    ##   {"version": "20261101090000", "up": create_posts, "down": drop_posts},
+    ##   {"version": "20261115140000", "up": add_post_body, "down": remove_post_body}
+    ## ]
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## ActiveRecord::Migrator.run(db, blog_migrations())
+    ## ActiveRecord::Migrator.run(db, blog_migrations())   # already applied: does nothing
+    ## db.query("SELECT version FROM schema_migrations ORDER BY version").length()   # => 2
+    ## ```
+    ##
+    ## Only add to the end of the list: a version inserted before ones that already ran is still applied, but after them.
     def self.run(db, migrations: Array, visitor = nil)
       Migrator.ensure_schema_migrations_table(db)
       Migrator.check_no_duplicate_versions(migrations)
@@ -144,6 +174,35 @@ module ActiveRecord
     # this package already takes for a missing optional hook.
     ## Reverses the last `steps` applied migrations (walking the Array backwards),
     ## each in its own transaction. A migration without `"down"` raises.
+    ##
+    ## Undoing the last migration while developing it:
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## def make_notes(db)
+    ##   db.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY)")
+    ## end
+    ## def unmake_notes(db)
+    ##   db.execute("DROP TABLE notes")
+    ## end
+    ## def add_note_text(db)
+    ##   db.execute("ALTER TABLE notes ADD COLUMN text TEXT")
+    ## end
+    ## def drop_note_text(db)
+    ##   db.execute("ALTER TABLE notes DROP COLUMN text")
+    ## end
+    ## def note_migrations() = [
+    ##   {"version": "20261101000000", "up": make_notes, "down": unmake_notes},
+    ##   {"version": "20261102000000", "up": add_note_text, "down": drop_note_text}
+    ## ]
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## ActiveRecord::Migrator.run(db, note_migrations())
+    ## ActiveRecord::Migrator.rollback(db, note_migrations())
+    ## pending = ActiveRecord::Migrator.pending(db, note_migrations()).map() do |m| m["version"] end
+    ## pending   # => ["20261102000000"]
+    ## ```
     def self.rollback(db, migrations: Array, steps: Int = 1, visitor = nil)
       if steps < 1
         raise ArgumentError.new("steps must be at least 1")
@@ -179,6 +238,23 @@ module ActiveRecord
     # migrations not yet recorded in schema_migrations, in the given
     # Array's own order.
     ## The migrations not yet applied, in order.
+    ##
+    ## A deploy check that refuses to start with unapplied migrations:
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## def create_events(db)
+    ##   db.execute("CREATE TABLE events (id INTEGER PRIMARY KEY)")
+    ## end
+    ## def event_migrations() = [{"version": "20261120000000", "up": create_events}]
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## waiting = ActiveRecord::Migrator.pending(db, event_migrations())
+    ## waiting.length()   # => 1
+    ## message = "#{waiting.length()} pending migration(s); run them first" unless waiting.empty?()
+    ## message   # => "1 pending migration(s); run them first"
+    ## ```
     def self.pending(db, migrations: Array, visitor = nil)
       Migrator.ensure_schema_migrations_table(db)
       applied = Migrator.applied_versions(db, visitor)
@@ -197,6 +273,20 @@ module ActiveRecord
     # migrations from `migrations` that are already recorded in
     # schema_migrations, in the given Array's own order.
     ## The migrations already applied, in order.
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## def create_audits(db)
+    ##   db.execute("CREATE TABLE audits (id INTEGER PRIMARY KEY)")
+    ## end
+    ## def audit_migrations() = [{"version": "20261121000000", "up": create_audits}]
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## ActiveRecord::Migrator.run(db, audit_migrations())
+    ## versions = ActiveRecord::Migrator.applied(db, audit_migrations()).map() do |m| m["version"] end
+    ## versions   # => ["20261121000000"]
+    ## ```
     def self.applied(db, migrations: Array, visitor = nil)
       Migrator.ensure_schema_migrations_table(db)
       applied_versions = Migrator.applied_versions(db, visitor)
@@ -214,4 +304,8 @@ module ActiveRecord
   end
 
 end
+
+
+
+
 

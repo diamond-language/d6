@@ -10,6 +10,26 @@ module ActiveRecord
   ## never included. `last_insert_row_id` and `close` pass straight through.
   class InstrumentedConnection
     ## Wraps `connection`; `subscriber` is called with each event Hash.
+    ##
+    ## Logging slow queries. Pass the wrapped connection anywhere a `db` goes:
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    ## slow = []
+    ## watched = ActiveRecord::InstrumentedConnection.new(db) do |event|
+    ##   slow.push(event["sql"]) if event["phase"] == "completed" && event["duration_ms"] > 100.0
+    ##   warn("query failed: #{event["error"]}") if event["phase"] == "failed"
+    ## end
+    ## def instrumented_user_row(row) = row
+    ## users = ActiveRecord::Repository.new(Arel.table("users"), instrumented_user_row)
+    ## users.create(watched, {"name": "Ada"})   # => 1
+    ## slow   # => []
+    ## ```
+    ##
+    ## A `"completed"` query event looks like `{"phase": "completed", "query_id": "62995fd2", "operation": "query", "sql": "SELECT * FROM \"users\" WHERE \"users\".\"id\" = ? LIMIT ?", "bind_count": 2, "duration_ms": 0.015, "rows": 1}`.
     def initialize(connection, subscriber: Callable[1])
       @connection = connection
       @subscriber = subscriber
@@ -126,4 +146,5 @@ module ActiveRecord
   end
 
 end
+
 

@@ -9,6 +9,33 @@ module ActiveRecord
   class Transaction
     ## Runs `BEGIN`, calls the block, and runs `COMMIT`, returning the block's value.
     ## On an exception it runs `ROLLBACK` and re-raises.
+    ##
+    ## Moving credit between accounts: both writes happen or neither does.
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE wallets (id INTEGER PRIMARY KEY, credits INTEGER)")
+    ## db.execute("INSERT INTO wallets (credits) VALUES (100), (0)")
+    ##
+    ## def transfer(db, from_id, to_id, amount)
+    ##   ActiveRecord::Transaction.run(db) do
+    ##     db.execute("UPDATE wallets SET credits = credits - ? WHERE id = ?", [amount, from_id])
+    ##     balance = db.query("SELECT credits FROM wallets WHERE id = ?", [from_id])[0]["credits"]
+    ##     raise ArgumentError.new("insufficient credits") if balance < 0
+    ##     db.execute("UPDATE wallets SET credits = credits + ? WHERE id = ?", [amount, to_id])
+    ##     balance
+    ##   end
+    ## end
+    ##
+    ## transfer(db, 1, 2, 30)   # => 70
+    ## begin
+    ##   transfer(db, 1, 2, 500)
+    ## rescue error: ArgumentError
+    ##   error.message()   # => "insufficient credits"
+    ## end
+    ## db.query("SELECT credits FROM wallets ORDER BY id")   # => [{"credits": 70}, {"credits": 30}]
+    ## ```
     def self.run(db, callback: Callable[0])
       db.execute("BEGIN")
       begin
@@ -52,6 +79,26 @@ module ActiveRecord
     ## the whole transaction) on an exception, which is re-raised. The name must be
     ## letters, digits and underscores, not starting with a digit, or
     ## `ArgumentError` is raised.
+    ##
+    ## An order that still goes through when its optional gift-wrap step fails:
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE order_lines (item TEXT)")
+    ## ActiveRecord::Transaction.run(db) do
+    ##   db.execute("INSERT INTO order_lines VALUES (?)", ["book"])
+    ##   begin
+    ##     ActiveRecord::Transaction.run_nested(db, "gift_wrap") do
+    ##       db.execute("INSERT INTO order_lines VALUES (?)", ["gift wrap"])
+    ##       raise ArgumentError.new("out of paper")
+    ##     end
+    ##   rescue error: ArgumentError
+    ##     nil
+    ##   end
+    ## end
+    ## db.query("SELECT item FROM order_lines")   # => [{"item": "book"}]
+    ## ```
     def self.run_nested(db, savepoint_name: String, callback: Callable[0])
       self.validate_savepoint_name(savepoint_name)
       db.execute("SAVEPOINT #{savepoint_name}")
@@ -101,4 +148,6 @@ module ActiveRecord
   end
 
 end
+
+
 
