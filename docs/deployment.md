@@ -126,7 +126,7 @@ DIAMOND_JIT=1 DIAMOND_JIT_THRESHOLD=1 DIAMOND_TRACE_JIT=1 ./app
 With `--version` as its only argument, a built binary prints its name, its version and the d6
 that built it, then exits 0 without running the program:
 
-```text
+```output
 $ ./pheint --version
 pheint 45f7b2915102 (d6 1.0.0-rc6)
 ```
