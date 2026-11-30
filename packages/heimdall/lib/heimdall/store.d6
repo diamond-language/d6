@@ -12,10 +12,20 @@ module Heimdall
     if entity is Hash then entity[name] else entity.public_send(name) end
   end
 
-  # The repo and id type every Heimdall table shares. `id_type` is :int for
-  # tables whose ids the database assigns (INTEGER PRIMARY KEY, SERIAL), or
-  # :string for tables whose ids Heimdall makes (32 random hex characters).
-  # It also sets the type of the columns that point at accounts.
+  ## The repository and id type every Heimdall table shares. `id_type` is `:int` for tables
+  ## whose ids the database assigns (`INTEGER PRIMARY KEY`, `BIGSERIAL`), or `:string` for
+  ## ids Heimdall makes (32 random hex characters). It must match what your accounts table
+  ## uses, and what you passed to `Migrations.statements`.
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+  ## store.id_type()   # => :int
+  ## ```
+  ##
+  ## For PostgreSQL, give the repo its visitor: `Mjolnir::Repo.new(db, Arel::PostgreSQLVisitor.new())`.
   class Store
     def initialize(repo, id_type = :int)
       if id_type != :int && id_type != :string
@@ -28,14 +38,35 @@ module Heimdall
     def repo() = @repo
     def id_type() = @id_type
 
-    # A table with an `id` key and the given fields.
+    ## A `Mjolnir::Schema` for table `name` with an `id` column of the store's id type plus
+    ## `fields`, whose rows are plain Hashes. Use it for your accounts table:
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(SQLite3.open(":memory:")), :string)
+    ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+    ## users.fields()["id"]   # => :string
+    ## ```
     def schema(name, fields)
       all = {"id": @id_type}
       fields.keys().each() do |key| all[key] = fields[key] end
       Mjolnir::Schema.new(name, all, heimdall_row)
     end
 
-    # Inserts a row and returns it.
+    ## Inserts a row into `schema`'s table and returns it as a Hash. With `:string` ids it
+    ## makes the id. Sign-up typically ends with this:
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id VARCHAR(32) PRIMARY KEY, email TEXT, password_digest TEXT, email_verified_at INTEGER)")
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :string)
+    ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+    ## row = store.insert(users, {"email": "ada@example.com", "password_digest": "x"})
+    ## row["id"].length()   # => 32
+    ## ```
     def insert(schema, fields)
       values = {}
       fields.keys().each() do |key| values[key] = fields[key] end
@@ -44,3 +75,6 @@ module Heimdall
     end
   end
 end
+
+
+

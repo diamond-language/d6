@@ -1,13 +1,60 @@
 module Heimdall
-  # One kind of account and the flows behind its GraphQL mutations. The
-  # accounts table is the app's own; Heimdall reads and writes `id`,
-  # `email`, `password_digest` and `email_verified_at` (an epoch-seconds
-  # integer, nil until verified).
-  #
-  # Every flow is shaped so a response never reveals whether an email is
-  # registered: unknown emails cost the same bcrypt check and count against
-  # the same limits as known ones, and reset requests always answer true.
+  ## One kind of account and the flows behind its GraphQL mutations. Your accounts table is
+  ## your own; the realm reads and writes its `id`, `email` (stored normalized),
+  ## `password_digest` and `email_verified_at` (epoch seconds, `nil` until verified).
+  ## Account rows can be Hashes or structs.
+  ##
+  ## Every flow avoids revealing whether an email is registered: an unknown email costs the
+  ## same bcrypt check and counts against the same limits as a known one, and reset requests
+  ## always answer `true`.
+  ##
+  ## A sign-up, sign-in and authenticated request, end to end:
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+  ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+  ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+  ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+  ## realm = Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+  ##   Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store), Heimdall::Mailer.new(store, :queue),
+  ##   app_name: "Notes")
+  ## store.insert(users, {"email": "ada@example.com", "password_digest": realm.password_digest!("correct horse battery")})
+  ##
+  ## session = realm.sign_in("Ada@Example.com", "correct horse battery", "203.0.113.9")
+  ## session["account"]["email"]   # => "ada@example.com"
+  ##
+  ## context = {"principal": Heimdall.principal([realm], "Bearer " + session["token"])}
+  ## Heimdall.account!(context)["email"]   # => "ada@example.com"
+  ## ```
   class Realm
+    ## A realm for accounts of `kind` stored in `accounts` (a `Mjolnir::Schema`), with
+    ## `sessions`, `tokens` (`AccountTokens`), `limiter` (`RateLimiter`) and `mailer`. Several
+    ## realms can share the tokens, limiter and mailer, but each needs its own `Sessions` with
+    ## its own prefix. The rest are options:
+    ##
+    ## - `app_name` is used in email subjects and text.
+    ## - `reset_url` and `verify_url` are links put in the emails, with `{token}` replaced by
+    ##   the token: `"https://notes.example/reset?token={token}"`. Without them the email
+    ##   carries only the token.
+    ## - `invalid_code` is the error code for bad input (`BAD_USER_INPUT`).
+    ## - `reset_prefix` and `verify_prefix` default to the kind's initial plus `r_` or `v_`
+    ##   (`ur_`, `uv_` for `"user"`). Give them yourself when two kinds share an initial.
+    ## - `reset_seconds` (an hour) and `verify_seconds` (three days) are how long those tokens
+    ##   last.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## def build_realm(store, users, mailer)
+    ##   Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+    ##     Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store), mailer,
+    ##     app_name: "Notes", reset_url: "https://notes.example/reset?token={token}",
+    ##     verify_url: "https://notes.example/verify?token={token}")
+    ## end
+    ## ```
     def initialize(kind, accounts, sessions, tokens, limiter, mailer = nil, app_name = "the app",
                    reset_url = nil, verify_url = nil, invalid_code = "BAD_USER_INPUT",
                    reset_prefix = nil, verify_prefix = nil, reset_seconds = 3600, verify_seconds = 3 * 86400)
@@ -41,29 +88,71 @@ module Heimdall
 
     def invalid(message) = Heimdall.fail(@invalid_code, message)
 
+    ## The account with `email` (normalized first), or `nil`.
     def find_by_email(email) = self.repo().get_by(@accounts, {"email": Credentials.normalize_email(email)})
 
+    ## Updates the account's row with `fields` and returns the number of rows changed.
     def update_account(account, fields)
       id = Heimdall.field(account, "id")
       self.repo().update_all(@accounts.query().where({"id": id}), fields)
     end
 
-    # The bcrypt digest for a new password, or the realm's invalid-input
-    # error saying what is wrong with it.
+    ## The bcrypt digest for a new password, or the realm's invalid-input error saying what's
+    ## wrong with it (too short, over 72 bytes, contains NUL). With `email!` and
+    ## `throttle_signup!`, it is most of a sign-up mutation:
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## def sign_up(realm, store, args, context)
+    ##   realm.throttle_signup!(context["client_ip"])
+    ##   email = realm.email!(args["email"])
+    ##   Heimdall.fail("BAD_USER_INPUT", "that email is taken") if realm.find_by_email(email) != nil
+    ##   account = store.insert(realm.accounts(), {"email": email, "handle": args["handle"],
+    ##     "password_digest": realm.password_digest!(args["password"])})
+    ##   realm.send_verification(account)
+    ##   realm.start_session(account)
+    ## end
+    ## ```
+    ##
+    ## Saying "that email is taken" does reveal that the address is registered. Apps that must
+    ## not reveal this send a "you already have an account" email instead.
     def password_digest!(password)
       problem = Credentials.password_problem(password)
       if problem != nil then self.invalid(problem) end
       Credentials.hash(password)
     end
 
-    # The normalized email, or the invalid-input error.
+    ## The normalized email, or the invalid-input error ("enter a valid email address").
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+    ## realm = Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+    ##   Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store), Heimdall::Mailer.new(store, :queue),
+    ##   app_name: "Notes")
+    ## store.insert(users, {"email": "ada@example.com", "password_digest": realm.password_digest!("correct horse battery")})
+    ##
+    ## realm.email!("  New@Example.com ")   # => "new@example.com"
+    ## begin
+    ##   realm.email!("not an email")
+    ## rescue error: GraphQL::ExecutionError
+    ##   [GraphQL::Fail.code(error), error.message()]   # => ["BAD_USER_INPUT", "enter a valid email address"]
+    ## end
+    ## ```
     def email!(email)
       problem = Credentials.email_problem(email)
       if problem != nil then self.invalid(problem) end
       Credentials.normalize_email(email)
     end
 
-    # Counts a sign-up against the client address, when there is one.
+    ## Counts a sign-up against the client address (`signup_ip`: 10 an hour), raising
+    ## `RATE_LIMITED` beyond that. Does nothing when `ip` is `nil`.
     def throttle_signup!(ip)
       if ip == nil then return nil end
       wait = @limiter.check_request("signup_ip", "signup:#{@kind}:ip:#{ip}")
@@ -71,10 +160,11 @@ module Heimdall
       nil
     end
 
-    # The account for an email and password, or UNAUTHENTICATED. Lockouts
-    # are checked before any password work and hold even for the right
-    # password. Failures count per email, per email and address, and per
-    # address; a success clears the email's count.
+    ## The account for an email and password, or `UNAUTHENTICATED` ("invalid email or
+    ## password", whichever was wrong). Lockouts are checked first and hold even for the right
+    ## password: failures count per email, per email and address, and per address (see
+    ## `RateLimiter.defaults`), and a success clears the email's count. Use it to re-check a
+    ## password without starting a session; `sign_in` calls it.
     def authenticate(email, password, ip)
       normalized = Credentials.normalize_email(email)
       buckets = [["signin_fail_email", "signin:#{@kind}:email:#{normalized}"]]
@@ -97,21 +187,51 @@ module Heimdall
       account
     end
 
-    # Signs in: {"token", "expires_at", "session", "account"}. `extra` and
-    # `lifetime` pass through to Sessions#issue.
+    ## Checks the email and password (as `authenticate`) and starts a session:
+    ## `{"token", "expires_at", "session", "account"}`. Pass the client address from
+    ## `Heimdall.client_address`, or `nil` to skip the address limits. `extra` and `lifetime`
+    ## go to `Sessions#issue`.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+    ## realm = Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+    ##   Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store), Heimdall::Mailer.new(store, :queue),
+    ##   app_name: "Notes")
+    ## store.insert(users, {"email": "ada@example.com", "password_digest": realm.password_digest!("correct horse battery")})
+    ##
+    ## def sign_in(realm, args, context)
+    ##   session = realm.sign_in(args["email"], args["password"], context["client_ip"])
+    ##   {"token": session["token"], "expiresAt": session["expires_at"]}
+    ## end
+    ##
+    ## sign_in(realm, {"email": "ada@example.com", "password": "correct horse battery"}, {})["token"].start_with?("ust_")   # => true
+    ## begin
+    ##   sign_in(realm, {"email": "ada@example.com", "password": "guess"}, {})
+    ## rescue error: GraphQL::ExecutionError
+    ##   error.message()   # => "invalid email or password"
+    ## end
+    ## ```
     def sign_in(email, password, ip, extra = {}, lifetime = nil)
       account = self.authenticate(email, password, ip)
       self.start_session(account, extra, lifetime)
     end
 
-    # A session for an account the app has just created or checked itself.
+    ## A session for an account your code has just created or checked itself, such as right
+    ## after sign-up: `{"token", "expires_at", "session", "account"}`.
     def start_session(account, extra = {}, lifetime = nil)
       issued = @sessions.issue(Heimdall.field(account, "id"), extra, lifetime)
       issued["account"] = account
       issued
     end
 
-    # {"kind", "account", "session"} for a session token, or nil.
+    ## `{"kind", "account", "session"}` for one of this realm's session tokens, or `nil`. Use
+    ## `Heimdall.principal`, which picks the realm by prefix.
     def principal(token)
       session = @sessions.find(token)
       if session == nil then return nil end
@@ -120,9 +240,11 @@ module Heimdall
       {"kind": @kind, "account": account, "session": session}
     end
 
-    # Checks the account's current password, 5 failures per 15 minutes.
-    # Returns the failure bucket, which the caller clears once everything
-    # else it checks has passed too.
+    ## Checks the account's current password before a sensitive change, allowing 5 failures
+    ## per 15 minutes (`RATE_LIMITED` after that, `UNAUTHENTICATED` for a wrong password).
+    ## Returns the failure bucket: clear it with `limiter().clear_bucket("password_fail_account", bucket)`
+    ## once everything else has passed. `change_password` and `delete_account` use it. Use it
+    ## for your own sensitive mutations, such as changing the account's email.
     def confirm_password!(account, current)
       bucket = "password_fail:#{@kind}:#{Heimdall.field(account, "id")}"
       if @limiter.blocked?("password_fail_account", bucket)
@@ -135,8 +257,19 @@ module Heimdall
       bucket
     end
 
-    # Sets a new password after checking the current one, and signs out
-    # every other session (all of them when `keep` is nil).
+    ## Sets a new password after checking the current one, and signs out every other session:
+    ## every session but `keep`, or all of them when `keep` is `nil`. Pass the caller's
+    ## session to keep them signed in. Returns `true`. Raises `UNAUTHENTICATED` for a wrong
+    ## current password, and the invalid-input error for an unusable new one.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## def change_password(realm, args, context)
+    ##   principal = Heimdall.signed_in!(context)
+    ##   realm.change_password(principal["account"], args["current"], args["new"], principal["session"])
+    ## end
+    ## ```
     def change_password(account, current, new_password, keep = nil)
       bucket = self.confirm_password!(account, current)
       digest = self.password_digest!(new_password)
@@ -147,9 +280,21 @@ module Heimdall
       true
     end
 
-    # Deletes the account after a password check. `remove` deletes the row
-    # (and whatever the app keeps alongside it); Heimdall then drops the
-    # account's sessions and email tokens.
+    ## Deletes the account after checking its password. The block deletes the row and whatever
+    ## your app keeps alongside it; then the realm ends its sessions and revokes its email
+    ## tokens. Returns `true`.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## def delete_me(realm, db, args, context)
+    ##   account = Heimdall.account!(context)
+    ##   realm.delete_account(account, args["password"]) do |doomed|
+    ##     db.execute("DELETE FROM notes WHERE owner_id = ?", [doomed["id"]])
+    ##     db.execute("DELETE FROM users WHERE id = ?", [doomed["id"]])
+    ##   end
+    ## end
+    ## ```
     def delete_account(account, password, &remove)
       bucket = self.confirm_password!(account, password)
       remove(account)
@@ -162,7 +307,10 @@ module Heimdall
 
     def link(template, token) = if template == nil then nil else template.split("{token}").join(token) end
 
-    # Queues a reset message for the account.
+    ## Queues a password reset email for `account`, with a new token valid for
+    ## `reset_seconds`. Returns `false` when the realm has no mailer. `request_reset` calls it
+    ## after its checks. Call it directly only for accounts you already trust, such as from an
+    ## admin tool.
     def send_reset(account)
       if @mailer == nil then return false end
       token = @tokens.issue(@kind, Heimdall.field(account, "id"), "password_reset", @reset_prefix, @reset_seconds)
@@ -174,7 +322,27 @@ module Heimdall
       @mailer.enqueue(Heimdall.field(account, "email"), "Reset your #{@app_name} password", lines.join("\n"))
     end
 
-    # Queues a verification message for the account, as after sign-up.
+    ## Queues an email verification message for `account`, with a new token valid for
+    ## `verify_seconds` and a link when `verify_url` is set. Call it after sign-up. Returns
+    ## `false` when the realm has no mailer.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+    ## realm = Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+    ##   Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store), Heimdall::Mailer.new(store, :queue),
+    ##   app_name: "Notes")
+    ## store.insert(users, {"email": "ada@example.com", "password_digest": realm.password_digest!("correct horse battery")})
+    ##
+    ## account = realm.find_by_email("ada@example.com")
+    ## realm.send_verification(account)   # => true
+    ## db.query("SELECT subject FROM mail_outbox")[0]["subject"]   # => "Confirm your Notes email address"
+    ## ```
     def send_verification(account)
       if @mailer == nil then return false end
       token = @tokens.issue(@kind, Heimdall.field(account, "id"), "email_verify", @verify_prefix, @verify_seconds)
@@ -185,9 +353,28 @@ module Heimdall
       @mailer.enqueue(Heimdall.field(account, "email"), "Confirm your #{@app_name} email address", lines.join("\n"))
     end
 
-    # Always true, whether or not an account has that email. Over-asking for
-    # one address is dropped silently for the same reason; over-asking from
-    # one client address is refused.
+    ## Starts a password reset: queues a reset email when an account has `email`. It always
+    ## returns `true`, so the response doesn't reveal whether the email is registered. More than
+    ## 3 requests an hour for one email are dropped silently, and more than 5 an hour from one
+    ## client address get `RATE_LIMITED`.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+    ## realm = Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+    ##   Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store), Heimdall::Mailer.new(store, :queue),
+    ##   app_name: "Notes")
+    ## store.insert(users, {"email": "ada@example.com", "password_digest": realm.password_digest!("correct horse battery")})
+    ##
+    ## realm.request_reset("ada@example.com", "203.0.113.9")       # => true
+    ## realm.request_reset("nobody@example.com", "203.0.113.9")    # => true
+    ## db.query("SELECT COUNT(*) AS n FROM mail_outbox")[0]["n"]   # => 1
+    ## ```
     def request_reset(email, ip)
       if ip != nil
         wait = @limiter.check_request("reset_request_ip", "reset_request:ip:#{ip}")
@@ -213,8 +400,18 @@ module Heimdall
       nil
     end
 
-    # Sets a new password from a reset token and signs the account out
-    # everywhere. A wrong token counts against the client address.
+    ## Sets a new password from a reset token, uses the token up, and signs the account out
+    ## everywhere. Returns `true`. A wrong or expired token raises the invalid-input error and
+    ## counts against the client address (20 an hour, then `RATE_LIMITED`), so tokens can't be
+    ## guessed.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## def reset_password(realm, args, context)
+    ##   realm.reset_password(args["token"], args["password"], context["client_ip"])
+    ## end
+    ## ```
     def reset_password(token, new_password, ip)
       self.token_guard!(ip)
       problem = Credentials.password_problem(new_password)
@@ -233,8 +430,9 @@ module Heimdall
       true
     end
 
-    # A signed-in account asks for a fresh verification message, 3 an hour.
-    # An account that is already verified gets nothing.
+    ## Sends a fresh verification email to a signed-in account, at most 3 an hour
+    ## (`RATE_LIMITED` beyond). An account that is already verified gets nothing. Returns
+    ## `true`.
     def request_verification(account)
       if Heimdall.field(account, "email_verified_at") != nil then return true end
       wait = @limiter.check_request("verify_request_account", "verify_request:#{@kind}:#{Heimdall.field(account, "id")}")
@@ -243,10 +441,10 @@ module Heimdall
       true
     end
 
-    # A fresh verification message for whoever owns `email`, for a page that
-    # offers to send the link again before sign-in. Like request_reset it is
-    # always true: an unknown or verified email gets nothing, and a busy email
-    # is dropped silently. Too many requests from one address are refused.
+    ## Sends a fresh verification email to whoever owns `email`, for a "resend the link" page
+    ## before sign-in. Like `request_reset` it always returns `true`: an unknown or verified
+    ## email gets nothing, and a busy one is dropped silently. More than 10 requests an hour from
+    ## one client address get `RATE_LIMITED`.
     def request_verification_by_email(email, ip)
       if ip != nil
         wait = @limiter.check_request("verify_request_ip", "verify_request:ip:#{ip}")
@@ -260,8 +458,30 @@ module Heimdall
       true
     end
 
-    # Marks the email verified. The token names the account, so this needs
-    # no sign-in.
+    ## Marks the token's account verified and uses the token up; no sign-in needed, since the
+    ## token names the account. Returns `true`. A wrong or expired token raises the
+    ## invalid-input error and counts against the client address.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+    ## realm = Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+    ##   Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store), Heimdall::Mailer.new(store, :queue),
+    ##   app_name: "Notes")
+    ## store.insert(users, {"email": "ada@example.com", "password_digest": realm.password_digest!("correct horse battery")})
+    ##
+    ## account = realm.find_by_email("ada@example.com")
+    ## token = realm.tokens().issue("user", account["id"], "email_verify", realm.verify_prefix(), 3600)
+    ## realm.verify_email(token, nil)   # => true
+    ## realm.find_by_email("ada@example.com")["email_verified_at"] != nil   # => true
+    ## ```
+    ##
+    ## Usually `token` comes from the link in the email, through a `verifyEmail(token)` mutation.
     def verify_email(token, ip)
       self.token_guard!(ip)
       row = @tokens.consume(token, @kind, "email_verify", @verify_prefix)
@@ -278,9 +498,19 @@ module Heimdall
     end
   end
 
-  # The realm whose reset (or verify) tokens look like `token`, for an app
-  # with several kinds of account and one resetPassword mutation. Nil when
-  # none matches.
+  ## The realm whose reset (`purpose` `"password_reset"`) or verification
+  ## (`"email_verify"`) tokens look like `token`, or `nil`. For an app with several kinds of
+  ## account and a single `resetPassword` mutation:
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## def reset_password(realms, args, context)
+  ##   realm = Heimdall.realm_for_token(realms, args["token"], "password_reset")
+  ##   Heimdall.fail("BAD_USER_INPUT", "that reset token is invalid or has expired") if realm == nil
+  ##   realm.reset_password(args["token"], args["password"], context["client_ip"])
+  ## end
+  ## ```
   def self.realm_for_token(realms, token, purpose)
     if token == nil then return nil end
     realms.find() do |realm|
@@ -289,3 +519,25 @@ module Heimdall
     end
   end
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

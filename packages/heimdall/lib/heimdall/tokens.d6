@@ -1,17 +1,47 @@
 module Heimdall
-  # Secrets handed to clients: a short prefix naming what the token is for,
-  # then 256 random bits as 64 hex characters. Only a token's SHA-256 is
-  # stored. A token is random enough that a fast hash is safe, and a
-  # database leak gives away nothing anyone can sign in with.
+  ## Secrets handed to clients: a short prefix saying what the token is for (`ust_` for a
+  ## user session, `ur_` for a reset), then 256 random bits as 64 hex characters. Only a
+  ## token's SHA-256 is stored, so a leaked database contains nothing anyone can sign in
+  ## with.
   module Tokens
+    ## A new token: `prefix` followed by 64 random hex characters.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## api_key = Heimdall::Tokens.generate("key_")
+    ## api_key.length()                              # => 68
+    ## Heimdall::Tokens.shaped?(api_key, "key_")     # => true
+    ## ```
     def self.generate(prefix) = prefix + SecureRandom.hex(32)
 
+    ## The SHA-256 of `token` as hex: what to store and look up. A token has 256 random bits,
+    ## so a fast hash is safe here, unlike for passwords.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## Heimdall::Tokens.digest("key_abc").length()   # => 64
+    ## ```
     def self.digest(token) = Digest.sha256(token)
 
-    # True when `token` is `prefix` followed by 64 lowercase hex characters.
+    ## Whether `token` is `prefix` followed by exactly 64 lowercase hex characters. Checking
+    ## this first rejects junk without touching the database.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## Heimdall::Tokens.shaped?("ust_" + "a" * 64, "ust_")   # => true
+    ## Heimdall::Tokens.shaped?("ust_short", "ust_")         # => false
+    ## Heimdall::Tokens.shaped?("ust_" + "a" * 64, "key_")   # => false
+    ## ```
     def self.shaped?(token, prefix)
       if token == nil || token.length() != prefix.length() + 64 || !token.start_with?(prefix) then return false end
       Regexp.new("^[0-9a-f]{64}$").match?(token.slice(prefix.length(), 64))
     end
   end
 end
+
+
+
+

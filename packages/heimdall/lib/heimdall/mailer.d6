@@ -1,18 +1,31 @@
 module Heimdall
-  # A mail outbox. A request never sends mail itself: it writes a row to
-  # mail_outbox(id, to_address, subject, body, attempts, next_attempt_at,
-  # created_at), and a worker tick calls deliver_due. Each message is
-  # claimed with a compare-and-set, so one worker sends it; a failure retries
-  # with a growing pause, then the message is dropped. A slow or broken mail
-  # service can't hold up a request.
-  #
-  # `sender` is called with the row and returns true once the message is
-  # handed off. Mailer.log_sender, Mailer.directory_sender and
-  # Mailer.command_sender cover the usual cases. A nil sender switches mail
-  # off: enqueue returns false and queues nothing. The sender :queue only
-  # queues: deliver_due sends nothing, for a process whose mail another
-  # process delivers.
+  ## A mail outbox. A request never sends mail itself: it adds a row to `mail_outbox`, and a
+  ## worker calls `deliver_due`, so a slow or broken mail service can't hold up a request.
+  ## Failed messages are retried with growing pauses (1, 4, 9, ... minutes), then dropped
+  ## after `max_attempts`.
+  ##
+  ## A **sender** is a callable taking the outbox row (`id`, `to_address`, `subject`,
+  ## `body`) and returning `true` once the message is handed off. Use one of the senders
+  ## here, `Resend.sender` from the `resend` cut, or your own.
   class Mailer
+    ## An outbox in `table` delivering through `sender`. `logger` (a `logger` cut `Logger`)
+    ## records each send, retry and drop. Two special senders:
+    ##
+    ## - `nil` switches mail off: `enqueue` returns `false` and queues nothing.
+    ## - `:queue` only queues: `deliver_due` sends nothing. Use it in the web process when
+    ##   another process (a timer job with its own `Mailer` on the same table) delivers.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## def build_mailer(store, environment)
+    ##   if environment == "production"
+    ##     Heimdall::Mailer.new(store, Heimdall::Mailer.command_sender("sendmail -t", "Notes <hello@notes.example>"))
+    ##   else
+    ##     Heimdall::Mailer.new(store, Heimdall::Mailer.directory_sender("tmp/mail"))
+    ##   end
+    ## end
+    ## ```
     def initialize(store, sender, logger = nil, table = "mail_outbox", max_attempts = 5)
       @store = store
       @sender = sender
@@ -23,10 +36,26 @@ module Heimdall
     end
 
     def schema() = @schema
+    ## Whether mail is on (the sender isn't `nil`).
     def enabled?() = @sender != nil
+    ## Whether this mailer delivers (the sender is neither `nil` nor `:queue`).
     def sends?() = @sender != nil && @sender != :queue
 
-    # Queues a message. False, with nothing queued, when mail is off.
+    ## Queues a message to `to` and returns `true`, or `false` with nothing queued when mail is
+    ## off. Realms queue their own reset and verification mail; use this for your app's other
+    ## mail.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## mailer = Heimdall::Mailer.new(store, :queue)
+    ## mailer.enqueue("ada@example.com", "Your export is ready", "Download it at https://notes.example/exports/7")   # => true
+    ## db.query("SELECT subject FROM mail_outbox")[0]["subject"]   # => "Your export is ready"
+    ## ```
     def enqueue(to, subject, body)
       if @sender == nil then return false end
       now = Heimdall.now()
@@ -35,7 +64,22 @@ module Heimdall
       true
     end
 
-    # Delivers up to 20 due messages. Returns how many were sent.
+    ## Sends up to 20 due messages, oldest first, and returns how many were sent. Each message
+    ## is claimed before sending, so several workers never send the same one. Call it from a
+    ## worker tick, such as a recurring `jobs` job:
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## mailer = Heimdall::Mailer.new(store, Heimdall::Mailer.directory_sender("tmp/mail"))
+    ## mailer.enqueue("ada@example.com", "Welcome", "Thanks for signing up.")
+    ## mailer.deliver_due()   # => 1
+    ## mailer.deliver_due()   # => 0
+    ## ```
     def deliver_due(now = nil)
       if !self.sends?() then return 0 end
       at = if now == nil then Heimdall.now() else now end
@@ -76,12 +120,20 @@ module Heimdall
       end
     end
 
-    # The message as RFC 5322 text, for a sendmail-style command.
+    ## The outbox row as an RFC 5322 message from `from`: what a sendmail-style command reads.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## row = {"to_address": "ada@example.com", "subject": "Hi", "body": "Hello"}
+    ## Heimdall::Mailer.message_text(row, "Notes <hello@notes.example>")   # => "From: Notes <hello@notes.example>\r\nTo: ada@example.com\r\nSubject: Hi\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello\r\n"
+    ## ```
     def self.message_text(row, from)
       "From: #{from}\r\nTo: #{row["to_address"]}\r\nSubject: #{row["subject"]}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n#{row["body"]}\r\n"
     end
 
-    # Logs each message instead of sending it (development).
+    ## A sender that logs each message, body included, at `info` as `mail.logged` instead of
+    ## sending it. For development, where you copy the token out of the log.
     def self.log_sender(logger)
       def send_to_log(row)
         logger.info("mail.logged", {"to": row["to_address"], "subject": row["subject"], "body": row["body"]})
@@ -90,10 +142,12 @@ module Heimdall
       send_to_log
     end
 
-    # Writes each message to `dir` as JSON (tests and local inspection).
+    ## A sender that writes each message to `dir` as a JSON file (`to`, `subject`, `body`),
+    ## creating it and any missing parents. For tests, which read the token back out of the file, and for
+    ## looking at mail locally.
     def self.directory_sender(dir)
       def send_to_directory(row)
-        if !File.directory?(dir) then Dir.mkdir(dir) end
+        Dir.mkdir_p(dir)
         message = {"to": row["to_address"], "subject": row["subject"], "body": row["body"]}
         File.write("#{dir}/#{row["id"]}-#{SecureRandom.hex(4)}.json", JSON.stringify(message))
         true
@@ -101,7 +155,15 @@ module Heimdall
       send_to_directory
     end
 
-    # Pipes each message to a sendmail-style command, killed after 30 seconds.
+    ## A sender that pipes each message to a sendmail-style `command` (run with `sh -c`,
+    ## killed after 30 seconds) as RFC 5322 text from `from`. A nonzero exit counts as a
+    ## failure and is retried.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## sender = Heimdall::Mailer.command_sender("sendmail -t -i", "Notes <hello@notes.example>")
+    ## ```
     def self.command_sender(command, from)
       def send_to_command(row)
         result = Process.run(["sh", "-c", "timeout 30 " + command], {"stdin": Mailer.message_text(row, from)})
@@ -111,3 +173,13 @@ module Heimdall
     end
   end
 end
+
+
+
+
+
+
+
+
+
+

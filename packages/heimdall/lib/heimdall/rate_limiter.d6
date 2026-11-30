@@ -1,16 +1,51 @@
 module Heimdall
-  # Fixed-window rate limits kept in the database, because each worker has
-  # its own memory: in-process counters would be per worker and reset on
-  # restart. The table is rate_limits(bucket, window_start, count) with
-  # (bucket, window_start) as its primary key. Buckets are stored as their
-  # SHA-256, so emails and addresses in bucket names never sit in the table.
-  #
-  # Counting uses an insert, then a compare-and-set update, so every worker
-  # agrees on the count on SQLite and PostgreSQL alike, with no
-  # dialect-specific upsert or row lock.
+  ## Rate limits kept in the database, so every worker process shares the counts and they
+  ## survive restarts. Each **policy** is a name with `[limit, window_seconds]`, counted in
+  ## fixed windows per **bucket** (a string such as `"export:user:7"`). Buckets are stored
+  ## hashed, so the emails and addresses in them never sit in the table.
+  ##
+  ## `Realm` uses the default policies for sign-in, reset and verification. Add your own for
+  ## anything expensive or abusable:
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+  ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+  ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+  ## limiter = Heimdall::RateLimiter.new(store, {"export": [2, 3600]})
+  ##
+  ## def export_csv(limiter, user_id)
+  ##   limiter.check_request!("export", "export:user:#{user_id}", "exports")
+  ##   "id,name\n"
+  ## end
+  ##
+  ## export_csv(limiter, 7)   # => "id,name\n"
+  ## export_csv(limiter, 7)   # => "id,name\n"
+  ## begin
+  ##   export_csv(limiter, 7)
+  ## rescue error: GraphQL::ExecutionError
+  ##   GraphQL::Fail.code(error)   # => "RATE_LIMITED"
+  ## end
+  ## ```
   class RateLimiter
-    # [limit, window_seconds] for the policies Realm uses. Apps add their own
-    # (per-request limits, say) and override these through `policies`.
+    ## The policies `Realm` uses, as `{name: [limit, window_seconds]}`:
+    ##
+    ## | Policy | Default | Counts |
+    ## |---|---|---|
+    ## | `signup_ip` | 10 an hour | sign-ups per client address |
+    ## | `signin_fail_email` | 10 in 15 minutes | failed sign-ins per email |
+    ## | `signin_fail_email_ip` | 5 in 15 minutes | failed sign-ins per email and address |
+    ## | `signin_fail_ip` | 30 in 15 minutes | failed sign-ins per address |
+    ## | `password_fail_account` | 5 in 15 minutes | wrong current password, per account |
+    ## | `reset_request_ip` | 5 an hour | reset requests per address |
+    ## | `reset_request_email` | 3 an hour | reset requests per email (extra ones are silently dropped) |
+    ## | `token_fail_ip` | 20 an hour | wrong reset or verify tokens per address |
+    ## | `verify_request_account` | 3 an hour | verification emails per account |
+    ## | `verify_request_ip` | 10 an hour | verification requests per address |
+    ##
+    ## Change one by passing it to `new`.
     def self.defaults() = {
       "signup_ip": [10, 3600],
       "signin_fail_email": [10, 900], "signin_fail_email_ip": [5, 900], "signin_fail_ip": [30, 900],
@@ -19,6 +54,20 @@ module Heimdall
       "verify_request_account": [3, 3600], "verify_request_ip": [10, 3600]
     }
 
+    ## A limiter with the default policies, overridden or extended by `policies`, counting in
+    ## `table` (`rate_limits` by default).
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## limiter = Heimdall::RateLimiter.new(store, {"signin_fail_ip": [50, 900], "upload": [20, 3600]})
+    ## limiter.policy("signin_fail_ip")   # => [50, 900]
+    ## limiter.policy("signup_ip")        # => [10, 3600]
+    ## ```
     def initialize(store, policies = {}, table = "rate_limits")
       @store = store
       @policies = RateLimiter.defaults()
@@ -29,7 +78,8 @@ module Heimdall
 
     def schema() = @schema
 
-    # [limit, window_seconds] for a policy name.
+    ## `[limit, window_seconds]` for the policy `name`. Raises `ArgumentError` for an unknown
+    ## name.
     def policy(name)
       chosen = @policies[name]
       if chosen == nil then raise ArgumentError.new("no rate limit policy named #{name}") end
@@ -41,7 +91,9 @@ module Heimdall
 
     def key(bucket, window) = {"bucket": Tokens.digest(bucket), "window_start": self.window_start(Heimdall.now(), window)}
 
-    # Records one event in `bucket` and returns the count for the window.
+    ## Records one event in `bucket` for the current `window`-second window and returns the
+    ## window's count, including this one. Counting is safe across workers on SQLite and
+    ## PostgreSQL. Most code uses the policy methods instead.
     def hit(bucket, window)
       repo = @store.repo()
       key = self.key(bucket, window)
@@ -65,46 +117,92 @@ module Heimdall
       end
     end
 
-    # Events in the current window, without recording one.
+    ## Events in `bucket` in the current window, without recording one.
     def count(bucket, window)
       row = @store.repo().one(@schema.query().where(self.key(bucket, window)))
       if row == nil then 0 else row["count"] end
     end
 
+    ## Forgets `bucket`'s count for the current window.
     def clear(bucket, window) = @store.repo().delete_all(@schema.query().where(self.key(bucket, window)))
 
-    # True when `bucket` is at or over the named policy's limit.
+    ## Whether `bucket` is at or over the policy's limit, without recording anything. With
+    ## `record_failure` and `clear_bucket` it makes a lockout that only failures count
+    ## toward, as sign-in uses:
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## limiter = Heimdall::RateLimiter.new(store, {"pin_fail": [3, 600]})
+    ##
+    ## def check_pin(limiter, user_id, pin)
+    ##   bucket = "pin:#{user_id}"
+    ##   return "locked" if limiter.blocked?("pin_fail", bucket)
+    ##   if pin != "4321"
+    ##     limiter.record_failure("pin_fail", bucket)
+    ##     return "wrong"
+    ##   end
+    ##   limiter.clear_bucket("pin_fail", bucket)
+    ##   "ok"
+    ## end
+    ##
+    ## 3.times() do check_pin(limiter, 7, "0000") end
+    ## check_pin(limiter, 7, "4321")   # => "locked"
+    ## ```
     def blocked?(name, bucket)
       chosen = self.policy(name)
       self.count(bucket, chosen[1]) >= chosen[0]
     end
 
+    ## Counts one failure in `bucket` under the policy, and returns the count.
     def record_failure(name, bucket) = self.hit(bucket, self.policy(name)[1])
+    ## Forgets `bucket`'s failures under the policy, after a success.
     def clear_bucket(name, bucket) = self.clear(bucket, self.policy(name)[1])
 
-    # "37 seconds" or "5 minutes", for a lockout message.
+    ## How long until the policy's current window ends, for a lockout message: `"37 seconds"`,
+    ## or minutes rounded up from two minutes on (`"5 minutes"`).
     def wait_text(name)
       seconds = self.retry_after(self.policy(name)[1])
       if seconds >= 120 then "#{(seconds + 59) / 60} minutes" else "#{seconds} seconds" end
     end
 
-    # Counts one request against `bucket`. Returns the seconds to wait when
-    # the policy is exceeded, else nil.
+    ## Counts one request in `bucket`, and returns `nil` while it is within the limit, or the
+    ## seconds until the window ends once over it. Use it to answer with a `Retry-After`
+    ## header.
     def check_request(name, bucket)
       chosen = self.policy(name)
       if self.hit(bucket, chosen[1]) > chosen[0] then self.retry_after(chosen[1]) else nil end
     end
 
-    # Like check_request, but raises RATE_LIMITED instead of returning.
+    ## Like `check_request`, but raises a `RATE_LIMITED` GraphQL error instead of returning the
+    ## wait: "too many `what`; try again in N seconds". The class description has an example.
     def check_request!(name, bucket, what = "requests")
       wait = self.check_request(name, bucket)
       if wait != nil then Heimdall.fail("RATE_LIMITED", "too many #{what}; try again in #{wait} seconds") end
       nil
     end
 
-    # Removes windows older than two days.
+    ## Deletes windows older than two days. `hit` runs it now and then on its own.
     def sweep()
       @store.repo().delete_all(@schema.query().where(@schema.column("window_start").lt(Heimdall.now() - 172800)))
     end
   end
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+

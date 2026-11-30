@@ -1,13 +1,25 @@
 module Heimdall
-  # The address to rate-limit a request by, or nil to skip address limits.
-  # With no usable address the limits are skipped, never pooled into one
-  # shared bucket, since that would let one client lock everyone out.
-  #
-  # - `trust_proxy`: the X-Real-IP or first X-Forwarded-For entry. Only safe
-  #   behind a reverse proxy that overwrites those headers.
-  # - otherwise the TCP peer (Gremlin's request["peer_address"]). A loopback
-  #   peer is skipped unless `limit_loopback`, since behind a local proxy
-  #   every request would share it.
+  ## The client address to rate-limit a request by, or `nil` to skip address-based limits.
+  ## With no usable address the limits are skipped, never pooled into one shared bucket, which
+  ## would let one client lock everyone out.
+  ##
+  ## - By default it's the TCP peer (`request["peer_address"]`). A loopback peer gives `nil`
+  ##   unless `limit_loopback`, since behind a local proxy every request comes from
+  ##   `127.0.0.1`.
+  ## - With `trust_proxy`, it's `X-Real-IP` or the first `X-Forwarded-For` entry. Only use
+  ##   this behind a reverse proxy that overwrites those headers; otherwise clients choose
+  ##   their own address.
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## direct = {"headers": {}, "peer_address": "203.0.113.9"}
+  ## Heimdall.client_address(direct)   # => "203.0.113.9"
+  ##
+  ## proxied = {"headers": {"x-forwarded-for": "198.51.100.4, 10.0.0.1"}, "peer_address": "127.0.0.1"}
+  ## Heimdall.client_address(proxied)         # => nil
+  ## Heimdall.client_address(proxied, true)   # => "198.51.100.4"
+  ## ```
   def self.client_address(request, trust_proxy = false, limit_loopback = false)
     if trust_proxy
       headers = request["headers"]
@@ -32,3 +44,4 @@ module Heimdall
     trimmed.downcase()
   end
 end
+

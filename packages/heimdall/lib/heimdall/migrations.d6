@@ -1,9 +1,16 @@
 module Heimdall
-  # CREATE TABLE statements for Heimdall's tables, for an app's migrations.
-  # `dialect` is "sqlite" or "postgres". `id_type` matches the Store's.
-  # `session_tables` maps each sessions table to the accounts table it
-  # points at, such as {"user_sessions": "users"}.
+  ## The tables Heimdall needs, as SQL for your migrations. Your accounts table is your own.
   module Migrations
+    ## The `id` column definition for `dialect` and `id_type`, to use in your own accounts
+    ## table so its ids match Heimdall's references.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## Heimdall::Migrations.id_column("sqlite", :int)      # => "id INTEGER PRIMARY KEY"
+    ## Heimdall::Migrations.id_column("postgres", :int)    # => "id BIGSERIAL PRIMARY KEY"
+    ## Heimdall::Migrations.id_column("postgres", :string) # => "id VARCHAR(32) PRIMARY KEY"
+    ## ```
     def self.id_column(dialect, id_type)
       if id_type == :string then "id VARCHAR(32) PRIMARY KEY"
       elsif dialect == "postgres" then "id BIGSERIAL PRIMARY KEY"
@@ -12,6 +19,27 @@ module Heimdall
 
     def self.reference(dialect, id_type) = if id_type == :string then "VARCHAR(32)" elsif dialect == "postgres" then "BIGINT" else "INTEGER" end
 
+    ## The `CREATE TABLE` and `CREATE INDEX` statements for Heimdall's tables, in order:
+    ##
+    ## - one sessions table per entry of `session_tables`, which maps each sessions table to
+    ##   the accounts table its `owner_id` references (deleting an account deletes its
+    ##   sessions)
+    ## - `account_tokens` (reset and verify tokens), `rate_limits` and `mail_outbox`
+    ##
+    ## `dialect` is `"sqlite"` or `"postgres"`, and `id_type` matches the store's. Create your
+    ## accounts tables first, since the sessions tables reference them.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (#{Heimdall::Migrations.id_column("sqlite", :int)}, " +
+    ##   "email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql|
+    ##   db.execute(sql)
+    ## end
+    ## db.query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'")[0]["n"]   # => 5
+    ## ```
     def self.statements(dialect, id_type, session_tables)
       if dialect != "sqlite" && dialect != "postgres" then raise ArgumentError.new("dialect must be sqlite or postgres") end
       id = Migrations.id_column(dialect, id_type)
@@ -37,3 +65,6 @@ module Heimdall
     end
   end
 end
+
+
+
