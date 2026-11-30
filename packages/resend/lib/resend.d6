@@ -1,22 +1,38 @@
 require_cut "http"
 
-# Sends email through the Resend HTTPS API (https://resend.com/docs/api-reference/emails/send-email).
-#
-# - Resend.sender(api_key, from) is a sender for Heimdall::Mailer: the app's
-#   outbox hands it each queued row and it posts the message.
-# - Resend.deliver(raw, api_key) sends one RFC 5322 text/plain message, the
-#   input a sendmail-style command gets; bin/resend-sendmail.d6 wraps it.
-#
-# Each message's SHA-256 is its Idempotency-Key, so a retry of the same
-# message is delivered once.
+## Sends plain-text email through the Resend HTTPS API, for account mail such as sign-up
+## verification and password resets. There's no SMTP server to run. Every message is sent
+## with an `Idempotency-Key` derived from its contents, so a retry after a timeout doesn't
+## send it twice.
 module Resend
   ENDPOINT = "https://api.resend.com/emails"
   USER_AGENT = "d6-resend/0.1.0"
   CREDENTIAL = "resend-api-key"
 
-  # The API key: the file at `path` when given, else the systemd credential
-  # `resend-api-key` (LoadCredential=resend-api-key:/etc/<app>/resend-api-key),
-  # else RESEND_API_KEY. Raises ArgumentError when none is set.
+  ## The Resend API key, read from the first of these that is set:
+  ##
+  ## 1. the file at `path`, when given
+  ## 2. the systemd credential `resend-api-key` (`$CREDENTIALS_DIRECTORY/resend-api-key`)
+  ## 3. the `RESEND_API_KEY` environment variable
+  ##
+  ## Surrounding whitespace is removed. Raises `ArgumentError` when none is set, so a
+  ## misconfigured service fails at startup rather than at the first email.
+  ##
+  ## ```ruby
+  ## require_cut "resend"
+  ##
+  ## File.write("resend-key.txt", "re_test_123\n")
+  ## Resend.api_key("resend-key.txt")   # => "re_test_123"
+  ## ```
+  ##
+  ## In production, keep the key in a root-owned file and load it as a credential, so it is
+  ## neither in the environment nor readable by other services:
+  ##
+  ## ```ini
+  ## # /etc/systemd/system/shop.service.d/resend.conf
+  ## [Service]
+  ## LoadCredential=resend-api-key:/etc/shop/resend-api-key
+  ## ```
   def self.api_key(path = nil)
     if path == nil
       credentials = ENV["CREDENTIALS_DIRECTORY"]
@@ -31,8 +47,18 @@ module Resend
     key
   end
 
-  # The JSON payload for one message, or nil when the message is not a
-  # single text/plain part with From, To and Subject headers.
+  ## The JSON payload Resend's API takes, built from an RFC 5322 message (headers, a blank
+  ## line, then the body), or `nil` when the message isn't one this cut sends: it needs
+  ## `From`, `To` and `Subject` headers, a single `text/plain` part, and no repeated
+  ## headers.
+  ##
+  ## ```ruby
+  ## require_cut "resend"
+  ##
+  ## raw = "From: Shop <orders@mail.example.com>\r\nTo: ada@example.com\r\nSubject: Your order\r\n\r\nThanks!\r\n"
+  ## Resend.payload(raw)   # => {"from": "Shop <orders@mail.example.com>", "to": ["ada@example.com"], "subject": "Your order", "text": "Thanks!\n"}
+  ## Resend.payload("From: a@x.example\nTo: b@y.example\nSubject: Hi\nContent-Type: text/html\n\n<b>hi</b>")   # => nil
+  ## ```
   def self.payload(raw)
     normalized = raw.gsub("\r\n", "\n")
     split_at = normalized.index("\n\n")
@@ -61,8 +87,11 @@ module Resend
     {"from": headers["from"], "to": [headers["to"]], "subject": headers["subject"], "text": body}
   end
 
-  # Posts one payload. Returns nil on success or an error description; never
-  # includes the key.
+  ## Posts one payload to Resend with `idempotency_key`, with 20-second connect, read and
+  ## write timeouts. Returns `nil` when Resend accepted it, or a short description of what
+  ## went wrong (`"Resend rejected delivery (HTTP 422)"`). The description never contains
+  ## the key, so it is safe to log. `url` replaces the endpoint, for a test stand-in.
+  ## `deliver` and `sender` call this for you.
   def self.post(payload, api_key, idempotency_key, url = ENDPOINT)
     headers = {
       "Authorization": "Bearer #{api_key}",
@@ -83,17 +112,46 @@ module Resend
     "Resend request failed"
   end
 
-  # Sends one RFC 5322 message. Returns nil on success, "unsupported message"
-  # when it isn't single-part text/plain with From, To and Subject, or another
-  # error description.
+  ## Sends one RFC 5322 message, using its SHA-256 as the idempotency key. Returns `nil` on
+  ## success, `"unsupported message"` when `payload` refuses it, or another error
+  ## description. It never raises for a failed send, so check the result:
+  ##
+  ## ```ruby
+  ## require_cut "resend"
+  ##
+  ## def send_receipt(order)
+  ##   message = "From: Shop <orders@mail.example.com>\n" +
+  ##     "To: #{order["email"]}\n" +
+  ##     "Subject: Receipt for order #{order["id"]}\n\n" +
+  ##     "Total: $#{order["total"]}\n"
+  ##   error = Resend.deliver(message, Resend.api_key())
+  ##   raise RuntimeError.new("receipt not sent: #{error}") if error != nil
+  ## end
+  ##
+  ## Resend.deliver("To: ada@example.com\n\nno sender", "unused-key")   # => "unsupported message"
+  ## ```
+  ##
+  ## The `bin/resend-sendmail.d6` command wraps this for tools that pipe mail to sendmail.
   def self.deliver(raw, api_key, url = ENDPOINT)
     payload = Resend.payload(raw)
     if payload == nil then return "unsupported message" end
     Resend.post(payload, api_key, Digest.sha256(raw), url)
   end
 
-  # A Heimdall::Mailer sender: posts each outbox row (to_address, subject,
-  # body) from `from`. A failure raises, so the mailer logs why and retries.
+  ## A sender for `Heimdall::Mailer`: a callable that sends each outbox row (`to_address`,
+  ## `subject`, `body`) from the `from` address. When a send fails it raises, so the mailer
+  ## logs why and retries with backoff. The retry uses the same idempotency key, so a
+  ## message Resend did accept isn't sent again.
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ## require_cut "resend"
+  ##
+  ## def start_mailer(store)
+  ##   sender = Resend.sender(Resend.api_key(), "Example <accounts@mail.example.com>")
+  ##   Heimdall::Mailer.new(store, sender)
+  ## end
+  ## ```
   def self.sender(api_key, from, url = ENDPOINT)
     def send_with_resend(row)
       payload = {"from": from, "to": [row["to_address"]], "subject": row["subject"], "text": row["body"]}
@@ -105,3 +163,9 @@ module Resend
     send_with_resend
   end
 end
+
+
+
+
+
+
