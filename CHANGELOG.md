@@ -7,6 +7,14 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Changed
+
+- `facet install` and `facet update` report each step as it starts: resolving a cut against its
+  registry, listing a Git source's tags, cloning, and downloading an archive (with its size).
+  Before, nothing appeared until every download had finished, so a slow install looked hung.
+  An archive of 1 MiB or more also shows curl's progress bar when standard error is a
+  terminal.
+
 ### Fixed
 
 - Cut READMEs read more consistently: the ones that differed now share the standard Installation section
