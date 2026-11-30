@@ -11,7 +11,18 @@ require "./compiler"
 module Div
   module_function
 
-  ## `value` as text with `&`, `<`, `>`, `"` and `'` escaped; what `<%= %>` applies.
+  ## `value` as text, with `&`, `<`, `>`, `"` and `'` escaped: the same escaping `<%= %>`
+  ## applies in templates. Use it when building HTML in d6 code rather than in a template.
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ##
+  ## Div.escape_html("<script>alert('x')</script>")   # => "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"
+  ## Div.escape_html(42)                              # => "42"
+  ##
+  ## def link_to(text, url) = "<a href=\"#{Div.escape_html(url)}\">#{Div.escape_html(text)}</a>"
+  ## link_to("Tom & Jerry", "/search?q=\"cats\"")      # => "<a href=\"/search?q=&quot;cats&quot;\">Tom &amp; Jerry</a>"
+  ## ```
   def escape_html(value)
     # String#escape_html returns the String itself when nothing needs escaping,
     # and walks characters otherwise.
@@ -23,7 +34,24 @@ module Div
   # `<%== Div.hidden_field_tag("csrf_token", csrf_token) %>`), and general
   # rather than CSRF-specific since the escaping it needs has nothing to
   # do with what the field holds.
-  ## An `<input type="hidden">` tag with `name` and `value` escaped, for CSRF tokens.
+  ## An `<input type="hidden">` tag with `name` and `value` escaped. Its main use is the CSRF
+  ## token in every form of an app using the `cookies` cut:
+  ##
+  ## ```erb
+  ## <%# views/comments/form.html.div %>
+  ## <%# locals: token %>
+  ## <form method="post" action="/comments">
+  ##   <%== Div.hidden_field_tag("csrf_token", token) %>
+  ##   <textarea name="body"></textarea>
+  ##   <button>Post</button>
+  ## </form>
+  ## ```
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ##
+  ## Div.hidden_field_tag("csrf_token", "9f2c")   # => "<input type=\"hidden\" name=\"csrf_token\" value=\"9f2c\">"
+  ## ```
   def hidden_field_tag(name, value)
     "<input type=\"hidden\" name=\"#{Div.escape_html(name)}\" value=\"#{Div.escape_html(value)}\">"
   end
@@ -31,8 +59,21 @@ module Div
   # The templates under `directory` (recursively) whose compiled file in the
   # neighboring `.cache/` is missing, or was compiled from different source.
   # Empty when everything is current.
-  ## The templates under `directory` whose compiled `.cache/` file is missing or was
-  ## made from different source.
+  ## The templates under `directory` (recursively) whose compiled `.cache/` file is missing,
+  ## was compiled from a different version of the source, or predates source stamps. An
+  ## empty Array means everything is up to date. Use it to report stale templates your own
+  ## way; `Div.check_fresh` raises instead.
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ##
+  ## Dir.mkdir_p("views")
+  ## File.write("views/home.html.div", "<%# locals: name %>\n<h1>Hi <%= name %></h1>\n")
+  ## Div.stale_templates("views")   # => ["views/home.html.div"]
+  ##
+  ## Div.compile_file("views/home.html.div", "views/.cache/home.html.d6")
+  ## Div.stale_templates("views")   # => []
+  ## ```
   def stale_templates(directory)
     stale = []
     Dir.entries(directory).sort().each() do |name|
@@ -55,9 +96,41 @@ module Div
   # Raises, naming the stale templates and the fix, unless every template
   # under `directory` has been compiled from its current source. Call it at
   # startup, before serving pages from a stale `.cache/`.
-  ## Raises `RuntimeError`, naming the stale templates and `command` as the fix, unless
-  ## every template under `directory` is compiled from its current source. Call it at
-  ## startup.
+  ## Raises `RuntimeError`, naming every stale template and `command` as the fix, unless
+  ## every template under `directory` is compiled from its current source. Call it first
+  ## thing at startup. Then forgetting to recompile after editing a template stops the app
+  ## with a clear message, instead of quietly serving the old page.
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ## require_cut "gremlin"
+  ##
+  ## Div.check_fresh("views", "make views")
+  ## require "./views/.cache/layout.html"
+  ## require "./views/.cache/home.html"
+  ##
+  ## class Site
+  ##   def self.handle(request, context) = Div.html_response(200, layout_html("Home", home_html("Ada")))
+  ## end
+  ##
+  ## gremlin_serve(8080, Site.handle)
+  ## ```
+  ##
+  ## What it raises when a template changed after compiling:
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ##
+  ## Dir.mkdir_p("views")
+  ## File.write("views/home.html.div", "<%# locals: name %>\n<h1>Hi <%= name %></h1>\n")
+  ## Div.compile_file("views/home.html.div", "views/.cache/home.html.d6")
+  ## File.write("views/home.html.div", "<%# locals: name %>\n<h1>Hello <%= name %></h1>\n")
+  ## begin
+  ##   Div.check_fresh("views")
+  ## rescue error: RuntimeError
+  ##   error.message()   # => "stale compiled templates (run divc_all.sh views): views/home.html.div"
+  ## end
+  ## ```
   def check_fresh(directory, command = "divc_all.sh " + directory)
     stale = Div.stale_templates(directory)
     if stale.length() > 0
@@ -70,10 +143,39 @@ module Div
   # packages/rack (and http_serve/gremlin_serve directly) already expect --
   # packages/rack itself stays untouched and dependency-free; div adapts to
   # its convention rather than the other way around.
-  ## `[status, headers, body]` with `Content-Type: text/html`.
+  ## `[status, headers, body]` with `Content-Type: text/html` added to `headers`: the
+  ## response shape `http_serve`, `gremlin_serve` and `rack` expect. A `Content-Type` in
+  ## `headers` is replaced.
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ##
+  ## Div.html_response(200, "<h1>Hi</h1>")                          # => [200, {"Content-Type": "text/html"}, "<h1>Hi</h1>"]
+  ## Div.html_response(404, "<h1>Gone</h1>", {"Cache-Control": "no-store"})[1]   # => {"Cache-Control": "no-store", "Content-Type": "text/html"}
+  ## ```
+  ##
+  ## In a handler, wrapping a page in the layout:
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ## require "./views/.cache/layout.html"
+  ## require "./views/notes/.cache/index.html"
+  ##
+  ## class Notes
+  ##   def self.index(request, context)
+  ##     notes = [{"title": "Buy milk"}, {"title": "Call Ada"}]
+  ##     Div.html_response(200, layout_html("Notes", notes_index_html(notes)))
+  ##   end
+  ## end
+  ## ```
   def html_response(status, body, headers = {})
     merged = headers.merge({"Content-Type": "text/html"})
     [status, merged, body]
   end
 end
+
+
+
+
+
 
