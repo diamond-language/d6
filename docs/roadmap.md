@@ -16,10 +16,6 @@ for 1.x commitments and the [changelog](../CHANGELOG.md) for shipped changes.
 
 ## Near-term work
 
-Make the public documentation easier to scan. Start with long reference pages.
-Give separate topics their own headings, split dense paragraphs at changes of
-subject, and use brief examples or lists when readers need to compare behavior.
-
 Broader reliability work waits for usage beyond the current two users. Keep
 running existing verification. Package work prioritizes Mjolnir, with
 ActiveRecord in the background. Let measurements guide further JIT work.
