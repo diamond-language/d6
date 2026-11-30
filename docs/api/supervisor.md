@@ -12,18 +12,25 @@ Keep the supervisor reachable while it manages workers. If it becomes
 unreachable, garbage collection disables restarts and lets the current
 attempts finish in the background. Normal VM shutdown waits for them.
 
-<!-- doc-check: skip -->
+A feed import whose upstream fails twice before it answers. The Channel counts
+the attempts: arguments are copied for each attempt, but a Channel is the same
+queue in every copy.
+
 ```ruby
-def fetch_loop(url)
-  loop do
-    fetch_and_process(url)
-  end
+def import_feed(attempts)
+  earlier = attempts.size()
+  attempts.send(earlier + 1)
+  raise "upstream returned 503" if earlier < 2
 end
 
+attempts = Channel.new(10)
 sup = Supervisor.new()
-sup.restart_policy({"max_restarts": 5, "within_ms": 10000})
-sup.add_child(fetch_loop, "https://example.com/feed")
+sup.restart_policy({"max_restarts": 5, "within_ms": 10000, "backoff_ms": 10})
+importer = sup.add_child(import_feed, attempts)
 sup.join()
+sup.restart_count(importer)   # => 2
+sup.last_error(importer)      # => "uncaught exception: upstream returned 503"
+sup.failed?()                 # => false
 ```
 
 ## Functions

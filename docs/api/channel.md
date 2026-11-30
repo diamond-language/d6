@@ -17,6 +17,35 @@ ch.receive()   # => "second"
 ch.receive()   # => nil
 ```
 
+A work queue: two threads take file names from `jobs` until it is closed, and
+send their results back on another channel.
+
+```ruby
+def resize_worker(jobs, results)
+  loop do
+    name = jobs.receive()
+    break if name == nil
+    results.send("#{name} resized")
+  end
+end
+
+jobs = Channel.new(10)
+results = Channel.new(10)
+workers = [Thread.new(resize_worker, jobs, results), Thread.new(resize_worker, jobs, results)]
+["a.png", "b.png", "c.png"].each() do |name| jobs.send(name) end
+jobs.close()
+workers.each() do |worker| worker.join() end
+results.close()
+
+done = []
+loop do
+  result = results.receive()
+  break if result == nil
+  done.push(result)
+end
+done.sort()   # => ["a.png resized", "b.png resized", "c.png resized"]
+```
+
 `deadline` arguments are absolute `Time.monotonic()` readings, a Float, or
 `nil` for no limit.
 
