@@ -1,129 +1,155 @@
 # Cooperative cancellation
 
-## Contract
+How the [`cancellation`](../packages/cancellation/README.md) cut stops work: what a token
+promises, where it reaches and where it doesn't, and the native waits underneath. The cut's
+README has the API and examples.
 
-A `Cancellation::Source` owns an idempotent `cancel()` capability. Its token
-can be passed through a Thread, Channel, or Supervisor argument. Sources and
-tokens are ordinary d6 objects; their cancellation state is a shared
-Channel whose closure is permanent and visible in every heap. Cancelling a
-source does not consume a message or cancel its parent. A child source retains
-its parent token and optionally adds a deadline. Checkpoints consult both.
+## Sources, tokens and deadlines
 
-Deadlines use `Time.monotonic()` in seconds, calculated when the source is
-created, and stay absolute when copied into another thread. A zero timeout
-expires immediately; negative durations fail. Explicit cancellation is checked
-before ancestor cancellation/deadlines, then the local deadline. Cancellation
-is terminal; racing cancellation and completion may result in either outcome.
+A `Cancellation::Source` owns a `cancel()` that can be called more than once. Its token can be
+passed to a Thread, through a Channel, or as a Supervisor argument.
 
-`checkpoint()` raises `Cancellation::Cancelled`; deadline expiry raises its
-subclass `DeadlineExceeded`. These are ordinary exceptions, so normal `ensure`
-cleanup runs. Broad `StandardError` rescues must re-raise cancellation or handle
-it explicitly before applying retry policies. No asynchronous exception is
-injected into another thread and no thread is forcibly killed.
+- Sources and tokens are ordinary d6 objects. Their state is a shared Channel whose closing
+  is permanent and visible in every heap.
+- Cancelling a source consumes no message and doesn't cancel its parent.
+- A child source keeps its parent's token and may add a deadline. Checks consult both.
 
-`token.sleep`, `token.receive(channel)`, and `token.send(channel, value)` use
-native channel wakeups. Each wait registers with the target channel and every
-ancestor cancellation source, and uses the earliest absolute deadline. Closing
-any source wakes its waiters directly. Ordinary worker waits have no periodic
-polling timer. Scheduling and GC can still add latency; this is not a real-time
-guarantee. Channel wrappers preserve close/EOF and type errors. A checkpoint
-precedes each operation; cancellation can race with a successful operation,
-so callers must account for side effects.
+Deadlines are `Time.monotonic()` seconds, worked out when the source is created, and stay
+absolute when copied to another thread. A zero timeout has already expired, and a negative
+one fails.
 
-A VM with installed `Signal.trap` handlers returns from a native wait at least
-every 10 ms of requested waiting so the VM can dispatch pending handlers. An
-interrupted system call also returns to the VM. The token wrapper retries
-spurious wakeups after a checkpoint; signal handlers can safely cancel sources.
+A check looks at the source's own explicit cancellation first, then its ancestors'
+cancellations and deadlines, then its own deadline. Cancellation is final. If it races with
+the work finishing, either can win.
+
+## What a check does
+
+`checkpoint()` raises `Cancellation::Cancelled`, or its subclass `DeadlineExceeded` when a
+deadline passed.
+
+- They are ordinary exceptions, so `ensure` blocks run.
+- A broad `rescue StandardError` must re-raise them, or handle them, before applying any
+  retry policy.
+- Nothing is injected into another thread, and no thread is killed.
+
+## Waiting
+
+`token.sleep`, `token.receive(channel)` and `token.send(channel, value)` wait natively.
+
+- Each wait registers with the channel and every ancestor source, and uses the earliest
+  deadline. Closing any source wakes its waiters directly, with no polling timer.
+- Scheduling and garbage collection can still add delay; there's no real-time guarantee.
+- The wrappers keep a channel's close, end-of-input and type errors.
+- A check comes before each operation, and cancellation can still race a successful one, so
+  allow for side effects.
+
+A VM with `Signal.trap` handlers returns from a wait at least every 10 ms to run them, and an
+interrupted system call returns too. The token retries such wakeups after a check, and a
+signal handler can safely cancel a source.
+
+## Scopes
 
 `Cancellation.scope(callback, timeout)` owns every child started with
-`scope.spawn(callable, *args)`. The callable receives `(token, *args)` and must
-obey ordinary Thread transfer rules. The body may capture local state; child
-callables may not. Normal exit joins children; body failure cancels and joins
-children before re-raising. A child failure cancels siblings, joins all children,
-and propagates the first failure observed in spawn order. The body's exception
-wins if both fail. Expected child cancellation ends that child normally. The
-scope's token is checked after successful joining so deadline expiry is not
-reported as success. Explicit `Scope.close()` cancels then joins, and can raise
-a child error. Scope objects are owned by their creating thread.
+`scope.spawn(callable, *args)`. The callable receives `(token, *args)` and follows the usual
+Thread transfer rules: the scope's body may capture local state, but child callables may not.
 
-## Boundaries
+| When | The scope |
+|---|---|
+| The body finishes | joins the children |
+| The body raises | cancels and joins the children, then re-raises |
+| A child raises | cancels its siblings, joins them all, and raises the first failure in spawn order |
+| Both fail | raises the body's exception |
+| A child is cancelled as expected | treats that child as finished normally |
 
-Existing `Channel.receive`, `Thread.join`, sockets, SQL calls, and arbitrary
-CPU loops do not gain cancellation implicitly: no exception is raised in them,
-and a worker that is not supervised is never woken. A scoped child must
-checkpoint and use bounded/nonblocking I/O; an uncooperative child can still hold
-up joining. Only `Supervisor#stop(timeout_ms)` and a sibling restart end a
-supervised attempt out of a blocking wait, and they do it as an uncatchable
-interruption, not as `Cancelled`.
-`Supervisor.stop()` still waits: cancel the shared source before calling it, and
-catch expected cancellation at the supervised child's boundary so it returns
-normally instead of restarting. `stop(timeout_ms)` additionally interrupts
-attempts that outlast the timeout, between instructions and out of most blocking
-native waits (see [threads](threads.md#supervisors) for which). Process crashes do not execute ensure.
+- After a successful join the scope checks its own token, so a passed deadline isn't
+  reported as success.
+- `Scope.close()` cancels and then joins, and can raise a child's error.
+- A scope belongs to the thread that created it.
 
-## Native wait protocol
+## What a token doesn't reach
 
-`Channel.wait_readable(cancellations, deadline)` and `wait_writable` are
-readiness hints, not reservations. They return `nil` on readiness, target
-closure, cancellation-source closure, deadline expiry, or a spurious wakeup.
-Callers recheck cancellation and retry their nonblocking operation.
+`Channel.receive`, `Thread.join`, sockets, SQL calls and plain CPU loops don't become
+cancellable by themselves: nothing is raised in them, and an unsupervised worker is never
+woken. A scoped child has to check its token and use bounded or nonblocking I/O; one that
+doesn't can hold up the join.
 
-Each wait owns a nonblocking pipe and registers a notification link on every
-channel. Registration and the readiness/closed check hold that channel's lock,
-so a transition either precedes the check or signals the registered pipe.
-Send, receive, and close notify registered waiters under the same lock. Cleanup
-unregisters every link before closing the pipe or freeing its storage. Only one
-channel lock is held at a time; no user code runs under it. Live receiver and
-argument handles keep the channels alive until the wait returns. Duplicate
-cancellation channels are allowed.
+Only a supervisor can end a blocking wait from outside:
 
-Deadlines are absolute monotonic timestamps. The native wait recomputes its
-relative `poll` timeout from that timestamp, including after long timeout
-segments, without extending the deadline. Each active wait uses two file
-descriptors; allocation or descriptor exhaustion raises an ordinary runtime
-error and leaves no registered waiter behind.
+- `Supervisor#stop(timeout_ms)` and a sibling's restart interrupt a supervised attempt
+  between instructions and out of most blocking native waits (see
+  [threads](threads.md#supervisors) for which). This interruption can't be rescued and isn't
+  `Cancelled`.
+- `Supervisor#stop()` without a timeout still waits. Cancel the shared source first, and
+  catch the expected cancellation at the child's boundary so it returns normally instead of
+  being restarted.
 
-`IO.poll` accepts cancellation options and uses the same registration protocol,
-adding the notification pipe alongside the caller's descriptors. Its original
-integer timeout form remains available. The options form uses an absolute
-deadline, so retries do not extend it. Spurious returns have no ready entries.
+A crashing process doesn't run `ensure`.
 
-`token.poll(readables, writables)` checks cancellation before and after waiting;
-a token cancelled alongside socket readiness raises instead of reporting ready.
-`token.read(socket, count)` retries until bytes or EOF, and
-`token.write(socket, string)` retries partial writes until all bytes are sent.
-These helpers accept only nonblocking TCP `Socket`s. They neither close the
-socket nor roll back a partial write: use `ensure` for ownership cleanup, and
-account for a prefix already sent if a write is cancelled. Sockets stay in their
-owning VM; pass a cancellation source across threads instead of the socket.
+## Native waits
 
-`token.resolve(host)` supports cancellable system DNS. `token.connect(host, port)`
-resolves hostnames and tries IPv4/IPv6 addresses under one inherited deadline,
-closing failed or cancelled attempts. Successful sockets belong to the caller.
-Abandoned DNS lookups retain only native resources in a bounded worker pool;
-they do not prevent VM cleanup or process exit. TLS connection setup has its own
-cancellable call (`connect_tls`, below). A token does not interrupt a SQL call or a TLS
-read or write, and there are no implicit VM checkpoints; only
-`Supervisor#stop(timeout_ms)` ends those (see Boundaries). HTTP servers must opt into token-aware waits. Gremlin's optional
-`shutdown_token` mode integrates these waits, a shared drain deadline across
-workers, and joins before returning;
-installing the cancellation package alone does not alter an existing I/O loop.
+`Channel.wait_readable(cancellations, deadline)` and `wait_writable` are readiness hints, not
+reservations. They return `nil` on readiness, the channel closing, a cancellation channel
+closing, the deadline, or a spurious wakeup, so callers check cancellation and retry their
+nonblocking operation.
 
-## Reference service
+How a wait avoids missing a wakeup:
 
-[Job service](../examples/job_service/README.md) uses SQLite persistence, HTTP,
-and a supervised worker. Jobs have checkpoints, independent monotonic deadlines,
-and a durable cancellation request. Service shutdown cancels the shared root token: Gremlin closes its listener
-and drains HTTP for up to 0.5 seconds while the worker requeues interrupted work.
-After Gremlin returns, the owner joins the supervisor and closes its database;
-the worker closes its own database in ensure. Normal job failures retain the jobs package's retry/backoff policy;
-cancellation and timeout are separate terminal outcomes.
+- Each wait owns a nonblocking pipe and registers a link on every channel it watches.
+- Registering and checking the channel happen under that channel's lock, and send, receive
+  and close notify waiters under the same lock, so a change either comes before the check or
+  signals the pipe.
+- Cleanup unregisters every link before closing the pipe.
+- Only one channel lock is held at a time, and no user code runs under it. The handles
+  passed in keep the channels alive until the wait returns.
+- Duplicate cancellation channels are fine.
 
-## TLS handshakes
+Deadlines are absolute: the wait recomputes its `poll` timeout from the deadline, even after
+long waits, so it never stretches. Each active wait uses two file descriptors, and running
+out raises an ordinary error without leaving a waiter registered.
 
-Cancellation 0.6.0 adds `token.connect_tls(host, port, options = nil)`, sharing one
-inherited deadline across DNS, TCP, and verified TLS negotiation. Failed or cancelled
-handshakes abort the owned connection without blocking on TLS shutdown. Successful
-calls return a caller-owned blocking TLS socket; application reads/writes remain
-separate work. See [TLS handshake contracts](networking.md#cancellable-client-tls-handshakes)
-for options, ownership, and the native stepping API.
+`IO.poll` takes the same cancellation options, adding the pipe to the caller's descriptors.
+Its integer-timeout form still works. With options, the deadline is absolute, so retries
+don't extend it, and a spurious return has no ready entries.
+
+## Sockets, DNS and TLS
+
+- **`token.poll(readables, writables)`** checks the token before and after waiting, so a token
+  cancelled while a socket became ready raises instead of reporting it.
+- **`token.read(socket, count)`** retries until it has bytes or end of input, and
+  **`token.write(socket, string)`** retries partial writes until everything is sent. They take
+  only nonblocking TCP `Socket`s.
+  - They don't close the socket or undo a partial write. Close it in `ensure`, and expect that
+    a cancelled write may have sent part of its string.
+  - Sockets stay in the VM that owns them: send a cancellation source to another thread, not
+    the socket.
+- **`token.resolve(host)`** is cancellable system DNS. An abandoned lookup keeps only native
+  resources in a bounded worker pool and doesn't hold up VM cleanup or process exit.
+- **`token.connect(host, port)`** resolves and tries the IPv4 and IPv6 addresses under one
+  inherited deadline, closing failed or cancelled attempts. The socket it returns belongs to
+  the caller.
+- **`token.connect_tls(host, port, options = nil)`** carries the same deadline through DNS, TCP
+  and a verified TLS handshake. A failed or cancelled handshake aborts the connection without
+  waiting for a TLS shutdown. Success returns a blocking TLS socket owned by the caller. See
+  [cancellable TLS handshakes](networking.md#cancellable-client-tls-handshakes) for options,
+  ownership and the native stepping API.
+
+A token doesn't interrupt a SQL call or a TLS read or write, and the VM adds no checks of its
+own; only `Supervisor#stop(timeout_ms)` ends those.
+
+HTTP servers have to opt in. Gremlin's `shutdown_token` mode uses these waits, shares one
+drain deadline across its workers, and joins them before returning. Installing the
+cancellation cut alone changes no existing I/O loop.
+
+## Example service
+
+The [job service](../examples/job_service/README.md) puts this together with SQLite, HTTP and
+a supervised worker.
+
+- Jobs have checkpoints, their own monotonic deadlines, and a cancellation request stored in
+  the database.
+- Shutting down cancels the shared root token: Gremlin closes its listener and drains HTTP for
+  up to 0.5 seconds, while the worker requeues interrupted work.
+- Once Gremlin returns, the owner joins the supervisor and closes its database; the worker
+  closes its own database in `ensure`.
+- Ordinary job failures keep the jobs cut's retry and backoff policy. Cancellation and timeout
+  are separate, final outcomes.

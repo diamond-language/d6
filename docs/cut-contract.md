@@ -1,101 +1,54 @@
 # Publishable cut contract
 
-New artifacts use `.d6` source entry points. Facet continues to accept and
-audit `.di` sources and entry points for existing, immutable releases; the
-current layout below describes newly built cuts.
+What a cut must look like to be published, and what facet and the registry guarantee about
+it. Day-to-day use is in [packages.md](packages.md), and the wire API in
+[registry-protocol.md](registry-protocol.md). The public registry runs at
+`https://cuts.rolld6.codes`.
 
-Status: artifact validation, publishing, and the HTTP read/publish service are
-implemented. The public registry runs at `https://cuts.rolld6.codes`. Current behavior is in
-[packages.md](packages.md); the wire API
-is in [registry-protocol.md](registry-protocol.md).
-
-`facet check <cut-directory>` now performs the first local preflight. It checks
-the canonical name and directory, strict version spelling, summary, nonempty
-license declaration, public maintainers, data-only runtime dependency ranges, and regular
-`Cutfile`, `README.md`, `LICENSE`, and `lib/<name>.d6` files. It rejects
-unknown manifest keys. It audits the candidate runtime file tree and
-`--files` prints the sorted included file list. It does not verify SPDX
-expressions. It checks statically visible literal imports
-for paths that escape the cut and `require_cut` names missing from the manifest;
-dynamic imports are outside this check. Passing this check
-is necessary for publishing, but is not a publish operation.
+New cuts use `.d6` sources. facet still accepts and audits `.di` sources in existing
+releases, which are immutable; the layout below is for new cuts.
 
 ## Identity and layout
 
-A cut has one canonical, case-sensitive name and one public entry point.
-Initially names use lowercase ASCII letters, digits, and underscores, start
-with a letter, and are at most 63 bytes. Reject names that differ only by
-ASCII case, reserved names, path separators, dots, percent encoding, Unicode
-lookalikes, or trailing separators. A future namespace scheme must be designed
-before accepting scoped names. This narrow rule makes paths and registry names
-unambiguous on case-insensitive filesystems.
+A cut has one canonical, case-sensitive name and one public entry point. Names:
 
-Bundled source lives at `packages/<name>/` inside d6's repo. An external
-cut may live at the root of its own repo. In either case, the publishable root
-has the same layout:
+- use lowercase ASCII letters, digits and underscores, start with a letter, and are at most
+  63 bytes;
+- can't differ from another only by case, or contain path separators, dots, percent
+  encoding or Unicode lookalikes.
+
+So a name is also an unambiguous path on a case-insensitive filesystem. Scoped names would
+need a namespace scheme designed first.
+
+A cut's source lives at `packages/<name>/` in d6's repository, or at the root of its own
+repository. Either way, the root looks like this:
 
 ```text
 <cut root>/
-  Cutfile             required for publication
-  README.md               required for publication
-  LICENSE                 required for publication
+  Cutfile             required
+  README.md           required
+  LICENSE             required
   lib/
-    <name>.d6             required public entry point
-    <name>/...            optional implementation files
-  test.sh                  optional development test runner
-  tests/                  optional development tests
+    <name>.d6         required: the public entry point
+    <name>/...        optional implementation files
+  bin/                optional
+  assets/             optional
+  test.sh             development only
+  tests/              development only
 ```
 
-`facet check --files` currently selects `Cutfile`, `README.md`, `LICENSE`,
-and regular files under `lib/`, `bin/`, and `assets/`. The latter two directories
-are optional. Other top-level files and directories, including tests, VCS
-files, lockfiles, build output, and installed `cuts/`, are excluded. A hidden,
-credential-like, cache, symlink, hardlink, special, oversized, non-ASCII, or
-case-colliding entry inside a selected runtime directory fails the check. The
-first format limits one file to 10 MiB, total selected bytes to 50 MiB, and
-selected files to 4,096. These limits can be revisited with real package needs.
-
-`facet pack <cut-directory> <output.tar>` creates a deterministic, uncompressed
-[ustar archive](https://www.gnu.org/software/tar/manual/tar.pdf) from exactly
-the checked relative file list. It prints the list and SHA-256 digest. Output
-must be outside the cut directory and cannot replace an existing file. An
-archive has regular-file entries only, sorted by relative path, followed by
-two zero blocks. Every entry has uid/gid 0, an empty owner/group name, and
-mtime 0. Its mode is 0755 when the source has any execute bit, otherwise 0644.
-Paths longer than 99 bytes fail until an extended-header policy is specified.
-These fixed fields make equal contents produce equal archive bytes across
-repeated packs. Explicit includes may be added later, but cannot override
-safety exclusions.
-
-`facet verify <archive.tar> [--sha256 <digest>]` checks this exact archive
-format without extracting files or running cut code. It rejects unsafe paths,
-noncanonical headers, unexpected bytes, missing required files, and invalid
-release metadata. It applies the same literal-import audit as `facet check`,
-then reports the cut identity and SHA-256 digest. Supplying
-`--sha256` requires the archive bytes to match the expected digest. A future
-locked install must use that expected-digest form before extraction; an
-unqualified `verify` is useful for inspecting a local archive but cannot
-establish that it matches a lockfile or registry record.
-
-An installed cut occupies `cuts/<name>/` within the consuming project, with
-`cuts/<name>/lib/<name>.d6` as its entry point. Installation never writes into
-d6's own `packages/` tree. A version is selected per name for the whole
-application because the compiler currently uses a flat program namespace.
+An installed cut lives at `cuts/<name>/` in the project that uses it, with
+`cuts/<name>/lib/<name>.d6` as its entry point. Installing never writes into d6's own
+`packages/` tree. One version of each name is chosen for the whole application, because
+the compiler has a single flat namespace.
 
 ## Manifest
 
-Releases published before the rename contain `diamond.cut` instead of `Cutfile`, and
-tools still read them. A directory or archive with both names is rejected.
-
-The publishable `Cutfile` is **data**, using a restricted literal
-grammar: one Hash literal with String keys and String, Hash, Array, Boolean,
-or integer literal values as needed by the schema. No calls, interpolation,
-variable references, `require`, or other executable expressions. Duplicate
-keys and unknown top-level keys fail validation. Metadata is bounded in size.
-The registry reads this data, never executes it. Before publishing, `facet`
-must parse the same bytes with the same rules locally.
-
-The first registry schema should require:
+The `Cutfile` is **data**: one Hash literal with String keys, and String, Hash, Array,
+Boolean or integer values. No calls, interpolation, variables, `require` or other
+expressions. Duplicate keys and unknown top-level keys fail, and the file can be at most
+1 MiB. The registry reads it and never executes it, and facet parses the same bytes with
+the same rules before publishing.
 
 ```ruby
 {
@@ -108,113 +61,157 @@ The first registry schema should require:
 }
 ```
 
-`name` matches the root directory and entry point. `version` is strict SemVer
-2.0.0, canonical without a leading `v`; build metadata needs an explicit
-identity policy before publication is allowed. `summary` is single-line plain
-text of 1-160 bytes.
-`maintainers` is an Array of 1-8 Hashes, each with exactly a `name` (1-80
-bytes of printable UTF-8 without leading or trailing spaces) and a `contact`
-(an email address or an `https://` URL without credentials, at most 200 bytes).
-Contacts must be distinct. This information is **public**: the registry
-catalog displays it. Use an address or issue tracker you intend to publish,
-never a credential or private channel. It is display metadata only and does not
-grant registry ownership or publishing rights; those come from operator-issued
-scoped credentials.
-`license` uses an SPDX expression or an explicit `LicenseRef` convention to be
-specified. Runtime dependencies are name-to-range mappings; no floating Git
-branch, arbitrary URL, or local path is allowed in a published cut's runtime
-graph. Optional homepage, source, documentation, and issue links are display
-metadata only and must never determine where `facet` fetches package bytes.
-`d6`, optional, is a SemVer range String of the d6 versions the cut works with,
-in the same syntax as a dependency range: `"d6": ">=1.4.0"`. facet refuses to
-install a cut whose range leaves out the d6 it belongs to, naming both, and a
-prerelease d6 counts as the release it leads up to (1.4.0-dev as 1.4.0). Leave
-it out when the cut works with every d6 1.x. A field for external system
-libraries needs a schema before packages that require them are published.
+| Key | Rule |
+|---|---|
+| `name` | Matches the root directory and the entry point. |
+| `version` | Strict SemVer 2.0.0, without a leading `v`. Build metadata isn't accepted yet. |
+| `summary` | Single-line plain text, 1–160 bytes. |
+| `license` | Nonempty. Meant to be an SPDX expression, but facet doesn't check SPDX yet. |
+| `maintainers` | 1–8 Hashes, each with exactly a `name` and a distinct `contact` (below). |
+| `dependencies` | Optional. Cut name to version range: runtime dependencies only. |
+| `d6` | Optional. The range of d6 versions the cut works with (below). |
 
-The manifest declares runtime dependencies only. Development dependencies
-belong in a project-local development manifest or test configuration, not in
-the published runtime graph. A cut must explicitly `require_cut` the cuts it
-uses; dependency declaration does not import them. The publisher validates
-that the manifest and archive identity agree, and rejects undeclared runtime
-imports where static inspection can find them.
+### Maintainers
 
-Published library dependency ranges should cover versions actually tested,
-without pinning every dependency to a single release. The consuming
-application's `Cutfile.lock` records the exact resolved graph. Published library
-lockfiles are not used to resolve a consumer's graph.
+Each entry has a `name` (1–80 bytes of printable UTF-8, no leading or trailing spaces) and
+a `contact` (an email address, or an `https://` URL without credentials, at most 200
+bytes).
 
-### Maintainers in existing archives
+- **This is public**: the registry catalog shows it. Use an address or issue tracker you
+  mean to publish.
+- It is for display only. Ownership and publishing rights come from operator-issued
+  credentials, not from this list.
 
-`facet check`, `facet pack`, and `facet publish` require `maintainers`.
-`facet verify` and installation still accept archives published before the
-field existed; `facet verify --json` reports `"maintainers": []` for them.
-The registry requires maintainers when it creates a release. An identical
-retry of a release published earlier stays idempotent, and existing release
-bytes are never rewritten. To add maintainers to a published cut, publish a new
-version. The version 1 metadata API is unchanged, because facet 0.7.0 rejects
-unknown metadata keys; maintainers appear in the catalog.
+`facet check`, `facet pack` and `facet publish` require `maintainers`. Archives published
+before the field existed still verify and install (`facet verify --json` reports
+`"maintainers": []` for them). To add maintainers to a published cut, publish a new
+version: existing releases are never rewritten.
 
-### d6 ranges and older facets
+### Dependencies
 
-facet before 1.4.0 rejects a manifest with a `d6` key. Those facets also send no
-`?d6=` on metadata requests, so the registry leaves releases that have a range
-out of what they see: they keep resolving to the last release without one.
+- A range is the only allowed form in a published cut. No Git branches, URLs or local paths.
+- Declaring a dependency doesn't load it: a cut must `require_cut` every cut it uses. The
+  publisher rejects undeclared imports where it can see them.
+- Ranges should cover the versions actually tested, without pinning to a single release.
+  The application's `Cutfile.lock` records the exact versions; a published cut's own
+  lockfile is ignored.
+- Development dependencies belong in the project's `Cutfile.dev`, never in the published
+  graph.
+- Optional homepage, source, documentation and issue links are display metadata, and
+  never decide where facet fetches bytes from.
 
-## Request publishing access
+### The `d6` range
+
+`"d6": ">=1.4.0"` uses the same syntax as a dependency range.
+
+- facet refuses to install a cut whose range excludes the running d6, naming both.
+- A prerelease d6 counts as the release it leads up to: 1.4.0-dev as 1.4.0.
+- Leave it out when the cut works with every d6 1.x.
+
+facet before 1.4.0 rejects a manifest with a `d6` key. Those versions also send no `?d6=`
+on metadata requests, so the registry hides releases that have a range from them, and they
+keep resolving to the last release without one.
+
+Releases published before the rename contain `diamond.cut` instead of `Cutfile`, and tools
+still read them. A directory or archive with both is rejected.
+
+There is no field yet for external system libraries.
+
+## Checking and packing
+
+### `facet check <cut-directory>`
+
+The local preflight before publishing. It checks:
+
+- the name, directory and strict version;
+- the summary, license, maintainers and dependency ranges, and rejects unknown keys;
+- that `Cutfile`, `README.md`, `LICENSE` and `lib/<name>.d6` exist as regular files;
+- the files that would be published (`--files` lists them);
+- literal imports: a path that escapes the cut, or a `require_cut` of a cut the manifest
+  doesn't declare. Dynamic imports can't be checked.
+
+Passing is required for publishing but doesn't publish anything.
+
+### What gets published
+
+`Cutfile`, `README.md`, `LICENSE`, and the regular files under `lib/`, `bin/` and
+`assets/`. Everything else (tests, VCS files, lockfiles, build output, installed `cuts/`)
+is left out.
+
+Inside those directories, any of these fails the check: a hidden, credential-like or cache
+file; a symlink, hardlink or special file; a non-ASCII or case-colliding name. Limits:
+
+| Limit | Value |
+|---|---|
+| One file | 10 MiB |
+| All files | 50 MiB |
+| Number of files | 4,096 |
+| Path length | 99 bytes |
+
+### `facet pack <cut-directory> <output.tar>`
+
+Writes a deterministic, uncompressed [ustar archive](https://www.gnu.org/software/tar/manual/tar.pdf)
+of exactly the checked files, and prints the list and the SHA-256 digest.
+
+- The output must be outside the cut directory and must not exist yet.
+- Entries are regular files only, sorted by path, followed by two zero blocks.
+- Every entry has uid and gid 0, empty owner and group names, and mtime 0. Its mode is
+  0755 if the source has any execute bit, otherwise 0644.
+
+So the same contents always produce the same archive bytes.
+
+### `facet verify <archive.tar> [--sha256 <digest>]`
+
+Checks an archive without extracting it or running its code:
+
+- rejects unsafe paths, noncanonical headers, unexpected bytes, missing required files and
+  invalid metadata;
+- runs the same import check as `facet check`;
+- reports the cut's name, version and SHA-256.
+
+With `--sha256`, the archive must match that digest. Use that form to confirm an archive
+matches a lockfile or registry record; a plain `verify` only inspects it.
+
+`--json` prints one JSON object on success, with the protocol, name, version, SHA-256,
+size, maintainers and dependency ranges, and nothing for an invalid archive. The registry
+publisher reads this output.
+
+## Release and install guarantees
+
+- **Immutable.** A registry, name and version identify exactly one archive and manifest.
+  A failed or yanked release can't be republished with different bytes.
+- **Verified before extraction.** facet checks the digest from the lockfile before
+  extracting. Extraction rejects absolute paths, `..`, escaping symlinks and hardlinks,
+  device files, duplicate entries and case-folding collisions.
+- **No code runs while installing.** Resolution uses registry metadata only, and there are
+  no lifecycle scripts. A cut's code runs only when the application loads it.
+- **Yanked releases.** New resolution skips them, but a locked, verified release stays
+  installable. Only a security or legal takedown removes one, and that gives an explicit
+  error, never a silent substitute.
+- **Ownership.** Publishing needs ownership of the name and an authenticated credential.
+  Owner changes and releases are audited. A bad release is deprecated or yanked, not
+  deleted.
+- **One source per name.** The client pins each name's registry. If two dependents ask for
+  different sources or incompatible ranges, resolution fails and shows both paths through
+  the graph, rather than falling back to another registry.
+
+## Sources facet understands
+
+- **Registry:** `{"registry": HTTPS_URL, "version": RANGE}`. Versions and transitive
+  dependencies come from the registry's version 1 metadata API.
+- **Git:** `{"git": URL, "version": RANGE}` (or a tag, branch or commit). Versions come from
+  tags. Lock entries record `"source": "git"`; older entries without a source still read,
+  and an unknown source type fails.
+
+`facet install` installs exactly what `Cutfile.lock` records, and `facet update` resolves
+again from registry metadata. Neither executes metadata. A cut installed by hand as a flat
+`cuts/<name>/` directory still loads; published cuts use `lib/`.
+
+Versions in this repository aren't necessarily published. Ask the registry what's
+available.
+
+## Publishing access
 
 For the public registry, [request maintainership through GitHub issues](registry-maintainership.md).
-The guide explains the required evidence, operator review, and private credential
-delivery. Approval is required before publishing.
-
-## Release and install invariants
-
-- The tuple (registry source, name, version) identifies exactly one immutable
-  artifact and manifest. A failed or yanked release cannot be republished with
-  different bytes under that tuple.
-- `facet` verifies the artifact's cryptographic digest from the lockfile before
-  extraction. Extraction rejects absolute paths, `..`, escaping symlinks and
-  hardlinks, device files, duplicate entries, and case-folding collisions.
-- Resolution uses registry metadata and never runs cut code. Installation does
-  not run lifecycle scripts. Loading a cut executes its library code only when
-  the application requests it.
-- New resolution skips yanked releases. An already locked, verified release
-  remains installable unless an exceptional security or legal takedown removes
-  it. Such a removal must produce an explicit error, not silent substitution.
-- Publishing requires ownership of the name and authenticated intent. Owner
-  changes and release actions are audited. A publisher can deprecate or yank a
-  bad release; ordinary deletion is not a package maintenance operation.
-- The client pins the registry source for each name. If two requesters mean
-  different sources or incompatible ranges, resolution fails with both paths
-  through the dependency graph. It does not fall back to another registry.
-
-## Compatibility with the current implementation
-
-Current `facet` accepts Git dependencies shaped like `{"git": URL,
-"version": RANGE}` and registry dependencies shaped like
-`{"registry": HTTPS_URL, "version": RANGE}`. Git versions are derived from
-tags; registry versions and transitive dependencies come from the configured
-version 1 metadata API. Both `facet`
-and `require_cut` parse metadata without executing it. All bundled cuts now
-have release metadata and license files, declare their runtime dependencies,
-and pass local archive checks. Dependent cuts load their dependencies through
-`require_cut`. `tools/install_local_cuts.sh` can stage verified local artifacts.
-`facet install` can install an exact registry artifact from a committed lock
-record, and `facet update` resolves registry metadata. `facet publish` and the
-registry service are implemented and the public service is live. New source
-versions in this repository are not necessarily published; query the registry
-for available versions.
-
-The migration now uses a dedicated data-only parser. Preserve reading existing
-literal manifests and Git source specs. Git lock entries now declare
-`"source": "git"`; old entries without a source remain readable, while
-unknown source types fail. Registry source specs and lockfile digests remain
-distinct from old Git locks. The flat
-`cuts/<name>/` compatibility fallback
-can remain for manually installed legacy cuts; published artifacts use `lib/`.
-
-`facet verify ... --json` emits one machine-readable JSON object on success,
-with protocol, name, version, SHA-256, size, and dependency ranges derived from
-the verified archive. It supports `--sha256` in either option order and emits
-no success JSON for an invalid archive. Registry publishing uses this output
-instead of parsing human-readable diagnostics or evaluating the manifest.
+That guide covers the evidence needed, the operator review and how the credential is
+delivered. Publishing needs approval first.
