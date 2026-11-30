@@ -49,9 +49,42 @@
 # not WouldBlockError -- both are treated identically here, since
 # either way the frame can't be delivered and `ws` needs to come out of
 # the caller's own membership list.
-## Sends `text` to one connection without blocking, for broadcasting to many. Returns
-## `false` when the connection is closed or cannot take the frame (it is then closed),
-## so the caller can drop it from its list; `true` when sent.
+## Sends `text` to one connection without waiting, for sending one message to many
+## connections. Returns `true` if it was sent. If the connection is closed, or its socket
+## is too backed up to take the whole frame, the connection is closed and `false` comes
+## back. Drop that member from your list then, so one slow client can't stall a broadcast
+## to everyone else.
+##
+## A chat room on one gremlin worker, kept in the worker's `context`:
+##
+## ```ruby
+## require_cut "gremlin"
+## require_cut "websocket"
+##
+## class Chat
+##   def self.broadcast(context, text)
+##     members = context["members"] || []
+##     context["members"] = members.select() do |member| websocket_try_send_text(member, text) end
+##   end
+##
+##   def self.handle(request, context)
+##     return [404, {}, ""] unless request["path"] == "/chat" && websocket_upgrade_request?(request)
+##     return [403, {}, ""] unless websocket_origin_allowed?(request, ["https://chat.example.com"])
+##     ws = websocket_accept(request["gremlin_connection"], request)
+##     context["members"] = (context["members"] || []) + [ws]
+##     while (message = ws.receive()) != nil
+##       Chat.broadcast(context, message["data"])
+##     end
+##     nil
+##   end
+## end
+##
+## gremlin_serve(8080, Chat.handle)
+## ```
+##
+## Each gremlin worker has its own `context`, so with `threads: 4` this is four separate
+## rooms. To reach every worker, publish messages to a shared store (Redis pub/sub, or a
+## table polled from `on_tick`) and broadcast from each worker.
 def websocket_try_send_text(ws, text)
   if ws.closed?()
     return false
@@ -70,4 +103,5 @@ def websocket_try_send_text(ws, text)
     false
   end
 end
+
 
