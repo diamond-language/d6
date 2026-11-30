@@ -186,12 +186,21 @@ def container_for(name: String, signature: String, doc: String, containers: Arra
   replaced
 end
 
-# `RedisClient` -> `redis_client`: the receiver an instance method is shown on.
+# `RedisClient` -> `redis_client`, `API` -> `api`, `HTTPSession` -> `http_session`:
+# the receiver an instance method is shown on. A capital starts a new word after a
+# lowercase letter or digit, or when it ends a run of capitals before a lowercase letter.
 def receiver_name(owner: String) -> String
+  chars = owner.chars()
   text = ""
-  owner.chars().each_with_index() do |c, i|
+  chars.each_with_index() do |c, i|
     lower = c.downcase()
-    text += "_" if c != lower && i > 0
+    if c != lower && i > 0
+      before = chars[i - 1]
+      after = i + 1 < chars.length() ? chars[i + 1] : ""
+      before_lower = before.downcase() == before
+      after_lower = after != "" && after.downcase() == after && after.upcase() != after
+      text += "_" if before_lower || after_lower
+    end
     text += lower
   end
   text

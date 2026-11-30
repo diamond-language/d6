@@ -1,10 +1,14 @@
 module Registry
   # One connection per worker. Call Schema.apply before constructing this service.
   # Roots and verifier executable are trusted operator configuration.
-  ## The authenticated publish transaction.
+  ## Publishes cut releases: verifies the archive, checks the credential, stores the blob and
+  ## records the release in one transaction. Package code never runs; archives are checked
+  ## with `facet verify`.
   class Publisher
-    ## `db` is an initialized SQLite connection, `store` a `BlobStore`, `staging` an
-    ## existing private directory and `verifier` the absolute path of `facet`.
+    ## A publisher over `db` (with `Schema.apply` already run), `store` (a `BlobStore`),
+    ## `staging` (an existing private directory for archives being verified) and `verifier`
+    ## (the absolute path of a trusted `facet` executable). Give each worker process its own
+    ## connection and publisher.
     def initialize(db, store, staging: String, verifier: String)
       unless File.directory?(staging) then raise ArgumentError.new("staging directory must exist") end
       @db = db
@@ -41,11 +45,32 @@ module Registry
       end
     end
 
-    ## Verifies `bytes` as a release of cut `name` with `facet verify`, checks `token`'s
-    ## `publish:<name>` scope and ownership, then stores the blob and records the release.
-    ## Returns `{"protocol", "name", "version", "sha256", "size", "yanked", "created"}`;
-    ## uploading the same archive again returns the existing release. `key` makes retries
-    ## idempotent. Refusals raise a `Failure`.
+    ## Publishes `bytes`, an archive made by `facet package`, as a release of cut `name`:
+    ##
+    ## 1. checks the archive with `facet verify` (at most 56 MiB)
+    ## 2. checks that `token` has the `publish:<name>` scope, and owns the cut (an unused name
+    ##    is claimed by the first publisher)
+    ## 3. stores the blob and records the release and an audit event
+    ##
+    ## Returns `{"protocol", "name", "version", "sha256", "size", "yanked", "created"}`.
+    ## Uploading the same archive again returns the existing release with `created` false, so a
+    ## client can retry safely. `key`, an idempotency key, also makes a retry with a lost
+    ## response safe. Refusals raise a `Failure` subclass.
+    ##
+    ## ```ruby
+    ## require_cut "registry"
+    ##
+    ## def publish_handler(publisher, request)
+    ##   name = request["path"].split("/")[3]
+    ##   token = request["headers"]["authorization"].to_s().sub("Bearer ", "")
+    ##   result = publisher.publish(name, request["body"], token, request["headers"]["idempotency-key"] || "")
+    ##   [result["created"] ? 201 : 200, {"Content-Type": "application/json"}, JSON.stringify(result)]
+    ## rescue error: Registry::Failure
+    ##   [403, {"Content-Type": "application/json"}, JSON.stringify({"error": error.message()})]
+    ## end
+    ## ```
+    ##
+    ## `Registry::API` already does this, with the right status for each failure.
     def publish(name: String, bytes: String, token: String, key: String = "")
       if bytes.bytesize() == 0 || bytes.bytesize() > 58720256 then raise PayloadTooLarge.new() end
       if key.length() > 128 then raise InvalidRequest.new() end
@@ -115,8 +140,9 @@ module Registry
 
     # Reads display details for releases published before they were recorded. A release whose
     # blob is missing or fails verification is left for the next run and counted as skipped.
-    ## Fills in display details for releases published before they were recorded, and
-    ## returns `{"recorded", "skipped"}`.
+    ## Fills in display details (summary, README, and so on) for releases published before the
+    ## registry recorded them, by re-reading their archives. Returns
+    ## `{"recorded", "skipped"}` counts. Run it once after upgrading an old registry.
     def record_missing_details() -> Hash
       rows = @db.query("SELECT releases.id, cuts.name, releases.sha256, releases.size FROM releases JOIN cuts ON cuts.id = releases.cut_id LEFT JOIN release_details ON release_details.release_id = releases.id WHERE release_details.release_id IS NULL AND releases.takedown_reason IS NULL")
       recorded = 0
@@ -133,4 +159,8 @@ module Registry
     end
   end
 end
+
+
+
+
 
