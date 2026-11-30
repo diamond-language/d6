@@ -5,6 +5,8 @@ module Arel
   class CteRelation < Table
     ## `anchor UNION ALL recursive_branch`, the body of a recursive CTE. The anchor
     ## must not read the CTE; the recursive branch must.
+    ##
+    ## `Query#with_recursive` has a complete example.
     def recursive_body(anchor, recursive_branch)
       if anchor.base_reference_name().downcase() == self.name().downcase()
         raise ArgumentError.new("recursive CTE anchor cannot reference itself")
@@ -17,4 +19,5 @@ module Arel
   end
 
 end
+
 

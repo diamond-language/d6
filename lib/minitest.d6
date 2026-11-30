@@ -53,7 +53,9 @@
 # `ensure` so it still runs even when the test failed, errored, or was
 # skipped.
 
-## Raised by a failing assertion; the runner reports it as `FAIL`.
+## Raised by a failing assertion. The runner catches it and reports the test as `FAIL`
+## with the message. Any other `StandardError` from a test is reported as `ERROR`, with
+## its class and the line it came from.
 class AssertionError < StandardError
   attr_reader message: String
   def initialize(message: String)
@@ -65,7 +67,8 @@ end
 # failed or errored -- a separate class from AssertionError specifically
 # so `run` can tell "this assertion failed" apart from "this test asked
 # not to run" and bucket/report them differently.
-## Raised by `Minitest.skip`; the runner counts the test as skipped.
+## Raised by `Minitest.skip`. The runner counts the test as skipped and prints the reason.
+## Skips don't make `run` return `false`.
 class Skip < StandardError
   attr_reader message: String
   def initialize(message: String)
@@ -73,10 +76,59 @@ class Skip < StandardError
   end
 end
 
-## A test suite plus the assertions. Each assertion returns `true` or raises
-## `AssertionError`; the optional last `message` replaces the failure text.
+## A test suite, plus the assertions as class methods. Register tests on a suite, run it,
+## and use its result as the process's exit status, so CI fails when a test does.
+##
+## Assertions return `true` or raise `AssertionError`. Their failure messages show both
+## values (`expected 4, got 5`). The optional last `message` argument is put on the line
+## before that (for `assert` and `refute`, it is the whole message), so say what the test
+## was checking.
+##
+## A test file for a project, one test per behaviour, with a fresh database for each
+## test:
+##
+## ```ruby
+## require_cut "minitest"
+##
+## class Cart
+##   def self.total(items) = items.map() do |item| item["price"] * item["quantity"] end.sum()
+## end
+##
+## class CartTest
+##   def self.setup() = @@db = SQLite3.open(":memory:")
+##   def self.teardown() = @@db.close()
+##
+##   def self.test_total() =
+##     Minitest.assert_equal(25, Cart.total([{"price": 10, "quantity": 2}, {"price": 5, "quantity": 1}]))
+##   def self.test_empty() = Minitest.assert_equal(0, Cart.total([]))
+##   def self.test_saved()
+##     @@db.execute("CREATE TABLE carts (id INTEGER PRIMARY KEY)")
+##     @@db.execute("INSERT INTO carts DEFAULT VALUES")
+##     Minitest.assert_equal(1, @@db.query("SELECT COUNT(*) AS n FROM carts")[0]["n"])
+##   end
+## end
+##
+## suite = Minitest.new().setup(CartTest.setup).teardown(CartTest.teardown)
+## suite.test("total multiplies price by quantity", CartTest.test_total)
+## suite.test("an empty cart costs nothing", CartTest.test_empty)
+## suite.test("carts are saved", CartTest.test_saved)
+## suite.run()   # => true
+## ```
+##
+## Run a file like this with `d6 test/cart_test.d6`, and end it with `exit(suite.run() ? 0 : 1)`
+## or `suite.run!()` so a failure fails the build.
 class Minitest
-  ## An empty suite.
+  ## An empty suite. `test`, `setup` and `teardown` return the suite, so they chain:
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## class Smoke
+  ##   def self.adds() = Minitest.assert_equal(4, 2 + 2)
+  ## end
+  ##
+  ## Minitest.new().test("adds", Smoke.adds).run()   # => true
+  ## ```
   def initialize()
     @names = []
     @callbacks = []
@@ -95,7 +147,21 @@ class Minitest
   attr_reader skipped: Int
   attr_reader failures: Array
 
-  ## Passes when `condition` is true.
+  ## Passes when `condition` is `true`; otherwise fails with `message`. Prefer a specific
+  ## assertion when one fits, since its message shows the values. Use this for conditions
+  ## that have none.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## Minitest.assert("ada@example.com".include?("@"))   # => true
+  ##
+  ## begin
+  ##   Minitest.assert(5 > 9, "the discount should lower the price")
+  ## rescue error: AssertionError
+  ##   error.message()   # => "the discount should lower the price"
+  ## end
+  ## ```
   def self.assert(condition: Bool, message: String = "assertion failed") -> Bool
     unless condition
       raise AssertionError.new(message)
@@ -103,11 +169,33 @@ class Minitest
     true
   end
 
-  ## Passes when `condition` is false.
+  ## Passes when `condition` is `false`; otherwise fails with `message`.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## banned = ["spam", "scam"]
+  ## Minitest.refute(banned.include?("hello"), "a normal word should not be banned")   # => true
+  ## ```
   def self.refute(condition: Bool, message: String = "expected condition to be false") -> Bool =
     Minitest.assert(!condition, message)
 
-  ## Passes when `expected == actual`.
+  ## Passes when `expected == actual`. On failure the message shows both, as JSON:
+  ## `expected 4, got 5`. Put the expected value first.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## def slugify(title) = title.downcase().gsub(" ", "-")
+  ##
+  ## Minitest.assert_equal("hello-world", slugify("Hello World"))   # => true
+  ##
+  ## begin
+  ##   Minitest.assert_equal({"status": 200}, {"status": 404}, "GET /health")
+  ## rescue error: AssertionError
+  ##   error.message()   # => "GET /health\nexpected {\"status\":200}, got {\"status\":404}"
+  ## end
+  ## ```
   def self.assert_equal(expected, actual, message: String = "") -> Bool
     if expected != actual
       prefix = if message == "" then "" else message + "\n" end
@@ -116,7 +204,16 @@ class Minitest
     true
   end
 
-  ## Passes when `expected != actual`.
+  ## Passes when `expected != actual`: `expected 1 to differ from 1` otherwise. Useful for
+  ## values that must change, such as a token after a reset:
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## old_token = SecureRandom.hex(16)
+  ## new_token = SecureRandom.hex(16)
+  ## Minitest.refute_equal(old_token, new_token, "a reset issues a new token")   # => true
+  ## ```
   def self.refute_equal(expected, actual, message: String = "") -> Bool
     if expected == actual
       prefix = if message == "" then "" else message + "\n" end
@@ -125,13 +222,29 @@ class Minitest
     true
   end
 
-  ## Passes when `value` is `nil`.
+  ## Passes when `value` is `nil`: `expected nil, got 5` otherwise.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## users = {"ada": {"admin": true}}
+  ## Minitest.assert_nil(users["bob"], "unknown users are not found")   # => true
+  ## ```
   def self.assert_nil(value, message: String = "") -> Bool
     prefix = if message == "" then "" else message + "\n" end
     Minitest.assert(value == nil, "#{prefix}expected nil, got #{JSON.stringify(value)}")
   end
 
-  ## Passes when `value` is not `nil`.
+  ## Passes when `value` isn't `nil`. Check that something was found before testing its
+  ## fields, so a failure says what went wrong instead of raising on `nil`.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## config = {"database": {"host": "localhost"}}
+  ## Minitest.refute_nil(config["database"], "config has a database section")   # => true
+  ## Minitest.assert_equal("localhost", config["database"]["host"])             # => true
+  ## ```
   def self.refute_nil(value, message: String = "") -> Bool
     prefix = if message == "" then "" else message + "\n" end
     Minitest.assert(value != nil, "#{prefix}expected a non-nil value")
@@ -143,7 +256,21 @@ class Minitest
   # does it have this value?) don't share one obvious answer the way
   # Array's does. Checks with `==`, so it works for any element type
   # that itself supports equality, same as assert_equal.
-  ## Passes when `collection` includes `item`.
+  ## Passes when `collection` (an Array) includes `item`: `expected [1,2] to include 3`
+  ## otherwise.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## roles = ["reader", "editor"]
+  ## Minitest.assert_includes(roles, "editor")   # => true
+  ##
+  ## begin
+  ##   Minitest.assert_includes(roles, "admin")
+  ## rescue error: AssertionError
+  ##   error.message()   # => "expected [\"reader\",\"editor\"] to include \"admin\""
+  ## end
+  ## ```
   def self.assert_includes(collection: Array, item, message: String = "") -> Bool
     index = 0
     found = false
@@ -158,7 +285,15 @@ class Minitest
       "#{prefix}expected #{JSON.stringify(collection)} to include #{JSON.stringify(item)}")
   end
 
-  ## Passes when `collection` does not include `item`.
+  ## Passes when `collection` (an Array) doesn't include `item`. Handy for checking that
+  ## something was removed or filtered out:
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## visible = [{"id": 1, "deleted": false}, {"id": 2, "deleted": true}].reject() do |post| post["deleted"] end
+  ## Minitest.refute_includes(visible.map() do |post| post["id"] end, 2)   # => true
+  ## ```
   def self.refute_includes(collection: Array, item, message: String = "") -> Bool
     index = 0
     found = false
@@ -176,14 +311,39 @@ class Minitest
   # Works on Array, Hash, and String alike -- all three share `.length()`,
   # so "empty" means the same thing (zero elements/characters) for each
   # without needing a type check here.
-  ## Passes when `collection` is empty.
+  ## Passes when `collection` (anything with `empty?`: an Array, Hash or String) is empty:
+  ## `expected [1] to be empty` otherwise.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## def validation_errors(user)
+  ##   errors = []
+  ##   errors.push("email is required") if user["email"] == nil
+  ##   errors
+  ## end
+  ##
+  ## Minitest.assert_empty(validation_errors({"email": "ada@example.com"}))   # => true
+  ## ```
   def self.assert_empty(collection, message: String = "") -> Bool
     prefix = if message == "" then "" else message + "\n" end
     Minitest.assert(collection.length() == 0,
       "#{prefix}expected #{JSON.stringify(collection)} to be empty")
   end
 
-  ## Passes when `collection` is not empty.
+  ## Passes when `collection` isn't empty.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## def validation_errors(user)
+  ##   errors = []
+  ##   errors.push("email is required") if user["email"] == nil
+  ##   errors
+  ## end
+  ##
+  ## Minitest.refute_empty(validation_errors({}), "a user without an email is invalid")   # => true
+  ## ```
   def self.refute_empty(collection, message: String = "") -> Bool
     prefix = if message == "" then "" else message + "\n" end
     Minitest.assert(collection.length() != 0,
@@ -196,7 +356,21 @@ class Minitest
   # dispatch of their own in Diamond (see tests/run.sh's own "Int
   # literal .abs() unexpectedly succeeded" check) -- a plain conditional
   # negation instead.
-  ## Passes when `expected` and `actual` differ by at most `delta`.
+  ## Passes when `expected` and `actual` differ by at most `delta`. Compare Floats with this
+  ## rather than `assert_equal`, since `0.1 + 0.2` isn't exactly `0.3`.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## Minitest.assert_in_delta(0.3, 0.1 + 0.2)               # => true
+  ## Minitest.assert_in_delta(19.99, 20.0 * 0.9995, 0.01)   # => true
+  ##
+  ## begin
+  ##   Minitest.assert_in_delta(0.3, 0.35)
+  ## rescue error: AssertionError
+  ##   error.message()   # => "expected 0.35 to be within 0.001 of 0.3"
+  ## end
+  ## ```
   def self.assert_in_delta(expected, actual, delta = 0.001, message: String = "") -> Bool
     difference = expected - actual
     if difference < 0
@@ -217,8 +391,27 @@ class Minitest
   # past assert_raises the same way an unmatched `rescue error: E`
   # always does, surfacing as an error rather than a clean failure.
   # The action can also be a block: `assert_raises[E]() do ... end`.
-  ## Passes when calling `action` (or the block) raises `E` or a subclass of it:
-  ## `Minitest.assert_raises[ArgumentError]() do ... end`.
+  ## Passes when calling `action`, or the block, raises `E` or a subclass of it. Fails with
+  ## `expected an exception to be raised` when nothing is raised. An error of another class
+  ## isn't caught, so the runner reports it as an `ERROR`.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## def parse_age(text)
+  ##   age = text.to_i()
+  ##   raise ArgumentError.new("age must be positive") unless age > 0
+  ##   age
+  ## end
+  ##
+  ## Minitest.assert_raises[ArgumentError]() do parse_age("-3") end   # => true
+  ##
+  ## begin
+  ##   Minitest.assert_raises[ArgumentError]() do parse_age("30") end
+  ## rescue error: AssertionError
+  ##   error.message()   # => "expected an exception to be raised"
+  ## end
+  ## ```
   def self.assert_raises[E](action: Callable[0] | Nil = nil,
       message: String = "expected an exception to be raised", &block) -> Bool
     raised = begin
@@ -247,12 +440,40 @@ class Minitest
   # bail out of a test that depends on something not available in the
   # current environment. Unlike a failed assertion, a skip doesn't make
   # `run`/`run!` report the suite as unsuccessful.
-  ## Marks the running test skipped.
+  ## Stops the running test and marks it skipped with `reason`. Use it for tests that need
+  ## something the current machine lacks:
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## class PostgresTest
+  ##   def self.test_connects()
+  ##     Minitest.skip("set DATABASE_URL to run") if ENV["DATABASE_URL"] == nil
+  ##     db = PostgreSQL.open(ENV["DATABASE_URL"])
+  ##     Minitest.assert_equal(1, db.query("SELECT 1 AS one")[0]["one"])
+  ##   end
+  ## end
+  ## ```
   def self.skip(reason: String = "skipped")
     raise Skip.new(reason)
   end
 
-  ## Registers a test. `callback` is usually a nested `def`.
+  ## Registers a test called `name` and returns the suite. `callback` takes no arguments:
+  ## a class method (`CartTest.test_total`), a nested `def`, or a top-level function when
+  ## registering from top-level code. Tests run in the order registered.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## class MathTest
+  ##   def self.adds() = Minitest.assert_equal(4, 2 + 2)
+  ##   def self.divides() = Minitest.assert_equal(2, 7 / 3)
+  ## end
+  ##
+  ## suite = Minitest.new()
+  ## suite.test("adds", MathTest.adds).test("integer division rounds down", MathTest.divides)
+  ## suite.run()   # => true
+  ## ```
   def test(name: String, callback: Callable[0]) -> Minitest
     @names.push(name)
     @callbacks.push(callback)
@@ -262,7 +483,32 @@ class Minitest
   # Runs before every registered test, prior to the test's own callback.
   # Calling this again replaces the previously registered hook rather
   # than adding a second one.
-  ## Registers a hook run before each test.
+  ## Registers a hook that runs before each test, and returns the suite. Use it to give
+  ## every test a fresh starting point: a new database, an empty directory, a reset class
+  ## variable. A suite has one setup hook; registering another replaces it.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## class FilesTest
+  ##   def self.reset()
+  ##     Dir.mkdir_p("tmp")
+  ##     File.write("tmp/notes.txt", "")
+  ##   end
+  ##
+  ##   def self.appends()
+  ##     File.write("tmp/notes.txt", "one\n")
+  ##     Minitest.assert_equal("one\n", File.read("tmp/notes.txt"))
+  ##   end
+  ##
+  ##   def self.starts_empty() = Minitest.assert_equal("", File.read("tmp/notes.txt"))
+  ## end
+  ##
+  ## suite = Minitest.new().setup(FilesTest.reset)
+  ## suite.test("writes", FilesTest.appends)
+  ## suite.test("each test starts empty", FilesTest.starts_empty)
+  ## suite.run()   # => true
+  ## ```
   def setup(callback: Callable[0]) -> Minitest
     @setup_hook = callback
     self
@@ -271,7 +517,25 @@ class Minitest
   # Runs after every registered test, via `ensure` -- so it still runs
   # even when the test failed, errored, or called Minitest.skip. Calling
   # this again replaces the previously registered hook.
-  ## Registers a hook run after each test, even a failing one.
+  ## Registers a hook that runs after each test, even one that failed or raised, and returns
+  ## the suite. Use it to close connections and delete temporary files. A suite has one
+  ## teardown hook; registering another replaces it.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## class DbTest
+  ##   def self.open() = @@db = SQLite3.open("test.db")
+  ##   def self.close()
+  ##     @@db.close()
+  ##     File.delete("test.db")
+  ##   end
+  ##   def self.creates() = Minitest.assert_equal(0, @@db.execute("CREATE TABLE t (x)"))
+  ## end
+  ##
+  ## Minitest.new().setup(DbTest.open).teardown(DbTest.close).test("creates a table", DbTest.creates).run()   # => true
+  ## File.exist?("test.db")   # => false
+  ## ```
   def teardown(callback: Callable[0]) -> Minitest
     @teardown_hook = callback
     self
@@ -281,8 +545,22 @@ class Minitest
 
   # Runs every registered test, prints a summary, and returns true only
   # if every test passed (a skip doesn't count against this).
-  ## Runs every test, prints failures and a summary line, and returns whether all of
-  ## them passed. Skips do not count as failures.
+  ## Runs every test, with `setup` before and `teardown` after each, then prints each
+  ## failure, error and skip and a summary line. Returns `true` when nothing failed or
+  ## raised; skips don't count against it. The counts are available afterwards as
+  ## `passed()`, `failed()`, `errored()` and `skipped()`.
+  ##
+  ## ```text
+  ## FAIL: names match
+  ##   checking the profile page
+  ## expected "Ada", got "ada"
+  ## ERROR: loads config (IOError)
+  ##   cannot open 'config.toml': No such file or directory
+  ##   at load_config:3:10
+  ## 4 tests, 2 passed, 1 failed, 1 error, 0 skipped
+  ## ```
+  ##
+  ## End a test file with `exit(suite.run() ? 0 : 1)` so the exit status reports the result.
   def run() -> Bool
     index = 0
     while index < @names.length()
@@ -338,7 +616,18 @@ class Minitest
   # Same as `run`, but raises if anything failed or errored -- lets a
   # test file's own exit code (via the `diamond` CLI's uncaught-
   # exception handling) reflect pass/fail, e.g. for CI.
-  ## Like `run`, but raises when a test failed, so an uncaught failure exits nonzero.
+  ## Like `run`, but raises when a test failed or raised. Then a test file can just end with
+  ## `suite.run!()`: the uncaught error makes `d6` exit nonzero, and CI sees the failure.
+  ##
+  ## ```ruby
+  ## require_cut "minitest"
+  ##
+  ## class Checks
+  ##   def self.ok() = Minitest.assert(true)
+  ## end
+  ##
+  ## Minitest.new().test("ok", Checks.ok).run!()   # => true
+  ## ```
   def run!() -> Bool
     if self.run()
       true
@@ -347,4 +636,26 @@ class Minitest
     end
   end
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

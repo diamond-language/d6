@@ -28,8 +28,83 @@ module ActiveRecord
   ## classes. A subclass overrides `repository` and `to_attributes` as instance
   ## methods, and `self.repository` as a class method (each subclass keeps its own
   ## repository; see the README for the full example).
+  ##
+  ## A blog's authors and books, used by the examples below:
+  ##
+  ## ```ruby
+  ## require_cut "active_record"
+  ##
+  ## class Author < ActiveRecord::Model
+  ##   attr_accessor name: String, country
+  ##
+  ##   def initialize(attributes: Hash = {})
+  ##     super(attributes)
+  ##     @name = attributes["name"]
+  ##     @country = attributes["country"]
+  ##   end
+  ##
+  ##   def to_attributes() = {"name": @name, "country": @country}
+  ##
+  ##   def repository() = @@repository
+  ##   def self.repository() = @@repository
+  ##   def self.configure(repository: ActiveRecord::Repository)
+  ##     @@repository = repository
+  ##   end
+  ##
+  ##   def books(db) = self.has_many(Book.repository(), "author_id").all(db, self.id())
+  ## end
+  ##
+  ## class Book < ActiveRecord::Model
+  ##   attr_accessor title: String, author_id: Int
+  ##
+  ##   def initialize(attributes: Hash = {})
+  ##     super(attributes)
+  ##     @title = attributes["title"]
+  ##     @author_id = attributes["author_id"]
+  ##   end
+  ##
+  ##   def to_attributes() = {"title": @title, "author_id": @author_id}
+  ##
+  ##   def repository() = @@repository
+  ##   def self.repository() = @@repository
+  ##   def self.configure(repository: ActiveRecord::Repository)
+  ##     @@repository = repository
+  ##   end
+  ##
+  ##   def author(db) = self.belongs_to(Author.repository()).get(db, @author_id)
+  ## end
+  ##
+  ## def build_author(row) = Author.new(row)
+  ## def build_book(row) = Book.new(row)
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+  ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+  ##
+  ## Book.configure(ActiveRecord::Repository.new(Arel.table("books"), build_book))
+  ## books = ActiveRecord::AssociationReflection.new("books", "has_many", Book.repository(), "author_id")
+  ## Author.configure(ActiveRecord::Repository.new(Arel.table("authors"), build_author, "id", nil, nil, nil, nil, nil,
+  ##   ["id", "name", "country"], nil, [books]))
+  ##
+  ## ada = Author.new({"name": "Ada", "country": "UK"})
+  ## ada.save(db)
+  ## grace = Author.new({"name": "Grace", "country": "US"})
+  ## grace.save(db)
+  ## Book.create(db, {"title": "Notes", "author_id": ada.id()})
+  ## Book.create(db, {"title": "Letters", "author_id": ada.id()})
+  ## Book.create(db, {"title": "COBOL", "author_id": grace.id()})
+  ## titles = ada.books(db).map() do |book| book.title() end
+  ## titles   # => ["Notes", "Letters"]
+  ## ```
   class Model
     ## Copies `attributes` (the caller's Hash isn't changed).
+    ##
+    ## A record built in memory has no id until it is saved:
+    ## ```ruby
+    ## draft = Author.new({"name": "Hedy", "country": "AT"})
+    ## draft.persisted?()   # => false
+    ## draft.id()           # => nil
+    ## ```
     def initialize(attributes: Hash = {})
       # Copied (via the native #dup, not aliased) so #save's create path
       # (which sets id_column once the id is known) never mutates a Hash
@@ -45,10 +120,29 @@ module ActiveRecord
     end
 
     ## The attribute `name` as loaded.
+    ##
+    ## The value as loaded from the row, even after the accessor changed it:
+    ## ```ruby
+    ## loaded = Author.find(db, 1)
+    ## loaded.name = "Augusta Ada"
+    ## loaded.read_attribute("name")   # => "Ada"
+    ## ```
     def read_attribute(name) = @attributes["#{name}"]
     ## Whether the association `name` has been preloaded.
+    ##
+    ##
+    ## ```ruby
+    ## listed = Author.all().includes("books").to_a(db)
+    ## listed[0].association_loaded?("books")   # => true
+    ## ```
     def association_loaded?(name) -> Bool = @association_cache.include_key?("#{name}")
     ## The preloaded value of association `name`.
+    ##
+    ## Association readers can use the preloaded value when there is one, and query otherwise:
+    ## ```ruby
+    ## listed = Author.all().includes("books").to_a(db)
+    ## listed[1].preloaded_association("books").length()   # => 1
+    ## ```
     def preloaded_association(name) = @association_cache["#{name}"]
     def set_preloaded_association(name, value)
       @association_cache["#{name}"] = value
@@ -74,6 +168,11 @@ module ActiveRecord
     ## The primary key value, or `nil` before the first save.
     def id() = @attributes[self.repository().id_column()]
     ## Whether the record has a primary key value.
+    ##
+    ##
+    ## ```ruby
+    ## Author.find(db, 1).persisted?()   # => true
+    ## ```
     def persisted?() -> Bool = @attributes.include_key?(self.repository().id_column())
 
     # #as_json is the same plain Hash #to_attributes already builds -- the
@@ -83,6 +182,14 @@ module ActiveRecord
     # JSON.stringify(#as_json()) -- the JSON module already in the prelude,
     # no new plumbing.
     ## The Hash `to_json` serializes: `to_attributes()` unless overridden.
+    ##
+    ## Override it to leave fields out of an API response, or add computed ones:
+    ## ```ruby
+    ## class Author
+    ##   def as_json() = {"name": @name, "country": @country, "id": self.id()}
+    ## end
+    ## Author.find(db, 2).to_json()   # => "{\"name\":\"Grace\",\"country\":\"US\",\"id\":2}"
+    ## ```
     def as_json() = self.to_attributes()
     ## `JSON.stringify(as_json())`.
     def to_json() -> String = JSON.stringify(self.as_json())
@@ -92,10 +199,21 @@ module ActiveRecord
     # association object; #all/#get/#preload on it work exactly as
     # documented above.
     ## A `HasMany` for writing an association reader.
+    ##
+    ## `Author#books` in the model above is written with it.
+    ## ```ruby
+    ## first_author = Author.find(db, 1)
+    ## first_author.books(db).length()   # => 2
+    ## ```
     def has_many(repository: Repository, foreign_key: String) -> HasMany = HasMany.new(repository, foreign_key)
     ## A `HasOne` for writing an association reader.
     def has_one(repository: Repository, foreign_key: String) -> HasOne = HasOne.new(repository, foreign_key)
     ## A `BelongsTo` for writing an association reader.
+    ##
+    ## `Book#author` in the model above is written with it.
+    ## ```ruby
+    ## Book.find(db, 3).author(db).name()   # => "Grace"
+    ## ```
     def belongs_to(repository: Repository) -> BelongsTo = BelongsTo.new(repository)
 
     # has_secure_password-style helpers, deliberately not a macro -- there
@@ -121,11 +239,47 @@ module ActiveRecord
     # untested behavior around inherited @ivar auto-declaration.
     ## Stores a BCrypt hash (cost 12) of `password` through `password_digest=`, which
     ## the subclass provides (an untyped `attr_accessor password_digest`).
+    ##
+    ## ```ruby
+    ## class Account < ActiveRecord::Model
+    ##   attr_accessor email: String, password_digest
+    ##
+    ##   def initialize(attributes: Hash = {})
+    ##     super(attributes)
+    ##     @email = attributes["email"]
+    ##     @password_digest = attributes["password_digest"]
+    ##   end
+    ##
+    ##   def to_attributes() = {"email": @email, "password_digest": @password_digest}
+    ##
+    ##   def repository() = @@repository
+    ##   def self.repository() = @@repository
+    ##   def self.configure(repository: ActiveRecord::Repository)
+    ##     @@repository = repository
+    ##   end
+    ## end
+    ##
+    ## def build_account(row) = Account.new(row)
+    ## db.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_digest TEXT)")
+    ## Account.configure(ActiveRecord::Repository.new(Arel.table("accounts"), build_account))
+    ##
+    ## signup = Account.new({"email": "ada@example.com"})
+    ## signup.secure_password=("correct horse battery")
+    ## signup.save(db)
+    ## signup.password_digest().start_with?("$2")   # => true
+    ## ```
     def secure_password=(password: String)
       self.password_digest=(BCrypt.hash(password, 12))
     end
 
     ## Whether `password` matches the stored `password_digest`.
+    ##
+    ## A login check:
+    ## ```ruby
+    ## account = Account.find_by(db, {"email": "ada@example.com"})
+    ## account.authenticate("correct horse battery")   # => true
+    ## account.authenticate("wrong")                   # => false
+    ## ```
     def authenticate(password: String) -> Bool
       digest = self.password_digest()
       digest != nil && BCrypt.verify(password, digest)
@@ -139,7 +293,18 @@ module ActiveRecord
     # does, on the same condition.
     ## Inserts a new record, then remembers its id, or updates a persisted one,
     ## passing the loaded lock version when the repository uses optimistic locking.
+    ## Returns the new id after an insert and the affected row count after an update.
     ## Raises `ValidationError` or `StaleObjectError` on failure.
+    ##
+    ## The same call inserts a new record and updates a saved one:
+    ## ```ruby
+    ## hedy = Author.new({"name": "Hedy", "country": "AT"})
+    ## hedy.save(db)   # => 3
+    ## hedy.id()       # => 3
+    ## hedy.country = "US"
+    ## hedy.save(db)   # => 1
+    ## Author.find(db, hedy.id()).country()   # => "US"
+    ## ```
     def save(db) -> Int
       if self.persisted?()
         lock_column = self.repository().lock_column()
@@ -159,6 +324,12 @@ module ActiveRecord
     end
 
     ## Deletes the record and returns the affected row count.
+    ##
+    ##
+    ## ```ruby
+    ## Author.find(db, 3).destroy(db)   # => 1
+    ## Author.find(db, 3)                # => nil
+    ## ```
     def destroy(db) -> Int = self.repository().delete(db, self.id())
 
     # `!`-suffixed aliases for #save/#destroy, provided purely for
@@ -197,23 +368,62 @@ module ActiveRecord
       raise RuntimeError.new("Model subclass must override self.repository")
     end
     ## The record with primary key `id`, or `nil`.
+    ##
+    ##
+    ## ```ruby
+    ## Author.find(db, 1).name()   # => "Ada"
+    ## Author.find(db, 99)          # => nil
+    ## ```
     def self.find(db, id) -> Self | Nil = self.repository().find(db, id)
     ## A lazy `Relation` over every record.
+    ##
+    ##
+    ## ```ruby
+    ## names = Author.all().order(Arel.table("authors").column("name").asc()).to_a(db).map() do |author| author.name() end
+    ## names   # => ["Ada", "Grace"]
+    ## ```
     def self.all() -> Relation = self.repository().relation()
     ## A lazy `Relation` filtered by `conditions`.
+    ##
+    ##
+    ## ```ruby
+    ## Author.where({"country": "US"}).count(db)   # => 1
+    ## ```
     def self.where(conditions: Hash) -> Relation = self.repository().relation().where(conditions)
     # `where(...).first`, one line -- a single matching instance, or nil,
     # with the same "no implicit ORDER BY" caveat #first(db) already has.
     ## The first record matching `conditions`, or `nil`; no implicit ordering.
+    ##
+    ## Looking a record up by a unique column:
+    ## ```ruby
+    ## Author.find_by(db, {"name": "Grace"}).id()   # => 2
+    ## Author.find_by(db, {"name": "Nobody"})       # => nil
+    ## ```
     def self.find_by(db, conditions: Hash) -> Self | Nil =
       self.repository().relation().where(conditions).first(db)
     ## Creates a row from `attributes` through the repository.
+    ##
+    ## Returns the new id, not a model; use `save` on a `new` record to keep the object.
+    ## ```ruby
+    ## Book.create(db, {"title": "Sketches", "author_id": 1})   # => 4
+    ## ```
     def self.create(db, attributes: Hash) = self.repository().create(db, attributes)
     # See #save!/#destroy! above on why this behaves identically to
     # self.create -- self.create already raises on a validation failure.
     ## Same as `self.create`.
     def self.create!(db, attributes: Hash) = self.create(db, attributes)
     ## `Repository#find_each` for this model.
+    ##
+    ## Exporting every author without holding them all in memory. The callback is a function; a trailing block only fills the last parameter, which here is `batch_size`:
+    ## ```ruby
+    ## def export_names(db)
+    ##   names = []
+    ##   def remember(author) = names.push(author.name())
+    ##   Author.find_each(db, remember, 500)
+    ##   names
+    ## end
+    ## export_names(db)   # => ["Ada", "Grace"]
+    ## ```
     def self.find_each(db, callback: Callable[1], batch_size = 1000)
       self.repository().find_each(db, callback, batch_size)
     end
@@ -224,4 +434,23 @@ module ActiveRecord
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

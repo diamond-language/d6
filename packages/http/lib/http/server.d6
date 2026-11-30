@@ -1,5 +1,15 @@
-## Raised by the bounded request parser for a malformed or oversized request. Its
-## message is the HTTP status to answer with: `"400"`, `"413"`, `"417"` or `"431"`.
+## Raised by `http_parse_request` with a `limits` Hash when a request is malformed or too
+## big. The message is the status code to answer with, as a String:
+##
+## | Message | Meaning |
+## |---|---|
+## | `"400"` | malformed: bad request line, missing CRLF, duplicate header, `Transfer-Encoding`, short body |
+## | `"413"` | the body is longer than `"body_bytes"` |
+## | `"417"` | an `Expect` header other than `100-continue` |
+## | `"431"` | a line, or the headers together, too long, or too many headers |
+##
+## `error.message().to_i()` gives the status. See `http_parse_request` for a loop that
+## answers with it.
 class HttpRequestError < StandardError
 end
 
@@ -76,11 +86,45 @@ def http_parse_bounded_request(conn, limits)
   {"method": pieces[0], "path": pieces[1], "headers": headers, "body": body, "http_version": pieces[2]}
 end
 
-## Reads one request from `conn` and returns `{"method", "path", "headers", "body"}`
-## (header names lower-cased), or `nil` when the peer closed before sending a request
-## line. With a `limits` Hash (`line_bytes`, `header_bytes`, `header_count`,
-## `body_bytes`) parsing is bounded and strict, and a bad request raises
-## `HttpRequestError`. Bounded requests include `http_version`.
+## Reads one request from a connection and returns the request Hash `http_serve` gives a
+## handler (`"method"`, `"path"`, `"headers"`, `"body"`). Returns `nil` when the peer
+## closed before sending a request line, as health checks and port scanners do. Use it,
+## with `http_write_response`, to write your own accept loop.
+##
+## Without `limits` the parser is lenient, which suits trusted clients. With a `limits`
+## Hash it is strict: CRLF line endings, at most one of each header, no
+## `Transfer-Encoding`, a body no longer than its `Content-Length`, and
+## `Expect: 100-continue` answered once the length is checked. The request also gets
+## `"http_version"`. Anything wrong raises `HttpRequestError` with the status to answer.
+##
+## | Limit | Bounds |
+## |---|---|
+## | `"line_bytes"` | the request line and each header line |
+## | `"header_bytes"` | all header lines together |
+## | `"header_count"` | how many headers |
+## | `"body_bytes"` | the body |
+##
+## An accept loop that answers bad requests with their status instead of dropping them:
+##
+## ```ruby
+## require_cut "http"
+##
+## LIMITS = {"line_bytes": 8192, "header_bytes": 32768, "header_count": 100, "body_bytes": 1_000_000}
+##
+## server = TCPServer.listen(8080)
+## loop do
+##   conn = server.accept()
+##   begin
+##     request = http_parse_request(conn, LIMITS)
+##     response = [200, {"Content-Type": "text/plain"}, "you asked for #{request["path"]}"] unless request == nil
+##   rescue error: HttpRequestError
+##     status = error.message().to_i()
+##     response = [status, {"Content-Type": "text/plain"}, http_status_text(status)]
+##   end
+##   http_write_response(conn, response) unless response == nil
+##   conn.close()
+## end
+## ```
 def http_parse_request(conn, limits = nil)
   if limits != nil then return http_parse_bounded_request(conn, limits) end
   request_line = conn.gets()
@@ -129,10 +173,24 @@ def http_parse_request(conn, limits = nil)
   {"method": method, "path": path, "headers": headers, "body": body}
 end
 
-## Writes `[status, headers, body]` to `conn` as an HTTP/1.1 response with a
-## `Content-Length`. A header whose value is an Array is written once per element
-## (for `Set-Cookie`). With `send_body` false (a HEAD request) the headers,
-## Content-Length included, are written without the body.
+## Writes `[status, headers, body]` to `conn` as an HTTP/1.1 response, with the status
+## line, the reason phrase from `http_status_text`, a `Content-Length`, your headers and
+## the body. A header whose value is an Array is written once per element, for several
+## `Set-Cookie` lines. With `send_body` false (the answer to a `HEAD`) everything but the
+## body is written, and `Content-Length` still gives the body's size.
+##
+## It doesn't add `Connection` or close the connection; that's up to your loop. See
+## `http_parse_request` for a loop that uses it.
+##
+## ```ruby
+## require_cut "http"
+##
+## def respond(conn, user)
+##   cookies = ["session=#{user["token"]}; HttpOnly; Secure; Path=/", "theme=dark; Path=/"]
+##   headers = {"Content-Type": "application/json", "Set-Cookie": cookies, "Connection": "close"}
+##   http_write_response(conn, [200, headers, JSON.stringify({"id": user["id"]})])
+## end
+## ```
 def http_write_response(conn, response, send_body: Bool = true)
   [status, headers, body] = response
   conn.write("HTTP/1.1 #{status} #{http_status_text(status)}\r\n")
@@ -162,16 +220,74 @@ def http_write_response(conn, response, send_body: Bool = true)
   conn.write(body) if send_body
 end
 
-## Accepts connections on `port` one at a time. Each request Hash is passed to
-## `handler`, which returns `[status, headers, body]`; the connection is closed after
-## the response. No keep-alive or chunked responses.
+## A small HTTP/1.1 server, good for development, tests, internal tools and webhooks.
+## It handles one connection at a time, closes each after its response, and has no
+## keep-alive or chunked responses. A handler that raises stops the server. For a
+## production site, use `gremlin_serve` from the `gremlin` cut, which takes the same
+## `[status, headers, body]` responses.
 ##
-## - `host`: the address to listen on (all of them by default; "127.0.0.1" keeps it local).
-## - `ready`: a Channel that receives the port once the server listens, which is how a
-##   caller learns the port when `port` is 0 (any free port).
-## - `stop`: a Channel; closing it (or sending on it) makes the server return.
+## `handler` takes the request Hash and returns `[status, headers, body]`:
 ##
-## Without `stop` it serves forever.
+## | Request key | Value |
+## |---|---|
+## | `"method"` | `"GET"`, `"POST"`, ... |
+## | `"path"` | the request target as sent, query string included: `"/search?q=dice"` |
+## | `"headers"` | a Hash with lower-cased names: `request["headers"]["content-type"]` |
+## | `"body"` | the body as a String (`""` when there is none) |
+##
+## The server adds `Content-Length` and `Connection: close`. A `HEAD` response is sent
+## without its body. A header value that is an Array is sent once per element, which is
+## how to set several cookies. A request body over 25 MiB closes the connection
+## unanswered.
+##
+## - `host`: the address to listen on; all of them by default, `"127.0.0.1"` for local only
+## - `ready`: a Channel that receives the port once the server is listening. Pass port `0`
+##   to get any free port, and read it from here.
+## - `stop`: a Channel. Closing it (or sending on it) makes `http_serve` return.
+##
+## Without `stop` it serves until the process ends.
+##
+## A webhook receiver that checks a shared secret and records the event:
+##
+## ```ruby
+## require_cut "http"
+##
+## class Hooks
+##   def self.handle(request)
+##     return [405, {"Allow": "POST"}, ""] unless request["method"] == "POST"
+##     return [401, {}, "bad secret"] unless request["headers"]["x-hook-secret"] == ENV["HOOK_SECRET"]
+##     event = JSON.parse(request["body"])
+##     log = File.open("events.log", "a")
+##     log.write("#{event["type"]}\n")
+##     log.close()
+##     [204, {}, ""]
+##   end
+## end
+##
+## http_serve(9000, Hooks.handle, "127.0.0.1")
+## ```
+##
+## Running a server on a thread in a test, then shutting it down:
+##
+## ```ruby
+## require_cut "http"
+##
+## def greet(request)
+##   query = URI.parse(request["path"]).query() || ""
+##   name = URI.decode_form(query)["name"] || "stranger"
+##   [200, {"Content-Type": "text/plain"}, "hello #{name}"]
+## end
+##
+## ready = Channel.new(1)
+## stop = Channel.new(1)
+## server = Thread.new(http_serve, 0, greet, "127.0.0.1", ready, stop)
+## port = ready.receive()
+## http_get("http://127.0.0.1:#{port}/?name=Ada")["body"]   # => "hello Ada"
+## stop.close()
+## server.join()
+## ```
+##
+## The thread's handler must be a top-level function, as every thread entry point is.
 def http_serve(port, handler: Callable[1], host = nil, ready = nil, stop = nil)
   server = if host == nil then TCPServer.listen(port) else TCPServer.listen(port, host: host) end
   ready.send(server.port()) unless ready == nil
@@ -198,4 +314,8 @@ def http_serve(port, handler: Callable[1], host = nil, ready = nil, stop = nil)
   server.close()
   nil
 end
+
+
+
+
 

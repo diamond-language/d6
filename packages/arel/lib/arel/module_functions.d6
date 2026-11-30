@@ -2,17 +2,61 @@
 module Arel
 
   ## A `Table` named `name`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.from(users).where(users.column("active").eq(true)).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"active\" = ?", [true]]
+  ## ```
   def self.table(name: String) -> Table = Table.new(name)
   ## A `CteRelation` named `name`, for `Query#with`.
+  ##
+  ## `Query#with_recursive` has a complete example.
   def self.cte(name: String) -> CteRelation = CteRelation.new(name)
   ## `expression AS name`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## query = Arel.from(users).project([users.column("id"), Arel.as(Arel.lower(users.column("email")), "email_key")])
+  ## query.to_sql()[0]   # => "SELECT \"users\".\"id\", LOWER(\"users\".\"email\") AS \"email_key\" FROM \"users\""
+  ## ```
   def self.as(expression, name: String) -> Alias = Alias.new(expression, name)
   ## `expression ASC`.
+  ##
+  ## For sorting by an expression that isn't a column; a column has `asc()` itself.
   def self.asc(expression) -> Ordering = Ordering.new(expression, "ASC")
   ## `expression DESC`.
+  ##
+  ## Most active authors first:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## busiest = Arel.from(posts).project([posts.column("user_id"), Arel.count(posts.column("id")).as("n")])
+  ##   .group(posts.column("user_id")).order(Arel.desc(Arel.count(posts.column("id"))))
+  ## busiest.to_sql()[0]   # => "SELECT \"posts\".\"user_id\", COUNT(\"posts\".\"id\") AS \"n\" FROM \"posts\" GROUP BY \"posts\".\"user_id\" ORDER BY COUNT(\"posts\".\"id\") DESC"
+  ## ```
   def self.desc(expression) -> Ordering = Ordering.new(expression, "DESC")
   ## A raw SQL fragment with bind values for its `?` placeholders. It is written as
   ## is, so never build one from user input.
+  ##
+  ## For SQL Arel has no builder for, with values still bound:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## recent = Arel.from(users).where(Arel.sql("created_at > datetime('now', ?)", ["-7 days"]))
+  ## recent.to_sql()   # => ["SELECT * FROM \"users\" WHERE created_at > datetime('now', ?)", ["-7 days"]]
+  ## ```
   def self.sql(fragment: String, params = nil) -> RawSql
     bound = params
     if bound == nil
@@ -22,6 +66,17 @@ module Arel
   end
   ## `COUNT(expression)`. `count_distinct`, `sum`, `min`, `max`, `avg`, `lower` and
   ## `upper` build the matching functions.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## per_user = Arel.from(posts).project([posts.column("user_id"), Arel.count(posts.column("id")).as("posts")])
+  ##   .group(posts.column("user_id"))
+  ## per_user.to_sql()[0]   # => "SELECT \"posts\".\"user_id\", COUNT(\"posts\".\"id\") AS \"posts\" FROM \"posts\" GROUP BY \"posts\".\"user_id\""
+  ## Arel.from(posts).project(Arel.count_distinct(posts.column("user_id"))).to_sql()[0]   # => "SELECT COUNT(DISTINCT \"posts\".\"user_id\") FROM \"posts\""
+  ## ```
   def self.count(expression) -> Function = Function.new("COUNT", [expression])
   def self.count_distinct(expression) -> Function = Function.new("COUNT", [expression], true)
   def self.sum(expression) -> Function = Function.new("SUM", [expression])
@@ -31,23 +86,119 @@ module Arel
   def self.lower(expression) -> Function = Function.new("LOWER", [expression])
   def self.upper(expression) -> Function = Function.new("UPPER", [expression])
   ## A call to the SQL function `name` with `arguments`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## display = Arel.function("COALESCE", [users.column("nickname"), users.column("name")]).as("display")
+  ## Arel.from(users).project(display).to_sql()[0]   # => "SELECT COALESCE(\"users\".\"nickname\", \"users\".\"name\") AS \"display\" FROM \"users\""
+  ## ```
   def self.function(name: String, arguments: Array) -> Function = Function.new(name, arguments)
   ## `EXISTS (query)`.
+  ##
+  ## Users with at least one post, through a correlated subquery:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## their_posts = Arel.from(posts).where(posts.column("user_id").eq(users.column("id"))).correlate(users)
+  ## Arel.from(users).where(Arel.exists(their_posts)).to_sql()[0]   # => "SELECT * FROM \"users\" WHERE EXISTS (SELECT * FROM \"posts\" WHERE \"posts\".\"user_id\" = \"users\".\"id\")"
+  ## ```
   def self.exists(query) -> Exists = Exists.new(query, false)
   ## `NOT EXISTS (query)`.
+  ##
+  ## Users who never posted:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## their_posts = Arel.from(posts).where(posts.column("user_id").eq(users.column("id"))).correlate(users)
+  ## Arel.from(users).where(Arel.not_exists(their_posts)).to_sql()[0]   # => "SELECT * FROM \"users\" WHERE NOT EXISTS (SELECT * FROM \"posts\" WHERE \"posts\".\"user_id\" = \"users\".\"id\")"
+  ## ```
   def self.not_exists(query) -> Exists = Exists.new(query, true)
   ## `query` used as a single value.
+  ##
+  ## Each user with the time of their latest post:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## latest = Arel.from(posts).project(Arel.max(posts.column("created_at")))
+  ##   .where(posts.column("user_id").eq(users.column("id"))).correlate(users)
+  ## query = Arel.from(users).project([users.column("name"), Arel.as(Arel.scalar(latest), "last_post_at")])
+  ## query.to_sql()[0]   # => "SELECT \"users\".\"name\", (SELECT MAX(\"posts\".\"created_at\") FROM \"posts\" WHERE \"posts\".\"user_id\" = \"users\".\"id\") AS \"last_post_at\" FROM \"users\""
+  ## ```
   def self.scalar(query) -> ScalarSubquery = ScalarSubquery.new(query)
   ## Marks an Arel expression as the value of an `Update#set` or upsert assignment,
   ## so it is rendered rather than bound.
+  ##
+  ## Incrementing a counter in place, instead of reading and writing it back:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## bump = Arel.update(users).set({"login_count": Arel.expression(users.column("login_count").add(1))})
+  ##   .where(users.column("id").eq(7))
+  ## bump.to_sql()   # => ["UPDATE \"users\" SET \"login_count\" = (\"users\".\"login_count\" + ?) WHERE \"users\".\"id\" = ?", [1, 7]]
+  ## ```
   def self.expression(expression) -> AssignmentValue = AssignmentValue.new(expression)
   ## The value an upsert tried to insert into column `name` (`excluded.name`).
+  ##
+  ## A counter upsert that adds to the existing value:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## counters = Arel.table("counters")
+  ## upsert = Arel.insert_into(counters).values({"name": "visits", "value": 1})
+  ##   .on_conflict_do_update(["name"], {"value": Arel.expression(counters.column("value").add_expression(Arel.excluded("value")))})
+  ## upsert.to_sql()[0]   # => "INSERT INTO \"counters\" (\"name\", \"value\") VALUES (?, ?) ON CONFLICT (\"name\") DO UPDATE SET \"value\" = (\"counters\".\"value\" + excluded.\"value\")"
+  ## ```
   def self.excluded(name: String) -> ExcludedAttribute = ExcludedAttribute.new(name)
   ## An Int or Bool written into the SQL instead of bound.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.from(users).where(users.column("deleted").eq(Arel.literal(false))).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"deleted\" = FALSE", []]
+  ## ```
+  ##
+  ## Use it where a bound value would stop the database using a partial index.
   def self.literal(value) -> Literal = Literal.new(value)
   ## `CAST(expression AS type_name)`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.from(users).project(Arel.cast(users.column("created_at"), "DATE")).to_sql()[0]   # => "SELECT CAST(\"users\".\"created_at\" AS DATE) FROM \"users\""
+  ## ```
   def self.cast(expression, type_name: String) -> Cast = Cast.new(expression, type_name)
   ## `expression OP value` for the integer operators `&`, `|`, `<<` and `>>`.
+  ##
+  ## Testing a bit in a flags column:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## admins = Arel.from(users).where(Arel.integer_operator(users.column("flags"), "&", 4).not_eq(0))
+  ## admins.to_sql()   # => ["SELECT * FROM \"users\" WHERE (\"users\".\"flags\" & ?) != ?", [4, 0]]
+  ## ```
   def self.integer_operator(expression, operator: String, value) -> BinaryExpression
     if operator != "&" && operator != "|" && operator != "<<" && operator != ">>"
       raise ArgumentError.new("unsupported SQL integer operator")
@@ -55,50 +206,228 @@ module Arel
     BinaryExpression.new(expression, operator, value)
   end
   ## An `ON CONFLICT (columns)` target.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## signup = Arel.insert_into(users).values({"email": "ada@example.com"}).on_conflict_do_nothing(Arel.conflict_target(["email"]))
+  ## signup.to_sql()[0]   # => "INSERT INTO \"users\" (\"email\") VALUES (?) ON CONFLICT (\"email\") DO NOTHING"
+  ## ```
   def self.conflict_target(columns) -> ConflictTarget = ConflictTarget.new(arel_array(columns))
   ## An `ON CONFLICT ON CONSTRAINT name` target (PostgreSQL only).
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## insert = Arel.insert_into(users).values({"email": "ada@example.com"})
+  ##   .on_conflict_do_nothing(Arel.conflict_target_on_constraint("users_email_key"))
+  ## insert.to_sql(Arel::PostgreSQLVisitor.new())[0]   # => "INSERT INTO \"users\" (\"email\") VALUES (?) ON CONFLICT ON CONSTRAINT \"users_email_key\" DO NOTHING"
+  ## ```
   def self.conflict_target_on_constraint(name: String) -> ConflictConstraintTarget = ConflictConstraintTarget.new(name)
   ## `DEFAULT` as one column's value in an INSERT row (PostgreSQL, MariaDB and
   ## MySQL).
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## rows = [{"email": "ada@example.com", "role": "admin"}, {"email": "bob@example.com", "role": Arel.column_default()}]
+  ## Arel.insert_into(users).values_many(rows).to_sql(Arel::PostgreSQLVisitor.new())   # => ["INSERT INTO \"users\" (\"email\", \"role\") VALUES (?, ?), (?, DEFAULT)", ["ada@example.com", "admin", "bob@example.com"]]
+  ## ```
   def self.column_default() -> ColumnDefault = ColumnDefault.new()
   ## `statement.to_sql(visitor)`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.render(Arel.from(users).take(1))   # => ["SELECT * FROM \"users\" LIMIT ?", [1]]
+  ## ```
   def self.render(statement, visitor = nil) -> Array = statement.to_sql(visitor)
   ## A readable description of an Arel node tree, for debugging and tests.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.inspect(users.column("age").gt(18))   # => "Predicate(>, Attribute(users.age), Bind(18))"
+  ## ```
   def self.inspect(node) -> String = Inspector.new().inspect(node)
   ## Whether two node trees are structurally equal.
+  ##
+  ## Useful in tests of code that builds conditions:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.same?(users.column("age").gt(18), users.column("age").gt(18))   # => true
+  ## Arel.same?(users.column("age").gt(18), users.column("age").gt(21))   # => false
+  ## ```
   def self.same?(left, right) -> Bool = Inspector.new().same?(left, right)
   ## The direct child nodes of `node`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.children(users.column("age").gt(18).and_also(users.column("name").eq("Ada"))).length()   # => 2
+  ## ```
   def self.children(node) -> Array = Inspector.new().children(node)
   ## Every node in the tree, depth first; calls `visitor.visit(node)` on each when a
   ## visitor is given.
+  ##
+  ## Finding every column a condition mentions:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## condition = users.column("age").gt(18).and_also(users.column("name").eq("Ada"))
+  ## names = Arel.walk(condition).select() do |node| node is Arel::Attribute end.map() do |node| node.name() end
+  ## names   # => ["age", "name"]
+  ## ```
   def self.walk(node, visitor = nil) -> Array = Inspector.new().walk(node, visitor)
   ## A rewritten tree: double negations removed, empty `IN` lists turned into
   ## always-false (or always-true for `NOT IN`) conditions, and each
   ## `[pattern, replacement]` in `rules` applied where `same?` matches. With
   ## `report`, returns `[node, changed]`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.inspect(Arel.simplify(users.column("id").in_list([])))   # => "RawSql(1 = 0, 0 binds)"
+  ##
+  ## rule = [users.column("role").eq("admin"), users.column("admin").eq(Arel.literal(true))]
+  ## Arel.inspect(Arel.simplify(users.column("role").eq("admin"), [rule]))   # => "Predicate(=, Attribute(users.admin), Literal(true))"
+  ## ```
   def self.simplify(node, rules = [], report = false) = Inspector.new().simplify(node, rules, report)
   ## A copy of `node` with its children replaced.
+  ##
+  ## For tree rewrites with `Arel.children`: swap one side of a condition while keeping the rest.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## condition = users.column("age").gt(18).and_also(users.column("name").eq("Ada"))
+  ## left, right = Arel.children(condition)
+  ## swapped = Arel.with_children(condition, [left, users.column("name").eq("Bob")])
+  ## Arel.from(users).where(swapped).to_sql()   # => ["SELECT * FROM \"users\" WHERE (\"users\".\"age\" > ? AND \"users\".\"name\" = ?)", [18, "Bob"]]
+  ## ```
   def self.with_children(node, replacements: Array) = Inspector.new().with_children(node, replacements)
   ## `left UNION right`.
+  ##
+  ## Everyone to email, whether signed up or invited, without duplicates:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## invites = Arel.table("invites")
+  ## everyone = Arel.union(Arel.from(users).project(users.column("email")), Arel.from(invites).project(invites.column("email")))
+  ## everyone.to_sql()[0]   # => "SELECT \"users\".\"email\" FROM \"users\" UNION SELECT \"invites\".\"email\" FROM \"invites\""
+  ## ```
   def self.union(left, right) -> CompoundQuery = CompoundQuery.new(left, "UNION", right)
   ## `left UNION ALL right`.
+  ##
+  ## Like `union` but keeps duplicates, which is faster when there are none to remove.
   def self.union_all(left, right) -> CompoundQuery = CompoundQuery.new(left, "UNION ALL", right)
   ## `left INTERSECT right`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## both = Arel.intersect(Arel.from(users).project(users.column("id")), Arel.from(posts).project(posts.column("user_id")))
+  ## both.to_sql()[0]   # => "SELECT \"users\".\"id\" FROM \"users\" INTERSECT SELECT \"posts\".\"user_id\" FROM \"posts\""
+  ## ```
   def self.intersect(left, right) -> CompoundQuery = CompoundQuery.new(left, "INTERSECT", right)
   ## `left EXCEPT right`.
+  ##
+  ## Users who haven't posted:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## quiet = Arel.except(Arel.from(users).project(users.column("id")), Arel.from(posts).project(posts.column("user_id")))
+  ## quiet.to_sql()[0]   # => "SELECT \"users\".\"id\" FROM \"users\" EXCEPT SELECT \"posts\".\"user_id\" FROM \"posts\""
+  ## ```
   def self.except(left, right) -> CompoundQuery = CompoundQuery.new(left, "EXCEPT", right)
   ## An `Insert` into `table`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.insert_into(users).values({"name": "Ada", "email": "ada@example.com"}).to_sql()   # => ["INSERT INTO \"users\" (\"name\", \"email\") VALUES (?, ?)", ["Ada", "ada@example.com"]]
+  ## ```
   def self.insert_into(table: Arel::Table) -> Insert = Insert.new(table)
   ## An `Update` of `table`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.update(users).set({"name": "Ada L"}).where(users.column("id").eq(1)).to_sql()   # => ["UPDATE \"users\" SET \"name\" = ? WHERE \"users\".\"id\" = ?", ["Ada L", 1]]
+  ## ```
   def self.update(table: Arel::Table) -> Update = Update.new(table)
   ## A `Delete` from `table`.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.delete_from(users).where(users.column("id").eq(1)).to_sql()   # => ["DELETE FROM \"users\" WHERE \"users\".\"id\" = ?", [1]]
+  ## ```
   def self.delete_from(table: Arel::Table) -> Delete = Delete.new(table)
   ## A `Query` that selects from `query` as a derived table named `name`.
+  ##
+  ## Filtering on an aggregate through a derived table:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## counts = Arel.from(posts).project([posts.column("user_id"), Arel.count(posts.column("id")).as("n")]).group(posts.column("user_id"))
+  ## prolific = Arel.from_subquery(counts, "per_user").where(Arel.table("per_user").column("n").gt(10))
+  ## prolific.to_sql()[0]   # => "SELECT * FROM (SELECT \"posts\".\"user_id\", COUNT(\"posts\".\"id\") AS \"n\" FROM \"posts\" GROUP BY \"posts\".\"user_id\") AS \"per_user\" WHERE \"per_user\".\"n\" > ?"
+  ## ```
   def self.from_subquery(query, name: String) -> Query
     Query.new(name, [], [], nil, nil, [RawSql.new("*", [])], true, true,
       name, false, [], [], [], query)
   end
   ## A `Query` that selects everything from `table` (a `Table` or a table name).
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## posts = Arel.table("posts")
+  ## Arel.from(users).to_sql()   # => ["SELECT * FROM \"users\"", []]
+  ## ```
+  ##
+  ## With a table name String instead of a `Table`, identifiers are written unquoted:
+  ## `Arel.from("users").where({"active": true})` renders `SELECT * FROM users WHERE active = ?`.
   def self.from(table) -> Query
     if table is Table
       Query.for_table(table)
@@ -108,4 +437,39 @@ module Arel
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

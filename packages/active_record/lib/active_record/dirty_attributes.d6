@@ -20,16 +20,27 @@ module ActiveRecord
   # attribute values this is meant for, but identity equality if an attribute
   # value is itself an Array/Hash -- the same distinction Diamond's own `==`
   # already draws everywhere else.
-  ## Change tracking for a plain attributes Hash. Wrap a loaded row, change it with
-  ## `[]=`, then pass `changes()` to `Repository#update`:
+  ## Change tracking for a plain attributes Hash: wrap a loaded row, change it with `[]=`, and write back only what changed. Values compare with `==`, so setting a field back to its original value un-changes it.
+  ##
+  ## An edit form that only updates the fields the user touched:
   ##
   ## ```ruby
-  ## dirty = ActiveRecord::DirtyAttributes.new(row)
-  ## dirty["country"] = "England"
-  ## repository.update(db, row["id"], dirty.changes()) if dirty.changed?()
-  ## ```
+  ## require_cut "active_record"
   ##
-  ## Values compare with `==`.
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT, country TEXT)")
+  ## def edited_author_row(row) = row
+  ## authors = ActiveRecord::Repository.new(Arel.table("authors"), edited_author_row)
+  ## authors.create(db, {"name": "Ada", "country": "UK"})
+  ##
+  ## row = authors.find(db, 1)
+  ## dirty = ActiveRecord::DirtyAttributes.new(row)
+  ## form = {"name": "Ada", "country": "England"}
+  ## form.each() do |field, value| dirty[field] = value end
+  ## dirty.changes()   # => {"country": "England"}
+  ## authors.update(db, row["id"], dirty.changes()) if dirty.changed?()
+  ## authors.find(db, 1)["country"]   # => "England"
+  ## ```
   class DirtyAttributes
     def initialize(original: Hash)
       @original = original
@@ -48,6 +59,19 @@ module ActiveRecord
     end
 
     ## Whether `key` differs from its original value.
+    ##
+    ## Writing an audit entry only for the fields that changed:
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## dirty = ActiveRecord::DirtyAttributes.new({"id": 1, "email": "ada@example.com", "role": "member"})
+    ## dirty["role"] = "admin"
+    ## dirty["email"] = "ada@example.com"
+    ## dirty.attribute_changed?("role")    # => true
+    ## dirty.attribute_changed?("email")   # => false
+    ## dirty.changed_keys()                # => ["role"]
+    ## ```
     def attribute_changed?(key) -> Bool = @original[key] != @current[key]
 
     ## The keys whose values changed.
@@ -80,4 +104,6 @@ module ActiveRecord
   end
 
 end
+
+
 

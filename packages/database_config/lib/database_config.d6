@@ -3,8 +3,18 @@
 # A file may contain one connection object directly, or a Hash of named
 # environments. DatabaseConfig.load(path, "production") selects one named
 # object; DatabaseConfig.open(config) opens the corresponding native handle.
-## Reads connection settings from a JSON file and opens a SQLite, PostgreSQL or
-## MySQL/MariaDB connection.
+## Keeps database connection settings out of your code: a JSON file with one entry per
+## environment, picked at startup, and passwords read from environment variables.
+##
+## | Adapter (`"adapter"`) | Keys |
+## |---|---|
+## | `"sqlite"`, `"sqlite3"` | `"database"` (a path, or `":memory:"`), optional `"mode"`: `"rwc"` (default, creates the file), `"rw"` (must exist) or `"r"` (read-only) |
+## | `"postgres"`, `"postgresql"` | `"database"`, `"user"`, password; `"host"` (default `"127.0.0.1"`), `"port"` (default 5432). Or one complete libpq `"connection"` string instead. |
+## | `"mysql"`, `"mariadb"` | `"database"`, `"user"`, password; `"host"` (default `"127.0.0.1"`), `"port"` (default 3306) |
+##
+## The password is `"password_env"`, the name of an environment variable holding it (the
+## way to keep it out of the file), or `"password"` itself, which defaults to `""`. A
+## PostgreSQL value containing a quote or backslash needs the `"connection"` form.
 class DatabaseConfig
   def self.read_file(path: String) -> String = File.read(path)
 
@@ -50,9 +60,27 @@ class DatabaseConfig
     end
   end
 
-  ## Checks that `config` names a supported adapter (`sqlite`/`sqlite3`,
-  ## `postgres`/`postgresql`, `mysql`/`mariadb`) and has the keys it needs. Raises
-  ## `ArgumentError` for a missing or malformed value; returns `true` otherwise.
+  ## Checks that `config` names a supported adapter and has every key it needs, with the
+  ## right types, and that a `"password_env"` variable is set. Returns `true`, or raises
+  ## `ArgumentError` naming the problem. `load` and `open` call it. Call it yourself in a
+  ## deploy check, to fail before the app starts.
+  ##
+  ## ```ruby
+  ## require_cut "database_config"
+  ##
+  ## DatabaseConfig.validate({"adapter": "sqlite", "database": "app.db"})   # => true
+  ##
+  ## def problem(config)
+  ##   DatabaseConfig.validate(config)
+  ##   "ok"
+  ## rescue error: ArgumentError
+  ##   error.message()
+  ## end
+  ##
+  ## problem({"adapter": "postgres", "database": "app"})                    # => "database config requires String 'user'"
+  ## problem({"adapter": "mysql", "database": "app", "user": "app", "password_env": "NO_SUCH_VAR"})   # => "database password environment variable 'NO_SUCH_VAR' is not set"
+  ## problem({"adapter": "oracle"})                                          # => "unsupported database adapter 'oracle'"
+  ## ```
   def self.validate(config: Hash) -> Bool
     adapter = DatabaseConfig.adapter(config)
     if adapter == "sqlite" || adapter == "sqlite3"
@@ -79,8 +107,25 @@ class DatabaseConfig
     true
   end
 
-  ## Reads the JSON file at `path` and returns the entry called `name` (or the whole
-  ## file when `name` is `nil`), validated.
+  ## Reads the JSON file at `path` and returns the entry called `name`, validated. Without
+  ## `name`, the whole file is one connection. Raises `ArgumentError` when the entry is
+  ## missing or invalid, `JSONError` when the file isn't JSON, and `IOError` when it can't
+  ## be read.
+  ##
+  ## ```ruby
+  ## require_cut "database_config"
+  ##
+  ## Dir.mkdir_p("config")
+  ## File.write("config/database.json", JSON.stringify({
+  ##   "development": {"adapter": "sqlite", "database": "dev.db"},
+  ##   "test": {"adapter": "sqlite", "database": ":memory:"},
+  ##   "production": {"adapter": "postgres", "host": "db.internal", "database": "shop",
+  ##     "user": "shop", "password_env": "SHOP_DB_PASSWORD"}
+  ## }))
+  ##
+  ## config = DatabaseConfig.load("config/database.json", ENV["DIAMOND_ENV"] || "test")
+  ## config["database"]   # => ":memory:"
+  ## ```
   def self.load(path: String, name = nil) -> Hash
     document = JSON.parse(DatabaseConfig.read_file(path))
     if !(document is Hash)
@@ -126,9 +171,31 @@ class DatabaseConfig
     end
   end
 
-  ## Opens a connection for the config Hash (validating it first): `SQLite3.open`,
-  ## `PostgreSQL.open` or `MySQL.open`. A `password_env` key reads the password from that environment
-  ## variable.
+  ## Validates `config` and opens a connection: `SQLite3.open`, `PostgreSQL.open` or
+  ## `MySQL.open`. The result is the `db` that `active_record` repositories, `arel` queries
+  ## and `jobs` take. Raises `ArgumentError` for a bad config, and the driver's own error
+  ## when the server refuses the connection.
+  ##
+  ## ```ruby
+  ## require_cut "database_config"
+  ##
+  ## db = DatabaseConfig.open({"adapter": "sqlite", "database": ":memory:"})
+  ## db.execute("CREATE TABLE notes (body TEXT)")
+  ## db.execute("INSERT INTO notes VALUES (?)", ["hello"])
+  ## db.query("SELECT body FROM notes")[0]["body"]   # => "hello"
+  ## ```
+  ##
+  ## The usual startup, with the environment picked by `DIAMOND_ENV`:
+  ##
+  ## ```ruby
+  ## require_cut "database_config"
+  ##
+  ## environment = ENV["DIAMOND_ENV"] || "development"
+  ## db = DatabaseConfig.open(DatabaseConfig.load("config/database.json", environment))
+  ## ```
+  ##
+  ## For a PostgreSQL or MySQL connection, also pass the matching Arel visitor
+  ## (`PostgreSQLVisitor`, `MySQLVisitor` or `MariaDBVisitor`) to your repositories.
   def self.open(config: Hash)
     DatabaseConfig.validate(config)
     adapter = DatabaseConfig.adapter(config)
@@ -145,4 +212,8 @@ class DatabaseConfig
     end
   end
 end
+
+
+
+
 

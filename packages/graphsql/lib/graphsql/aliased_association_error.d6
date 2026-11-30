@@ -1,8 +1,13 @@
-## Plans `active_record` loads from a GraphQL query: selects only the requested columns
-## and preloads requested associations in one query each.
+## Makes GraphQL list fields load efficiently through `active_record`. Given the field's
+## lookahead, `GraphSQL.resolve` rewrites a relation so that it selects only the columns the
+## query asked for, and preloads each requested association, nested ones included, in one
+## query instead of one per row. The README has a complete program.
 module GraphSQL
 
-  ## Raised when one query selects the same association under two field names.
+  ## Raised by `GraphSQL.resolve` when one query selects the same association under two field
+  ## names, such as `{ authors { recent: books { title } all: books { title } } }`, since both
+  ## would share one preload. The message names the association and the fields. Resolve such
+  ## fields without GraphSQL, or give them different associations.
   class AliasedAssociationError < StandardError
     def self.for_duplicate(type_name, association, fields)
       joined_fields = fields.join(", ")
@@ -13,4 +18,6 @@ module GraphSQL
   end
 
 end
+
+
 

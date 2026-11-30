@@ -28,7 +28,16 @@
 # convention alone, usable from any Diamond web app built on this
 # package. Top-level, not namespaced under a `module Rack` -- matches
 # every other class in this package (StaticFiles, Cors, RateLimit).
-## Chooses a response format from the path's extension (`.json`) or the `Accept` header.
+## Serves one URL in several formats, picking the one the client asked for: HTML for a
+## browser, JSON for `fetch` or curl. This isn't a middleware. Call it from a handler.
+##
+## A client names a format in one of two ways, tried in order:
+##
+## 1. A file extension on the path: `/orders/7.json`.
+## 2. The `Accept` header, with `q` weights and `*/*` or `type/*` wildcards. `q=0` means
+##    "not this one".
+##
+## Known formats are `html`, `json`, `text` (or `txt`) and `xml`.
 class ContentNegotiation
   def self.mime_type_for(format)
     case format
@@ -56,62 +65,77 @@ class ContentNegotiation
     extension.downcase()
   end
 
-  # media_type is already-trimmed, e.g. "text/html", "application/json",
-  # "*/*", "text/*". Matches an available format if its own mime type
-  # equals the media range exactly, or the range is a wildcard covering
-  # it (checked against the mime type's own "<type>/" prefix, not just
-  # any leading substring, so "application/*" can't accidentally match
-  # "text/xml" the way a plain start_with? on the raw string might).
-  def self.format_for_media_range(media_type, available_formats)
-    available_formats.find() do |format|
-      mime = ContentNegotiation.mime_type_for(format)
-      if media_type == mime || media_type == "*/*"
-        true
-      elsif media_type.end_with?("/*")
-        wanted_type = media_type.slice(0, media_type.length() - 1)
-        mime.start_with?(wanted_type)
-      else
-        false
+  # Each format's q comes from the most specific Accept range that covers it; ties keep
+  # header order.
+  ## The entry of `available_formats` the `Accept` header prefers most, or `default_format`
+  ## when the header is missing, empty or names nothing on offer. Ties go to the one listed
+  ## first in the header. When the client refused `default_format` with `q=0`, it returns
+  ## the first format the client didn't refuse, or `nil` when it refused them all.
+  ##
+  ## Use it when you build the response yourself; `respond_to` calls it for you.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## formats = ["html", "json"]
+  ## ContentNegotiation.negotiate("application/json", formats, "html")                # => "json"
+  ## ContentNegotiation.negotiate("text/html;q=0.5, application/json", formats, "html") # => "json"
+  ## ContentNegotiation.negotiate("*/*", formats, "html")                             # => "html"
+  ## ContentNegotiation.negotiate(nil, formats, "html")                               # => "html"
+  ## ContentNegotiation.negotiate("text/html;q=0, */*", formats, "html")              # => "json"
+  ## ```
+def self.negotiate(accept_header, available_formats, default_format)
+  if accept_header == nil || accept_header == "" then return default_format end
+  ranges = accept_header.split(",").map() do |range|
+    parts = range.strip().split(";")
+    q = 1.0
+    parts.drop(1).each() do |raw_param|
+      param = raw_param.strip()
+      q = param.slice(2, param.length() - 2).to_f() if param.start_with?("q=")
+    end
+    [parts[0].strip(), q]
+  end
+  # Each format takes the q of the most specific range that covers it (an exact type beats `type/*`, which
+  # beats `*/*`), so `text/html;q=0, */*` refuses HTML but accepts the rest. q=0 means "not acceptable".
+  best_format = nil
+  best_q = 0.0
+  best_position = 0
+  refused = []
+  available_formats.each() do |format|
+    specificity = -1
+    format_q = nil
+    position = 0
+    ranges.each_with_index() do |range, index|
+      level = ContentNegotiation.match_level(range[0], format)
+      if level > specificity
+        specificity = level
+        format_q = range[1]
+        position = index
       end
     end
+    next if format_q == nil
+    if format_q <= 0.0
+      refused.push(format)
+    elsif best_format == nil || format_q > best_q || (format_q == best_q && position < best_position)
+      best_format = format
+      best_q = format_q
+      best_position = position
+    end
   end
+  return best_format unless best_format == nil
+  return default_format unless refused.include?(default_format)
+  # The default was refused; any representation that was not refused is better than sending it anyway.
+  available_formats.find() do |candidate| !refused.include?(candidate) end
+end
 
-  # Parses an Accept header into the single best-matching available
-  # format by descending q-value (default 1.0 when a range carries no
-  # `;q=`). Ties keep header order -- this walks the list once, tracking
-  # the best match directly, rather than sorting.
-  ## The format in `available_formats` that `accept_header` prefers (honouring `q`
-  ## weights and wildcards), or `default_format`.
-  def self.negotiate(accept_header, available_formats, default_format)
-    if accept_header == nil || accept_header == "" then return default_format end
-    ranges = accept_header.split(",")
-    best_format = nil
-    best_q = -1.0
-    excluded = []
-    ranges.each() do |range|
-      parts = range.strip().split(";")
-      media_type = parts[0].strip()
-      q = 1.0
-      parts.drop(1).each() do |raw_param|
-        param = raw_param.strip()
-        if param.start_with?("q=")
-          q = param.slice(2, param.length() - 2).to_f()
-        end
-      end
-      format = ContentNegotiation.format_for_media_range(media_type, available_formats)
-      if format != nil && q <= 0.0
-        # q=0 means "not acceptable", not "lowest preference".
-        excluded.push(format)
-      elsif format != nil && q > best_q
-        best_format = format
-        best_q = q
-      end
-    end
-    return best_format unless best_format == nil
-    return default_format unless excluded.include?(default_format)
-    # The default was refused; any representation that was not refused is better than sending it anyway.
-    available_formats.find() do |candidate| !excluded.include?(candidate) end
-  end
+# How specifically `media_type` names `format`: 2 for the exact type, 1 for `type/*`, 0 for `*/*`, -1 for no match.
+def self.match_level(media_type, format)
+  mime = ContentNegotiation.mime_type_for(format)
+  return 2 if media_type == mime
+  return 0 if media_type == "*/*"
+  return 1 if media_type.end_with?("/*") && mime.start_with?(media_type.slice(0, media_type.length() - 1))
+  -1
+end
 
   # `representations`: Hash of format name -> zero-arg Callable
   # producing that representation's response body -- a Callable, not a
@@ -127,9 +151,50 @@ class ContentNegotiation
   # (path suffix or Accept header) this call has no representation for
   # at all; an absent/empty Accept header already falls back to
   # `default_format` inside #negotiate rather than reaching here.
-  ## Builds the response in the chosen format: `representations` maps a format such as
-  ## `"json"` to a callable returning the body. Answers 406 when the client asked only
-  ## for formats you do not offer, and adds `Vary: Accept`.
+  ## Builds the full `[status, headers, body]` response in the format the client wants.
+  ##
+  ## - `representations` maps each format you offer to a callable that takes no arguments and
+  ##   returns the body. Only the chosen one is called, so you never render HTML just to
+  ##   throw it away.
+  ## - `default_format` is used when the client expresses no usable preference. It should be
+  ##   one of the keys.
+  ## - `extra_headers` are merged in after `Content-Type`.
+  ## - `strip_path_format: false` ignores the path's extension, for routes whose ids contain
+  ##   dots (`/files/report.final`).
+  ##
+  ## `Content-Type` is set from the format, and `Vary: Accept` is added so caches keep the
+  ## formats apart. It answers `406` when no representation is acceptable: the client
+  ## refused the default with `q=0` and everything else, or `default_format` isn't one of
+  ## the keys.
+  ##
+  ## An order page that browsers see as HTML and scripts as JSON:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class Orders
+  ##   def self.find(id) = {"id": id, "total": 42.5}
+  ##
+  ##   def self.show(request, context)
+  ##     order = Orders.find(7)
+  ##     def html() = "<h1>Order #{order["id"]}</h1><p>Total #{order["total"]}</p>"
+  ##     def json() = JSON.stringify(order)
+  ##     ContentNegotiation.respond_to(request, status: 200,
+  ##       representations: {"html": html, "json": json}, default_format: "html",
+  ##       extra_headers: {"Cache-Control": "private"})
+  ##   end
+  ## end
+  ##
+  ## browser = {"method": "GET", "path": "/orders/7", "headers": {"accept": "text/html,*/*;q=0.8"}}
+  ## [status, headers, body] = Orders.show(browser, {})
+  ## headers["Content-Type"]   # => "text/html"
+  ##
+  ## script = {"method": "GET", "path": "/orders/7.json", "headers": {}}
+  ## [status, headers, body] = Orders.show(script, {})
+  ## headers["Content-Type"]   # => "application/json"
+  ## body                      # => "{\"id\":7,\"total\":42.5}"
+  ## headers["Vary"]           # => "Accept"
+  ## ```
   def self.respond_to(request, status: Int, representations: Hash, default_format: String,
                        extra_headers: Hash = {}, strip_path_format: Bool = true)
     available = representations.keys()
@@ -146,4 +211,7 @@ class ContentNegotiation
     [status, RackHeaders.add_vary(headers, "Accept"), builder()]
   end
 end
+
+
+
 

@@ -65,8 +65,19 @@ end
 # Connection header (indicating this isn't a WebSocket request at all)
 # is the check that actually matters for routing -- a handler decides
 # whether to even attempt the handshake based on this function alone.
-## Whether a request Hash asks to upgrade to WebSocket: `Upgrade: websocket`, a
-## `Connection` header containing `upgrade`, and a `Sec-WebSocket-Key`.
+## Whether a request asks to be upgraded to a WebSocket: it has `Upgrade: websocket`, a
+## `Connection` header containing `upgrade`, and a `Sec-WebSocket-Key`. Check it before
+## `websocket_accept`, and answer ordinary HTTP otherwise. One path can then serve both
+## a page and its socket.
+##
+## ```ruby
+## require_cut "websocket"
+##
+## upgrade = {"method": "GET", "path": "/live", "headers": {
+##   "upgrade": "websocket", "connection": "Upgrade", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ=="}}
+## websocket_upgrade_request?(upgrade)                                         # => true
+## websocket_upgrade_request?({"method": "GET", "path": "/live", "headers": {}})   # => false
+## ```
 def websocket_upgrade_request?(request)
   headers = request["headers"]
   upgrade = headers["upgrade"]
@@ -102,8 +113,47 @@ end
 # multipart_save_file "caller already checked" contracts), and route on
 # the result the same way an ordinary [status, headers, body] response
 # would be chosen instead.
-## Answers the upgrade on `conn` (with gremlin, `request["gremlin_connection"]`) and
-## returns a `WebSocketConnection`. The handler then returns `nil` instead of a response.
+## Answers the upgrade on `conn` with `101 Switching Protocols` and returns a
+## `WebSocketConnection`. With gremlin, `conn` is `request["gremlin_connection"]`. It also
+## lifts gremlin's request timeout from the connection, so the socket can stay open as
+## long as it's in use. The handler then talks over the socket and returns `nil` when it's
+## done.
+##
+## Check `websocket_upgrade_request?` and `websocket_origin_allowed?` first, and
+## authenticate before accepting: the upgrade request carries the user's cookies, so a
+## `CookieSession` middleware earlier in the chain has already loaded
+## `request["session"]`.
+##
+## ```ruby
+## require_cut "gremlin"
+## require_cut "rack"
+## require_cut "cookies"
+## require_cut "websocket"
+##
+## class Live
+##   def self.socket(request, context)
+##     return [404, {}, ""] unless websocket_upgrade_request?(request)
+##     return [403, {}, "bad origin"] unless websocket_origin_allowed?(request)
+##     user_id = request["session"]["user_id"]
+##     return [401, {}, "sign in first"] if user_id == nil
+##     ws = websocket_accept(request["gremlin_connection"], request)
+##     ws.send_text(JSON.stringify({"type": "hello", "user": user_id}))
+##     while (message = ws.receive()) != nil
+##       ws.send_text(message["data"])
+##     end
+##     nil
+##   end
+##
+##   def self.chain()
+##     CookieSession.configure(secret: ENV["SESSION_SECRET"])
+##     rack_compose([CookieSession.call], Live.socket)
+##   end
+##
+##   def self.handle(request, context) = rack_run_chain(RackChain.get(Live.chain), 0, request, context)
+## end
+##
+## gremlin_serve(8080, Live.handle)
+## ```
 def websocket_accept(conn, request)
   unless websocket_upgrade_request?(request)
     raise ArgumentError.new("websocket_accept called on a request that is not a WebSocket upgrade")
@@ -119,11 +169,27 @@ def websocket_accept(conn, request)
 end
 
 
-## Whether a browser may open this WebSocket: the request's `Origin` must be one of
-## `allowed` (origins such as `"https://example.com"`) or, without `allowed`, name the same
-## host as its `Host` header over `http://` or `https://`. A WebSocket upgrade carries
-## cookies but no CSRF token, so check this before `websocket_accept`. A request with no
-## `Origin` (not from a browser) is allowed.
+## Whether a browser on the request's `Origin` may open this WebSocket. Browsers send
+## cookies with an upgrade but no CSRF token, and they don't apply CORS to WebSockets.
+## Without this check, any web page your user visits could open a socket to your server
+## as them.
+##
+## With `allowed` (an Array of origins such as `"https://app.example.com"`), the `Origin`
+## must be one of them. Without it, the `Origin` must be this server's own `Host` over
+## `http://` or `https://`. A request with no `Origin` isn't from a browser, so it's
+## allowed. Authenticate such clients some other way.
+##
+## ```ruby
+## require_cut "websocket"
+##
+## same_site = {"headers": {"host": "chat.example.com", "origin": "https://chat.example.com"}}
+## websocket_origin_allowed?(same_site)                                   # => true
+##
+## elsewhere = {"headers": {"host": "chat.example.com", "origin": "https://evil.example"}}
+## websocket_origin_allowed?(elsewhere)                                   # => false
+## websocket_origin_allowed?(elsewhere, ["https://evil.example"])         # => true
+## websocket_origin_allowed?({"headers": {"host": "chat.example.com"}})   # => true
+## ```
 def websocket_origin_allowed?(request, allowed = nil)
   origin = request["headers"]["origin"]
   return true if origin == nil
@@ -172,15 +238,34 @@ def websocket_split_url(url)
   [tls, host, port, authority, path]
 end
 
-## Connects to a `ws://` or `wss://` URL and returns a client `WebSocketConnection`
-## (`send_text`, `receive`, `close` as on the server side). `headers` adds request
-## headers, such as `{"Origin": "https://example.com"}` or a `Cookie`; `options` goes to
-## `TCPSocket.connect` or `TLSSocket.connect` (timeouts, CA files). An optional
-## `connector(host, port, tls, options)` can return an already connected transport.
-## Its `read(n)` fills the request unless it reaches EOF, `write(bytes)`
-## sends the whole string, and `close()` releases it. The caller can retain
-## the transport to poll it before calling `receive()`. Raises `IOError` if
-## the server does not accept the upgrade.
+## Connects to a `ws://` or `wss://` URL and returns a client `WebSocketConnection`, with
+## the same `send_text`, `receive` and `close` as on the server. Raises `IOError` if the
+## server doesn't accept the upgrade.
+##
+## - `headers`: extra request headers. Servers that check origins need an `"Origin"`; send
+##   a `"Cookie"` or `"Authorization"` to authenticate.
+## - `options`: passed to `TCPSocket.connect` or `TLSSocket.connect`: timeouts
+##   (`"connect_timeout_ms"`, `"read_timeout_ms"`) and TLS trust (`"ca_file"`).
+## - `connector`: for programs with their own event loop, a callable
+##   `(host, port, tls, options)` returning a connected stream. Its `read(n)` returns `n`
+##   bytes unless the stream ends, `write(bytes)` sends everything, and `close()` releases
+##   it. It is responsible for TLS on `wss://`. Keep the stream if you need to poll it
+##   before calling `receive`.
+##
+## A bot that subscribes to a price feed and logs each trade:
+##
+## ```ruby
+## require_cut "websocket"
+##
+## feed = websocket_connect("wss://stream.example.com/trades",
+##   {"Origin": "https://example.com", "Authorization": "Bearer #{ENV["FEED_TOKEN"]}"},
+##   {"connect_timeout_ms": 5000})
+## feed.send_text(JSON.stringify({"subscribe": ["BTC-USD"]}))
+## while (message = feed.receive()) != nil
+##   trade = JSON.parse(message["data"])
+##   puts("#{trade["symbol"]} #{trade["price"]}")
+## end
+## ```
 def websocket_connect(url, headers = {}, options = nil, connector = nil)
   [tls, host, port, authority, path] = websocket_split_url(url)
   socket = if connector != nil
@@ -249,3 +334,7 @@ def websocket_connect(url, headers = {}, options = nil, connector = nil)
   end
   WebSocketConnection.new(socket, websocket_max_message_size(), client: true)
 end
+
+
+
+

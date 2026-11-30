@@ -1,6 +1,10 @@
 module GraphSQL
 
-  ## Raised when a mapped or required column is not in the repository's `column_names`.
+  ## Raised by `GraphSQL.resolve` when a mapped column, or one in `required_columns`, isn't in
+  ## the repository's `column_names`, rather than sending broken SQL. The message names the
+  ## type, field and column: "Author's column mapping homeCountry maps to 'country_code', but
+  ## authors has no such column". It points at a mistake in code, so let it fail the request
+  ## and fix the mapping.
   class UnknownColumnError < StandardError
     def self.for_mapped_column(type_name, field, column, model_name)
       UnknownColumnError.new(
@@ -14,4 +18,5 @@ module GraphSQL
   end
 
 end
+
 

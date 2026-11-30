@@ -1,5 +1,15 @@
-## Formats newline-delimited JSON log records (from the `logger` cut) as
-## `timestamp LEVEL [tag] message key=value ...`. The `bin/diamond-log` script wraps it.
+## Makes the JSON log lines that the `logger` cut writes in production readable again:
+## `timestamp LEVEL [tag] message key=value ...`. The `bin/diamond-log` script runs it over
+## standard input or a file:
+##
+## ```sh
+## d6 app.d6 | cuts/log_viewer/bin/diamond-log
+## cuts/log_viewer/bin/diamond-log /var/log/shop/app.ndjson
+## journalctl -u shop -o cat | cuts/log_viewer/bin/diamond-log --strict
+## ```
+##
+## Call the functions directly to build your own viewer, such as one that filters by
+## level or `request_id`.
 module LogViewer
   def self.metadata_fields() = ["timestamp", "level", "tag", "message"]
 
@@ -18,8 +28,18 @@ module LogViewer
     end
   end
 
-  ## One log record Hash as a line of text. Missing fields print as `-`, and extra fields
-  ## follow as `key=value`.
+  ## One log record Hash as a line of text: timestamp, upper-cased level, tag in brackets,
+  ## message, then every other field as `key=value`. Missing fields print as `-`, and a
+  ## missing level as `UNKNOWN`.
+  ##
+  ## ```ruby
+  ## require_cut "log_viewer"
+  ##
+  ## record = {"timestamp": "2026-11-30T06:55:49-0800", "level": "info", "tag": "shop",
+  ##   "message": "request.completed", "status": 200, "duration_ms": 3.1}
+  ## LogViewer.format_record(record)   # => "2026-11-30T06:55:49-0800 INFO [shop] request.completed status=200 duration_ms=3.1"
+  ## LogViewer.format_record({"message": "hi"})   # => "- UNKNOWN [-] hi"
+  ## ```
   def self.format_record(record: Hash)
     timestamp = record["timestamp"]
     level = record["level"]
@@ -49,9 +69,31 @@ module LogViewer
 
   # Invalid input remains visible so a mixed or damaged stream can be
   # diagnosed instead of silently losing lines.
-  ## Formats one line of input: `[text, true]` for a JSON record, or
-  ## `["[unparsed] " + line, false]` when the line is not JSON, so damaged input stays
-  ## visible.
+  ## Formats one line of input. Returns `[text, true]` for a JSON record, or
+  ## `["[unparsed] " + line, false]` for a line that isn't JSON (a crash message, a stray
+  ## `puts`), so damaged input stays visible instead of disappearing.
+  ##
+  ## ```ruby
+  ## require_cut "log_viewer"
+  ##
+  ## LogViewer.format_line("{\"level\":\"warn\",\"message\":\"slow query\",\"ms\":812}")   # => ["- WARN [-] slow query ms=812", true]
+  ## LogViewer.format_line("Segmentation fault")   # => ["[unparsed] Segmentation fault", false]
+  ## ```
+  ##
+  ## A viewer that shows only warnings and errors for one request:
+  ##
+  ## ```ruby
+  ## require_cut "log_viewer"
+  ##
+  ## def show_request(path, request_id)
+  ##   File.read(path).split("\n").each() do |line|
+  ##     next unless line.include?(request_id)
+  ##     record = JSON.parse(line)
+  ##     next unless ["warn", "error"].include?(record["level"])
+  ##     puts(LogViewer.format_record(record))
+  ##   end
+  ## end
+  ## ```
   def self.format_line(line: String)
     begin
       [LogViewer.format_record(JSON.parse(line)), true]
@@ -60,4 +102,7 @@ module LogViewer
     end
   end
 end
+
+
+
 

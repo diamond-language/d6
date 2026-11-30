@@ -21,26 +21,74 @@ module Arel
     def structure() -> Array = [@table, @rows, @returning, @source_columns, @source_query,
       @conflict_target, @conflict_ignore, @conflict_assignments, @ctes]
     ## Inserts one row from a Hash of `column => value`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## Arel.insert_into(users).values({"name": "Cy", "email": "cy@example.com"}).execute(db)   # => 1
+    ## ```
     def values(attributes: Hash) -> Insert
       Insert.new(@table, [attributes], @returning, [], nil, @conflict_target,
         @conflict_ignore, @conflict_assignments, @ctes)
     end
     ## Inserts several rows, each a Hash with the same keys.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## rows = [{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]
+    ## Arel.insert_into(users).values_many(rows).to_sql()   # => ["INSERT INTO \"users\" (\"name\", \"email\") VALUES (?, ?), (?, ?)", ["Ada", "ada@example.com", "Bob", "bob@example.com"]]
+    ## ```
     def values_many(rows: Array) -> Insert
       Insert.new(@table, rows, @returning, [], nil, @conflict_target,
         @conflict_ignore, @conflict_assignments, @ctes)
     end
     ## `INSERT ... DEFAULT VALUES`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## Arel.insert_into(Arel.table("events")).default_values().to_sql()[0]   # => "INSERT INTO \"events\" DEFAULT VALUES"
+    ## ```
     def default_values() -> Insert
       Insert.new(@table, [DefaultValues.new()], @returning, [], nil,
         @conflict_target, @conflict_ignore, @conflict_assignments, @ctes)
     end
     ## `INSERT INTO table (columns) SELECT ...` from `query`.
+    ##
+    ## Copying inactive users into an archive table in one statement:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## archive = Arel.table("archived_users")
+    ## inactive = Arel.from(users).project([users.column("id"), users.column("email")]).where(users.column("role").eq("inactive"))
+    ## Arel.insert_into(archive).from_query(["id", "email"], inactive).to_sql()   # => ["INSERT INTO \"archived_users\" (\"id\", \"email\") SELECT \"users\".\"id\", \"users\".\"email\" FROM \"users\" WHERE \"users\".\"role\" = ?", ["inactive"]]
+    ## ```
     def from_query(columns: Array, query) -> Insert
       Insert.new(@table, [], @returning, columns, query, @conflict_target,
         @conflict_ignore, @conflict_assignments, @ctes)
     end
     ## Adds a common table expression (not supported by MariaDB or MySQL).
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## stale = Arel.cte("stale")
+    ## old = Arel.from(users).project(users.column("id")).where(users.column("last_seen_at").lt("2025-01-01"))
+    ## insert = Arel.insert_into(Arel.table("archive")).with(stale, old).from_query(["id"], Arel.from(stale).project(stale.column("id")))
+    ## insert.to_sql()[0]   # => "WITH \"stale\" AS (SELECT \"users\".\"id\" FROM \"users\" WHERE \"users\".\"last_seen_at\" < ?) INSERT INTO \"archive\" (\"id\") SELECT \"stale\".\"id\" FROM \"stale\""
+    ## ```
     def with(relation_or_name, query) -> Insert
       name = arel_cte_name(relation_or_name)
       Insert.new(@table, @rows, @returning, @source_columns, @source_query,
@@ -57,6 +105,18 @@ module Arel
     ## Ignores rows that hit a conflict. `columns` is a column list, an
     ## `Arel.conflict_target`, or an `Arel.conflict_target_on_constraint` (PostgreSQL
     ## only).
+    ##
+    ## Signing up an address that may already be on the list; the count says whether it was new:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## Arel.insert_into(users).values({"name": "Ada", "email": "ada@example.com"}).on_conflict_do_nothing(["email"]).execute(db)   # => 0
+    ## ```
     def on_conflict_do_nothing(columns = []) -> Insert
       target = columns
       unless columns is ConflictTarget || columns is ConflictConstraintTarget
@@ -68,15 +128,47 @@ module Arel
     ## An upsert: on a conflict at `columns`, applies `assignments`. Use
     ## `Arel.excluded(name)` for the value the row tried to insert. The MySQL and
     ## MariaDB visitors render `ON DUPLICATE KEY UPDATE`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## upsert = Arel.insert_into(users).values({"name": "Ada Lovelace", "email": "ada@example.com"})
+    ##   .on_conflict_do_update(["email"], {"name": Arel.excluded("name")})
+    ## upsert.to_sql()[0]   # => "INSERT INTO \"users\" (\"name\", \"email\") VALUES (?, ?) ON CONFLICT (\"email\") DO UPDATE SET \"name\" = excluded.\"name\""
+    ## upsert.execute(db)
+    ## Arel.from(users).project(users.column("name")).where(users.column("email").eq("ada@example.com")).to_a(db)   # => [{"name": "Ada Lovelace"}]
+    ## upsert.to_sql(Arel::MySQLVisitor.new())[0]   # => "INSERT INTO `users` (`name`, `email`) VALUES (?, ?) AS new_row ON DUPLICATE KEY UPDATE `name` = new_row.`name`"
+    ## ```
     def on_conflict_do_update(columns, assignments: Hash) -> Insert
       target = columns
       unless columns is ConflictTarget || columns is ConflictConstraintTarget
         target = arel_array(columns)
       end
+      # A bare excluded column is an expression, not a value to bind.
+      wrapped = {}
+      assignments.each() do |column, value|
+        wrapped[column] = value is ExcludedAttribute ? AssignmentValue.new(value) : value
+      end
       Insert.new(@table, @rows, @returning, @source_columns, @source_query,
-        target, false, assignments, @ctes)
+        target, false, wrapped, @ctes)
     end
     ## Adds `RETURNING` expressions; run with `to_a` to read them.
+    ##
+    ## Getting the new row's id:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## Arel.insert_into(users).values({"name": "Di", "email": "di@example.com"}).returning([users.column("id")]).to_a(db)   # => [{"id": 3}]
+    ## ```
     def returning(expressions) -> Insert
       Insert.new(@table, @rows, arel_array(expressions), @source_columns, @source_query,
         @conflict_target, @conflict_ignore, @conflict_assignments, @ctes)
@@ -185,6 +277,16 @@ module Arel
     end
 
     ## Runs the statement on `db` and returns the affected row count.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## Arel.insert_into(users).values({"name": "Cy", "email": "cy@example.com"}).execute(db)   # => 1
+    ## ```
     def execute(db, visitor = nil) -> Int
       sql, params = self.to_sql(visitor)
       PreparedStatements.for(db, sql).execute(params)
@@ -197,4 +299,13 @@ module Arel
   end
 
 end
+
+
+
+
+
+
+
+
+
 

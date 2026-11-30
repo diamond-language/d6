@@ -1,10 +1,31 @@
+## Accounts for GraphQL apps built on `mjolnir`: passwords, bearer-token sessions, password
+## reset and email verification tokens, rate limits shared by every worker, a mail outbox,
+## and the `@auth` schema directive. It runs on SQLite and PostgreSQL, with integer or
+## string ids.
+##
+## The pieces fit together like this:
+##
+## - A `Store` is the database every table uses.
+## - A `Realm` is one kind of account (`"user"`, or `"developer"` and `"player"` side by
+##   side), and carries the flows your mutations call: `sign_in`, `change_password`,
+##   `request_reset`/`reset_password`, `verify_email`, `delete_account`.
+## - `Heimdall.principal` turns a request's `Authorization` header into the caller, and
+##   `Heimdall.directive` enforces `@auth(as: ...)` on schema fields.
+##
+## Sign-up stays in your app, since what an account holds besides an email and password is
+## yours to decide; `Realm#email!` and `Realm#password_digest!` do the shared checks.
+## Failures are `GraphQL::Fail.signal` errors with the codes `UNAUTHENTICATED`, `FORBIDDEN`,
+## `RATE_LIMITED`, and `BAD_USER_INPUT` (or the realm's `invalid_code`).
+##
+## `facet new graphql --auth` generates an app with all of this wired up.
 module Heimdall
-  # Single-use tokens sent by email (password reset, email verification), in
-  # one table for every kind of account: id, kind, account_id, purpose,
-  # token_digest (unique), expires_at, created_at. There is one live token
-  # per account and purpose. Issuing a new one revokes the last, and a token
-  # dies when used or expired.
+  ## Single-use tokens sent by email (password reset, email verification) for every kind of
+  ## account, in one `account_tokens` table. An account has at most one live token per
+  ## purpose: issuing a new one revokes the last, and a token stops working once used or
+  ## expired. `Realm` uses this for its reset and verify flows. Use it directly for flows of
+  ## your own, such as confirming a change of email address.
   class AccountTokens
+    ## Tokens kept in `table` (`account_tokens` by default).
     def initialize(store, table = "account_tokens")
       @store = store
       @schema = store.schema(table, {"kind": :string, "account_id": store.id_type(), "purpose": :string,
@@ -13,7 +34,22 @@ module Heimdall
 
     def schema() = @schema
 
-    # A fresh token for the account and purpose. Any earlier one stops working.
+    ## A fresh token for the account and `purpose`, valid for `seconds`. Any earlier token for
+    ## the same account and purpose stops working. Email the token; it can't be recovered
+    ## later.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## tokens = Heimdall::AccountTokens.new(store)
+    ## token = tokens.issue("user", 7, "email_change", "uc_", 3600)
+    ## tokens.consume(token, "user", "email_change", "uc_")["account_id"]   # => 7
+    ## tokens.consume(token, "user", "email_change", "uc_")                 # => nil
+    ## ```
     def issue(kind, account_id, purpose, prefix, seconds)
       self.revoke_all(kind, account_id, purpose)
       token = Tokens.generate(prefix)
@@ -23,8 +59,9 @@ module Heimdall
       token
     end
 
-    # The live row for `token`, or nil. The token must carry `prefix` and
-    # belong to `kind` and `purpose`. An expired row is removed.
+    ## The live row for `token` (with `account_id`), or `nil`. The token must have `prefix` and
+    ## belong to `kind` and `purpose`, so a reset token can't be used to verify an email. An
+    ## expired row is deleted. It doesn't use the token up; `consume` does.
     def find(token, kind, purpose, prefix)
       if !Tokens.shaped?(token, prefix) then return nil end
       repo = @store.repo()
@@ -37,8 +74,8 @@ module Heimdall
       row
     end
 
-    # Like find, but uses the token up: of two requests racing with the same
-    # token, only one gets the row.
+    ## Like `find`, but uses the token up. When two requests race with the same token, only
+    ## one gets the row. Use this when acting on a token.
     def consume(token, kind, purpose, prefix)
       row = self.find(token, kind, purpose, prefix)
       if row == nil then return nil end
@@ -46,18 +83,29 @@ module Heimdall
       row
     end
 
+    ## Deletes every token of the account for `purpose`.
     def revoke_all(kind, account_id, purpose)
       @store.repo().delete_all(@schema.query().where({"kind": kind, "account_id": account_id, "purpose": purpose}))
     end
 
-    # Every token of an account that is going away.
+    ## Deletes every token of an account, for any purpose: for an account being deleted.
     def revoke_account(kind, account_id)
       @store.repo().delete_all(@schema.query().where({"kind": kind, "account_id": account_id}))
     end
 
+    ## Deletes tokens expired at `now` (default the current time) and returns how many.
     def sweep(now = nil)
       cutoff = if now == nil then Heimdall.now() else now end
       @store.repo().delete_all(@schema.query().where(@schema.column("expires_at").lteq(cutoff)))
     end
   end
 end
+
+
+
+
+
+
+
+
+

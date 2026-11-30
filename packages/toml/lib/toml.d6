@@ -2,16 +2,61 @@
 require "./toml/parser"
 require "./toml/generator"
 
+## Reads and writes TOML 1.0, the configuration format of `Cargo.toml` and
+## `pyproject.toml`: comments, sections and typed values that people can edit by hand.
+## See the README for how TOML values map to d6 values.
 module TOML
-  ## The document in `text` as a `Hash`. Tables become `Hash`es, arrays
-  ## `Array`s, and an offset date-time (`1979-05-27T07:32:00Z`) a `Time`. Local
-  ## dates, times and date-times, which name no instant, stay `String`s
-  ## (`"1979-05-27"`). Raises `TOML::ParseError` for invalid TOML.
+  ## The document in `text` as a Hash. Tables become Hashes and arrays Arrays. An offset
+  ## date-time (`1979-05-27T07:32:00Z`) becomes a `Time`, and local dates, times and
+  ## date-times, which name no instant, stay Strings (`"1979-05-27"`). Raises
+  ## `TOML::ParseError` for invalid TOML, including a key defined twice.
+  ##
+  ## ```ruby
+  ## require_cut "toml"
+  ##
+  ## config = TOML.parse("name = \"shop\"\n\n[database]\nhost = \"localhost\"\nports = [5432, 5433]\n")
+  ## config["name"]                # => "shop"
+  ## config["database"]["ports"]   # => [5432, 5433]
+  ## ```
+  ##
+  ## Merging a config file over built-in defaults, so the file only has to say what
+  ## differs:
+  ##
+  ## ```ruby
+  ## require_cut "toml"
+  ##
+  ## DEFAULTS = {"server": {"port": 8080, "threads": 2}, "log": {"level": "info"}}
+  ##
+  ## def load_config(text)
+  ##   overrides = TOML.parse(text)
+  ##   DEFAULTS.map() do |section, values| [section, values.merge(overrides[section] || {})] end.to_h()
+  ## end
+  ##
+  ## config = load_config("[server]\nthreads = 8\n")
+  ## config["server"]   # => {"port": 8080, "threads": 8}
+  ## config["log"]      # => {"level": "info"}
+  ## ```
   def self.parse(text: String) -> Hash
     TOML::Parser.new(text).parse_document()
   end
 
-  ## The TOML file at `path`, read with `parse`.
+  ## The TOML file at `path`, parsed with `parse`. Raises `IOError` if the file can't be
+  ## read, and `TOML::ParseError` if it isn't valid TOML.
+  ##
+  ## Loading a config at startup, and stopping with a clear message if it's broken:
+  ##
+  ## ```ruby
+  ## require_cut "toml"
+  ##
+  ## File.write("app.toml", "[server]\nport = 9000\nhost = \"127.0.0.1\"\n")
+  ## begin
+  ##   config = TOML.parse_file("app.toml")
+  ## rescue error: TOML::ParseError
+  ##   puts("app.toml: #{error.message()}")
+  ##   exit(78)
+  ## end
+  ## config["server"]["port"]   # => 9000
+  ## ```
   def self.parse_file(path: String) -> Hash
     file = File.open(path, "r")
     begin
@@ -21,12 +66,30 @@ module TOML
     end
   end
 
-  ## A `Hash` as TOML text. Plain values come first in each table, then its
-  ## sub-tables as `[headers]`, and arrays of `Hash`es as `[[headers]]`.
-  ## Raises `TOML::GenerateError` for `nil` and anything else TOML can't hold.
+  ## A Hash as TOML text. Each table's plain values come first, then its sub-tables as
+  ## `[headers]`, then arrays of Hashes as `[[headers]]`. `TOML.parse(TOML.generate(doc))`
+  ## gives back `doc`. Raises `TOML::GenerateError` for `nil` (TOML has no null), an
+  ## integer outside 64 bits, or a value of any other class. Comments and layout of a file
+  ## you read aren't kept when you write it back.
+  ##
+  ## Writing a starter config for a new install:
+  ##
+  ## ```ruby
+  ## require_cut "toml"
+  ##
+  ## config = {"name": "shop", "server": {"port": 8080, "host": "127.0.0.1"},
+  ##   "admins": [{"email": "ada@example.com"}]}
+  ## File.write("shop.toml", TOML.generate(config))
+  ## TOML.parse_file("shop.toml") == config   # => true
+  ## File.read("shop.toml").start_with?("name = \"shop\"\n\n[server]\n")   # => true
+  ## ```
   def self.generate(document: Hash) -> String
     writer = TOML::Writer.new()
     writer.write_table(document, [], "")
     writer.to_s()
   end
 end
+
+
+
+

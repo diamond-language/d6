@@ -1,14 +1,39 @@
-## A stateless data mapper on Arel: schemas map tables to plain entities, queries and
-## changesets are immutable values, and a `Repo` runs them.
+## A data mapper on `arel`. Entities are plain structs (or Hashes) with no database methods;
+## a `Schema` says how a table maps to them, queries are immutable values, a `Changeset`
+## casts and validates input without touching the database, and one `Repo` does all the
+## reading and writing. Nothing loads behind your back: associations are fetched only by
+## `Repo#preload`, one query for any number of rows.
 module Mjolnir
 
-  # Validation and change tracking as a value. `Changeset.cast` whitelists
-  # and type-casts untrusted attributes; each validate_* returns a new
-  # changeset with errors added. Nothing here touches the database: a Repo
-  # refuses an invalid changeset, and maps a database constraint failure
-  # onto a field error for each `unique_constraint` declared here.
-  ## Untrusted attributes cast to a schema's field types, plus validation errors. Every
-  ## method returns a new changeset; nothing touches the database.
+  ## Untrusted input, cast to a schema's field types and validated, before any database
+  ## work. Each step returns a new changeset. Write one function per form or mutation:
+  ##
+  ## ```ruby
+  ## require_cut "mjolnir"
+  ##
+  ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+  ## end
+  ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+  ##
+  ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+  ## repo = Mjolnir::Repo.new(db)
+  ## def user_changeset(users, entity, attrs)
+  ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+  ##     .validate_required(["name", "email"])
+  ##     .unique_constraint("email")
+  ## end
+  ##
+  ## ok = user_changeset(users, nil, {"name": "Ada", "email": "ada@example.com", "age": "36"})
+  ## ok.valid?()   # => true
+  ## ok.changes()  # => {"name": "Ada", "email": "ada@example.com", "age": 36}
+  ##
+  ## bad = user_changeset(users, nil, {"name": "", "age": "old"})
+  ## bad.errors()  # => {"age": ["is invalid"], "name": ["can't be blank"], "email": ["can't be blank"]}
+  ## ```
+  ##
+  ## `unique_constraint` errors appear only when `Repo` writes, since only the database knows.
   class Changeset
     def initialize(schema: Schema, entity, data: Hash, changes: Hash, errors: Hash, constraints: Array)
       @schema = schema
@@ -19,11 +44,29 @@ module Mjolnir
       @constraints = constraints
     end
 
-    # `entity` is nil for a new row, or the loaded entity being changed.
-    # Only `permitted` fields are read from `attrs`; "" casts to nil.
-    ## Keeps the `permitted` keys of `attrs`, coerced to their field types (`""` becomes
-    ## `nil`; a value that cannot be coerced is an error). `entity` is `nil` for a new row
-    ## or the loaded entity to change.
+    ## A changeset of `attrs` for `entity` (`nil` for a new row), keeping only the
+    ## `permitted` fields, so a form can't set columns such as `admin`. Values are cast to the
+    ## field's type (`"36"` becomes `36`), `""` becomes `nil`, and a value that can't be cast
+    ## is an `"is invalid"` error. Only values that differ from `entity` are changes.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## form = {"name": "Ada", "email": "ada@example.com", "age": "36", "admin": "true"}
+    ## Mjolnir::Changeset.cast(users, nil, form, ["name", "email", "age"]).changes()   # => {"name": "Ada", "email": "ada@example.com", "age": 36}
+    ##
+    ## ada = User.new(1, "Ada", "ada@example.com", 36)
+    ## Mjolnir::Changeset.cast(users, ada, {"name": "Ada", "age": "37"}, ["name", "age"]).changes()   # => {"age": 37}
+    ## ```
     def self.cast(schema: Schema, entity, attrs: Hash, permitted: Array) -> Changeset
       data = if entity == nil then {} else schema.dump(entity) end
       changes = {}
@@ -80,18 +123,40 @@ module Mjolnir
 
     def schema() -> Schema = @schema
     def entity() = @entity
-    ## The changed fields and their new values.
+    ## The cast fields that differ from the entity, as `{field: value}`: what an update writes.
     def changes() -> Hash = @changes
-    ## Field name to an Array of error messages.
+    ## Validation errors as `{field: [messages]}`, empty when valid. Hand it to the form or the
+    ## API response as it is.
     def errors() -> Hash = @errors
     def constraints() -> Array = @constraints
-    ## Whether there are no errors.
+    ## Whether there are no errors. `Repo` writes only valid changesets.
     def valid?() -> Bool = @errors.empty?()
-    ## Whether this changeset inserts a row.
+    ## Whether this changeset creates a row (`cast` got `nil` for the entity).
     def new_record?() -> Bool = @entity == nil
 
-    # The pending value of a field: its change, else its current value.
-    ## The field's changed value, or its current value.
+    ## The field's value after the changes: the new value if it changed, otherwise the
+    ## entity's. Use it in custom validations:
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## def validate_adult(changeset)
+    ##   age = changeset.get_field("age")
+    ##   age != nil && age < 18 ? changeset.add_error("age", "must be 18 or over") : changeset
+    ## end
+    ##
+    ## checked = validate_adult(Mjolnir::Changeset.cast(users, nil, {"age": "16"}, ["age"]))
+    ## checked.errors()   # => {"age": ["must be 18 or over"]}
+    ## ```
     def get_field(name)
       key = "#{name}"
       if @changes.has_key?(key) then @changes[key] else @data[key] end
@@ -102,11 +167,29 @@ module Mjolnir
       @data["#{name}"]
     end
 
-    # Current values with every change applied.
-    ## The entity's fields with the changes applied, as a Hash.
+    ## The entity's fields with the changes applied, as a Hash, without writing anything.
+    ## Useful to preview a record before saving it.
     def apply_changes() -> Hash = @data.merge(@changes)
 
-    ## Sets a change directly.
+    ## Sets a change your code computes rather than one taken from input: a slug, a normalized
+    ## email, a digest. Unlike `cast` it isn't filtered or cast, so `""` stays `""`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## changeset = Mjolnir::Changeset.cast(users, nil, {"name": "Ada", "email": " ADA@Example.com "}, ["name", "email"])
+    ## normalized = changeset.put_change("email", changeset.get_field("email").strip().downcase())
+    ## normalized.changes()["email"]   # => "ada@example.com"
+    ## ```
     def put_change(name, value) -> Changeset
       key = "#{name}"
       @schema.column(key)
@@ -116,7 +199,8 @@ module Mjolnir
       Changeset.new(@schema, @entity, @data, changes, @errors, @constraints)
     end
 
-    ## Adds an error message for field `name`.
+    ## Adds an error `message` to field `name`, making the changeset invalid. `get_field` shows
+    ## a custom validation built with it.
     def add_error(name, message: String) -> Changeset
       key = "#{name}"
       existing = if @errors.has_key?(key) then @errors[key] else [] end
@@ -126,7 +210,8 @@ module Mjolnir
       Changeset.new(@schema, @entity, @data, @changes, errors, @constraints)
     end
 
-    ## An error for each of `names` that is missing or `nil`.
+    ## Adds `"can't be blank"` for each of `names` that is `nil` after the changes (`""` was
+    ## already cast to `nil`). On an update, a field the entity already has passes.
     def validate_required(names: Array) -> Changeset
       result = self
       names.each() do |name|
@@ -137,7 +222,24 @@ module Mjolnir
       result
     end
 
-    ## An error when the field's length is below `min` or above `max`.
+    ## Checks a String field's length in characters: `"should be at least N characters"` or
+    ## `"should be at most N characters"`. `nil` passes; combine with `validate_required`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## short = Mjolnir::Changeset.cast(users, nil, {"name": "A"}, ["name"]).validate_length("name", 2, 40)
+    ## short.errors()   # => {"name": ["should be at least 2 characters"]}
+    ## ```
     def validate_length(name, min = nil, max = nil) -> Changeset
       value = self.get_field(name)
       if value == nil then return self end
@@ -151,7 +253,25 @@ module Mjolnir
       self
     end
 
-    ## An error when the field does not match `pattern`, a `Regexp` or its source as a String.
+    ## Checks a String field against `pattern` (a `Regexp`, or its source as a String), adding
+    ## `message` when it doesn't match. `nil` passes.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## slug = Mjolnir::Changeset.cast(users, nil, {"name": "Not A Slug"}, ["name"])
+    ##   .validate_format("name", "^[a-z0-9-]+$", "may only contain a-z, 0-9 and -")
+    ## slug.errors()   # => {"name": ["may only contain a-z, 0-9 and -"]}
+    ## ```
     def validate_format(name, pattern: String | Regexp, message: String = "has invalid format") -> Changeset
       value = self.get_field(name)
       regexp = if pattern is Regexp then pattern else Regexp.new(pattern) end
@@ -159,14 +279,47 @@ module Mjolnir
       self.add_error(name, message)
     end
 
-    ## An error when the field is not in `allowed`.
+    ## Checks that the field's value is one of `allowed`: `"is not included in the list"`
+    ## otherwise. `nil` passes.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## role = Mjolnir::Changeset.cast(users, nil, {"name": "owner"}, ["name"]).validate_inclusion("name", ["reader", "editor"])
+    ## role.errors()   # => {"name": ["is not included in the list"]}
+    ## ```
     def validate_inclusion(name, allowed: Array) -> Changeset
       value = self.get_field(name)
       if value == nil || allowed.include?(value) then return self end
       self.add_error(name, "is not included in the list")
     end
 
-    ## An error when the field is below `min` or above `max`.
+    ## Checks a number field's range: `"must be at least N"` or `"must be at most N"`. `nil`
+    ## passes.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## Mjolnir::Changeset.cast(users, nil, {"age": "200"}, ["age"]).validate_number("age", 0, 150).errors()   # => {"age": ["must be at most 150"]}
+    ## ```
     def validate_number(name, min = nil, max = nil) -> Changeset
       value = self.get_field(name)
       if value == nil then return self end
@@ -179,14 +332,33 @@ module Mjolnir
       self
     end
 
-    # Declare that a failed UNIQUE constraint on `name` is a validation
-    # error, not an exception. `constraint_name` is only needed where the
-    # database reports a constraint's name rather than its column (PostgreSQL).
-    # For a UNIQUE over several columns, pass them all as `columns` (in the
-    # order the index declares them); the error lands on `name`, which is
-    # usually the one the user can change.
-    ## Turns a violation of the unique index on `name` (or on `columns`, in index order)
-    ## into a field error instead of an exception.
+    ## Declares a unique index, so when `Repo` writes and the database rejects a duplicate, the
+    ## result is an `Err` with `message` on field `name` instead of an exception. For an index
+    ## over several columns, give them all in `columns`, in the index's order
+    ## (`unique_constraint("slug", columns: ["game_id", "slug"])`). On MySQL and MariaDB,
+    ## `constraint_name` is the index name (default: the first column).
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ##
+    ## repo.insert!(user_changeset(users, nil, {"name": "Ada", "email": "ada@example.com"}))
+    ## again = repo.insert(user_changeset(users, nil, {"name": "Imp", "email": "ada@example.com"}))
+    ## again.error().errors()   # => {"email": ["has already been taken"]}
+    ## ```
     def unique_constraint(name, constraint_name = nil, message: String = "has already been taken", columns: Array = []) -> Changeset
       @schema.column(name)
       columns.each() do |column| @schema.column(column) end
@@ -196,4 +368,21 @@ module Mjolnir
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

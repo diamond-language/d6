@@ -463,6 +463,38 @@ follow them in a class or module. They also take existing method names:
 
 `respond_to?` reports public and protected methods, not private ones.
 
+An account that compares balances with other accounts but never exposes them,
+and keeps its formatting helper private:
+
+```ruby
+class Account
+  def initialize(balance: Int)
+    @balance = balance
+  end
+
+  def richer_than?(other: Account) -> Bool = balance() > other.balance()
+
+  def statement() -> String = "Balance: #{format_cents(@balance)}"
+
+  protected
+
+  def balance() -> Int = @balance
+
+  private
+
+  def format_cents(cents: Int) -> String = "$#{cents / 100}.#{(cents % 100).to_s().rjust(2, "0")}"
+end
+
+savings = Account.new(1250)
+savings.richer_than?(Account.new(900))   # => true
+savings.statement()                      # => "Balance: $12.50"
+begin
+  savings.balance()
+rescue error: TypeError
+  error.message()   # => "protected method 'balance' called outside its class hierarchy"
+end
+```
+
 <a id="object-utilities"></a>
 
 ### tap / dup / freeze / frozen? / respond_to? / public_send
@@ -940,6 +972,26 @@ still fails, one step later: `(self <=> other) < 0` becomes `nil < 0`.
 
 `module Name ... end` declares a module, and `include Name` copies its methods
 into the class that includes it. This is mixin composition, not inheritance.
+
+```ruby
+module Slug
+  def slug() -> String = self.title().downcase().split(" ").join("-")
+  def self.normalize(text: String) -> String = text.strip().downcase()
+end
+
+class Post
+  include Slug
+
+  def initialize(title: String)
+    @title = title
+  end
+
+  def title() -> String = @title
+end
+
+Post.new("Hello From d6").slug()     # => "hello-from-d6"
+Slug.normalize("  Mixed Case ")      # => "mixed case"
+```
 
 - A class's own methods beat included ones, whatever the source order. `def ==`
   written before `include Comparable` still wins over Comparable's `==`.

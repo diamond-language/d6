@@ -4,7 +4,28 @@
 # No percent-decoding: every value this package itself produces is
 # base64url (already cookie-safe, nothing to unescape); decoding a
 # third-party cookie's percent-encoded value is out of scope here.
-## Parses a `Cookie` request header into a Hash of name to value (empty for `nil`).
+## Parses a request's `Cookie` header into a Hash of cookie name to value. A missing or
+## empty header gives `{}`. Values are returned as sent, with no decoding.
+##
+## ```ruby
+## require_cut "cookies"
+##
+## cookie_parse("theme=dark; lang=en")   # => {"theme": "dark", "lang": "en"}
+## cookie_parse(nil)                     # => {}
+## ```
+##
+## Reading a plain preference cookie in a handler:
+##
+## ```ruby
+## require_cut "cookies"
+##
+## class Prefs
+##   def self.page(request, context)
+##     theme = cookie_parse(request["headers"]["cookie"])["theme"] || "light"
+##     [200, {"Content-Type": "text/html"}, "<body class=\"#{theme}\">...</body>"]
+##   end
+## end
+## ```
 def cookie_parse(header)
   cookies = {}
   if header == nil || header == ""
@@ -31,9 +52,45 @@ end
 # (default false -- left for the caller to opt into explicitly, since
 # defaulting it on would silently break a plain http_serve local dev
 # setup with no TLS).
-## One `Set-Cookie` header value. `options`: `"path"`, `"domain"`, `"max_age"`,
-## `"expires"`, `"http_only"` (default `true`), `"same_site"` (default `"Lax"`) and
-## `"secure"` (default `false`).
+## Builds one `Set-Cookie` header value. Put it in your response headers as
+## `"Set-Cookie"`; to set several cookies, pass an Array of these.
+##
+## | Option | Effect |
+## |---|---|
+## | `"path"` | `Path=`: which paths the browser sends it to. Use `"/"` for the whole site. |
+## | `"domain"` | `Domain=`: also send it to subdomains of this domain |
+## | `"max_age"` | `Max-Age=` in seconds; `0` deletes the cookie. Without it the cookie lasts until the browser closes. |
+## | `"expires"` | `Expires=`, an HTTP date String, for clients that don't know `Max-Age` |
+## | `"http_only"` | default `true`: page scripts can't read it. Pass `false` for a cookie your JavaScript reads. |
+## | `"secure"` | `true` sends it over HTTPS only. Use it on any site served over TLS. |
+## | `"same_site"` | default `"Lax"`; `"Strict"` or `"None"` (`"None"` needs `"secure"`) |
+##
+## `value` is written as given. Encode anything that might contain `;`, `,` or spaces
+## (`URI.encode_component`), or use `SignedCookies` or `EncryptedCookies`, whose output
+## is always cookie-safe.
+##
+## ```ruby
+## require_cut "cookies"
+##
+## cookie_serialize("theme", "dark", {"path": "/", "max_age": 31536000, "http_only": false})   # => "theme=dark; Path=/; Max-Age=31536000; SameSite=Lax"
+## ```
+##
+## Remembering a visitor's language, and signing them out by deleting a cookie, in one
+## response:
+##
+## ```ruby
+## require_cut "cookies"
+##
+## class Settings
+##   def self.save(request, context)
+##     cookies = [
+##       cookie_serialize("lang", "de", {"path": "/", "max_age": 31536000, "secure": true}),
+##       cookie_serialize("remember_me", "", {"path": "/", "max_age": 0, "secure": true})
+##     ]
+##     [303, {"Location": "/", "Set-Cookie": cookies}, ""]
+##   end
+## end
+## ```
 def cookie_serialize(name, value, options = {})
   parts = ["#{name}=#{value}"]
   path = options["path"]
@@ -177,9 +234,29 @@ end
 # already CRYPTO_memcmp underneath. `key` only has to be *consistent*
 # between the two calls, not secret -- it's not standing in for a real
 # HMAC key here, just reusing the primitive's own constant-time compare.
-## Compares two strings in time that does not depend on where they differ.
+## Whether two Strings are equal, taking the same time wherever they differ. Use it to
+## compare secrets (tokens, signatures, API keys) so an attacker can't learn a secret one
+## character at a time by timing your comparisons. `==` stops at the first difference.
+##
+## ```ruby
+## require_cut "cookies"
+##
+## class Webhook
+##   def self.authorized?(request)
+##     sent = request["headers"]["x-api-key"]
+##     sent != nil && constant_time_equal(sent, ENV["WEBHOOK_KEY"])
+##   end
+## end
+##
+## constant_time_equal("s3cret", "s3cret")   # => true
+## constant_time_equal("s3cret", "s3cre7")   # => false
+## ```
 def constant_time_equal(a, b)
   key = "cookies.constant_time_equal"
   HMAC.verify(a, key, HMAC.sha256(key, b))
 end
+
+
+
+
 

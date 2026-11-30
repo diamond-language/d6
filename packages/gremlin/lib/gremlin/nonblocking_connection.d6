@@ -1,6 +1,40 @@
-## The connection a handler receives as `request["gremlin_connection"]`; reads and writes
-## suspend the handler's fiber instead of blocking the worker. Hand it to
-## `websocket_accept` to take over the connection.
+## The client connection behind a request, as `request["gremlin_connection"]`. Reading
+## from or writing to it suspends only this request's fiber while the socket isn't ready,
+## so the rest of the worker keeps serving.
+##
+## Most handlers never touch it. It's for a handler that speaks something other than one
+## response per request: a WebSocket (pass it to `websocket_accept` from the `websocket`
+## cut), or a response streamed as it's produced. Such a handler writes the whole
+## response itself and returns `nil` instead of `[status, headers, body]`. Gremlin then
+## writes nothing, and closes the connection once the handler returns.
+##
+## Streaming a large CSV export row by row, so the whole file is never held in memory:
+##
+## ```ruby
+## require_cut "gremlin"
+##
+## class Export
+##   def self.handle(request, context)
+##     return [404, {}, ""] unless request["path"] == "/orders.csv"
+##     conn = request["gremlin_connection"]
+##     conn.write("HTTP/1.1 200 OK\r\nContent-Type: text/csv\r\n")
+##     conn.write("Content-Disposition: attachment; filename=orders.csv\r\nConnection: close\r\n\r\n")
+##     conn.write("id,customer,total\r\n")
+##     db = SQLite3.open("shop.db")
+##     db.query("SELECT id, customer, total FROM orders ORDER BY id").each() do |row|
+##       conn.write("#{row["id"]},#{row["customer"]},#{row["total"]}\r\n")
+##     end
+##     db.close()
+##     nil
+##   end
+## end
+##
+## gremlin_serve(8080, Export.handle)
+## ```
+##
+## Without a `Content-Length`, the body ends when the connection closes, which HTTP/1.1
+## allows with `Connection: close`. Catch errors inside such a handler: once it has
+## written to the socket, a raised error's `500` would land in the middle of its output.
 class NonblockingConnection
   def initialize(socket, limits = nil)
     @socket = socket
@@ -49,7 +83,22 @@ class NonblockingConnection
   end
   def request_id() = @request_id
   def socket() = @socket
-  ## The client's address as text, read from the socket.
+  ## The client's address as text (`"203.0.113.7"`, `"::1"`), read from the socket when the
+  ## connection was accepted, or `nil` if there is none. It's the same value as
+  ## `request["peer_address"]`. Behind a reverse proxy it's the proxy's address.
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ##
+  ## class Admin
+  ##   def self.handle(request, context)
+  ##     unless request["gremlin_connection"].peer_address() == "127.0.0.1"
+  ##       return [403, {"Content-Type": "text/plain"}, "local access only"]
+  ##     end
+  ##     [200, {"Content-Type": "text/plain"}, "admin panel"]
+  ##   end
+  ## end
+  ## ```
   def peer_address() = @peer_address
   def closed?() = @closed
 
@@ -91,7 +140,27 @@ class NonblockingConnection
     end
   end
 
-  ## The next line, or `nil` at end of stream.
+  ## The next line from the client, without its line ending, or `nil` once the client has
+  ## closed its side. Waits (suspending only this fiber) until a full line arrives.
+  ##
+  ## For a handler that takes over the connection and reads a line-based protocol after the
+  ## HTTP request, such as an upgrade to a simple text protocol:
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ##
+  ## class Echo
+  ##   def self.handle(request, context)
+  ##     conn = request["gremlin_connection"]
+  ##     conn.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: echo\r\nConnection: Upgrade\r\n\r\n")
+  ##     while (line = conn.gets()) != nil
+  ##       break if line == "quit"
+  ##       conn.write("#{line}\n")
+  ##     end
+  ##     nil
+  ##   end
+  ## end
+  ## ```
   def gets()
     loop do
       newline = @buffer.index_of("\n")
@@ -118,7 +187,21 @@ class NonblockingConnection
   # Same convention as File#read(n): reads up to n bytes and returns
   # whatever it got, including "" if the peer hit EOF with nothing left --
   # never nil (that's #gets' own EOF signal, not #read's).
-  ## `n` bytes, or fewer if the stream ends first.
+  ## Reads `n` bytes, waiting (suspending only this fiber) until they arrive. Returns fewer
+  ## only if the client closes first, and `""` at the end of the stream. Use it for framed
+  ## binary protocols, where each message says how long it is. The `websocket` cut reads
+  ## its frames this way.
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ##
+  ## # Reads one message framed as a 4-digit length and then the payload: "0005hello".
+  ## def read_message(conn)
+  ##   header = conn.read(4)
+  ##   return nil if header.length() < 4
+  ##   conn.read(header.to_i())
+  ## end
+  ## ```
   def read(n)
     # A body arrives in many chunks. They're gathered in a list and joined once: growing the buffer
     # chunk by chunk would copy everything read so far each time, which is quadratic in the length.
@@ -147,7 +230,11 @@ class NonblockingConnection
     result
   end
 
-  ## Writes `value`, waiting while the socket is full.
+  ## Writes `value` (a String) to the client. While the socket's send buffer is full, this
+  ## fiber waits and the worker serves other connections. Raises `IOError` if the client
+  ## has gone away. Each `write` is sent as given: no buffering, no framing.
+  ##
+  ## See the class description for a streamed CSV export built from `write` calls.
   def write(value)
     remaining = value
     while remaining.bytesize() > 0
@@ -165,7 +252,27 @@ class NonblockingConnection
 
   # Idempotent: another fiber (a WebSocket broadcast dropping a slow member,
   # say) may close a connection whose own fiber is still parked on it.
-  ## Closes the connection.
+  ## Closes the connection. Closing twice does nothing. A handler that took over the
+  ## connection can close it early, to end a stream. Otherwise gremlin closes it when the
+  ## handler returns.
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ##
+  ## class Download
+  ##   def self.handle(request, context)
+  ##     conn = request["gremlin_connection"]
+  ##     conn.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n")
+  ##     begin
+  ##       File.read("report.txt").split("\n").each() do |line| conn.write("#{line}\n") end
+  ##     rescue error: IOError
+  ##       # The client went away mid-download.
+  ##     end
+  ##     conn.close()
+  ##     nil
+  ##   end
+  ## end
+  ## ```
   def close()
     unless @closed
       @closed = true
@@ -173,4 +280,10 @@ class NonblockingConnection
     end
   end
 end
+
+
+
+
+
+
 

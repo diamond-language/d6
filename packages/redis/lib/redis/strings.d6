@@ -1,17 +1,29 @@
 # String commands. Reopens RedisConnection (see connection.d6).
 class RedisConnection
-  ## Runs `GET`.
+  ## The String stored at `key`, or `nil` when there is none.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.set("greeting", "hello")
+  ## redis.get("greeting")   # => "hello"
+  ## redis.get("missing")    # => nil
+  ## ```
   def get(key) = self.command("GET", key)
 
-  # `ex`/`px` (seconds/milliseconds until expiry) and `nx`/`xx` ("only
-  # set if the key doesn't/does already exist") mirror SET's own real
-  # optional arguments -- omit all four (the default) for a plain,
-  # unconditional SET. Returns the reply as-is: "OK" on success, or
-  # `nil` specifically when `nx`/`xx` was given and the condition
-  # wasn't met (Redis's own real behavior -- not an error).
-  ## Sets `key` to `value`. `ex`/`px` set an expiry in seconds/milliseconds; `nx`/`xx`
-  ## set only if the key is absent/present. Returns `"OK"`, or `nil` when the `nx`/`xx`
-  ## condition failed.
+  ## Stores `value` at `key` and returns `"OK"`. Options:
+  ##
+  ## - `ex` / `px`: expire after that many seconds / milliseconds
+  ## - `nx: true`: only if the key doesn't exist (returns `nil` when it does)
+  ## - `xx: true`: only if it exists
+  ##
+  ## With `nx` and an expiry it is the classic lock: only one worker gets it, and it frees
+  ## itself if that worker dies.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.set("lock:nightly-report", "worker-1", 30, nil, true)   # => "OK"
+  ## redis.set("lock:nightly-report", "worker-2", 30, nil, true)   # => nil
+  ## ```
   def set(key, value, ex = nil, px = nil, nx = false, xx = false)
     args = ["SET", key, value]
     unless ex == nil
@@ -29,32 +41,61 @@ class RedisConnection
     self.command(*args)
   end
 
-  ## Runs `SETEX`.
+  ## Stores `value` at `key` for `seconds`, then it disappears. For one-time codes and short
+  ## caches.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.setex("login-code:ada", 600, "4321")   # => "OK"
+  ## redis.ttl("login-code:ada")                  # => 600
+  ## ```
   def setex(key, seconds, value) = self.command("SETEX", key, seconds, value)
-  ## Runs `SETNX`, returning `true` when Redis replies 1.
+  ## Stores `value` only if `key` doesn't exist; `true` if it was stored. Prefer `set(...,
+  ## nx: true)` with an expiry for locks.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.setnx("welcome-sent:7", "1")   # => true
+  ## redis.setnx("welcome-sent:7", "1")   # => false
+  ## ```
   def setnx(key, value) = self.command("SETNX", key, value) == 1
 
-  ## Runs `INCR`.
+  ## Adds 1 to the integer at `key` (missing counts as 0) and returns the new value,
+  ## atomically, so concurrent requests never lose a count.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.incr("page-views:/pricing")   # => 1
+  ## ```
   def incr(key) = self.command("INCR", key)
-  ## Runs `DECR`.
+  ## Subtracts 1 from the integer at `key` and returns the new value.
   def decr(key) = self.command("DECR", key)
-  ## Runs `INCRBY`.
+  ## Adds `amount` to the integer at `key` and returns the new value.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.incrby("bytes-uploaded:ada", 4096)   # => 4096
+  ## ```
   def incrby(key, amount) = self.command("INCRBY", key, amount)
-  ## Runs `DECRBY`.
+  ## Subtracts `amount` from the integer at `key` and returns the new value. For stock or
+  ## credits, check the result: a negative one means you oversold.
   def decrby(key, amount) = self.command("DECRBY", key, amount)
 
-  ## Runs `APPEND`.
+  ## Appends `value` to the String at `key` (creating it) and returns the new length.
   def append(key, value) = self.command("APPEND", key, value)
-  ## Runs `STRLEN`.
+  ## The length of the String at `key`, 0 when missing.
   def strlen(key) = self.command("STRLEN", key)
 
-  ## Runs `MGET`.
+  ## The values of `keys` in one round trip, `nil` for missing ones.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.mset({"price:1": "20", "price:2": "150"})
+  ## redis.mget("price:1", "price:2", "price:9")   # => ["20", "150", nil]
+  ## ```
   def mget(*keys) = self.command("MGET", *keys)
 
-  # MSET key1 value1 key2 value2 ... from an ordinary Diamond Hash --
-  # the natural shape to hand this in as, rather than a caller having
-  # to flatten it into alternating positional arguments themselves.
-  ## Sets several keys from a Hash.
+  ## Stores every key and value in `pairs` at once, and returns `"OK"`.
   def mset(pairs: Hash)
     args = ["MSET"]
     pairs.keys().each() do |key|
@@ -63,4 +104,16 @@ class RedisConnection
     self.command(*args)
   end
 end
+
+
+
+
+
+
+
+
+
+
+
+
 

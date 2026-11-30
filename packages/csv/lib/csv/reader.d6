@@ -1,8 +1,22 @@
 module CSV
-  ## Raised for input that isn't valid CSV: a quoted field that never closes,
-  ## text right after a closing quote, or a record with more fields than its
-  ## header. `line` is the 1-based line of the problem, or 0 for a record
-  ## (whose message names its row instead).
+  ## Raised for input that isn't valid CSV: a quoted field that never closes, text right
+  ## after a closing quote, or a record with more fields than its header. `line()` is the
+  ## 1-based line of the problem, or `0` for a record error, whose message names the row
+  ## instead. Report it back to whoever supplied the file:
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## def check_upload(text)
+  ##   CSV.parse_records(text)
+  ##   "ok"
+  ## rescue error: CSV::MalformedError
+  ##   "could not read your file: #{error.message()}"
+  ## end
+  ##
+  ## check_upload("name,city\n\"Ada,London\n")   # => "could not read your file: line 2: quoted field never closes"
+  ## check_upload("a,b\n1,2,3\n")                # => "could not read your file: row 2 has 3 fields but the header has 2"
+  ## ```
   class MalformedError < StandardError
     attr_reader message: String
     attr_reader line: Int
@@ -29,11 +43,23 @@ module CSV
     byte
   end
 
-  ## Parses CSV text that arrives in pieces, such as a file read in chunks.
-  ## `feed(chunk)` returns the rows completed so far (each an `Array` of
-  ## `String`s), and `finish()` returns whatever is left once the input ends.
-  ## A row is never split across two results, however the chunks fall.
+  ## A parser for CSV that arrives in pieces: a file read in chunks, a socket, a
+  ## decompression stream. `feed(chunk)` returns the rows completed so far, and `finish()`
+  ## returns whatever is left once the input ends. A row is never split across two results,
+  ## however the chunks fall, and a quoted field may span chunks. `CSV.foreach` is built on
+  ## it.
   class Reader
+    ## A reader for CSV with this separator (one byte; `","` by default).
+    ##
+    ## ```ruby
+    ## require_cut "csv"
+    ##
+    ## reader = CSV::Reader.new()
+    ## reader.feed("id,name\n1,Ad")      # => [["id", "name"]]
+    ## reader.feed("a\n2,\"Gr")          # => [["1", "Ada"]]
+    ## reader.feed("ace\"\n")            # => [["2", "Grace"]]
+    ## reader.finish()                   # => []
+    ## ```
     def initialize(separator: String = ",")
       @separator = CSV.separator_byte(separator)
       @buffer = ""
@@ -42,14 +68,36 @@ module CSV
       @started = false
     end
 
-    ## Adds `chunk` to the input and returns every row it completed.
+    ## Adds `chunk` to the input and returns every row it completed, each an `Array` of
+    ## `String`s (often `[]`). Reading CSV from a socket:
+    ##
+    ## ```ruby
+    ## require_cut "csv"
+    ##
+    ## def import_stream(socket, db)
+    ##   reader = CSV::Reader.new()
+    ##   while (chunk = socket.read(65536)) != ""
+    ##     reader.feed(chunk).each() do |row| db.execute("INSERT INTO readings VALUES (?, ?)", row) end
+    ##   end
+    ##   reader.finish().each() do |row| db.execute("INSERT INTO readings VALUES (?, ?)", row) end
+    ## end
+    ## ```
     def feed(chunk: String) -> Array
       @buffer = @buffer + chunk
       self.drain(false)
     end
 
-    ## Ends the input and returns the remaining rows. Raises
-    ## `CSV::MalformedError` if the input ends inside a quoted field.
+    ## Ends the input and returns the remaining rows: the last row, if the input didn't end
+    ## with a line break. Raises `CSV::MalformedError` if the input ends inside a quoted
+    ## field.
+    ##
+    ## ```ruby
+    ## require_cut "csv"
+    ##
+    ## reader = CSV::Reader.new()
+    ## reader.feed("a,b\n1,2")   # => [["a", "b"]]
+    ## reader.finish()           # => [["1", "2"]]
+    ## ```
     def finish() -> Array
       self.drain(true)
     end
@@ -197,3 +245,8 @@ module CSV
     end
   end
 end
+
+
+
+
+

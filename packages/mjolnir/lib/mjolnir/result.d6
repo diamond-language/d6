@@ -1,33 +1,65 @@
 module Mjolnir
 
-  # What Repo writes return: Ok(entity) or Err(changeset). Sealed, so a
-  # `case` over a result is checked for exhaustiveness at compile time.
-  ## The outcome of `Repo#insert` and `Repo#update`: `Ok` or `Err`. It is sealed, so a
-  ## `case` over it is checked for exhaustiveness.
+  ## The result of `Repo#insert` and `Repo#update`: `Ok` with the written entity, or `Err`
+  ## with the changeset that failed. It's sealed, so a `case` over it must handle both:
+  ##
+  ## ```ruby
+  ## require_cut "mjolnir"
+  ##
+  ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+  ## end
+  ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+  ##
+  ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+  ## repo = Mjolnir::Repo.new(db)
+  ## def user_changeset(users, entity, attrs)
+  ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+  ##     .validate_required(["name", "email"])
+  ##     .unique_constraint("email")
+  ## end
+  ##
+  ## def create_user(repo, users, form)
+  ##   result = repo.insert(user_changeset(users, nil, form))
+  ##   case result
+  ##   when Mjolnir::Ok then [201, {}, JSON.stringify({"id": result.value().id()})]
+  ##   when Mjolnir::Err then [422, {}, JSON.stringify(result.error().errors())]
+  ##   end
+  ## end
+  ##
+  ## create_user(repo, users, {"name": "Ada", "email": "ada@example.com"})[0]   # => 201
+  ## create_user(repo, users, {"name": "Ada"})[2]                              # => "{\"email\":[\"can't be blank\"]}"
+  ## ```
   sealed class Result
   end
 
-  ## Success.
+  ## A successful write. `value()` is the entity.
   class Ok < Result
     def initialize(value)
       @value = value
     end
-    ## The written entity.
+    ## The entity as written, with database defaults and the generated id.
     def value() = @value
     def ok?() -> Bool = true
     def err?() -> Bool = false
   end
 
-  ## Failure.
+  ## A failed write: invalid input, or a declared unique constraint. `error()` is the changeset.
   class Err < Result
     def initialize(error)
       @error = error
     end
-    ## The changeset, with its errors.
+    ## The changeset that failed. Its `errors()` say why.
     def error() = @error
     def ok?() -> Bool = false
     def err?() -> Bool = true
   end
 
 end
+
+
+
+
+
 

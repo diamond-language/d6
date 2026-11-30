@@ -41,12 +41,59 @@
 # request-defined answer to "which headers does this request need."
 # An ordinary request calls `forward` and adds
 # `Access-Control-Allow-Origin`/`-Credentials` onto whatever it returns.
-## Cross-origin resource sharing headers. It never rejects a request; a disallowed
-## origin just gets no `Access-Control-Allow-*` headers.
+## Lets JavaScript on other origins read your responses: an API at
+## `api.example.com` called from a single-page app at `app.example.com`, say.
+##
+## CORS is enforced by the browser, not the server. This middleware never rejects a
+## request. A request from an origin you didn't allow still reaches your handler and gets
+## its response, just without the `Access-Control-Allow-*` headers, so the browser keeps
+## that response from the page's script. Requests with no `Origin` header (same-origin
+## pages, curl, server-to-server calls) are unaffected. Don't use CORS as access control;
+## authenticate the request too.
 class Cors
-  ## Options: `"origins"` (`"*"` or an Array of exact origins), `"methods"`,
-  ## `"credentials"` (requires an explicit `"origins"` list) and `"max_age"`. Call it in
-  ## the per-worker chain builder.
+  ## Sets which origins are allowed. Every option is optional; with none, any origin may
+  ## read responses, without cookies.
+  ##
+  ## | Option | Value |
+  ## |---|---|
+  ## | `"origins"` | `"*"` (default) for any origin, or an Array of exact origins such as `["https://app.example.com"]`. No patterns. |
+  ## | `"methods"` | methods a preflight advertises (default `GET POST PUT PATCH DELETE OPTIONS`) |
+  ## | `"credentials"` | `true` lets the browser send cookies and `Authorization` cross-origin. Needs an explicit `"origins"` list, and raises `ArgumentError` with `"*"`: otherwise every site a user visits could read their logged-in responses. |
+  ## | `"max_age"` | seconds a browser may cache a preflight answer (`Access-Control-Max-Age`) |
+  ##
+  ## With an origin list, responses carry `Vary: Origin`, so a shared cache doesn't serve
+  ## one origin's answer to another. Call it in the chain builder, so each worker is
+  ## configured.
+  ##
+  ## A JSON API used by your own front end, with cookie sessions:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class Api
+  ##   def self.me(request, context) = [200, {"Content-Type": "application/json"}, "{\"name\":\"Ada\"}"]
+  ##
+  ##   def self.chain()
+  ##     Cors.configure({
+  ##       "origins": ["https://app.example.com", "http://localhost:5173"],
+  ##       "credentials": true,
+  ##       "max_age": 600
+  ##     })
+  ##     rack_compose([Cors.call], Api.me)
+  ##   end
+  ## end
+  ##
+  ## chain = Api.chain()
+  ## request = {"method": "GET", "path": "/me", "headers": {"origin": "https://app.example.com"}}
+  ## [status, headers, body] = rack_run_chain(chain, 0, request, {})
+  ## headers["Access-Control-Allow-Origin"]        # => "https://app.example.com"
+  ## headers["Access-Control-Allow-Credentials"]   # => "true"
+  ##
+  ## stranger = {"method": "GET", "path": "/me", "headers": {"origin": "https://evil.example"}}
+  ## [status, headers, body] = rack_run_chain(chain, 0, stranger, {})
+  ## status                                        # => 200
+  ## headers["Access-Control-Allow-Origin"]        # => nil
+  ## ```
   def self.configure(options = {})
     # Credentials with the wildcard origin would answer every site's request with Access-Control-Allow-Credentials: true and that site's own
     # origin, so any page a user visits could read their authenticated responses. Credentials need an explicit list.
@@ -102,8 +149,36 @@ class Cors
     [204, headers, ""]
   end
 
-  ## Middleware: answers preflight `OPTIONS` requests with 204 and adds CORS headers to
-  ## other responses.
+  ## Middleware. A browser sends a preflight before a cross-origin request that isn't
+  ## "simple" (a `PUT`, or JSON with a custom header): an `OPTIONS` request carrying
+  ## `Access-Control-Request-Method`. This answers it directly with `204` and never calls
+  ## the rest of the chain. The allowed headers echo what the browser asked for in
+  ## `Access-Control-Request-Headers`. Any other request is forwarded, and the allow
+  ## headers are added to its response.
+  ##
+  ## Put it early, before authentication. A preflight carries no cookies or tokens, so an
+  ## auth middleware in front of it would reject the preflight and the real request would
+  ## never be sent.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class Items
+  ##   def self.update(request, context) = [200, {"Content-Type": "application/json"}, "{}"]
+  ## end
+  ##
+  ## Cors.configure({"origins": ["https://app.example.com"], "max_age": 600})
+  ## chain = rack_compose([Cors.call], Items.update)
+  ## preflight = {"method": "OPTIONS", "path": "/items/7", "headers": {
+  ##   "origin": "https://app.example.com",
+  ##   "access-control-request-method": "PUT",
+  ##   "access-control-request-headers": "content-type"
+  ## }}
+  ## [status, headers, body] = rack_run_chain(chain, 0, preflight, {})
+  ## status                                    # => 204
+  ## headers["Access-Control-Allow-Headers"]   # => "content-type"
+  ## headers["Access-Control-Max-Age"]         # => "600"
+  ## ```
   def self.call(request, context, forward)
     allowed = Cors.allowed_origin(request["headers"]["origin"])
     is_preflight = request["method"] == "OPTIONS" &&
@@ -135,4 +210,7 @@ class Cors
     [status, merged, body]
   end
 end
+
+
+
 

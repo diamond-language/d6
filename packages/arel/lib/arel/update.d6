@@ -17,6 +17,21 @@ module Arel
     def structure() -> Array = [@table, @assignments, @predicates, @returning, @allow_all, @ctes]
     ## The assignments, a Hash of `column => value`. Wrap an Arel expression in
     ## `Arel.expression` to assign it instead of a bound value.
+    ##
+    ## Bumping a counter in the database rather than reading and writing it back:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## bump = Arel.update(users).set({"login_count": Arel.expression(users.column("login_count").add(1))})
+    ##   .where(users.column("email").eq("ada@example.com"))
+    ## bump.execute(db)   # => 1
+    ## Arel.update(users).set({"role": "admin"}).where(users.column("name").eq("Bob")).to_sql()   # => ["UPDATE \"users\" SET \"role\" = ? WHERE \"users\".\"name\" = ?", ["admin", "Bob"]]
+    ## ```
     def set(assignments: Hash) -> Update
       Update.new(@table, assignments, @predicates, @returning, @allow_all, @ctes)
     end
@@ -26,17 +41,52 @@ module Arel
         @allow_all, @ctes)
     end
     ## Adds `RETURNING` expressions; run with `to_a` to read them.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## bump = Arel.update(users).set({"login_count": Arel.expression(users.column("login_count").add(1))})
+    ##   .where(users.column("email").eq("ada@example.com")).returning([users.column("login_count")])
+    ## bump.to_a(db)   # => [{"login_count": 1}]
+    ## ```
     def returning(expressions) -> Update
       Update.new(@table, @assignments, @predicates, arel_array(expressions), @allow_all,
         @ctes)
     end
     ## Allows updating every row.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.update(users).set({"login_count": 0}).all().to_sql()   # => ["UPDATE \"users\" SET \"login_count\" = ?", [0]]
+    ## ```
+    ##
+    ## Without `where` or `all`, rendering raises `ArgumentError` ("UPDATE requires where() or explicit all()"), so a forgotten condition can't rewrite the whole table.
     def all() -> Update = Update.new(@table, @assignments, @predicates, @returning, true, @ctes)
+    ## Adds a common table expression `WITH name AS (query)` (not supported by MariaDB or MySQL); `relation_or_name` is a name or an `Arel.cte` relation. Marking dormant accounts:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## sessions = Arel.table("sessions")
+    ## stale = Arel.cte("stale")
+    ## old = Arel.from(users).project(users.column("id")).where(users.column("last_seen_at").lt("2025-01-01"))
+    ## ids = Arel.from(stale).project(stale.column("id"))
+    ## dormant = Arel.update(users).with(stale, old).set({"role": "dormant"}).where(users.column("id").in_subquery(ids))
+    ## dormant.to_sql()[0]   # => "WITH \"stale\" AS (SELECT \"users\".\"id\" FROM \"users\" WHERE \"users\".\"last_seen_at\" < ?) UPDATE \"users\" SET \"role\" = ? WHERE \"users\".\"id\" IN (SELECT \"stale\".\"id\" FROM \"stale\")"
+    ## ```
     def with(relation_or_name, query) -> Update
       name = arel_cte_name(relation_or_name)
       Update.new(@table, @assignments, @predicates, @returning, @allow_all,
         Arel.append_cte(@ctes, name, query))
     end
+    ## Adds a `WITH RECURSIVE` common table expression; `Query#with_recursive` shows how to build one.
     def with_recursive(relation_or_name, query) -> Update
       name = arel_cte_name(relation_or_name)
       Update.new(@table, @assignments, @predicates, @returning, @allow_all,
@@ -111,4 +161,9 @@ module Arel
   end
 
 end
+
+
+
+
+
 

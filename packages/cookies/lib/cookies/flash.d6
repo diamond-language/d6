@@ -15,10 +15,29 @@
 # back within the *same* request (no redirect in between) correctly
 # still reads back nil, matching Rails' own `flash[:notice] = "x"` (not
 # `flash.now`) behavior.
-## Messages that survive exactly one redirect, stored in the session.
+## One-time messages that survive a redirect: "Saved", "Wrong password". The usual flow is
+## post, redirect, get. The POST handler sets a message and redirects, and the page the
+## browser lands on shows it once. Messages are stored in the session, so `CookieSession.call`
+## must be in the chain.
 class Flash
   # nil if nothing was set for `key` on the previous request.
-  ## The value set for `key` on the previous request, or `nil`.
+  ## The message set under `key` on the previous request, or `nil`. Reading it doesn't
+  ## remove it within this request, and it's gone on the next one.
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## class Layout
+  ##   def self.notice_html(request)
+  ##     notice = Flash.get(request, "notice")
+  ##     alert = Flash.get(request, "alert")
+  ##     html = ""
+  ##     html += "<p class=notice>#{notice}</p>" unless notice == nil
+  ##     html += "<p class=alert>#{alert}</p>" unless alert == nil
+  ##     html
+  ##   end
+  ## end
+  ## ```
   def self.get(request, key)
     request["session"]["_flash"][key]
   end
@@ -26,7 +45,18 @@ class Flash
   # Every message set on the *previous* request, as a plain Hash --
   # handy for a layout that wants to render "whatever's there" without
   # knowing key names ahead of time (`for key in Flash.all(request).keys()`).
-  ## Every message set on the previous request, as a Hash.
+  ## Every message set on the previous request, as a Hash of key to value (`{}` when there
+  ## are none). Handy for a layout that shows whatever was set:
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## class Layout
+  ##   def self.messages(request)
+  ##     Flash.all(request).map() do |kind, text| "<div class=\"flash #{kind}\">#{text}</div>" end.join("")
+  ##   end
+  ## end
+  ## ```
   def self.all(request)
     request["session"]["_flash"]
   end
@@ -35,9 +65,40 @@ class Flash
   # called right before a redirect (`Flash.set(request, "notice",
   # "Skin created"); Dials::Response.redirect(...)`), the same place
   # Rails' `redirect_to path, notice: "..."` shorthand would sit.
-  ## Stores `value` under `key` for the next request only.
+  ## Stores `value` under `key` for the next request only. It isn't visible to `Flash.get`
+  ## in this request.
+  ##
+  ## A form handler that redirects with a message, then the page that shows it. The second
+  ## request carries the cookie the first one set:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "cookies"
+  ##
+  ## class Profile
+  ##   def self.route(request, context)
+  ##     if request["method"] == "POST"
+  ##       Flash.set(request, "notice", "Profile saved")
+  ##       return [303, {"Location": "/profile"}, ""]
+  ##     end
+  ##     [200, {"Content-Type": "text/plain"}, Flash.get(request, "notice") || "no message"]
+  ##   end
+  ## end
+  ##
+  ## CookieSession.configure(secret: "an example secret, use ENV[...] in real code")
+  ## chain = rack_compose([CookieSession.call], Profile.route)
+  ## [status, headers, body] = rack_run_chain(chain, 0, {"method": "POST", "path": "/profile", "headers": {}}, {})
+  ## status                                  # => 303
+  ## cookie = headers["Set-Cookie"][0].split(";")[0]
+  ## show = {"method": "GET", "path": "/profile", "headers": {"cookie": cookie}}
+  ## rack_run_chain(chain, 0, show, {})[2]   # => "Profile saved"
+  ## ```
   def self.set(request, key, value)
     request["session"]["_flash_next"][key] = value
   end
 end
+
+
+
+
 

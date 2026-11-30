@@ -1,10 +1,31 @@
-## The cut registry's storage, publishing and HTTP layers. `applications/registry` is
-## the service built on them.
+## The building blocks of a cut registry: the SQLite schema, a content-addressed blob store,
+## the authenticated publish transaction, administration, and the HTTP protocol as a
+## Rack-style handler. `applications/registry` in the d6 repository is the service built
+## from them, and is the place to start for running a registry of your own, such as a
+## private one for a company's cuts.
+##
+## The pieces of a service, in the order it builds them at startup:
+##
+## ```ruby
+## require_cut "registry"
+##
+## def build_registry(data_dir, facet_path)
+##   db = SQLite3.open("#{data_dir}/registry.db")
+##   Registry::Schema.apply(db)
+##   Dir.mkdir_p("#{data_dir}/blobs")
+##   Dir.mkdir_p("#{data_dir}/staging")
+##   store = Registry::BlobStore.new("#{data_dir}/blobs")
+##   publisher = Registry::Publisher.new(db, store, "#{data_dir}/staging", facet_path)
+##   Registry::API.new(db, store, publisher, base: "/registry")
+## end
+## ```
 module Registry
-  ## Credential issuance and revocation, release state changes and ownership, each
-  ## audited inside an immediate transaction.
+  ## Issues and revokes credentials, changes release state and ownership, and reads the audit
+  ## log. Each change runs in an immediate transaction and records an audit event with its
+  ## reason. `issue` and `revoke` are for the operator's local command line. The rest take a
+  ## credential's token and check its scopes, and `Registry::API` exposes them over HTTP.
   class Administration
-    ## Works on an initialized SQLite connection.
+    ## Administration over `db`, a connection with `Schema.apply` already run.
     def initialize(db)
       @db = db
       @records = Records.new(db)
@@ -36,14 +57,28 @@ module Registry
 
     def owner_rows(cut: Cut) -> Array = @records.owners(cut.id()).map() do |owner| owner.as_json() end
 
-    ## The owners of cut `name`; `token` must be allowed to manage it.
+    ## The owners of cut `name`. `token` must be allowed to manage the cut (`manage:<name>`, or
+    ## `admin`). Raises `Unauthorized` for an unknown token and `NotFound` for an unknown cut.
+    ##
+    ## ```ruby
+    ## require_cut "registry"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## Registry::Schema.apply(db)
+    ## begin
+    ##   Registry::Administration.new(db).owners("greet", "not-a-token")
+    ## rescue error: Registry::Failure
+    ##   error.message()   # => "unauthorized"
+    ## end
+    ## ```
     def owners(name: String, token: String)
       self.authorize_owners(name, token)
       {"protocol": 1, "name": name, "owners": self.owner_rows(@records.cut!(name))}
     end
 
-    ## Adds or removes (`action` `"add"` or `"remove"`) `owner` of cut `name`, recording
-    ## `reason`. The last owner cannot be removed (`LastOwner`).
+    ## Adds or removes (`action` `"add"` or `"remove"`) `owner`, a credential subject, as an
+    ## owner of cut `name`, recording `reason`. Needs `manage:<name>`. Removing the last owner
+    ## raises `LastOwner`, so a cut can't be orphaned.
     def change_owner(name: String, owner: String, action: String, reason: String, token: String)
       self.reason!(reason)
       if owner.strip().length() == 0 || owner.length() > 256 || !["add", "remove"].include?(action)
@@ -70,8 +105,9 @@ module Registry
       end
     end
 
-    ## A page of at most `limit` (1-100) audit events after event id `after`, with
-    ## `next_after` for the next page. Needs an `admin` credential.
+    ## One page of the audit log: at most `limit` (1 to 100) events with ids after `after`, and
+    ## `next_after` to pass for the next page. Needs an `admin` credential. Events record who
+    ## did what to which cut, and why.
     def audit(token: String, after: Int = 0, limit: Int = 50)
       if after < 0 || limit < 1 || limit > 100 then raise InvalidRequest.new() end
       self.authenticate(token, "admin")
@@ -84,8 +120,15 @@ module Registry
       {"protocol": 1, "events": events.map() do |event| event.as_json() end, "next_after": next_after}
     end
 
-    ## Yanks, unyanks or takes down (`action`) a release, recording `reason`. A takedown
-    ## needs an `admin` credential; the others need `manage:<name>`.
+    ## Changes a release's state, recording `reason`:
+    ##
+    ## - `"yank"`: hidden from new dependency resolution, still downloadable for lockfiles
+    ##   that pin it
+    ## - `"unyank"`: undoes a yank
+    ## - `"takedown"`: removed entirely, for legal or security reasons; the version can't be
+    ##   published again
+    ##
+    ## Yank and unyank need `manage:<name>`; a takedown needs `admin`.
     def change(name: String, version: String, action: String, reason: String, token: String)
       self.reason!(reason)
       unless ["yank", "unyank", "takedown"].include?(action) then raise InvalidRequest.new() end
@@ -151,10 +194,24 @@ module Registry
     end
 
     # Called only by the local operator CLI, under filesystem access control.
-    ## Creates a credential for `subject` with `scopes`, expiring at `expires` (epoch
-    ## seconds), and returns it with its raw token, which is shown only here. With
-    ## `previous`, that credential is revoked in the same transaction (a rotation). For
-    ## the local operator CLI.
+    ## Creates a credential for `subject` (a maintainer or CI system) with `scopes`, such as
+    ## `["publish:greet", "manage:greet"]` or `["admin"]`, expiring at `expires` (epoch
+    ## seconds). Returns `{"id", "token", "subject", "scopes", "expires_at"}`. Only the token's
+    ## digest is stored, so this is the only time the token is shown: hand it over securely.
+    ## With `previous`, that credential is revoked in the same transaction, which rotates a key
+    ## without a gap.
+    ##
+    ## ```ruby
+    ## require_cut "registry"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## Registry::Schema.apply(db)
+    ## admin = Registry::Administration.new(db)
+    ## ninety_days = Time.now().to_i() + 90 * 86400
+    ## credential = admin.issue("ci-greet", ["publish:greet"], ninety_days, "CI publishing", "ops")
+    ## credential["token"].length()   # => 64
+    ## rotated = admin.issue("ci-greet", ["publish:greet"], ninety_days, "rotation", "ops", credential["id"])
+    ## ```
     def issue(subject: String, scopes: Array, expires: Int, reason: String, operator: String, previous: Int = 0)
       self.validate_credential(subject, scopes, expires, reason, operator)
       token = SecureRandom.hex(32)
@@ -173,7 +230,8 @@ module Registry
       end
     end
 
-    ## Revokes credential `id`, recording `reason` and `operator`.
+    ## Revokes credential `id` at once, recording `reason` and `operator`. Raises `NotFound`
+    ## for an unknown id.
     def revoke(id: Int, reason: String, operator: String)
       self.reason!(reason)
       self.reason!(operator)
@@ -187,4 +245,13 @@ module Registry
     end
   end
 end
+
+
+
+
+
+
+
+
+
 

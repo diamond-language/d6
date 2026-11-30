@@ -30,6 +30,8 @@ module ActiveRecord
       end
 
       ## Runs the preload and returns the records.
+      ##
+      ## Use it when the records are already loaded, say after filtering them in d6. `Relation#includes` has a full example.
       def call(db)
         if @records.length() == 0
           return @records
@@ -51,4 +53,5 @@ module ActiveRecord
 
   end
 end
+
 

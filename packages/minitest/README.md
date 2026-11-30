@@ -37,14 +37,16 @@ run_tests()
 2 tests, 2 passed, 0 failed, 0 errors, 0 skipped
 ```
 
-Each test is a `def` nested inside another `def`: only a nested `def` is a value
-that can be passed to `suite.test`. A failure prints `FAIL: name` and the
+A test is anything callable with no arguments: a `def` nested inside another `def`,
+as here, or a class method such as `CartTest.test_total`. A failure prints `FAIL: name` and the
 assertion's message before the summary, and `run()` returns `false`.
 
 ## API
 
 Assertions are class methods on `Minitest`. Each returns `true` or raises
-`AssertionError`; the optional last argument replaces the failure message.
+`AssertionError`. The optional last argument goes on the line before the failure
+message, which shows both values (`expected 4, got 5`); for `assert` and `refute` it is
+the whole message.
 
 - `assert(condition)`, `refute(condition)`
 - `assert_equal(expected, actual)`, `refute_equal(expected, actual)`

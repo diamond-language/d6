@@ -1,8 +1,10 @@
 module Registry
   # What a request can be refused for. The message is the protocol's error code,
   # and API#failure_status has to cover every class here or it doesn't compile.
-  ## Why a request was refused. The message is the protocol's error code, and the HTTP
-  ## adapter maps each subclass to a status.
+  ## Why a request was refused. The message is the protocol's error code (`"unauthorized"`,
+  ## `"forbidden"`, `"not_found"`, ...), and `Registry::API` maps each subclass to an HTTP
+  ## status. Rescue `Failure` to handle every refusal; it's sealed, so a `case` over the
+  ## subclasses is checked for completeness.
   sealed class Failure < StandardError
   end
 
@@ -69,4 +71,5 @@ module Registry
     end
   end
 end
+
 

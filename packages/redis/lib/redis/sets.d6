@@ -1,20 +1,40 @@
 # Set commands. Reopens RedisConnection (see connection.d6).
 class RedisConnection
-  ## Runs `SADD`.
+  ## Adds `members` to the set at `key` and returns how many were new. Duplicates are ignored.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.sadd("online", "ada", "bob", "ada")   # => 2
+  ## ```
   def sadd(key, *members) = self.command("SADD", key, *members)
-  ## Runs `SREM`.
+  ## Removes `members` from the set and returns how many were there.
   def srem(key, *members) = self.command("SREM", key, *members)
-  ## Runs `SMEMBERS`.
+  ## Every member of the set, in no particular order.
   def smembers(key) = self.command("SMEMBERS", key)
-  ## Runs `SISMEMBER`, returning `true` when Redis replies 1.
+  ## Whether `member` is in the set.
   def sismember(key, member) = self.command("SISMEMBER", key, member) == 1
-  ## Runs `SCARD`.
+  ## How many members the set has.
   def scard(key) = self.command("SCARD", key)
-  ## Runs `SUNION`.
+  ## The members in any of the sets at `keys`.
   def sunion(*keys) = self.command("SUNION", *keys)
-  ## Runs `SINTER`.
+  ## The members in all of the sets at `keys`: for example, tags two posts share.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.sadd("tags:post:1", "d6", "web")
+  ## redis.sadd("tags:post:2", "d6", "cli")
+  ## redis.sinter("tags:post:1", "tags:post:2")   # => ["d6"]
+  ## ```
   def sinter(*keys) = self.command("SINTER", *keys)
-  ## Runs `SDIFF`.
+  ## The members of the first set that aren't in the others.
   def sdiff(*keys) = self.command("SDIFF", *keys)
 end
+
+
+
+
+
+
+
+
 

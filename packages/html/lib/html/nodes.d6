@@ -10,11 +10,20 @@ module HTML
   # Like RAW_TEXT, except that character references are decoded.
   ESCAPABLE_RAW_TEXT = ["textarea", "title"]
 
-  ## A node in the tree: an `HTML::Element`, `HTML::Text`, `HTML::Comment` or
-  ## `HTML::Doctype`.
+  ## What a document is made of: `HTML::Element`, `HTML::Text`, `HTML::Comment` and
+  ## `HTML::Doctype`. Every node has `parent`, the siblings, `text` and `to_html`; only
+  ## elements have children and attributes. Check `element?` before treating a child as an
+  ## element, or use `elements` to skip the text between tags.
   class Node
-    ## The element holding this node, or `nil` for a `HTML::Document` and for a
-    ## node not yet added to one.
+    ## The element holding this node, or `nil` for a document and for a node not yet added to
+    ## one. Walk up with it to find the row or section a match is in:
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<table><tr id=r7><td>Ada</td><td><a href=/edit>edit</a></td></tr></table>")
+    ## doc.at("a").parent().parent()["id"]   # => "r7"
+    ## ```
     attr_reader parent: HTML::Element | Nil
 
     def initialize()
@@ -25,16 +34,50 @@ module HTML
       @parent = parent
     end
 
-    ## Whether this node is an `HTML::Element`.
+    ## Whether this node is an `HTML::Element`, as opposed to text, a comment or a doctype.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## nodes = HTML.parse("<p>Hi <b>there</b><!-- note --></p>").at("p").children()
+    ## nodes.map() do |node| node.element?() end   # => [false, true, false]
+    ## ```
     def element?() -> Bool = false
 
-    ## The text in this node and everything inside it.
+    ## The text in this node and everything inside it, with tags removed and character
+    ## references decoded. Whitespace is kept as it is in the markup; `strip` it for display.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<div class=post><h2>Release 1.8</h2><p>Faster <em>calls</em> &amp; fixes.</p></div>")
+    ## doc.at(".post p").text()   # => "Faster calls & fixes."
+    ## doc.at(".post").text()     # => "Release 1.8Faster calls & fixes."
+    ## ```
     def text() -> String = ""
 
-    ## This node as HTML.
+    ## This node as HTML: text escaped, attributes quoted. Use it after changing the tree to
+    ## get the new markup.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<p>See <a href=\"https://example.com\">this</a></p>")
+    ## doc.select("a").each() do |a| a["rel"] = "nofollow noopener" end
+    ## doc.to_html()   # => "<p>See <a href=\"https://example.com\" rel=\"nofollow noopener\">this</a></p>"
+    ## ```
     def to_html() -> String = ""
 
-    ## The node after this one in its parent, or `nil`.
+    ## The node after this one in its parent, or `nil`. It may be a text node: use it to
+    ## read the value that follows a label.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<dl><dt>Price</dt><dd>$20</dd><dt>Stock</dt><dd>4</dd></dl>")
+    ## label = doc.select("dt").find() do |dt| dt.text() == "Stock" end
+    ## label.next_sibling().text()   # => "4"
+    ## ```
     def next_sibling() -> HTML::Node | Nil
       return nil if @parent == nil
       siblings = @parent.children()
@@ -43,6 +86,13 @@ module HTML
     end
 
     ## The node before this one in its parent, or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<h2>Specs</h2><table id=specs></table>")
+    ## doc.at("#specs").previous_sibling().text()   # => "Specs"
+    ## ```
     def previous_sibling() -> HTML::Node | Nil
       return nil if @parent == nil
       siblings = @parent.children()
@@ -51,7 +101,15 @@ module HTML
     end
   end
 
-  ## Text between tags, with its character references decoded.
+  ## The text between tags. `content` has its character references decoded, and
+  ## `to_html` escapes it again.
+  ##
+  ## ```ruby
+  ## require_cut "html"
+  ##
+  ## note = HTML::Text.new("5 < 6 & true")
+  ## note.to_html()   # => "5 &lt; 6 &amp; true"
+  ## ```
   class Text < Node
     attr_reader content: String
 
@@ -71,7 +129,14 @@ module HTML
     end
   end
 
-  ## A `<!-- comment -->`; `content` is the text between the markers.
+  ## A `<!-- comment -->`. `content` is the text between the markers.
+  ##
+  ## ```ruby
+  ## require_cut "html"
+  ##
+  ## doc = HTML.parse("<!-- build 4211 --><p>Hi</p>")
+  ## doc.children()[0].content()   # => " build 4211 "
+  ## ```
   class Comment < Node
     attr_reader content: String
 
@@ -83,7 +148,8 @@ module HTML
     def to_html() -> String = "<!--#{@content}-->"
   end
 
-  ## A `<!DOCTYPE ...>`; `content` is what follows the keyword, such as `"html"`.
+  ## A `<!DOCTYPE ...>`. `content` is what follows the keyword, such as `"html"`.
+  ## `Document#doctype` finds it.
   class Doctype < Node
     attr_reader content: String
 
@@ -95,8 +161,10 @@ module HTML
     def to_html() -> String = "<!DOCTYPE #{@content}>"
   end
 
-  ## An element. `name` and attribute names are lowercase; attribute values have
-  ## their character references decoded.
+  ## An element. `name()` and the keys of `attributes()` are lowercase, and attribute values
+  ## have their character references decoded. `children()` is every child node, text
+  ## included. Build new elements with `HTML::Element.new(name, attributes)` and add them
+  ## with `append`.
   class Element < Node
     attr_reader name: String
     attr_reader attributes: Hash
@@ -111,34 +179,107 @@ module HTML
 
     def element?() -> Bool = true
 
-    ## The value of an attribute, or `nil` when the element doesn't have it.
+    ## The value of an attribute, or `nil` when the element doesn't have it. Names are matched
+    ## case-insensitively, and the value is decoded.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## link = HTML.parse("<A HREF=\"/search?q=d6&amp;page=2\">next</A>").at("a")
+    ## link["href"]    # => "/search?q=d6&page=2"
+    ## link["title"]   # => nil
+    ## ```
     def [](attribute: String) -> String | Nil = @attributes[attribute.downcase()]
 
-    ## Sets an attribute.
+    ## Sets an attribute, replacing any value it had. Rewriting image URLs to a CDN:
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<img src=\"/uploads/cat.jpg\"><img src=\"https://other.site/x.png\">")
+    ## doc.select("img[src^=\"/uploads/\"]").each() do |img|
+    ##   img["src"] = "https://cdn.example.com" + img["src"]
+    ##   img["loading"] = "lazy"
+    ## end
+    ## doc.at("img").to_html()   # => "<img src=\"https://cdn.example.com/uploads/cat.jpg\" loading=\"lazy\">"
+    ## ```
     def []=(attribute: String, value: String)
       @attributes[attribute.downcase()] = value
     end
 
+    ## Whether the element has the attribute, even with an empty value. Boolean attributes
+    ## such as `disabled` and `checked` work this way.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## boxes = HTML.parse("<input type=checkbox name=a checked><input type=checkbox name=b>").select("input")
+    ## boxes.select() do |box| box.has_attribute?("checked") end.map() do |box| box["name"] end   # => ["a"]
+    ## ```
     def has_attribute?(attribute: String) -> Bool = @attributes.has_key?(attribute.downcase())
 
     ## The `id` attribute, or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## HTML.parse("<section id=pricing>...</section>").at("section").id()   # => "pricing"
+    ## ```
     def id() -> String | Nil = @attributes["id"]
 
-    ## The words of the `class` attribute.
+    ## The words of the `class` attribute, or `[]` when it has none.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## HTML.parse("<li class=\"product  sale\">").at("li").classes()   # => ["product", "sale"]
+    ## ```
     def classes() -> Array
       (@attributes["class"] || "").split(/[ \t\n\r\f]+/).select() do |word| word != "" end
     end
 
+    ## Whether `word` is one of the element's classes. It matches whole words, so
+    ## `has_class?("sale")` is false for `class="wholesale"`.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## items = HTML.parse("<li class=\"product sale\">Lamp</li><li class=wholesale>Desk</li>").select("li")
+    ## items.select() do |li| li.has_class?("sale") end.map() do |li| li.text() end   # => ["Lamp"]
+    ## ```
     def has_class?(word: String) -> Bool = self.classes().include?(word)
 
-    ## Adds a node as the last child and returns it.
+    ## Adds a node as the last child and returns it. A node already in another element should
+    ## be removed from there first.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<ul id=menu><li>Home</li></ul>")
+    ## item = HTML::Element.new("li", {"class": "new"})
+    ## item.append(HTML::Text.new("Docs & guides"))
+    ## doc.at("#menu").append(item)
+    ## doc.to_html()   # => "<ul id=\"menu\"><li>Home</li><li class=\"new\">Docs &amp; guides</li></ul>"
+    ## ```
     def append(node: HTML::Node) -> HTML::Node
       node.attach(self)
       @children.push(node)
       node
     end
 
-    ## Removes a child; returns it, or `nil` when it isn't a child of this element.
+    ## Removes a child and returns it, or returns `nil` when the node isn't a child of this
+    ## element. Stripping scripts before showing user-supplied HTML as text:
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<div>Hello<script>steal()</script> world</div>")
+    ## doc.select("script").each() do |script| script.parent().remove(script) end
+    ## doc.at("div").text()   # => "Hello world"
+    ## ```
+    ##
+    ## This alone doesn't make untrusted HTML safe to serve as HTML (event attributes and
+    ## `javascript:` links remain). Use an allow-list sanitizer for that.
     def remove(node: HTML::Node) -> HTML::Node | Nil
       index = @children.index(node)
       return nil if index == nil
@@ -147,12 +288,27 @@ module HTML
       node
     end
 
-    ## The child nodes that are elements.
+    ## The child nodes that are elements, without the text and comments between them.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## row = HTML.parse("<tr>\n  <td>Ada</td>\n  <td>admin</td>\n</tr>").at("tr")
+    ## row.children().length()                          # => 5
+    ## row.elements().map() do |cell| cell.text() end   # => ["Ada", "admin"]
+    ## ```
     def elements() -> Array
       @children.select() do |child| child.element?() end
     end
 
-    ## Every element inside this one, in document order.
+    ## Every element inside this one, at any depth, in document order.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<article><h1>Title</h1><p>Text <a href=/x>link</a></p></article>")
+    ## doc.at("article").descendants().map() do |e| e.name() end   # => ["h1", "p", "a"]
+    ## ```
     def descendants() -> Array
       found = []
       self.collect_descendants(found)
@@ -168,7 +324,18 @@ module HTML
       end
     end
 
-    ## Calls the block with every element inside this one, in document order.
+    ## Calls the block with every element inside this one, in document order, without building
+    ## an Array first. Counting tags on a page:
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## counts = {}
+    ## HTML.parse("<div><p>a</p><p>b <em>c</em></p></div>").each_element() do |element|
+    ##   counts[element.name()] = (counts[element.name()] || 0) + 1
+    ## end
+    ## counts   # => {"div": 1, "p": 2, "em": 1}
+    ## ```
     def each_element(&block: Callable[1])
       # An index loop: yield reaches the block only from this method's own body.
       found = self.descendants()
@@ -183,7 +350,15 @@ module HTML
       @children.map() do |child| child.text() end.join("")
     end
 
-    ## The HTML of the children.
+    ## The HTML of the children, without the element's own tags. Use it to pull out the body of
+    ## an article to show elsewhere.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<div class=content><p>One</p><p>Two</p></div>")
+    ## doc.at(".content").inner_html()   # => "<p>One</p><p>Two</p>"
+    ## ```
     def inner_html() -> String
       @children.map() do |child| child.to_html() end.join("")
     end
@@ -197,25 +372,69 @@ module HTML
       "<#{tag}>#{self.inner_html()}</#{@name}>"
     end
 
-    ## The elements inside this one that match a CSS selector, in document
-    ## order. Raises `HTML::SelectorError` for a selector it can't read.
+    ## Every element inside this one that matches a CSS selector, in document order (`[]` when
+    ## none do). Raises `HTML::SelectorError` for a selector it can't read.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<a href=/about>About</a><a href=https://ext.example/x>Ext</a>" +
+    ##   "<a href=/terms.pdf>Terms</a>")
+    ## doc.select("a[href^=http]").map() do |a| a.text() end       # => ["Ext"]
+    ## doc.select("a[href$=\".pdf\"]").map() do |a| a.text() end   # => ["Terms"]
+    ## doc.select("a:not([href^=http])").length()                  # => 2
+    ## ```
+    ##
+    ## Reading a table into Hashes keyed by its header row:
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## table = HTML.parse("<table><tr><th>Name</th><th>Role</th></tr>" +
+    ##   "<tr><td>Ada</td><td>admin</td></tr><tr><td>Bob</td><td>editor</td></tr></table>")
+    ## headers = table.select("th").map() do |th| th.text() end
+    ## rows = table.select("tr:not(:first-child)").map() do |tr|
+    ##   cells = tr.select("td").map() do |td| td.text() end
+    ##   headers.zip(cells).to_h()
+    ## end
+    ## rows   # => [{"Name": "Ada", "Role": "admin"}, {"Name": "Bob", "Role": "editor"}]
+    ## ```
     def select(selector: String) -> Array
       compiled = HTML::Selector.parse(selector)
       self.descendants().select() do |element| compiled.match?(element) end
     end
 
-    ## The first element inside this one that matches a CSS selector, or `nil`.
+    ## The first element inside this one that matches a CSS selector, or `nil` when none
+    ## does. Check for `nil` before using it on a page you don't control.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<head><meta name=description content=\"Fast, small d6 apps\"></head>")
+    ## meta = doc.at("meta[name=description]")
+    ## meta == nil ? nil : meta["content"]   # => "Fast, small d6 apps"
+    ## doc.at("meta[property=\"og:image\"]")  # => nil
+    ## ```
     def at(selector: String) -> HTML::Element | Nil
       compiled = HTML::Selector.parse(selector)
       self.descendants().find() do |element| compiled.match?(element) end
     end
 
-    ## Whether this element matches a CSS selector.
+    ## Whether this element itself matches a CSS selector. Useful while walking the tree:
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## doc = HTML.parse("<a href=/a>in</a><a href=https://x.example rel=nofollow>out</a>")
+    ## external = doc.select("a").select() do |a| a.matches?("[href^=http]:not([rel~=nofollow])") end
+    ## external.length()   # => 0
+    ## ```
     def matches?(selector: String) -> Bool = HTML::Selector.parse(selector).match?(self)
   end
 
-  ## A parsed page or fragment. Its children are whatever the markup had at the
-  ## top level; no `<html>`, `<head>` or `<body>` is added that the markup didn't write.
+  ## A parsed page or fragment, returned by `HTML.parse`. It's an element with no tag of its
+  ## own, so `select`, `at` and the rest work on it. Its children are whatever the markup
+  ## had at the top level.
   class Document < Element
     def initialize()
       @parent = nil
@@ -227,19 +446,69 @@ module HTML
     def to_html() -> String = self.inner_html()
 
     ## The `<!DOCTYPE>` node, or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## HTML.parse("<!DOCTYPE html><html></html>").doctype().content()   # => "html"
+    ## HTML.parse("<p>fragment</p>").doctype()                         # => nil
+    ## ```
     def doctype() -> HTML::Doctype | Nil
       @children.find() do |child| child is HTML::Doctype end
     end
 
-    ## The first element at the top level, usually `<html>`, or `nil`.
+    ## The first element at the top level (usually `<html>`), or `nil` when there's none.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## HTML.parse("<!DOCTYPE html>\n<html lang=en><body></body></html>").root()["lang"]   # => "en"
+    ## ```
     def root() -> HTML::Element | Nil
       @children.find() do |child| child.element?() end
     end
 
-    ## The text of the first `<title>`, without surrounding whitespace, or `nil`.
+    ## The text of the first `<title>`, without surrounding whitespace, or `nil` when the page
+    ## has none.
+    ##
+    ## ```ruby
+    ## require_cut "html"
+    ##
+    ## HTML.parse("<head><title>\n  Shop &amp; Co\n</title></head>").title()   # => "Shop & Co"
+    ## ```
     def title() -> String | Nil
       title = self.at("title")
       title == nil ? nil : title.text().strip()
     end
   end
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

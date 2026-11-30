@@ -37,24 +37,54 @@
 module GraphQL
   module Execution
 
-    ## Batches repeated loads to avoid N+1 queries. Each request gets one in
-    ## `context["dataloader"]`. Loads are batched among siblings resolved together (a
-    ## list's items, or one selection set's fields), not across the whole query.
+    ## Batches loads to avoid N+1 queries: each request gets one in `context["dataloader"]`.
+    ## When a list's items each load something, the loads are collected, and the batch function
+    ## runs once with all their keys.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## SDL = <<~GRAPHQL
+    ##   type Author { name: String! }
+    ##   type Book { title: String! author: Author }
+    ##   type Query { books: [Book!]! }
+    ## GRAPHQL
+    ##
+    ## BOOKS = [{"title": "Notes", "author_id": 10}, {"title": "Sketch", "author_id": 10}, {"title": "Plan", "author_id": 11}]
+    ##
+    ## class Authors
+    ##   def self.by_id(ids, context)
+    ##     context["queries"].push(ids)
+    ##     found = {}
+    ##     ids.each() do |id| found[id] = {"name": "Author #{id}"} end
+    ##     found
+    ##   end
+    ## end
+    ##
+    ## class QueryResolvers
+    ##   def books(_, args, ctx) = BOOKS
+    ## end
+    ##
+    ## class BookResolvers
+    ##   def author(book, args, ctx) = ctx["dataloader"].with("author_by_id", Authors.by_id).load(book["author_id"])
+    ## end
+    ##
+    ## schema = GraphQL::App.new(SDL).resolvers("Query", QueryResolvers.new()).resolvers("Book", BookResolvers.new()).build()
+    ## context = {"queries": []}
+    ## schema.execute("{ books { title author { name } } }", {}, context)["data"]["books"][2]   # => {"title": "Plan", "author": {"name": "Author 11"}}
+    ## context["queries"]   # => [[10, 11]]
+    ## ```
+    ##
+    ## Batches cover siblings resolved together (one list's items, or one selection's fields),
+    ## not the whole query.
     class Dataloader
       def initialize()
         @loaders = {}
       end
 
-      # First call for `name` builds and caches a Loader wrapping
-      # `batch_fn`; every later call with the same `name` (from anywhere in
-      # the request, since this Dataloader instance is shared for the whole
-      # request via context["dataloader"]) returns that same instance,
-      # ignoring its own `batch_fn` argument. Every call site for the "same"
-      # loader name is expected to pass an equivalent batch_fn -- see
-      # README.md's own "Dataloader" section.
-      ## The `Loader` named `name`, created with `batch_fn` on first use. Later calls
-      ## with the same name return the same loader and ignore `batch_fn`.
-      ## `batch_fn(keys, context)` returns a Hash of key to value.
+      ## The loader called `name`, created with `batch_fn` the first time. Later calls with the
+      ## same name return the same loader. `batch_fn(keys, context)` gets the distinct keys and
+      ## returns a Hash of key to value; a key it leaves out loads as `nil`.
       def with(name, batch_fn)
         if @loaders.include_key?(name)
           @loaders[name]
@@ -128,8 +158,8 @@ module GraphQL
         @pending = []
       end
 
-      ## Waits until this key's batch has run and returns its value. If `batch_fn`
-      ## raised, the field fails with an `ExecutionError` carrying that message.
+      ## The value for `key`, once its batch has run. If `batch_fn` raised, the field fails with
+      ## an `ExecutionError` carrying that message.
       def load(key)
         if @cache.include_key?(key)
           return @cache[key]
@@ -181,4 +211,8 @@ module GraphQL
 
   end
 end
+
+
+
+
 

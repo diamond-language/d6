@@ -1,8 +1,17 @@
 module Heimdall
-  # The caller for an `Authorization: Bearer <token>` header:
-  # {"kind", "account", "session"}, or nil. Each realm's session prefix
-  # says which table to look in, so a token never resolves to the wrong
-  # kind of account. Put it in the GraphQL context as "principal".
+  ## The caller for an `Authorization: Bearer <token>` header, as
+  ## `{"kind", "account", "session"}`, or `nil` when the header is missing or the token is
+  ## unknown or expired. The token's prefix picks the realm, so a player token can never
+  ## resolve to a developer. Put it in the GraphQL context as `"principal"` for each request:
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## def graphql_context(realms, request)
+  ##   {"principal": Heimdall.principal(realms, request["headers"]["authorization"]),
+  ##    "client_ip": Heimdall.client_address(request)}
+  ## end
+  ## ```
   def self.principal(realms, authorization)
     token = Sessions.bearer(authorization)
     if token == nil then return nil end
@@ -10,8 +19,8 @@ module Heimdall
     if realm == nil then nil else realm.principal(token) end
   end
 
-  # The signed-in principal, or UNAUTHENTICATED. With `kind`, another kind of
-  # account is FORBIDDEN.
+  ## The context's principal, or an `UNAUTHENTICATED` error ("sign in first"). With `kind`,
+  ## a principal of another kind gets `FORBIDDEN`.
   def self.signed_in!(context, kind = nil)
     principal = context["principal"]
     if principal == nil then Heimdall.fail("UNAUTHENTICATED", "sign in first") end
@@ -19,20 +28,56 @@ module Heimdall
     principal
   end
 
-  # The signed-in account, or UNAUTHENTICATED.
+  ## The signed-in account (the row from your accounts table), or `UNAUTHENTICATED`. With
+  ## `kind`, another kind of account is `FORBIDDEN`. Start resolvers that need a user with
+  ## it:
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## class Resolvers
+  ##   def self.my_notes(object, args, context)
+  ##     account = Heimdall.account!(context)
+  ##     context["db"].query("SELECT id, title FROM notes WHERE owner_id = ?", [account["id"]])
+  ##   end
+  ## end
+  ## ```
   def self.account!(context, kind = nil) = Heimdall.signed_in!(context, kind)["account"]
 
-  # The signed-in account with a verified email, or FORBIDDEN.
+  ## The signed-in account if its email is verified (`email_verified_at` is set), otherwise
+  ## `FORBIDDEN` ("verify your email first"), or `UNAUTHENTICATED` when nobody is signed
+  ## in. Use it for actions that send mail to others or spend money.
   def self.verified!(context, kind = nil)
     account = Heimdall.account!(context, kind)
     if Heimdall.field(account, "email_verified_at") == nil then Heimdall.fail("FORBIDDEN", "verify your email first") end
     account
   end
 
-  # The checks for `@auth(as: ROLE)`: "ANY" (any signed-in account),
-  # "VERIFIED" (a verified email), and each realm's kind in capitals
-  # ("USER", "PLAYER"). Add or replace roles in the Hash before passing it
-  # to Heimdall.directive.
+  ## The role checks for `@auth(as: ROLE)`, keyed by role name:
+  ##
+  ## - `"ANY"`: any signed-in account
+  ## - `"VERIFIED"`: a signed-in account with a verified email
+  ## - each realm's kind in capitals (`"USER"`, `"PLAYER"`): an account of that kind
+  ##
+  ## A check is a function of the context that raises to refuse. Add your own before passing
+  ## the Hash to `Heimdall.directive`:
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## class Checks
+  ##   def self.admin(context)
+  ##     account = Heimdall.account!(context)
+  ##     Heimdall.fail("FORBIDDEN", "admins only") unless account["email"].end_with?("@notes.example")
+  ##   end
+  ## end
+  ##
+  ## def auth_roles(realms)
+  ##   roles = Heimdall.roles(realms)
+  ##   roles["ADMIN"] = Checks.admin
+  ##   roles
+  ## end
+  ## ```
   def self.roles(realms)
     def any_account(context) = Heimdall.signed_in!(context)
     def verified_account(context) = Heimdall.verified!(context)
@@ -48,9 +93,28 @@ module Heimdall
     check_kind
   end
 
-  # The resolver wrapper for `directive @auth(as: Role!) on FIELD_DEFINITION`,
-  # for GraphQL::App#directive("auth", ...). Each role's check runs before
-  # the field and raises to refuse it.
+  ## The resolver wrapper for the `@auth` directive, to register with
+  ## `GraphQL::App#directive("auth", ...)`. Before a field marked `@auth(as: ROLE)`
+  ## resolves, it runs that role's check; a check that raises refuses the field. A role
+  ## missing from `roles` raises `ArgumentError`.
+  ##
+  ## ```graphql
+  ## directive @auth(as: Role!) on FIELD_DEFINITION
+  ## enum Role { ANY VERIFIED USER }
+  ##
+  ## type Query {
+  ##   me: User! @auth(as: ANY)
+  ##   invoices: [Invoice!]! @auth(as: VERIFIED)
+  ## }
+  ## ```
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## def install_auth(app, realms)
+  ##   app.directive("auth", Heimdall.directive(Heimdall.roles(realms)))
+  ## end
+  ## ```
   def self.directive(roles)
     def check_auth(directive, object, args, context, resolve)
       check = roles[directive["as"]]
@@ -61,3 +125,9 @@ module Heimdall
     check_auth
   end
 end
+
+
+
+
+
+

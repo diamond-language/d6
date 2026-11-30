@@ -1,36 +1,109 @@
-## Mustache templates, read and rendered while the program runs.
+## Mustache templates, read and rendered while the program runs. They suit text that
+## changes without a rebuild: email bodies, notification messages, templates your users
+## edit, and files your program generates. For a web app's own pages, `div` compiles
+## templates ahead of time instead.
 ##
-## Supports variables (`{{name}}` escaped, `{{{name}}}` and `{{&name}}` as written),
-## sections (`{{#name}}...{{/name}}`), inverted sections (`{{^name}}`), partials
-## (`{{>name}}`), comments (`{{!...}}`), dotted names and `{{.}}`. A section, comment
-## or partial tag alone on its line takes the whole line with it, as the Mustache spec
-## says. Not supported: changing delimiters (`{{=<% %>=}}`) and lambdas.
+## | Tag | Does |
+## |---|---|
+## | `{{name}}` | the value, HTML-escaped |
+## | `{{{name}}}`, `{{&name}}` | the value as written |
+## | `{{#name}}...{{/name}}` | repeats for each element of an Array, renders once for any other truthy value, and skips `nil`, `false` and `[]` |
+## | `{{^name}}...{{/name}}` | renders only when `name` is missing, false or empty |
+## | `{{>name}}` | a partial, from the `partials` Hash |
+## | `{{! comment }}` | nothing |
+## | `{{user.name}}`, `{{.}}` | a dotted lookup; the current element |
+##
+## A section, comment or partial tag alone on its line takes the whole line with it, as
+## the Mustache spec says. Delimiter changes (`{{=<% %>=}}`) and lambdas aren't supported.
 module Mustache
-  ## A template that does not parse, or a partial that is missing when it renders.
-  ## The message starts with the template's name and line.
+  ## Raised for a template that doesn't parse, or a partial that's missing when it renders.
+  ## The message starts with the template's name and line, so a broken user-edited template
+  ## can be reported back to its author.
+  ##
+  ## ```ruby
+  ## require_cut "mustache"
+  ##
+  ## begin
+  ##   Mustache.render("Hi {{#admin}}boss", {})
+  ## rescue error: Mustache::Error
+  ##   error.message()   # => "template:1: {{#admin}} is never closed"
+  ## end
+  ## ```
   class Error < StandardError
   end
 
-  ## Renders `source` with `data`. `partials` maps a name to its template source.
+  ## Renders `source` with `data` in one step. `partials` maps a partial's name to its
+  ## source. To render the same template many times, parse it once with
+  ## `Mustache::Template.new`.
+  ##
+  ## ```ruby
+  ## require_cut "mustache"
+  ##
+  ## Mustache.render("Hello {{name}}!{{#admin}} (admin){{/admin}}", {"name": "<Ada>", "admin": true})   # => "Hello &lt;Ada&gt;! (admin)"
+  ## ```
+  ##
+  ## A plain-text order confirmation email:
+  ##
+  ## ```ruby
+  ## require_cut "mustache"
+  ##
+  ## template = <<~TEXT
+  ##   Hi {{customer.name}},
+  ##
+  ##   Thanks for your order \#{{id}}:
+  ##   {{#items}}
+  ##   - {{quantity}} x {{name}}
+  ##   {{/items}}
+  ##   {{^shipped}}We'll email you again when it ships.{{/shipped}}
+  ## TEXT
+  ##
+  ## order = {"id": 1042, "customer": {"name": "Ada"}, "shipped": false,
+  ##   "items": [{"quantity": 2, "name": "d20"}, {"quantity": 1, "name": "dice bag"}]}
+  ## Mustache.render(template, order)   # => "Hi Ada,\n\nThanks for your order #1042:\n- 2 x d20\n- 1 x dice bag\nWe'll email you again when it ships.\n"
+  ## ```
   def self.render(source: String, data: Hash, partials: Hash = {}) -> String
     Mustache::Template.new(source, "template", partials).render(data)
   end
 
-  ## A parsed template. Parse it once and render it as often as you like.
+  ## A parsed template. Parse it once (at startup, or when a user saves it) and render it as
+  ## often as you like; parsing reports syntax errors straight away.
   class Template
     TAG = Regexp.new("\\{\\{(\\{?)\\s*([#^/>!&]?)\\s*(.*?)\\s*\\}?\\}\\}")
     STANDALONE_SIGILS = ["#", "^", "/", ">", "!"]
 
-    ## `name` is used in error messages. `partials` maps a partial's name to its source
-    ## String or to a Mustache::Template; sources are parsed the first time they are used.
+    ## Parses `source`. `name` appears in error messages; use the file name. `partials` maps a
+    ## partial's name to its source String or to another `Mustache::Template`. Sources are
+    ## parsed the first time they're used. A syntax error raises `Mustache::Error` here.
+    ##
+    ## Templates kept in files, with a shared partial:
+    ##
+    ## ```ruby
+    ## require_cut "mustache"
+    ##
+    ## Dir.mkdir_p("templates")
+    ## File.write("templates/_money.mustache", "${{amount}}")
+    ## File.write("templates/invoice.mustache", "{{#lines}}{{label}}: {{> money}}\n{{/lines}}")
+    ##
+    ## money = Mustache::Template.new(File.read("templates/_money.mustache"), "_money.mustache")
+    ## invoice = Mustache::Template.new(File.read("templates/invoice.mustache"), "invoice.mustache", {"money": money})
+    ## invoice.render({"lines": [{"label": "Plan", "amount": "12.00"}, {"label": "Tax", "amount": "2.40"}]})   # => "Plan: $12.00\nTax: $2.40\n"
+    ## ```
     def initialize(source: String, name: String = "template", partials: Hash = {})
       @name = name
       @partials = partials
       @nodes = parse(source)
     end
 
-    ## The template filled in from `data`. Names are looked up in the innermost section's
-    ## value first, then outwards, then in `data`.
+    ## The template filled in from `data`. Inside a section, a name is looked up in that
+    ## section's value first, then in each enclosing section, then in `data`. A missing name
+    ## renders as nothing. A missing partial raises `Mustache::Error`.
+    ##
+    ## ```ruby
+    ## require_cut "mustache"
+    ##
+    ## welcome = Mustache::Template.new("Welcome to {{team}}, {{name}}!", "welcome")
+    ## ["Ada", "Grace"].map() do |name| welcome.render({"team": "Acme", "name": name}) end   # => ["Welcome to Acme, Ada!", "Welcome to Acme, Grace!"]
+    ## ```
     def render(data: Hash) -> String
       out = []
       render_nodes(@nodes, [data], out, 0)
@@ -168,3 +241,10 @@ module Mustache
     end
   end
 end
+
+
+
+
+
+
+

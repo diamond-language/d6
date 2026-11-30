@@ -17,8 +17,22 @@ module Arel
     def predicate() = @predicate
     ## Adds a predicate for a partial unique index (not supported by MariaDB or
     ## MySQL).
+    ##
+    ## With a unique index only over live rows (`CREATE UNIQUE INDEX ... WHERE deleted_at IS NULL`), the conflict target has to repeat that condition:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## live_email = Arel.conflict_target(["email"])
+    ## live_email = live_email.where(live_email.column("deleted_at").eq(nil))
+    ## insert = Arel.insert_into(users).values({"email": "ada@example.com"}).on_conflict_do_nothing(live_email)
+    ## insert.to_sql(Arel::PostgreSQLVisitor.new())[0]   # => "INSERT INTO \"users\" (\"email\") VALUES (?) ON CONFLICT (\"email\") WHERE \"deleted_at\" IS NULL DO NOTHING"
+    ## ```
     def where(predicate) -> ConflictTarget = ConflictTarget.new(@columns, predicate)
     ## A column reference for use in the conflict target's predicate.
+    ##
+    ## It renders unqualified (`"deleted_at"`), as the index predicate needs. `where` has an example.
     def column(name: String) -> ConflictAttribute = ConflictAttribute.new(name)
   end
 
@@ -128,4 +142,6 @@ module Arel
   end
 
 end
+
+
 

@@ -18,6 +18,18 @@ module ActiveRecord
     # since the relationship is one-to-one on this side rather than
     # one-to-many.
     ## The target record for `owner_id`, or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE profiles (id INTEGER PRIMARY KEY, author_id INTEGER, bio TEXT)")
+    ## db.execute("INSERT INTO profiles (author_id, bio) VALUES (1, 'Analyst')")
+    ## def profile_row(row) = row
+    ## profile_of = ActiveRecord::HasOne.new(ActiveRecord::Repository.new(Arel.table("profiles"), profile_row), "author_id")
+    ## profile_of.get(db, 1)   # => {"id": 1, "author_id": 1, "bio": "Analyst"}
+    ## profile_of.get(db, 2)   # => nil
+    ## ```
     def get(db, owner_id)
       conditions = {}
       conditions[@foreign_key] = owner_id
@@ -32,6 +44,17 @@ module ActiveRecord
     # enforce), the last one wins -- same as #get looking at only the
     # first result, just the opposite end of an unordered result set.
     ## One query for many owners: a Hash of each owner id to its record or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE profiles (id INTEGER PRIMARY KEY, author_id INTEGER, bio TEXT)")
+    ## db.execute("INSERT INTO profiles (author_id, bio) VALUES (1, 'Analyst')")
+    ## def preloaded_profile_row(row) = row
+    ## profile_of = ActiveRecord::HasOne.new(ActiveRecord::Repository.new(Arel.table("profiles"), preloaded_profile_row), "author_id")
+    ## profile_of.preload(db, [1, 2])   # => {1: {"id": 1, "author_id": 1, "bio": "Analyst"}, 2: nil}
+    ## ```
     def preload(db, owner_ids: Array)
       table = @repository.table()
       rows = Arel.from(table).where(
@@ -49,4 +72,6 @@ module ActiveRecord
   end
 
 end
+
+
 

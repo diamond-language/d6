@@ -3,6 +3,17 @@ module Arel
   ## `UNION`, `UNION ALL`, `INTERSECT` or `EXCEPT` of two queries, from
   ## `Arel.union` and the rest. Supports `order`, `take`/`limit`, `skip`/`offset`,
   ## `to_sql` and `to_a` like `Query`.
+  ##
+  ## Order a compound query by an output column name with `Arel.sql`, since the columns belong to neither side's table:
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## invites = Arel.table("invites")
+  ## everyone = Arel.union(Arel.from(users).project(users.column("email")), Arel.from(invites).project(invites.column("email")))
+  ## everyone.order(Arel.asc(Arel.sql("email"))).take(10).to_sql()   # => ["SELECT \"users\".\"email\" FROM \"users\" UNION SELECT \"invites\".\"email\" FROM \"invites\" ORDER BY email ASC LIMIT ?", [10]]
+  ## ```
   class CompoundQuery
     def initialize(left, operator: String, right, orderings: Array = [], limit_value: Int | Nil = nil,
                    offset_value: Int | Nil = nil)
@@ -84,4 +95,5 @@ module Arel
   end
 
 end
+
 

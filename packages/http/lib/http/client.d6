@@ -450,22 +450,70 @@ def http_next_request_for_redirect(status, method, body, original_host, target_h
   end
 end
 
-## Sends one request and returns `{"status", "headers", "body"}` (header names
-## lower-cased). `http://` and `https://` URLs both work. `options`:
+## Sends one request and returns the response as a Hash:
 ##
-## - `connect_timeout_ms`, `read_timeout_ms`, `write_timeout_ms`
-## - `ca_file`, `ca_path`, `cert`, `key`: TLS trust store and client certificate
-## - `gzip` (default `true`): ask for and decode gzip/deflate responses
-## - `basic_auth: {"user", "password"}` or `bearer_token`: an `Authorization` header
-## - `json`: send this value as a JSON body
-## - `multipart_fields`, `multipart_files`: send a `multipart/form-data` body
-## - `follow_redirects` (default `false`) and `max_redirects` (default 5)
-## - `max_body_bytes` (default 25 MiB): a longer response body raises IOError, whether
-##   it has a Content-Length, is chunked, or runs until the connection closes
-## - `connector`: optional `(host, port, tls, options)` callable returning a connected
-##   transport with `gets()`, `read(n)`, `write(bytes)`, and `close()`. The
-##   connector receives only socket and TLS options, and owns TLS verification.
-##   A readiness-aware transport can yield to the caller's scheduler.
+## | Key | Value |
+## |---|---|
+## | `"status"` | the status code, an Int |
+## | `"headers"` | a Hash with lower-cased names: `response["headers"]["content-type"]`. A header sent several times keeps only its last value. |
+## | `"body"` | the body as a String, decompressed if the server gzipped it |
+##
+## A 404 or 500 is a normal response, not an error. Check `"status"`. Connection
+## failures, timeouts and too many redirects raise `IOError`. `http://` and `https://`
+## both work, and HTTPS certificates are verified. Each call opens and closes its own
+## connection; use `HttpSession` to reuse connections and keep cookies.
+##
+## `headers` is a Hash of request headers. `options`:
+##
+## | Option | Effect |
+## |---|---|
+## | `"json"` | sends this value as the body, JSON-encoded, with `Content-Type: application/json` |
+## | `"multipart_fields"`, `"multipart_files"` | sends a `multipart/form-data` body: fields are `{name: value}`, files are `{name: {"filename", "content_type", "data"}}` |
+## | `"bearer_token"` | sends `Authorization: Bearer TOKEN` |
+## | `"basic_auth"` | `{"user", "password"}`, sent as `Authorization: Basic ...` |
+## | `"follow_redirects"` | `true` follows 301, 302, 303, 307 and 308 (default `false`). 303, and 301 or 302 after anything but GET or HEAD, continue as a bodiless `GET`. Credentials are dropped when a redirect leaves the origin. |
+## | `"max_redirects"` | how many redirects to follow before raising `IOError` (default 5) |
+## | `"connect_timeout_ms"`, `"read_timeout_ms"`, `"write_timeout_ms"` | socket timeouts |
+## | `"max_body_bytes"` | the largest response body to read (default 25 MiB); a longer one raises `IOError` |
+## | `"gzip"` | `false` stops asking for compressed responses and returns the raw bytes (default `true`) |
+## | `"ca_file"`, `"ca_path"` | trust these CA certificates instead of the system's, for an internal CA |
+## | `"cert"`, `"key"` | a client certificate and key, for mutual TLS |
+## | `"connector"` | a callable `(host, port, tls, options)` returning your own connected stream (see below) |
+##
+## A header you pass yourself always wins over one an option would add.
+##
+## Calling a JSON API, with a token from the environment and a timeout:
+##
+## ```ruby
+## require_cut "http"
+##
+## def create_issue(title, body)
+##   response = http_request("POST", "https://api.github.com/repos/acme/app/issues",
+##     {"Accept": "application/vnd.github+json", "User-Agent": "acme-bot"}, "",
+##     {"json": {"title": title, "body": body}, "bearer_token": ENV["GITHUB_TOKEN"],
+##      "connect_timeout_ms": 5000, "read_timeout_ms": 10000})
+##   raise "GitHub said #{response["status"]}: #{response["body"]}" unless response["status"] == 201
+##   JSON.parse(response["body"])["html_url"]
+## end
+## ```
+##
+## Uploading a file with a form field:
+##
+## ```ruby
+## require_cut "http"
+##
+## photo = {"filename": "cat.jpg", "content_type": "image/jpeg", "data": File.read("cat.jpg")}
+## response = http_request("POST", "https://uploads.example.com/photos", {}, "",
+##   {"multipart_fields": {"album": "pets"}, "multipart_files": {"photo": photo},
+##    "bearer_token": ENV["UPLOAD_TOKEN"]})
+## ```
+##
+## The `connector` option is for programs that run their own event loop. It is called for
+## every new connection, including redirects and retries, with only the socket and TLS
+## options. It returns a stream with `gets()` (a line without its ending), `read(n)` (up
+## to `n` bytes, short only at end of file), `write(bytes)` and `close()`. The connector
+## is responsible for TLS and certificate checks on `https://`. The client still does
+## the HTTP framing, redirects and cleanup.
 def http_request(method, url, headers = {}, body = "", options = {})
   parsed = http_parse_url(url)
   prepared = http_prepare_headers_and_body(headers, body, options)
@@ -502,37 +550,129 @@ def http_request(method, url, headers = {}, body = "", options = {})
   response
 end
 
-## `GET url`; see `http_request` for the response and `options`.
+## `GET url`. Returns the response Hash described under `http_request`, which also lists
+## the `options`.
+##
+## Fetching JSON, and handling the failure cases a real caller meets:
+##
+## ```ruby
+## require_cut "http"
+##
+## def weather(city)
+##   url = "https://api.example.com/v1/weather?city=#{URI.encode_component(city)}"
+##   begin
+##     response = http_get(url, {"Accept": "application/json"}, {"read_timeout_ms": 5000})
+##   rescue error: IOError
+##     return {"error": "weather service unreachable: #{error.message()}"}
+##   end
+##   return {"error": "no such city"} if response["status"] == 404
+##   return {"error": "weather service returned #{response["status"]}"} unless response["status"] == 200
+##   JSON.parse(response["body"])
+## end
+## ```
+##
+## Following redirects, as a link checker does:
+##
+## ```ruby
+## require_cut "http"
+##
+## response = http_get("http://example.com/old-page", {}, {"follow_redirects": true, "max_redirects": 3})
+## ```
 def http_get(url, headers = {}, options = {})
   http_request("GET", url, headers, "", options)
 end
 
-## `POST url` with `body`; see `http_request`.
+## `POST url` with `body`. See `http_request` for the response and `options`.
+##
+## Pass a String `body` with its `Content-Type`, or leave the body empty and use the
+## `"json"` or `"multipart_*"` options.
+##
+## Submitting a form the way a browser does:
+##
+## ```ruby
+## require_cut "http"
+##
+## form = "email=#{URI.encode_component("ada@example.com")}&plan=pro"
+## response = http_post("https://example.com/signup", form,
+##   {"Content-Type": "application/x-www-form-urlencoded"})
+## ```
+##
+## Posting a message to a chat webhook:
+##
+## ```ruby
+## require_cut "http"
+##
+## http_post(ENV["SLACK_WEBHOOK_URL"], "", {}, {"json": {"text": "Deploy finished"}})
+## ```
 def http_post(url, body = "", headers = {}, options = {})
   http_request("POST", url, headers, body, options)
 end
 
-## `PUT url` with `body`; see `http_request`.
+## `PUT url` with `body`, usually to replace a resource. See `http_request` for the
+## response and `options`.
+##
+## ```ruby
+## require_cut "http"
+##
+## settings = {"theme": "dark", "notifications": false}
+## response = http_put("https://api.example.com/users/42/settings", "", {},
+##   {"json": settings, "bearer_token": ENV["API_TOKEN"]})
+## ```
 def http_put(url, body = "", headers = {}, options = {})
   http_request("PUT", url, headers, body, options)
 end
 
-## `PATCH url` with `body`; see `http_request`.
+## `PATCH url` with `body`, usually to change part of a resource. See `http_request` for
+## the response and `options`.
+##
+## ```ruby
+## require_cut "http"
+##
+## response = http_patch("https://api.example.com/orders/1001", "", {},
+##   {"json": {"status": "shipped"}, "bearer_token": ENV["API_TOKEN"]})
+## ```
 def http_patch(url, body = "", headers = {}, options = {})
   http_request("PATCH", url, headers, body, options)
 end
 
-## `DELETE url`; see `http_request`.
+## `DELETE url`. See `http_request` for the response and `options`.
+##
+## ```ruby
+## require_cut "http"
+##
+## response = http_delete("https://api.example.com/sessions/current", {},
+##   {"bearer_token": ENV["API_TOKEN"]})
+## puts("signed out") if response["status"] == 204
+## ```
 def http_delete(url, headers = {}, options = {})
   http_request("DELETE", url, headers, "", options)
 end
 
-## `HEAD url`; the response body is empty. See `http_request`.
+## `HEAD url`: the status and headers without the body, which is always `""`. Use it to
+## check that something exists, or how big it is, without downloading it. See
+## `http_request` for `options`.
+##
+## ```ruby
+## require_cut "http"
+##
+## response = http_head("https://downloads.example.com/d6-1.8.0.tar.gz", {}, {"follow_redirects": true})
+## size = response["headers"]["content-length"].to_i()
+## puts("#{size / 1_048_576} MiB") if response["status"] == 200
+## ```
 def http_head(url, headers = {}, options = {})
   http_request("HEAD", url, headers, "", options)
 end
 
-## `OPTIONS url`; see `http_request`.
+## `OPTIONS url`. Servers answer with the methods they allow in `Allow`, and CORS servers
+## with their `Access-Control-Allow-*` headers. See `http_request` for `options`.
+##
+## ```ruby
+## require_cut "http"
+##
+## response = http_options("https://api.example.com/items",
+##   {"Origin": "https://app.example.com", "Access-Control-Request-Method": "PUT"})
+## response["headers"]["access-control-allow-methods"]
+## ```
 def http_options(url, headers = {}, options = {})
   http_request("OPTIONS", url, headers, "", options)
 end
@@ -564,14 +704,40 @@ def http_connection_closes?(value)
   value != nil && value.downcase().split(",").any?() do |token| token.strip() == "close" end
 end
 
-## Several requests against the same servers: keeps one open connection per
-## scheme, host and port and a cookie
-## jar keyed by exact host. Cookies have no Domain or Path scoping or expiry.
-## `options` are the `http_request` options, applied to every request.
-## `retry_stale` accepts "safe" (default), "never", or "always". By default
-## only GET, HEAD, OPTIONS, and TRACE may retry once after an IOError on
-## a reused socket. Use "always" only when replay is safe for the caller.
+## A client for many requests to the same servers. It keeps one open connection for each
+## scheme, host and port, and a cookie jar, so a login cookie set by one response is sent
+## on the next request to that host. Use it for scraping a site you log in to, for
+## calling one API many times, and in tests that walk through a web app.
+##
+## The cookie jar is simple. Cookies are keyed by exact host, with no `Domain`, `Path`,
+## expiry or `Secure` handling. A response that sets several cookies keeps only the last
+## `Set-Cookie` line.
 class HttpSession
+  ## A session whose requests all use `options`, which are the `http_request` options
+  ## (`"bearer_token"`, `"follow_redirects"`, timeouts, ...), plus:
+  ##
+  ## | Option | Effect |
+  ## |---|---|
+  ## | `"retry_stale"` | what to do when a reused connection turns out to be dead: `"safe"` (default) retries GET, HEAD, OPTIONS and TRACE once on a fresh connection, `"never"` raises the `IOError`, `"always"` retries any method |
+  ##
+  ## A POST that fails on a reused connection may already have been processed, so choose
+  ## `"always"` only when repeating a request is harmless. An invalid value raises
+  ## `ArgumentError`.
+  ##
+  ## ```ruby
+  ## require_cut "http"
+  ##
+  ## api = HttpSession.new({"bearer_token": ENV["API_TOKEN"], "read_timeout_ms": 10000})
+  ## page = 1
+  ## loop do
+  ##   response = api.get("https://api.example.com/invoices?page=#{page}")
+  ##   invoices = JSON.parse(response["body"])
+  ##   break if invoices.empty?()
+  ##   invoices.each() do |invoice| puts(invoice["number"]) end
+  ##   page += 1
+  ## end
+  ## api.close()
+  ## ```
   def initialize(options = {})
     @options = options
     @retry_stale = options["retry_stale"]
@@ -650,8 +816,26 @@ class HttpSession
   end
 
   # redirects_left and drop_credentials carry state across the hops of one redirect chain.
-  ## Sends a request through the session, storing any `Set-Cookie` it returns and
-  ## sending stored cookies for the host. Returns the response Hash.
+  ## Sends a request through the session and returns the response Hash (see
+  ## `http_request`). Stored cookies for the host are added to the request, any
+  ## `Set-Cookie` in the response is stored, and the connection is kept for the next
+  ## request when the server allows it. With `"follow_redirects"` in the session's
+  ## options, redirects are followed the same way `http_request` follows them.
+  ##
+  ## Leave `redirects_left` and `drop_credentials` out; they carry state between the hops of
+  ## one redirect chain.
+  ##
+  ## Logging in to a site, then fetching a page only a signed-in user can see:
+  ##
+  ## ```ruby
+  ## require_cut "http"
+  ##
+  ## site = HttpSession.new({"follow_redirects": true})
+  ## form = "user=ada&password=#{URI.encode_component(ENV["SITE_PASSWORD"])}"
+  ## site.request("POST", "https://example.com/login", {"Content-Type": "application/x-www-form-urlencoded"}, form)
+  ## dashboard = site.request("GET", "https://example.com/dashboard")
+  ## site.close()
+  ## ```
   def request(method, url, headers = {}, body = "", redirects_left = nil, drop_credentials = false)
     options = @options
     if drop_credentials
@@ -705,32 +889,94 @@ class HttpSession
     response
   end
 
-  ## `GET url` through the session.
+  ## `GET url` through the session; see `http_session.request`.
+  ##
+  ## ```ruby
+  ## require_cut "http"
+  ##
+  ## github = HttpSession.new({"bearer_token": ENV["GITHUB_TOKEN"]})
+  ## repos = ["d6", "marketing"].map() do |name|
+  ##   JSON.parse(github.get("https://api.github.com/repos/acme/#{name}", {"User-Agent": "acme-bot"})["body"])
+  ## end
+  ## github.close()
+  ## ```
   def get(url, headers = {})
     self.request("GET", url, headers, "")
   end
 
-  ## `POST url` with `body` through the session.
+  ## `POST url` with `body` through the session; see `http_session.request`. To send JSON,
+  ## pass `"json"` in the session's options, or encode the body and set `Content-Type`
+  ## yourself:
+  ##
+  ## ```ruby
+  ## require_cut "http"
+  ##
+  ## api = HttpSession.new({"bearer_token": ENV["API_TOKEN"]})
+  ## ["alpha", "beta"].each() do |name|
+  ##   api.post("https://api.example.com/projects", JSON.stringify({"name": name}),
+  ##     {"Content-Type": "application/json"})
+  ## end
+  ## api.close()
+  ## ```
   def post(url, body = "", headers = {})
     self.request("POST", url, headers, body)
   end
 
-  ## `PUT url` with `body` through the session.
+  ## `PUT url` with `body` through the session; see `http_session.request`.
+  ##
+  ## ```ruby
+  ## require_cut "http"
+  ##
+  ## api = HttpSession.new({"bearer_token": ENV["API_TOKEN"]})
+  ## api.put("https://api.example.com/pages/about", JSON.stringify({"title": "About us"}),
+  ##   {"Content-Type": "application/json"})
+  ## ```
   def put(url, body = "", headers = {})
     self.request("PUT", url, headers, body)
   end
 
-  ## `PATCH url` with `body` through the session.
+  ## `PATCH url` with `body` through the session; see `http_session.request`.
+  ##
+  ## ```ruby
+  ## require_cut "http"
+  ##
+  ## api = HttpSession.new({"bearer_token": ENV["API_TOKEN"]})
+  ## [101, 102, 103].each() do |id|
+  ##   api.patch("https://api.example.com/tickets/#{id}", JSON.stringify({"status": "closed"}),
+  ##     {"Content-Type": "application/json"})
+  ## end
+  ## api.close()
+  ## ```
   def patch(url, body = "", headers = {})
     self.request("PATCH", url, headers, body)
   end
 
-  ## `DELETE url` through the session.
+  ## `DELETE url` through the session; see `http_session.request`.
+  ##
+  ## ```ruby
+  ## require_cut "http"
+  ##
+  ## api = HttpSession.new({"bearer_token": ENV["API_TOKEN"]})
+  ## ["tmp-1", "tmp-2"].each() do |name| api.delete("https://api.example.com/buckets/#{name}") end
+  ## api.close()
+  ## ```
   def delete(url, headers = {})
     self.request("DELETE", url, headers, "")
   end
 
-  ## Closes every cached connection.
+  ## Closes every connection the session is keeping open. The session can still be used;
+  ## the next request opens a new connection. Cookies are kept.
+  ##
+  ## ```ruby
+  ## require_cut "http"
+  ##
+  ## api = HttpSession.new()
+  ## begin
+  ##   api.get("https://api.example.com/status")
+  ## ensure
+  ##   api.close()
+  ## end
+  ## ```
   def close()
     def close_one(key, conn)
       conn.close()
@@ -739,4 +985,21 @@ class HttpSession
     @connections = {}
   end
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

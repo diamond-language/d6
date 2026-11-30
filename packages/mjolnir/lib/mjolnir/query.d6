@@ -1,10 +1,33 @@
 module Mjolnir
 
-  # An immutable query over one Schema, wrapping an Arel::Query. Every
-  # method returns a new Query; nothing touches the database until it is
-  # handed to a Repo. `arel()` exposes the underlying Arel::Query for
-  # anything this wrapper does not cover.
-  ## An immutable query over one schema. Every method returns a new query.
+  ## An immutable query over one schema: every method returns a new query, so a base query
+  ## can be shared and refined. Nothing runs until a `Repo` reads it.
+  ##
+  ## ```ruby
+  ## require_cut "mjolnir"
+  ##
+  ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+  ## end
+  ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+  ##
+  ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+  ## repo = Mjolnir::Repo.new(db)
+  ## def user_changeset(users, entity, attrs)
+  ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+  ##     .validate_required(["name", "email"])
+  ##     .unique_constraint("email")
+  ## end
+  ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+  ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+  ## end
+  ##
+  ## adults = users.query().where(users.column("age").gteq(18))
+  ## newest = adults.order_by("id", :desc)
+  ## repo.all(newest).map() do |user| user.name() end   # => ["Ada"]
+  ## repo.count(users.query())                          # => 3
+  ## ```
   class Query[T]
     def initialize(schema: Schema[T], arel)
       @schema = schema
@@ -14,10 +37,38 @@ module Mjolnir
     def schema() -> Schema[T] = @schema
     def arel() = @arel
 
-    # A Hash of field => value (ANDed; nil means IS NULL, an Array means IN)
-    # or an Arel predicate built from `schema.column(...)`.
-    ## Adds a condition: a Hash (equality, ANDed; `nil` is `IS NULL`, an Array is `IN`) or
-    ## an Arel predicate such as `schema.column("age").gteq(18)`.
+    ## Adds a condition, ANDed with any before it. `condition` is either:
+    ##
+    ## - a Hash of field to value: equality, `nil` for `IS NULL`, an Array for `IN` (an empty
+    ##   Array matches nothing)
+    ## - an Arel predicate built from `schema.column(name)`
+    ##
+    ## Raises `UnknownFieldError` for a field the schema doesn't declare.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.all(users.query().where({"age": nil})).map() do |user| user.name() end            # => ["Cy"]
+    ## repo.all(users.query().where({"id": [1, 2]})).length()                                   # => 2
+    ## repo.count(users.query().where({"name": "Ada"}).where(users.column("age").gt(30)))       # => 1
+    ## ```
     def where(condition) -> Query[T]
       unless condition is Hash
         return Query.new(@schema, @arel.where(condition))
@@ -31,9 +82,31 @@ module Mjolnir
       Query.new(@schema, result)
     end
 
-    # A field name (with :asc or :desc), or an Arel ordering / raw
-    # expression such as `Arel.sql("RANDOM()")`, passed through as is.
-    ## Orders by a field (`:asc` or `:desc`) or a raw Arel expression.
+    ## Adds a sort on `field`, `:asc` (default) or `:desc`. Later calls sort ties. A raw Arel
+    ## expression is used as is: `order_by(Arel.sql("RANDOM()"))`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.all(users.query().order_by("name", :desc)).map() do |user| user.name() end   # => ["Cy", "Bob", "Ada"]
+    ## ```
     def order_by(field, direction = :asc) -> Query[T]
       unless field is String || field is Symbol
         return Query.new(@schema, @arel.order(field))
@@ -43,13 +116,61 @@ module Mjolnir
       Query.new(@schema, @arel.order(ordering))
     end
 
-    ## At most `n` rows.
+    ## Returns at most `n` rows. With `offset`, it pages through results:
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## def page(repo, users, number, size)
+    ##   repo.all(users.query().order_by("id").limit(size).offset((number - 1) * size))
+    ## end
+    ##
+    ## page(repo, users, 2, 2).map() do |user| user.name() end   # => ["Cy"]
+    ## ```
     def limit(n: Int) -> Query[T] = Query.new(@schema, @arel.take(n))
-    ## Skips `n` rows.
+    ## Skips the first `n` rows. Always order a paged query, or pages can overlap.
     def offset(n: Int) -> Query[T] = Query.new(@schema, @arel.skip(n))
-    ## `[sql, params]` for the query.
+    ## `[sql, binds]` for the query, using `visitor` (SQLite's by default). For logging and
+    ## tests; `Repo` runs queries itself.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## users.query().where({"email": "ada@example.com"}).limit(1).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"email\" = ? LIMIT ?", ["ada@example.com", 1]]
+    ## ```
     def to_sql(visitor = nil) -> Array = @arel.to_sql(visitor)
   end
 
 end
+
+
+
+
+
+
 

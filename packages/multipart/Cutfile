@@ -1,1 +1,1 @@
-{"name": "multipart", "version": "0.3.4", "summary": "Parse multipart form data and file uploads", "license": "MIT", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}
+{"name": "multipart", "version": "0.3.5", "summary": "Parse multipart form data and file uploads", "license": "MIT", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}

@@ -1,17 +1,33 @@
 module GraphSQL
 
-  # Explicit Diamond counterpart to graphsql-ruby's type-class DSL. GraphQL
-  # object types are runtime values here rather than subclass declarations, so a
-  # Mapping is a separate fluent value pairing a type name with its repository.
-  ## Says which fields of one GraphQL object type are columns and which are associations
-  ## of one repository.
+  ## Says which fields of one GraphQL object type are columns, and which are associations, of
+  ## one repository. Fields you don't map (computed ones) are left to their resolvers. Build
+  ## mappings once per worker, next to the schema.
+  ##
+  ## ```ruby
+  ## require_cut "graphsql"
+  ##
+  ## def build_mappings()
+  ##   book = GraphSQL::Mapping.new(Book.repository(), "Book")
+  ##   book.column("id").column("title").column("published_on", "publishedOn")
+  ##
+  ##   author = GraphSQL::Mapping.new(Author.repository(), "Author")
+  ##   author.column("id").column("name")
+  ##   author.association("books", "books", book)
+  ##   {"book": book, "author": author}
+  ## end
+  ## ```
+  ##
+  ## Every mapped column must be in the repository's `column_names`. A missing one raises
+  ## `UnknownColumnError` when a query is planned, not when the mapping is built.
   class Mapping
     attr_reader repository: ActiveRecord::Repository
     attr_reader type_name: String
     attr_reader parent
 
-    ## A mapping for GraphQL type `type_name` over `repository`. With `parent`, it starts
-    ## from that mapping's columns and associations.
+    ## A mapping for GraphQL type `type_name` over `repository`. With `parent`, it starts with
+    ## that mapping's columns and associations, for a type that extends another, such as an
+    ## `AdminUser` with a few more fields than `User`.
     def initialize(repository: ActiveRecord::Repository, type_name: String, parent = nil)
       @repository = repository
       @type_name = type_name
@@ -20,17 +36,29 @@ module GraphSQL
       @associations = {}
     end
 
-    ## Maps GraphQL field `field_name` (default: the column's name) to column `name`.
-    ## Returns the mapping, so calls chain.
+    ## Maps GraphQL field `field_name` to column `name`, and returns the mapping so calls chain.
+    ## `field_name` defaults to the column name: give it when the GraphQL name differs, as for
+    ## camelCase fields (`column("higher_is_better", "higherIsBetter")`).
     def column(name, field_name = nil)
       field = if field_name == nil then "#{name}" else "#{field_name}" end
       @columns[field] = "#{name}"
       self
     end
 
-    ## Maps GraphQL field `field_name` (default `name`) to the repository's association
-    ## reflection `name`, planning its records with `target` when given. Returns the
-    ## mapping.
+    ## Maps GraphQL field `field_name` (default `name`) to the association reflection `name`
+    ## registered on the repository, and returns the mapping. Pass `target`, the associated
+    ## type's mapping, so the preload selects only the columns the nested selection asks for
+    ## and can plan associations nested further:
+    ##
+    ## ```ruby
+    ## require_cut "graphsql"
+    ##
+    ## def leaderboard_mapping(player, score)
+    ##   board = GraphSQL::Mapping.new(Leaderboard.repository(), "Leaderboard")
+    ##   board.column("id").column("name").column("higher_is_better", "higherIsBetter")
+    ##   board.association("scores", "topScores", score)
+    ## end
+    ## ```
     def association(name, field_name = nil, target = nil)
       field = if field_name == nil then "#{name}" else "#{field_name}" end
       @associations[field] = AssociationMapping.new(name, field, target)
@@ -49,4 +77,8 @@ module GraphSQL
   end
 
 end
+
+
+
+
 

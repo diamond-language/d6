@@ -80,6 +80,32 @@ module ActiveRecord
     ## - `lock_column`: turns on optimistic locking for `update`.
     ## - `column_names`: the columns `has_column?` reports.
     ## - `association_reflections`: `AssociationReflection`s for `Relation#includes`.
+    ##
+    ## A repository that maps rows to a struct, validates, and stamps `updated_at` on every write:
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## struct Product(id: Int | Nil, name: String, price: Float, updated_at: String | Nil)
+    ## end
+    ##
+    ## def build_product(row: Hash) -> Product = Product.new(row["id"], row["name"], row["price"], row["updated_at"])
+    ## def stamp(db, attributes, on)
+    ##   return attributes if on == :destroy
+    ##   attributes.merge({"updated_at": "2026-11-30T12:00:00Z"})
+    ## end
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, price REAL, updated_at TEXT)")
+    ## validator = ActiveRecord::Validators.combine([
+    ##   ActiveRecord::Validators.presence("name"),
+    ##   ActiveRecord::Validators.numericality("price")
+    ## ])
+    ## products = ActiveRecord::Repository.new(Arel.table("products"), build_product, "id", nil, validator, stamp, nil, nil,
+    ##   ["id", "name", "price", "updated_at"])
+    ## id = products.create(db, {"name": "Lamp", "price": 24.5})
+    ## products.find(db, id).updated_at()   # => "2026-11-30T12:00:00Z"
+    ## products.has_column?("price")      # => true
+    ## ```
     def initialize(table: Arel::Table, mapper: Callable[1, T], id_column: String = "id", visitor = nil,
                    validator = nil, before_save = nil, after_save = nil, lock_column = nil,
                    column_names: Array = [], inheritance_column = nil,
@@ -102,6 +128,18 @@ module ActiveRecord
     ## Whether `name` is in `column_names`.
     def has_column?(name) -> Bool = @column_names.include?("#{name}")
     ## The `AssociationReflection` named `name`, or `nil`.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## def as_row(row) = row
+    ## books = ActiveRecord::Repository.new(Arel.table("books"), as_row)
+    ## by_author = ActiveRecord::AssociationReflection.new("books", "has_many", books, "author_id")
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row, "id", nil, nil, nil, nil, nil, [], nil, [by_author])
+    ## authors.reflect_on_association("books").macro()   # => "has_many"
+    ## authors.reflect_on_association("reviews")          # => nil
+    ## ```
     def reflect_on_association(name)
       string_name = "#{name}"
       index = 0
@@ -121,6 +159,20 @@ module ActiveRecord
     # itself the moment any field on it is saved again unchanged.
     ## Runs the validator on `attributes`, raising `ValidationError` if it returns
     ## errors. Does nothing when there is no validator.
+    ##
+    ## Checking a form before doing other work, with the same rules `create` applies:
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## def as_row(row) = row
+    ## rules = ActiveRecord::Validators.presence("name")
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row, "id", nil, rules)
+    ## begin
+    ##   authors.validate!({"name": ""})
+    ## rescue error: ActiveRecord::ValidationError
+    ##   error.errors()   # => ["name is required"]
+    ## end
+    ## ```
     def validate!(attributes: Hash, exclude_id = nil)
       if @validator == nil
         return
@@ -132,6 +184,19 @@ module ActiveRecord
     end
 
     ## Every row, mapped.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## authors.all(db).length()   # => 2
+    ## ```
     def all(db) -> Array[T]
       rows = Arel.from(@table).to_a(db, @visitor)
       mapped = []
@@ -144,6 +209,20 @@ module ActiveRecord
     end
 
     ## The row whose primary key is `id`, mapped, or `nil`.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## authors.find(db, 1)    # => {"id": 1, "name": "Ada", "country": "UK"}
+    ## authors.find(db, 99)   # => nil
+    ## ```
     def find(db, id) -> T | Nil
       rows = Arel.from(@table).where(@table.column(@id_column).eq(id)).take(1).to_a(db, @visitor)
       if rows.length() == 0 then nil else @mapper(rows[0]) end
@@ -156,6 +235,19 @@ module ActiveRecord
     # pair).
     ## Rows matching every `column => value` pair in `conditions` (ANDed equality),
     ## mapped.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## authors.where(db, {"country": "US"})   # => [{"id": 2, "name": "Grace", "country": "US"}]
+    ## ```
     def where(db, conditions: Hash) -> Array[T]
       keys = conditions.keys()
       predicate = nil
@@ -183,12 +275,40 @@ module ActiveRecord
     # (#to_a/#first/#count) on the Relation it returns.
     ## A lazy `Relation` over the whole table, to chain `where`, `order`, `limit` and
     ## `includes` on before `to_a`, `first` or `count` runs it.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## authors_table = Arel.table("authors")
+    ## first_by_name = authors.relation().order(authors_table.column("name").desc()).first(db)
+    ## first_by_name["name"]   # => "Grace"
+    ## ```
     def relation() -> Relation[T] = Relation.new(Arel.from(@table), @mapper, @visitor, self)
 
     ## Validates, runs `before_save`, inserts the row, runs `after_save`, and returns
     ## the new row's id: the primary key the attributes gave, or else
     ## `db.last_insert_row_id()`, read before `after_save` runs (a hook that inserts
     ## another row would change it).
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## authors.create(db, {"name": "Hedy", "country": "AT"})   # => 3
+    ## ```
     def create(db, attributes: Hash)
       self.validate!(attributes)
       final_attributes = attributes
@@ -209,6 +329,31 @@ module ActiveRecord
     ## `lock_column`, `expected_lock_version` is required (else `ArgumentError`): the
     ## update only matches that version, sets it to the next one, and raises
     ## `StaleObjectError` when nothing matched.
+    ##
+    ## A plain update, then optimistic locking: two editors load version 0, and the second save fails instead of silently overwriting the first.
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## authors.update(db, 1, {"country": "England"})   # => 1
+    ## authors.update(db, 99, {"country": "x"})        # => 0
+    ##
+    ## db.execute("CREATE TABLE pages (id INTEGER PRIMARY KEY, body TEXT, lock_version INTEGER DEFAULT 0)")
+    ## pages = ActiveRecord::Repository.new(Arel.table("pages"), as_row, "id", nil, nil, nil, nil, "lock_version")
+    ## pages.create(db, {"body": "Draft"})
+    ## pages.update(db, 1, {"body": "Mine"}, 0)   # => 1
+    ## begin
+    ##   pages.update(db, 1, {"body": "Theirs"}, 0)
+    ## rescue error: ActiveRecord::StaleObjectError
+    ##   error.message()   # => "attempted to update a stale object (id=1)"
+    ## end
+    ## pages.find(db, 1)["lock_version"]   # => 1
+    ## ```
     def update(db, id, attributes: Hash, expected_lock_version = nil) -> Int
       self.validate!(attributes, id)
       final_attributes = attributes
@@ -239,6 +384,20 @@ module ActiveRecord
 
     ## Deletes the row with primary key `id`, running the save hooks with
     ## `on = :destroy`, and returns the affected row count.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## authors.delete(db, 2)    # => 1
+    ## authors.delete(db, 99)   # => 0
+    ## ```
     def delete(db, id) -> Int
       attributes = {}
       attributes[@id_column] = id
@@ -269,6 +428,25 @@ module ActiveRecord
     ## Calls `callback` with Arrays of at most `batch_size` mapped records until the
     ## table is exhausted. Pages by primary key (`WHERE id > last ORDER BY id LIMIT n`)
     ## rather than OFFSET, so rows written during the walk aren't skipped or repeated.
+    ##
+    ## Re-indexing in batches of 500. Pass a function; a trailing block would fill `batch_size`, the last parameter:
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## def batch_sizes(db, authors)
+    ##   sizes = []
+    ##   def index_batch(batch) = sizes.push(batch.length())
+    ##   authors.find_in_batches(db, index_batch, 1)
+    ##   sizes
+    ## end
+    ## batch_sizes(db, authors)   # => [1, 1]
+    ## ```
     def find_in_batches(db, callback: Callable[1], batch_size = 1000)
       if batch_size < 1
         raise ArgumentError.new("batch_size must be at least 1")
@@ -306,6 +484,25 @@ module ActiveRecord
     # named-nested-function shape everywhere else in this package already
     # uses to pass a Callable).
     ## Like `find_in_batches`, but calls `callback` once per record.
+    ##
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+    ## def as_row(row) = row
+    ## authors = ActiveRecord::Repository.new(Arel.table("authors"), as_row)
+    ## authors.create(db, {"name": "Ada", "country": "UK"})
+    ## authors.create(db, {"name": "Grace", "country": "US"})
+    ## def all_names(db, authors)
+    ##   names = []
+    ##   def remember(author) = names.push(author["name"])
+    ##   authors.find_each(db, remember)
+    ##   names
+    ## end
+    ## all_names(db, authors)   # => ["Ada", "Grace"]
+    ## ```
     def find_each(db, callback: Callable[1], batch_size = 1000)
       def call_each_in_batch(batch)
         index = 0
@@ -319,4 +516,16 @@ module ActiveRecord
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+
+
 

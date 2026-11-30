@@ -17,6 +17,8 @@ module ActiveRecord
     ## `ArgumentError`). For `belongs_to`, `foreign_key` is on the owner and matches
     ## the target's `owner_key`; for the others, `foreign_key` is on the target and
     ## matches the owner's `owner_key`.
+    ##
+    ## The `Model` example registers `books` this way, and `Relation#includes` uses it.
     def initialize(name: String, macro: String, target_repository: Repository,
                    foreign_key: String, owner_key: String = "id")
       if macro != "belongs_to" && macro != "has_one" && macro != "has_many"
@@ -42,6 +44,8 @@ module ActiveRecord
     ## it on each (`Model#preloaded_association`): an Array for `has_many`, a record
     ## or `nil` otherwise. `scope` is an optional `Relation` on the target repository
     ## whose filters, projection and includes the query keeps.
+    ##
+    ## `Relation#includes` calls this for you; its example shows the result.
     def preload(db, records: Array, scope = nil)
       if records.length() == 0
         return records
@@ -94,4 +98,6 @@ module ActiveRecord
   end
 
 end
+
+
 

@@ -1,4 +1,15 @@
-## The reason phrase for an HTTP status code: `http_status_text(404)` is `"Not Found"`.
+## The reason phrase for a status code, for error pages and logs. Codes it doesn't know
+## give `"Unknown"`.
+##
+## ```ruby
+## require_cut "http"
+##
+## http_status_text(404)   # => "Not Found"
+## http_status_text(429)   # => "Too Many Requests"
+##
+## def error_page(status) = [status, {"Content-Type": "text/plain"}, "#{status} #{http_status_text(status)}"]
+## error_page(503)[2]      # => "503 Service Unavailable"
+## ```
 def http_status_text(status)
   if status == 200
     "OK"
@@ -58,9 +69,18 @@ end
 # connection at a time, not a fleet of them). Still a flat, hardcoded
 # cap -- no per-route override exists, or is planned; an app needing a
 # different limit changes this one shared value.
-## The largest request or response body, in bytes, that this cut reads (25 MiB). A
-## larger body is refused rather than buffered.
+## The default limit on body size, in bytes: 26214400 (25 MiB). `http_serve` closes the
+## connection on a longer request body. The client raises `IOError` on a longer response
+## body unless `max_body_bytes` raises or lowers its limit.
+##
+## ```ruby
+## require_cut "http"
+##
+## http_max_body_size()   # => 26214400
+## ```
 def http_max_body_size()
   26214400
 end
+
+
 

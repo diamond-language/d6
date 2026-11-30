@@ -51,6 +51,8 @@ module Arel
   ## Renders MariaDB SQL: backtick quoting and `ON DUPLICATE KEY UPDATE` upserts. No
   ## `NULLS FIRST`/`LAST`, conflict-target predicates, named-constraint targets or
   ## write CTEs, and no `RETURNING` on UPDATE.
+  ##
+  ## Pass one to `to_sql`, `to_a` or `execute`: `query.to_a(db, Arel::MariaDBVisitor.new())`.
   class MariaDBVisitor < Visitor
     def visitor_name() -> String = "MariaDB"
     def quote_identifier(name: String) -> String = arel_quote_identifier_backtick(name)
@@ -299,4 +301,5 @@ module Arel
   end
 
 end
+
 

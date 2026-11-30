@@ -1,8 +1,30 @@
+## A GraphQL server library: schemas from SDL or code, execution with variables, fragments,
+## directives, introspection and validation, plus lookahead and batching for efficient
+## resolvers. Most apps write SDL and bind resolvers with `GraphQL::App`; `graphsql` plans
+## `active_record` loads from a query, and `heimdall` adds accounts and `@auth`.
 module GraphQL
 
-  ## Lets an application's own context object carry the executor's per-request
-  ## values (`"dataloader"`, `"lookahead"`): `include GraphQL::Context` in its class
-  ## and pass an instance to `schema.execute`. A Hash works as a context unchanged.
+  ## Include this in your own request context class to pass it to `Schema#execute` instead of
+  ## a Hash. The executor stores `"lookahead"` and `"dataloader"` in the context, and this
+  ## module gives the class the `[]` and `[]=` for that.
+  ##
+  ## ```ruby
+  ## require_cut "graphql"
+  ##
+  ## class RequestContext
+  ##   include GraphQL::Context
+  ##
+  ##   def initialize(db, user)
+  ##     @db = db
+  ##     @user = user
+  ##   end
+  ##
+  ##   def db() = @db
+  ##   def user() = @user
+  ## end
+  ## ```
+  ##
+  ## Resolvers then call `context.db()` and `context.user()`.
   module Context
     def [](key)
       if @graphql_slots == nil then return nil end
@@ -15,21 +37,44 @@ module GraphQL
     end
   end
 
-  ## A schema from SDL with resolvers bound by name:
+  ## Builds a schema from SDL and binds resolvers to it by name, so the schema reads as the
+  ## API's contract and the code holds only the fields that need work. A field gets its value
+  ## from the first of these that exists:
   ##
-  ##     schema = GraphQL::App.new(File.read("schema.graphql"))
-  ##       .resolvers("Query", QueryResolvers.new())
-  ##       .resolvers("Leaderboard", LeaderboardResolvers.new())
-  ##       .build()
+  ## 1. a method named after the field in snake_case (`inStock` → `in_stock`) on the
+  ##    resolvers bound to its type, called as `(object, args, context)`
+  ## 2. a zero-argument method of that name on the parent object, such as a struct field
+  ## 3. a key on a parent Hash: the snake_case name, then the field's own name
   ##
-  ## A field gets its value from, in order: the method with its snake_case name
-  ## (`trustedOnly` -> `trusted_only`) on the resolvers bound to its type, called as
-  ## `(object, args, context)`; else that zero-argument method on the parent object;
-  ## else that key on a parent Hash (snake_case first, then the field's own name; a missing key is
-  ## null for a nullable field).
-  ## Query and Mutation fields, and fields that take arguments, need a resolver
-  ## method. An Int returned for an `ID` becomes a String.
+  ## `Query` and `Mutation` fields, and fields with arguments, always need a resolver method.
+  ## An Int value for an `ID` field becomes a String.
+  ##
+  ## ```ruby
+  ## require_cut "graphql"
+  ##
+  ## SDL = <<~GRAPHQL
+  ##   type Book { id: ID! title: String! inStock: Boolean! }
+  ##   type Query { books(first: Int = 10): [Book!]! book(id: ID!): Book }
+  ## GRAPHQL
+  ##
+  ## class QueryResolvers
+  ##   def books(_, args, ctx) = ctx["db"].query("SELECT * FROM books ORDER BY id LIMIT ?", [args["first"]])
+  ##   def book(_, args, ctx)
+  ##     rows = ctx["db"].query("SELECT * FROM books WHERE id = ?", [args["id"].to_i()])
+  ##     rows.first_or(nil)
+  ##   end
+  ## end
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, in_stock INTEGER)")
+  ## db.execute("INSERT INTO books (title, in_stock) VALUES ('Notes', 1), ('Sketch', 0)")
+  ## schema = GraphQL::App.new(SDL).resolvers("Query", QueryResolvers.new()).int_booleans().build()
+  ##
+  ## schema.execute("{ books { id title inStock } }", {}, {"db": db})   # => {"data": {"books": [{"id": "1", "title": "Notes", "inStock": true}, {"id": "2", "title": "Sketch", "inStock": false}]}}
+  ## ```
   class App
+    ## An app for the schema in `source`, SDL usually kept in its own `schema.graphql` file
+    ## (`GraphQL::App.new(File.read("schema.graphql"))`). The SDL is parsed by `build`.
     def initialize(source: String)
       @schema = GraphQL::Schema.from_sdl(source)
       @bindings = {}
@@ -38,41 +83,102 @@ module GraphQL
       @directive_functions = {}
     end
 
-    ## Binds `resolvers` (any object) to the object type `type_name` and returns the app.
+    ## Binds `resolvers`, any object, to the object type `type_name`: its methods named after
+    ## fields resolve those fields. Returns the app, so calls chain. One resolvers object per
+    ## type keeps them small:
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class QueryResolvers
+    ##   def board(_, args, ctx)
+    ##     rows = ctx["db"].query("SELECT * FROM boards WHERE slug = ?", [args["slug"]])
+    ##     rows.first_or(nil)
+    ##   end
+    ## end
+    ##
+    ## class BoardResolvers
+    ##   def top_scores(board, args, ctx) =
+    ##     ctx["db"].query("SELECT * FROM scores WHERE board_id = ? ORDER BY value DESC LIMIT ?", [board["id"], args["limit"]])
+    ## end
+    ##
+    ## def build_schema(sdl)
+    ##   GraphQL::App.new(sdl).resolvers("Query", QueryResolvers.new()).resolvers("Board", BoardResolvers.new()).build()
+    ## end
+    ## ```
     def resolvers(type_name, resolvers)
       @bindings[type_name] = resolvers
       self
     end
 
-    ## Sets how the interface or union `type_name` finds a value's concrete type and
-    ## returns the app. `callable` is called as `(value, context)` and returns a type
-    ## name. Without one, the value's class name is used (its last `::` segment), or
-    ## a Hash's `"__typename"`.
+    ## Sets how values of interface or union `type_name` find their concrete type: `callable`
+    ## gets `(value, context)` and returns an object type name. Without one, the value's class
+    ## name is used (its last `::` segment), or a Hash's `"__typename"` key. Returns the app.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class SearchTypes
+    ##   def self.of(value, context) = value.has_key?("isbn") ? "Book" : "Author"
+    ## end
+    ##
+    ## def build(sdl, resolvers)
+    ##   GraphQL::App.new(sdl).resolvers("Query", resolvers).resolve_type("SearchResult", SearchTypes.of).build()
+    ## end
+    ## ```
     def resolve_type(type_name, callable)
       @type_resolvers[type_name] = callable
       self
     end
 
-    ## Registers the function that runs `@name` wherever SDL applies it to a field, and
-    ## returns the app. The function wraps the field's resolver and is called as
-    ## `(directive_args, object, args, context, resolve)`: `directive_args` holds the
-    ## directive's arguments (defaults included), and `resolve(object, args, context)`
-    ## runs the field. A guard raises to deny (see `Fail.signal`) or returns
-    ## `resolve(...)`; it may also change the result. On a field with several
-    ## directives, the first one written runs outermost.
+    ## Runs `function` around every field the SDL marks with directive `@name`, as middleware.
+    ## It's called as `(directive_args, object, args, context, resolve)`: `directive_args` has
+    ## the directive's arguments with defaults filled in, and `resolve(object, args, context)`
+    ## runs the field. A guard raises to refuse the field; a transform changes what `resolve`
+    ## returns. Returns the app.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## SDL = <<~GRAPHQL
+    ##   directive @upper on FIELD_DEFINITION
+    ##   type Query { greeting: String @upper }
+    ## GRAPHQL
+    ##
+    ## class Greetings
+    ##   def greeting(_, args, ctx) = "hello"
+    ## end
+    ##
+    ## def upper(directive, object, args, context, resolve) = resolve(object, args, context).upcase()
+    ##
+    ## schema = GraphQL::App.new(SDL).resolvers("Query", Greetings.new()).directive("upper", upper).build()
+    ## schema.execute("{ greeting }")   # => {"data": {"greeting": "HELLO"}}
+    ## ```
+    ##
+    ## With several directives on a field, the first one written runs outermost. Directives on
+    ## interface fields don't run; put them on the implementing types' fields. `heimdall`'s
+    ## `Heimdall.directive` is an `@auth` guard built this way.
     def directive(name, function)
       @directive_functions[name] = function
       self
     end
 
-    ## With `true`, a `Boolean` field also accepts 0 and 1 (as SQLite stores booleans)
-    ## and returns the app.
+    ## With `flag`, a `Boolean` field reads 0 and 1 as `false` and `true`, for SQLite, which
+    ## stores booleans as integers. Without it, a 0/1 column reaches the client as a number.
+    ## Returns the app.
     def int_booleans(flag = true)
       @int_booleans = flag
       self
     end
 
-    ## `trustedOnly` -> `trusted_only`, `sha256` -> `sha256`, `URLPath` -> `url_path`.
+    ## The method name a field resolves through: camelCase to snake_case.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## GraphQL::App.snake_case("topScores")   # => "top_scores"
+    ## GraphQL::App.snake_case("inStock")     # => "in_stock"
+    ## ```
     def self.snake_case(name)
       out = ""
       index = 0
@@ -173,11 +279,22 @@ module GraphQL
       parts[parts.length() - 1]
     end
 
-    ## Binds every field and returns the `Schema`. Raises `SchemaError` listing every
-    ## problem at once: resolvers bound to a missing or non-object type, a
-    ## `resolve_type` for something not an interface or union, each field that needs
-    ## a resolver method and has none, a directive used on a field with no registered
-    ## function, and a function registered for a directive the schema does not define.
+    ## Parses the SDL, binds everything, and returns the `Schema`. If anything is missing (a
+    ## resolver a field needs, resolvers bound to a type the SDL lacks, a directive with no
+    ## function), it raises one `SchemaError` listing every problem, so a broken app fails at
+    ## startup instead of on the first request:
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## begin
+    ##   GraphQL::App.new("type Query { me: String }").build()
+    ## rescue error: GraphQL::SchemaError
+    ##   error.message()   # => "the GraphQL app is not ready:\n- Query.me has no resolver: define me(object, args, context) on a resolvers object bound to Query"
+    ## end
+    ## ```
+    ##
+    ## Build the schema once per server worker and keep it, not once per request.
     def build()
       types = @schema.type_map()
       problems = []
@@ -261,3 +378,14 @@ module GraphQL
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+

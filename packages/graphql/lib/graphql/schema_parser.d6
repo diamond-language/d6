@@ -1,7 +1,7 @@
 module GraphQL
 
-  ## Raised by `Schema.from_sdl` for SDL it cannot build. The message names the
-  ## problem and its line.
+  ## A schema that can't be built: invalid SDL, or a `GraphQL::App` missing resolvers. Raised
+  ## at startup by `App#build` and `Schema.from_sdl`, with every problem listed.
   class SchemaError < StandardError
     attr_reader message: String
     def initialize(message: String)
@@ -9,9 +9,9 @@ module GraphQL
     end
   end
 
-  ## A directive applied to a field definition, as in `@auth(as: PLAYER)`.
-  ## `arguments` maps each argument name to its value, with the definition's
-  ## defaults filled in; an enum value is its name as a String.
+  ## A directive as written on a field in SDL (`@auth(as: ADMIN)`): its name and arguments.
+  ## Directive functions registered with `App#directive` get the arguments with defaults
+  ## filled in.
   class AppliedDirective
     attr_reader name
     attr_reader arguments
@@ -25,7 +25,8 @@ module GraphQL
     end
   end
 
-  ## A `directive @name(...) on FIELD_DEFINITION | ...` definition.
+  ## A directive's declaration (`directive @auth(as: Role = USER) on FIELD_DEFINITION`): its
+  ## name, arguments, locations and description.
   class DirectiveDefinition
     attr_reader name
     attr_reader arguments
@@ -42,7 +43,7 @@ module GraphQL
 
     def repeatable?() = @repeatable
 
-    ## The argument called `arg_name`, or `nil`.
+    ## The argument definition called `arg_name`, or `nil`.
     def argument(arg_name)
       @arguments.find() do |candidate|
         candidate.name() == arg_name
@@ -611,3 +612,7 @@ module GraphQL
   end
 
 end
+
+
+
+

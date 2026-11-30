@@ -40,11 +40,76 @@
 # Buckets of finished windows are dropped once more than "max_keys" (default
 # 100000) distinct keys are held, so the table is bounded by the keys seen in
 # one window rather than by every key the worker has ever seen.
-## Fixed-window rate limiting, counted separately in each worker.
+## Limits how many requests each client can make in a time window, and answers the rest
+## with `429 Too Many Requests`. Use it on login forms, signup, password reset and public
+## APIs, where a script hammering one endpoint is the threat.
+##
+## It counts in fixed windows: a client's count starts at its first request and resets
+## `"window"` seconds later. A client can therefore get up to twice the limit through by
+## bursting across a window boundary. That's the usual trade-off for a fixed-window
+## limiter.
+##
+## Counts are kept in memory in each worker. With `http_serve`, or `gremlin_serve` with
+## one thread, the limit is exact. With `threads: N`, each worker counts separately, so a
+## client whose connections land on different workers can get up to N times the limit.
+## For one shared limit across workers, keep the counts in a store they all see, such as
+## Redis with the `redis` cut.
 class RateLimit
-  ## Options: `"limit"` requests per `"window"` seconds for each `"key"` (a callable
-  ## taking the request and returning who to count), all required; `"max_keys"` (default
-  ## 100000) bounds memory.
+  ## Sets the limit. Call it in the chain builder, so each worker is configured.
+  ##
+  ## | Option | Value |
+  ## |---|---|
+  ## | `"limit"` | requests allowed per window (required) |
+  ## | `"window"` | window length in seconds (required); also sent as `Retry-After` |
+  ## | `"key"` | a callable taking the request and returning a String naming who to count (required) |
+  ## | `"max_keys"` | how many distinct keys to hold before expired windows are dropped (default 100000) |
+  ##
+  ## There's no default `"key"`, because the right one depends on your deployment. Behind a
+  ## reverse proxy that sets `X-Real-IP`, use that header. A client-supplied
+  ## `X-Forwarded-For` can be forged unless your proxy overwrites it. For an API, count by
+  ## API key. For one global limit, return a constant.
+  ##
+  ## Login attempts limited to 5 a minute for each client address, behind nginx:
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ## require_cut "rack"
+  ##
+  ## class Login
+  ##   def self.client(request) = request["headers"]["x-real-ip"] || "unknown"
+  ##
+  ##   def self.handle(request, context) = [200, {"Content-Type": "text/plain"}, "welcome"]
+  ##
+  ##   def self.chain()
+  ##     RateLimit.configure({"limit": 5, "window": 60, "key": Login.client})
+  ##     rack_compose([RateLimit.call], Login.handle)
+  ##   end
+  ##
+  ##   def self.serve(request, context) = rack_run_chain(RackChain.get(Login.chain), 0, request, context)
+  ## end
+  ##
+  ## gremlin_serve(8080, Login.serve)
+  ## ```
+  ##
+  ## Limiting by API key, with a separate budget for each key:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class Api
+  ##   def self.token(request) = request["headers"]["authorization"] || "anonymous"
+  ##   def self.data(request, context) = [200, {"Content-Type": "application/json"}, "[]"]
+  ## end
+  ##
+  ## RateLimit.configure({"limit": 2, "window": 60, "key": Api.token})
+  ## chain = rack_compose([RateLimit.call], Api.data)
+  ## request = {"method": "GET", "path": "/items", "headers": {"authorization": "Bearer abc"}}
+  ## rack_run_chain(chain, 0, request, {})[0]   # => 200
+  ## rack_run_chain(chain, 0, request, {})[0]   # => 200
+  ## [status, headers, body] = rack_run_chain(chain, 0, request, {})
+  ## status                                     # => 429
+  ## headers["Retry-After"]                     # => "60"
+  ## ```
   def self.configure(options)
     @@limit = options["limit"]
     @@window = options["window"]
@@ -71,7 +136,37 @@ class RateLimit
     nil
   end
 
-  ## Middleware: answers 429 with `Retry-After` once a key is over its limit.
+  ## Middleware: counts the request against its key. Once the key is over its limit, it
+  ## answers `429` with `Retry-After` set to the window length and a plain-text body, and
+  ## the rest of the chain never runs. Otherwise it forwards. `RateLimit.configure` must
+  ## have been called first.
+  ##
+  ## Put it before expensive work, such as session loading and the router. To limit only
+  ## some paths, wrap it in a middleware of your own that sends other paths straight on:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class LoginLimit
+  ##   def self.call(request, context, forward)
+  ##     return forward(request, context) unless request["path"] == "/login"
+  ##     RateLimit.call(request, context, forward)
+  ##   end
+  ## end
+  ##
+  ## class Everyone
+  ##   def self.key(request) = "all"
+  ##   def self.page(request, context) = [200, {"Content-Type": "text/plain"}, "ok"]
+  ## end
+  ##
+  ## RateLimit.configure({"limit": 1, "window": 60, "key": Everyone.key})
+  ## chain = rack_compose([LoginLimit.call], Everyone.page)
+  ## login = {"method": "POST", "path": "/login", "headers": {}}
+  ## home = {"method": "GET", "path": "/", "headers": {}}
+  ## rack_run_chain(chain, 0, login, {})[0]   # => 200
+  ## rack_run_chain(chain, 0, login, {})[0]   # => 429
+  ## rack_run_chain(chain, 0, home, {})[0]    # => 200
+  ## ```
   def self.call(request, context, forward)
     key = @@key(request)
     now = Time.monotonic()
@@ -89,4 +184,7 @@ class RateLimit
     end
   end
 end
+
+
+
 

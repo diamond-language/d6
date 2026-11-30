@@ -17,6 +17,19 @@ module ActiveRecord
     # primary key still works; nil (not an empty Array) when nothing
     # matches, same "not found" shape #find already uses.
     ## The owner record for `foreign_key_value`, or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)")
+    ## db.execute("INSERT INTO authors (name) VALUES ('Ada'), ('Grace')")
+    ## def author_owner_row(row) = row
+    ## author_of = ActiveRecord::BelongsTo.new(ActiveRecord::Repository.new(Arel.table("authors"), author_owner_row))
+    ## book = {"title": "COBOL", "author_id": 2}
+    ## author_of.get(db, book["author_id"])   # => {"id": 2, "name": "Grace"}
+    ## author_of.get(db, 99)                  # => nil
+    ## ```
     def get(db, foreign_key_value)
       conditions = {}
       conditions[@owner_key] = foreign_key_value
@@ -29,6 +42,25 @@ module ActiveRecord
     # record or nil, the same "not found" shape #get uses, for every value
     # passed in.
     ## One query for many values: a Hash of each value to its owner record or `nil`.
+    ##
+    ## Showing a list of books with their authors, in two queries rather than one per book:
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)")
+    ## db.execute("INSERT INTO authors (name) VALUES ('Ada'), ('Grace')")
+    ## def author_lookup_row(row) = row
+    ## author_of = ActiveRecord::BelongsTo.new(ActiveRecord::Repository.new(Arel.table("authors"), author_lookup_row))
+    ## books = [{"title": "Notes", "author_id": 1}, {"title": "COBOL", "author_id": 2}, {"title": "Lost", "author_id": 9}]
+    ## owners = author_of.preload(db, books.map() do |book| book["author_id"] end)
+    ## lines = books.map() do |book|
+    ##   owner = owners[book["author_id"]]
+    ##   "#{book["title"]} by #{owner == nil ? "unknown" : owner["name"]}"
+    ## end
+    ## lines   # => ["Notes by Ada", "COBOL by Grace", "Lost by unknown"]
+    ## ```
     def preload(db, foreign_key_values: Array)
       table = @repository.table()
       rows = Arel.from(table).where(
@@ -46,4 +78,6 @@ module ActiveRecord
   end
 
 end
+
+
 

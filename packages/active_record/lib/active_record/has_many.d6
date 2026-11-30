@@ -15,6 +15,18 @@ module ActiveRecord
     # The owner value is passed explicitly. No object introspection or naming
     # convention is involved in resolving the association.
     ## The target records for `owner_id`.
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+    ## db.execute("INSERT INTO books (author_id, title) VALUES (1, 'Notes'), (1, 'Letters'), (2, 'COBOL')")
+    ## def written_book_row(row) = row
+    ## books_by = ActiveRecord::HasMany.new(ActiveRecord::Repository.new(Arel.table("books"), written_book_row), "author_id")
+    ## titles = books_by.all(db, 1).map() do |book| book["title"] end
+    ## titles   # => ["Notes", "Letters"]
+    ## ```
     def all(db, owner_id)
       conditions = {}
       conditions[@foreign_key] = owner_id
@@ -28,6 +40,19 @@ module ActiveRecord
     # so a caller never needs its own fallback for a missing key.
     ## One query for many owners: a Hash of each owner id to its Array of records
     ## (empty when it has none).
+    ##
+    ## ```ruby
+    ## require_cut "active_record"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+    ## db.execute("INSERT INTO books (author_id, title) VALUES (1, 'Notes'), (1, 'Letters'), (2, 'COBOL')")
+    ## def grouped_book_row(row) = row
+    ## books_by = ActiveRecord::HasMany.new(ActiveRecord::Repository.new(Arel.table("books"), grouped_book_row), "author_id")
+    ## by_author = books_by.preload(db, [1, 2, 3])
+    ## by_author[1].length()   # => 2
+    ## by_author[3]            # => []
+    ## ```
     def preload(db, owner_ids: Array)
       table = @repository.table()
       rows = Arel.from(table).where(
@@ -50,4 +75,6 @@ module ActiveRecord
   end
 
 end
+
+
 

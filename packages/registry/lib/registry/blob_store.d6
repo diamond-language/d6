@@ -1,5 +1,19 @@
 module Registry
-  ## Archive bytes on disk, named by their SHA-256 digest.
+  ## Cut archives on disk, each in a file named by its SHA-256 digest. Writes are atomic and
+  ## durable, and an existing blob is never replaced. Blob files are private to the service
+  ## account (mode 0600) unless the store is `shared`.
+  ##
+  ## ```ruby
+  ## require_cut "registry"
+  ##
+  ## Dir.mkdir_p("blobs")
+  ## store = Registry::BlobStore.new("blobs")
+  ## archive = "...archive bytes..."
+  ## digest = Digest.sha256(archive)
+  ## store.contains?(digest)   # => false
+  ## store.put(digest, archive)   # => 19
+  ## store.read(digest)        # => "...archive bytes..."
+  ## ```
   class BlobStore
     def self.validate_digest(digest: String)
       if digest.length() != 64 || digest != digest.downcase()
@@ -17,8 +31,10 @@ module Registry
     end
 
     # `shared` lets the root's group read the blobs, for a proxy that serves them directly.
-    ## Stores blobs under `root`. With `shared`, the root's group can read them (for a
-    ## proxy that serves them directly).
+    ## A store under `root`, an existing directory on a local filesystem that supports hard
+    ## links. With `shared`, the root is group-readable and blobs are mode 0640, so a proxy such
+    ## as nginx in the service's group can serve downloads directly (see `API.new`'s
+    ## `blob_redirect`).
     def initialize(root: String, shared: Bool = false)
       if root.length() == 0 || !File.directory?(root)
         raise ArgumentError.new("blob store root must be an existing directory")
@@ -33,22 +49,40 @@ module Registry
       end
     end
 
-    ## The file for `digest`.
+    ## The file path for `digest`, whether or not the blob exists. Raises `ArgumentError` for a
+    ## digest that isn't 64 lowercase hex characters.
     def path(digest: String) -> String
       BlobStore.validate_digest(digest)
       File.join(@root, digest)
     end
 
-    ## Whether a blob for `digest` exists.
+    ## Whether a file for `digest` exists. It doesn't read the file; use `intact?` to check the
+    ## contents.
     def contains?(digest: String) -> Bool = File.exist?(self.path(digest))
 
     # Whether a stored blob still has the digest it is named for. Hashes in chunks.
-    ## Whether the stored blob still hashes to `digest`.
+    ## Whether the stored blob exists and still hashes to `digest`. Run it over every release
+    ## in a periodic integrity check:
+    ##
+    ## ```ruby
+    ## require_cut "registry"
+    ##
+    ## def corrupt_blobs(db, store)
+    ##   db.query("SELECT sha256 FROM releases").map() do |row| row["sha256"] end.reject() do |digest|
+    ##     store.intact?(digest)
+    ##   end
+    ## end
+    ## ```
     def intact?(digest: String) -> Bool = self.contains?(digest) && File.sha256(self.path(digest)) == digest
 
     # Publish synchronized bytes atomically without replacing an existing blob.
-    ## Writes `bytes` under `digest` atomically and durably, keeping an existing blob, and
-    ## returns the size.
+    ## Writes `bytes` under `digest` and returns their size. The file is synced and linked into
+    ## place, so it appears whole or not at all. Raises `IOError` when a blob for `digest`
+    ## already exists (leaving it untouched), and `ArgumentError` for a malformed digest. It
+    ## doesn't check that `bytes` hash to `digest`; the publisher does.
+    ##
+    ## A crash partway can leave `.diamond-publish-*` staging files in the root, which can be
+    ## deleted while no writer runs.
     def put(digest: String, bytes: String) -> Int
       if Digest.sha256(bytes) != digest
         raise ArgumentError.new("blob bytes do not match digest")
@@ -58,7 +92,8 @@ module Registry
       bytes.bytesize()
     end
 
-    ## The bytes stored under `digest`.
+    ## The bytes stored under `digest`, after checking they still hash to it. Raises `IOError`
+    ## for a missing, corrupt or incomplete file, so a damaged archive is never served.
     def read(digest: String) -> String
       file = File.open(self.path(digest), "r")
       bytes = file.read()
@@ -70,4 +105,11 @@ module Registry
     end
   end
 end
+
+
+
+
+
+
+
 

@@ -1,11 +1,27 @@
 module GraphQL
 
-  # `GraphQL::Schema.new().query(query_type).mutation(mutation_type)` --
-  # this phase is just the builder shell (query/mutation registration +
-  # the type-registry walk needed later for introspection); `.execute`
-  # lives in a later phase once the language/execution layers exist.
-  ## A schema: `GraphQL::Schema.new().query(QueryType).mutation(MutationType)`.
+  ## An executable schema. Build it with `GraphQL::App` from SDL, with `Schema.from_sdl`
+  ## when every field resolves from object methods or Hash keys, or code-first with
+  ## `Schema.new` and the type classes. Then call `execute` once per request.
   class Schema
+    ## An empty schema for code-first building: add the root types with `query` and
+    ## `mutation`.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class Hello
+    ##   def self.greeting(object, args, context) = "Hello, #{args["name"]}!"
+    ## end
+    ##
+    ## query = GraphQL::ObjectType.new("Query")
+    ## query.field("greeting", GraphQL::ScalarType.string().non_null(), Hello.greeting,
+    ##   [GraphQL::Argument.new("name", GraphQL::ScalarType.string(), "world", true)])
+    ## schema = GraphQL::Schema.new()
+    ## schema.query(query)
+    ## schema.execute("{ greeting }")                  # => {"data": {"greeting": "Hello, world!"}}
+    ## schema.execute("{ greeting(name: \"Ada\") }")    # => {"data": {"greeting": "Hello, Ada!"}}
+    ## ```
     def initialize()
       @query_type = nil
       @mutation_type = nil
@@ -15,47 +31,71 @@ module GraphQL
       @directives = []
     end
 
-    ## Builds a schema from GraphQL SDL text: object, interface, union, enum, input
-    ## and scalar types, directive definitions, descriptions, and directives applied
-    ## to field definitions. Fields have no resolvers, so each resolves to the
-    ## parent object's method of the same name. A custom scalar passes values
-    ## through unchanged. Raises `SchemaError` naming the problem and its line.
+    ## A schema from SDL with no resolvers: each field calls the parent object's zero-argument
+    ## method of the same name, so structs work as they are, and `execute`'s `root_value` is the
+    ## root object. Useful for serving precomputed data. Use `GraphQL::App` when fields need
+    ## code or the objects are Hashes.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## struct Status(version: String, uptime: Int)
+    ## end
+    ##
+    ## schema = GraphQL::Schema.from_sdl("type Query { version: String! uptime: Int! }")
+    ## schema.execute("{ version uptime }", {}, {}, Status.new("1.8.0", 42))   # => {"data": {"version": "1.8.0", "uptime": 42}}
+    ## ```
     def self.from_sdl(source: String) = GraphQL::SchemaParser.build(source)
 
-    ## Registers a `DirectiveDefinition` and returns the schema.
+    ## Adds a directive definition (a `DirectiveDefinition`) to a code-first schema, and returns
+    ## the schema. With SDL, write `directive @name ...` instead.
     def directive(definition)
       @directives << definition
       self
     end
 
-    ## The registered `DirectiveDefinition` values, in the order they were added.
+    ## Every directive definition the schema has, built-in ones included.
     def directives() = @directives
 
-    ## The directive definition called `name`, or `nil`.
+    ## The directive definition called `name` (without `@`), or `nil`.
     def directive_named(name)
       @directives.find() do |definition|
         definition.name() == name
       end
     end
 
-    ## Sets the query root type and returns the schema.
+    ## Sets the `Query` root type (an `ObjectType`) and returns the schema. `Schema.new` shows
+    ## it in use.
     def query(type)
       @query_type = type
       self
     end
 
-    ## Sets the mutation root type (optional) and returns the schema.
+    ## Sets the `Mutation` root type and returns the schema. Mutation fields run in order, one
+    ## after another, as the spec requires.
     def mutation(type)
       @mutation_type = type
       self
     end
 
-    # An exception a resolver raises other than GraphQL::ExecutionError reaches the client as "Internal server error" (its real message can
-    # hold SQL, file paths or other internals) and is written to stderr; `schema.mask_errors(false)` sends the message instead, for development.
-    ## By default (`true`) an exception from a resolver other than `ExecutionError`
-    ## reaches the client as `"Internal server error"`, with the real message written
-    ## to stderr. `mask_errors(false)` sends the real message, for development.
-    ## Returns the schema.
+    ## By default (`true`), an exception from a resolver that isn't an `ExecutionError` reaches
+    ## the client only as `"Internal server error"`, with the real message written to stderr,
+    ## so database errors and file paths don't leak. `mask_errors(false)` sends the real
+    ## message, for development. Returns the schema.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class Broken
+    ##   def self.stats(object, args, context) = raise(IOError.new("cannot open /var/lib/app/stats.db"))
+    ## end
+    ##
+    ## query = GraphQL::ObjectType.new("Query")
+    ## query.field("stats", GraphQL::ScalarType.string(), Broken.stats)
+    ## schema = GraphQL::Schema.new()
+    ## schema.query(query)
+    ## schema.execute("{ stats }")["errors"][0]["message"]   # => "Internal server error"
+    ## ```
     def mask_errors(flag)
       @mask_errors = flag
       self
@@ -63,19 +103,68 @@ module GraphQL
 
     def mask_errors?() = @mask_errors
 
-    # Limits on a query once its fragments are expanded: the deepest field nesting and the number of fields. A document is rejected before it is
-    # validated or executed when it exceeds either.
-    ## With a limit, sets the deepest field nesting a query may reach once fragments
-    ## are expanded (default 20) and returns the schema; without one, returns the
-    ## current limit. A deeper document is rejected before it runs.
+    ## Sets the deepest field nesting a query may reach, fragments expanded (default 20), and
+    ## returns the schema; without an argument, returns the current limit. A deeper query is
+    ## refused before it runs. Together with `max_query_nodes`, it stops small documents
+    ## whose fragments expand into enormous queries.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## SDL = <<~GRAPHQL
+    ##   type Book { id: ID! title: String! inStock: Boolean! }
+    ##   type Query { books(first: Int = 10): [Book!]! book(id: ID!): Book }
+    ## GRAPHQL
+    ##
+    ## class QueryResolvers
+    ##   def books(_, args, ctx) = ctx["db"].query("SELECT * FROM books ORDER BY id LIMIT ?", [args["first"]])
+    ##   def book(_, args, ctx)
+    ##     rows = ctx["db"].query("SELECT * FROM books WHERE id = ?", [args["id"].to_i()])
+    ##     rows.first_or(nil)
+    ##   end
+    ## end
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, in_stock INTEGER)")
+    ## db.execute("INSERT INTO books (title, in_stock) VALUES ('Notes', 1), ('Sketch', 0)")
+    ## schema = GraphQL::App.new(SDL).resolvers("Query", QueryResolvers.new()).int_booleans().build()
+    ##
+    ## schema.max_query_depth()   # => 20
+    ## schema.max_query_depth(1)
+    ## schema.execute("{ books { title } }", {}, {"db": db})   # => {"errors": [{"message": "query is too large: fields are nested more than 1 levels deep, fragments included"}]}
+    ## ```
     def max_query_depth(limit = nil)
       @max_query_depth = limit unless limit == nil
       if limit == nil then @max_query_depth else self end
     end
 
-    ## With a limit, sets how many fields a query may select once fragments are
-    ## expanded (default 10,000) and returns the schema; without one, returns the
-    ## current limit.
+    ## Sets how many fields a query may select, fragments expanded (default 10,000), and
+    ## returns the schema; without an argument, returns the current limit.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## SDL = <<~GRAPHQL
+    ##   type Book { id: ID! title: String! inStock: Boolean! }
+    ##   type Query { books(first: Int = 10): [Book!]! book(id: ID!): Book }
+    ## GRAPHQL
+    ##
+    ## class QueryResolvers
+    ##   def books(_, args, ctx) = ctx["db"].query("SELECT * FROM books ORDER BY id LIMIT ?", [args["first"]])
+    ##   def book(_, args, ctx)
+    ##     rows = ctx["db"].query("SELECT * FROM books WHERE id = ?", [args["id"].to_i()])
+    ##     rows.first_or(nil)
+    ##   end
+    ## end
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, in_stock INTEGER)")
+    ## db.execute("INSERT INTO books (title, in_stock) VALUES ('Notes', 1), ('Sketch', 0)")
+    ## schema = GraphQL::App.new(SDL).resolvers("Query", QueryResolvers.new()).int_booleans().build()
+    ##
+    ## schema.max_query_nodes(2)
+    ## schema.execute("{ books { id title } }", {}, {"db": db})   # => {"errors": [{"message": "query is too large: it selects more than 2 fields, fragments included"}]}
+    ## ```
     def max_query_nodes(limit = nil)
       @max_query_nodes = limit unless limit == nil
       if limit == nil then @max_query_nodes else self end
@@ -144,8 +233,32 @@ module GraphQL
       nil
     end
 
-    # Every type reachable from the query/mutation roots or a directive definition's arguments, keyed by name.
-    ## Every type reachable from the root types or a directive's arguments, keyed by name.
+    ## Every named type in the schema, as `{name: type}`, built-in scalars and introspection
+    ## types included.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## SDL = <<~GRAPHQL
+    ##   type Book { id: ID! title: String! inStock: Boolean! }
+    ##   type Query { books(first: Int = 10): [Book!]! book(id: ID!): Book }
+    ## GRAPHQL
+    ##
+    ## class QueryResolvers
+    ##   def books(_, args, ctx) = ctx["db"].query("SELECT * FROM books ORDER BY id LIMIT ?", [args["first"]])
+    ##   def book(_, args, ctx)
+    ##     rows = ctx["db"].query("SELECT * FROM books WHERE id = ?", [args["id"].to_i()])
+    ##     rows.first_or(nil)
+    ##   end
+    ## end
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, in_stock INTEGER)")
+    ## db.execute("INSERT INTO books (title, in_stock) VALUES ('Notes', 1), ('Sketch', 0)")
+    ## schema = GraphQL::App.new(SDL).resolvers("Query", QueryResolvers.new()).int_booleans().build()
+    ##
+    ## schema.type_map().keys().include?("Book")   # => true
+    ## ```
     def type_map()
       visited = {}
       unless @query_type == nil
@@ -162,28 +275,103 @@ module GraphQL
 
     def types() = self.type_map()
 
-    # The schema as SDL text (see GraphQL::SchemaPrinter).
-    ## The schema as GraphQL SDL text: types in name order, built-in scalars left out,
-    ## descriptions as block strings.
+    ## The schema as SDL text, for a code-first schema's documentation or for tooling that
+    ## wants a `schema.graphql` file.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## SDL = <<~GRAPHQL
+    ##   type Book { id: ID! title: String! inStock: Boolean! }
+    ##   type Query { books(first: Int = 10): [Book!]! book(id: ID!): Book }
+    ## GRAPHQL
+    ##
+    ## class QueryResolvers
+    ##   def books(_, args, ctx) = ctx["db"].query("SELECT * FROM books ORDER BY id LIMIT ?", [args["first"]])
+    ##   def book(_, args, ctx)
+    ##     rows = ctx["db"].query("SELECT * FROM books WHERE id = ?", [args["id"].to_i()])
+    ##     rows.first_or(nil)
+    ##   end
+    ## end
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, in_stock INTEGER)")
+    ## db.execute("INSERT INTO books (title, in_stock) VALUES ('Notes', 1), ('Sketch', 0)")
+    ## schema = GraphQL::App.new(SDL).resolvers("Query", QueryResolvers.new()).int_booleans().build()
+    ##
+    ## schema.to_sdl().include?("type Book {")   # => true
+    ## ```
     def to_sdl() = GraphQL::SchemaPrinter.print(self)
 
-    # `Schema.new().query(query_type).execute(query_string)` -- a fresh
-    # `GraphQL::Execution::Executor` per call (see executor.d6's own
-    # header comment for why: no state to reset between requests, no
-    # shared mutable state to worry about). Returns `{"data": ...}`, or
-    # `{"data": ..., "errors": [...]}` when at least one field errored,
-    # or just `{"errors": [...]}` (no `"data"` key at all) for a
-    # request-level failure -- an unparseable document, an unknown
-    # operation, a variable/argument that doesn't coerce -- per spec.
-    ## Runs `query_string` and returns a Hash: `{"data": ...}`, `{"data": ...,
-    ## "errors": [...]}` when some fields failed, or `{"errors": [...]}` with no
-    ## `"data"` for a request-level failure (a parse error, unknown operation, or a
-    ## variable or argument that doesn't coerce). `context` is passed to every
-    ## resolver; the executor adds `"dataloader"` and `"lookahead"` to it.
+    ## Runs a query and returns the result Hash to send as JSON:
+    ##
+    ## - `{"data": ...}` when everything resolved
+    ## - `{"data": ..., "errors": [...]}` when some fields failed; the rest are still returned
+    ## - `{"errors": [...]}` with no `"data"` when the whole request was refused: a parse
+    ##   error, a validation error, a bad variable, or a query over the limits
+    ##
+    ## `raw_variables` are the request's `variables` (JSON-decoded), and `context` is handed to
+    ## every resolver: put the database connection and the signed-in user there.
+    ## `operation_name` picks an operation from a document with several.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## SDL = <<~GRAPHQL
+    ##   type Book { id: ID! title: String! inStock: Boolean! }
+    ##   type Query { books(first: Int = 10): [Book!]! book(id: ID!): Book }
+    ## GRAPHQL
+    ##
+    ## class QueryResolvers
+    ##   def books(_, args, ctx) = ctx["db"].query("SELECT * FROM books ORDER BY id LIMIT ?", [args["first"]])
+    ##   def book(_, args, ctx)
+    ##     rows = ctx["db"].query("SELECT * FROM books WHERE id = ?", [args["id"].to_i()])
+    ##     rows.first_or(nil)
+    ##   end
+    ## end
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, in_stock INTEGER)")
+    ## db.execute("INSERT INTO books (title, in_stock) VALUES ('Notes', 1), ('Sketch', 0)")
+    ## schema = GraphQL::App.new(SDL).resolvers("Query", QueryResolvers.new()).int_booleans().build()
+    ##
+    ## schema.execute("query($id: ID!) { book(id: $id) { title } }", {"id": "2"}, {"db": db})   # => {"data": {"book": {"title": "Sketch"}}}
+    ## schema.execute("{ book(id: 9) { title } }", {}, {"db": db})                               # => {"data": {"book": nil}}
+    ## schema.execute("{ nope }", {}, {"db": db})                                                # => {"errors": [{"message": "field \"nope\" does not exist on type \"Query\""}]}
+    ## ```
+    ##
+    ## An HTTP endpoint around it, with the `http` cut:
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ## require_cut "http"
+    ##
+    ## def graphql_endpoint(schema, db, request)
+    ##   payload = JSON.parse(request["body"])
+    ##   result = schema.execute(payload["query"], payload["variables"] || {}, {"db": db}, nil, payload["operationName"])
+    ##   [200, {"Content-Type": "application/json"}, JSON.stringify(result)]
+    ## end
+    ## ```
     def execute(query_string, raw_variables = {}, context = {}, root_value = nil, operation_name = nil)
       GraphQL::Execution::Executor.new(self).execute(query_string, raw_variables, context, root_value, operation_name)
     end
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

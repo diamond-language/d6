@@ -8,19 +8,46 @@
 # KDF (PBKDF2/HKDF) -- adequate for deriving one key from one long-lived
 # app secret, not a substitute for one if this ever needs to derive
 # multiple independent keys from the same secret.
-## Cookie values that the client can neither read nor change.
+## Cookie values the browser can neither read nor change. The value is encrypted and
+## authenticated with a key derived from your secret, so tampering is detected as well
+## as reading being prevented. `CookieSession` uses this. Use it directly for a single
+## private value outside the session, such as an OAuth `state` or a pending email
+## address.
 class EncryptedCookies
   def self.key_from_secret(secret: String) -> String
     hex_decode(Digest.sha256(secret))
   end
 
-  ## Encrypts and authenticates `value` with a key derived from `secret`.
+  ## `value` encrypted and authenticated with a key derived from `secret`, as a cookie-safe
+  ## String. The result differs on every call, even for the same value.
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## class OAuth
+  ##   def self.start(request, context)
+  ##     state = SecureRandom.hex(16)
+  ##     cookie = cookie_serialize("oauth_state", EncryptedCookies.encrypt(state, ENV["COOKIE_SECRET"]),
+  ##       {"path": "/auth", "max_age": 600, "secure": true})
+  ##     url = "https://auth.example.com/authorize?client_id=shop&state=#{state}"
+  ##     [302, {"Location": url, "Set-Cookie": cookie}, ""]
+  ##   end
+  ## end
+  ## ```
   def self.encrypt(value: String, secret: String) -> String
     base64url_encode(Cipher.encrypt(EncryptedCookies.key_from_secret(secret), value))
   end
 
-  ## The original value, or `nil` when `cookie_value` was altered or made with another
-  ## secret.
+  ## The original value, or `nil` when the cookie was altered, made with another secret, or
+  ## isn't an encrypted value.
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## hidden = EncryptedCookies.encrypt("ada@example.com", "k")
+  ## EncryptedCookies.decrypt(hidden, "k")       # => "ada@example.com"
+  ## EncryptedCookies.decrypt(hidden, "wrong")   # => nil
+  ## ```
   def self.decrypt(cookie_value: String, secret: String)
     blob = base64url_decode(cookie_value)
     if blob == nil
@@ -29,4 +56,7 @@ class EncryptedCookies
     Cipher.decrypt(EncryptedCookies.key_from_secret(secret), blob)
   end
 end
+
+
+
 

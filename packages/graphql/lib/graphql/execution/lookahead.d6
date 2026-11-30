@@ -21,10 +21,23 @@
 module GraphQL
   module Execution
 
-    ## What a field's query selects below it, in `context["lookahead"]` while the
-    ## field resolves, so a resolver can skip work nobody asked for. Honours
-    ## `@include`/`@skip` and expands fragments, but doesn't filter by fragment type
-    ## condition.
+    ## What the query selects below the field being resolved, in `context["lookahead"]`, so a
+    ## resolver can skip work nobody asked for: an expensive join, a count, a remote call. It
+    ## honours `@include`/`@skip` and expands fragments. It doesn't check fragment type
+    ## conditions, so it may report a field as selected that a runtime type never uses, never
+    ## the other way round.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class QueryResolvers
+    ##   def books(_, args, ctx)
+    ##     wanted = ctx["lookahead"]
+    ##     sql = wanted.selects?("author") ? "SELECT books.*, authors.name AS author_name FROM books JOIN authors ON authors.id = books.author_id" : "SELECT * FROM books"
+    ##     ctx["db"].query(sql)
+    ##   end
+    ## end
+    ## ```
     class Lookahead
       def initialize(selection_set, fragments, coerced_variables)
         @selection_set = selection_set
@@ -88,18 +101,11 @@ module GraphQL
         result
       end
 
-      # True if `field_name` is selected anywhere at this level (by its
-      # real field name, not a response alias -- "was `books` requested",
-      # not "was it requested as `myBooks`").
-      ## Whether `field_name` (the field name, not an alias) is selected at this level.
+      ## Whether `field_name` (the field's name, not an alias) is selected at this level.
       def selects?(field_name) = self.matching_fields(field_name).length() > 0
 
-      # A Lookahead scoped to `field_name`'s own sub-selections -- empty
-      # (so every #selects? underneath it is false) when `field_name`
-      # wasn't selected at all, matching graphql-ruby's own NullLookahead
-      # behavior without a separate class for it.
-      ## A Lookahead for `field_name`'s own sub-selections (empty when it isn't
-      ## selected).
+      ## A lookahead for `field_name`'s own sub-selections, empty when it isn't selected:
+      ## `lookahead.selection("author").selects?("avatar")`.
       def selection(field_name)
         matches = self.matching_fields(field_name)
         merged = []
@@ -114,10 +120,8 @@ module GraphQL
         GraphQL::Execution::Lookahead.new(merged, @fragments, @coerced_variables)
       end
 
-      # Every distinct field name selected at this level, first-seen order
-      # -- for a resolver that wants to see everything at once rather than
-      # asking #selects? field by field.
-      ## Every distinct field name selected at this level, in order.
+      ## Every distinct field name selected at this level, in query order. For `{ books { title
+      ## author { name } } }`, the `books` resolver's lookahead gives `["title", "author"]`.
       def selections()
         fields = self.all_fields()
         result = []
@@ -135,4 +139,8 @@ module GraphQL
 
   end
 end
+
+
+
+
 

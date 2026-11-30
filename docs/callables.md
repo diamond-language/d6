@@ -280,6 +280,27 @@ way (see [open bindings](types-and-errors.md#open-bindings)).
 `object.convert` without parentheses is a bound method reference, not a call,
 where Ruby would call the method.
 
+Passing an object's method where a function is expected, with the object
+bound in:
+
+```ruby
+class Formatter
+  def initialize(prefix: String)
+    @prefix = prefix
+  end
+
+  def label(name: String) -> String = "#{@prefix}#{name}"
+end
+
+def apply_all(names: Array, transform: Callable[[String], String]) -> Array =
+  names.map() do |name| transform(name) end
+
+hashtag = Formatter.new("#")
+apply_all(["d6", "web"], hashtag.label)   # => ["#d6", "#web"]
+label = hashtag.label
+label(name: "cli")                        # => "#cli"
+```
+
 A reference is never `nil`, is always true as a condition, and interpolates as
 `#<Closure>`. So the compiler warns when one is:
 

@@ -2,14 +2,21 @@
 # handshake (packages/websocket/lib/websocket/handshake.d6) belongs
 # here: fragment reassembly and transparent ping/pong/close handling on
 # top of frame.d6's own single-frame encode/decode.
-## An upgraded WebSocket connection. Ping, pong and the close handshake are handled for
-## you; fragmented messages are reassembled.
+## An open WebSocket, from `websocket_accept` on the server or `websocket_connect` on the
+## client. You send and receive whole messages. Pings are answered, fragmented messages
+## are put back together, and the close handshake is done for you.
+##
+## A handler that accepts a WebSocket keeps running for as long as the socket is open,
+## in its own gremlin fiber, and returns `nil` at the end. Other connections keep being
+## served while it waits in `receive`.
 class WebSocketConnection
   # `max_message_size` bounds a whole message, fragments included; websocket_max_frame_size() alone only bounds each frame, so a peer could
   # send endless non-final fragments and grow the buffer without limit.
-  ## Wraps an upgraded connection. `max_message_size` bounds a whole message, fragments
-  ## included. `websocket_accept` returns one of these; `websocket_connect` returns one
-  ## with `client: true`, which masks what it sends and expects unmasked frames back.
+  ## Wraps a connection that has already been upgraded. You don't normally call this:
+  ## `websocket_accept` and `websocket_connect` return ready connections.
+  ## `max_message_size` (16 MiB by default) bounds a whole message, fragments included; a
+  ## bigger one raises `IOError`. `client: true` masks outgoing frames, as the protocol
+  ## requires of clients.
   def initialize(conn, max_message_size = websocket_max_message_size(), client: Bool = false)
     @conn = conn
     @closed = false
@@ -17,12 +24,28 @@ class WebSocketConnection
     @client = client
   end
 
-  ## Sends a text message.
+  ## Sends `text` as one text message, waiting (in this fiber) while the socket is full.
+  ## Raises `IOError` if the connection has gone away. To send structured data, send JSON:
+  ##
+  ## ```ruby
+  ## require_cut "websocket"
+  ##
+  ## def push_score(ws, game)
+  ##   ws.send_text(JSON.stringify({"type": "score", "home": game["home"], "away": game["away"]}))
+  ## end
+  ## ```
   def send_text(text)
     self.send_frame(websocket_opcode_text(), text)
   end
 
-  ## Sends a binary message.
+  ## Sends `data` (a String of bytes) as one binary message: images, audio chunks,
+  ## compact game state.
+  ##
+  ## ```ruby
+  ## require_cut "websocket"
+  ##
+  ## def send_thumbnail(ws, path) = ws.send_binary(File.read(path))
+  ## ```
   def send_binary(data)
     self.send_frame(websocket_opcode_binary(), data)
   end
@@ -52,7 +75,8 @@ class WebSocketConnection
     frame
   end
 
-  ## Whether the connection has closed.
+  ## Whether the connection has closed, from either side. A broadcast loop uses it to skip
+  ## or drop members that have gone.
   def closed?() = @closed
 
   # The raw, underlying connection (gremlin's own NonblockingConnection,
@@ -95,10 +119,38 @@ class WebSocketConnection
   # below tracks message-in-progress state independently of the frame
   # loop itself for exactly that reason, rather than assuming the next
   # frame after a fragment is always its continuation.
-  ## Waits for the next message and returns `{"opcode", "data"}` (`opcode` is
-  ## `websocket_opcode_text()` or `websocket_opcode_binary()`), or `nil` once the peer has
-  ## closed the connection, with a Close frame or EOF between frames.
-  ## Read failures propagate to the caller.
+  ## Waits for the next message and returns `{"opcode", "data"}`, or `nil` once the peer
+  ## has closed the connection (a Close frame, or the socket ending between frames).
+  ## `opcode` is `websocket_opcode_text()` (1) or `websocket_opcode_binary()` (2), and
+  ## `"data"` is the message as a String. Pings, pongs and fragments are handled inside and
+  ## never returned.
+  ##
+  ## A network failure (a reset, a read timeout you set) raises, and so does a malformed or
+  ## oversized frame (`IOError`). The usual loop runs until `nil`:
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ## require_cut "websocket"
+  ##
+  ## class Commands
+  ##   def self.handle(request, context)
+  ##     return [404, {}, ""] unless websocket_upgrade_request?(request)
+  ##     return [403, {}, "bad origin"] unless websocket_origin_allowed?(request)
+  ##     ws = websocket_accept(request["gremlin_connection"], request)
+  ##     while (message = ws.receive()) != nil
+  ##       next ws.send_text("{\"error\":\"text only\"}") unless message["opcode"] == websocket_opcode_text()
+  ##       command = JSON.parse(message["data"])
+  ##       case command["type"]
+  ##       when "ping" then ws.send_text("{\"type\":\"pong\"}")
+  ##       when "bye" then ws.close(1000, "goodbye")
+  ##       end
+  ##     end
+  ##     nil
+  ##   end
+  ## end
+  ##
+  ## gremlin_serve(8080, Commands.handle)
+  ## ```
   def receive()
     message_opcode = nil
     buffer = StringBuilder.new()
@@ -179,7 +231,24 @@ class WebSocketConnection
   # here (unlike #receive) -- once this side has already sent its own
   # Close, RFC 6455 section 5.5.1 only obliges it to wait for the peer's
   # Close in return, not to keep servicing the full protocol.
-  ## Starts the close handshake with a status `code` and `reason`.
+  ## Closes the connection politely: sends a Close frame with status `code` and `reason`,
+  ## waits for the peer's Close in reply (or for the socket to end), then closes the socket.
+  ## Calling it again does nothing.
+  ##
+  ## Common codes are `1000` (normal), `1001` (going away, as when the server shuts down),
+  ## `1008` (policy violation, such as a failed auth check) and `1011` (server error).
+  ##
+  ## ```ruby
+  ## require_cut "websocket"
+  ##
+  ## def require_login(ws, session)
+  ##   if session["user_id"] == nil
+  ##     ws.close(1008, "sign in first")
+  ##     return false
+  ##   end
+  ##   true
+  ## end
+  ## ```
   def close(code = 1000, reason = "")
     unless @closed
       payload = "#{chr((code >> 8) & 255)}#{chr(code & 255)}#{reason}"
@@ -199,4 +268,11 @@ class WebSocketConnection
     end
   end
 end
+
+
+
+
+
+
+
 

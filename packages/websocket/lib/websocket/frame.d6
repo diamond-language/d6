@@ -13,9 +13,28 @@
 # so every fixed value used across more than one function here is one
 # too.
 def websocket_opcode_continuation() = 0
-## The opcode of a text message (1).
+## The opcode of a text message: `1`. Compare `message["opcode"]` from `receive` against
+## it.
+##
+## ```ruby
+## require_cut "websocket"
+##
+## websocket_opcode_text()   # => 1
+## ```
 def websocket_opcode_text() = 1
-## The opcode of a binary message (2).
+## The opcode of a binary message: `2`.
+##
+## ```ruby
+## require_cut "websocket"
+##
+## websocket_opcode_binary()   # => 2
+##
+## def describe(message)
+##   return "#{message["data"].bytesize()} bytes" if message["opcode"] == websocket_opcode_binary()
+##   message["data"]
+## end
+## describe({"opcode": 2, "data": "\x01\x02"})   # => "2 bytes"
+## ```
 def websocket_opcode_binary() = 2
 def websocket_opcode_close() = 8
 def websocket_opcode_ping() = 9
@@ -30,7 +49,14 @@ def websocket_opcode_pong() = 10
 # chance to reject it. packages/http's own http_max_body_size is the
 # precedent for capping a length field before ever trusting it.
 def websocket_max_frame_size() = 16 * 1024 * 1024
-## The default limit on one message, 16 MiB.
+## The default limit on one message, fragments included: 16777216 bytes (16 MiB). A
+## bigger message raises `IOError` in `receive`.
+##
+## ```ruby
+## require_cut "websocket"
+##
+## websocket_max_message_size()   # => 16777216
+## ```
 def websocket_max_message_size() = 16 * 1024 * 1024
 
 # XOR-cycles `key` (always exactly 4 bytes) over `data`, byte by byte --
@@ -184,4 +210,7 @@ def websocket_read_frame(conn)
   end
   {"fin": frame["fin"], "opcode": frame["opcode"], "payload": frame["payload"]}
 end
+
+
+
 

@@ -37,8 +37,15 @@
 # unaffected and still collides the old way -- not a namespacing system
 # on its own, just what divc_all.sh's own root-relative path buys for
 # free once it's passed through.
-## Compiles `.html.div` templates into plain d6 functions and helps render them. Most
-## projects compile with `bin/divc_all.sh` and call only the runtime helpers.
+## ERB-style HTML templates compiled ahead of time into plain d6 functions. A template
+## `views/notes/index.html.div` becomes `notes_index_html(...)`, a function returning a
+## String, so rendering is an ordinary call with no template engine at run time.
+##
+## At run time an app uses `Div.html_response`, `Div.escape_html`,
+## `Div.hidden_field_tag` and `Div.check_fresh`. The compiler functions
+## (`compile_source`, `compile_file`) are what `bin/divc_all.sh` runs. Call them yourself
+## only to build templates from your own build script. The README covers the template
+## syntax, naming and project layout.
 module Div
   module_function
 
@@ -252,7 +259,20 @@ module Div
     ]
   end
 
-  ## d6 source defining `function_name`, compiled from template text `source`.
+  ## The d6 source of a function named `function_name`, compiled from the template text
+  ## `source`. The template's `<%# locals: ... %>` line becomes the parameter list. Each
+  ## template also gets its own escaping helper, so files compiled separately never clash.
+  ##
+  ## This is the compiler's core, without file handling. Use it to compile templates kept
+  ## somewhere other than files, or to see what a template turns into:
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ##
+  ## template = "<%# locals: name %>\n<p>Hi <%= name %></p>\n"
+  ## generated = Div.compile_source(template, "greeting_html")
+  ## generated.include?("def greeting_html(name)")   # => true
+  ## ```
   def compile_source(source, function_name)
     escape_fn_name = "div_escape_html__#{function_name}"
     tokens = Div.scan(source)
@@ -288,17 +308,36 @@ module Div
   # either function would give a path with no "/" in it. Omitted (the
   # default), this is exactly the old behavior: name derived from
   # `input_path`'s own basename only.
-  ## Compiles the template at `input_path` into `output_path`, naming the function after
-  ## `name_path` (the input path when `nil`).
+  ## Compiles the template at `input_path` into the d6 file `output_path`, creating its
+  ## directory if needed. The output starts with the SHA-256 of the source, which
+  ## `Div.stale_templates` and `Div.check_fresh` compare against. The function is named
+  ## after `name_path` (path separators and punctuation become `_`, and `.div` is dropped),
+  ## or after the input file's name alone when `name_path` is `nil`.
+  ##
+  ## `bin/divc_all.sh` calls this for every template, passing the path under the views
+  ## directory as `name_path`. Call it yourself from a build script written in d6:
+  ##
+  ## ```ruby
+  ## require_cut "div"
+  ##
+  ## Dir.mkdir_p("views/admin")
+  ## File.write("views/admin/users.html.div", "<%# locals: users %>\n<p><%= users.length() %> users</p>\n")
+  ## Div.compile_file("views/admin/users.html.div", "views/admin/.cache/users.html.d6", "admin/users.html.div")
+  ## File.read("views/admin/.cache/users.html.d6").include?("def admin_users_html(users)")   # => true
+  ## ```
   def compile_file(input_path, output_path, name_path = nil)
     input = File.open(input_path, "r")
     source = input.read()
     input.close()
     function_name = if name_path == nil then Div.function_name_for(input_path) else Div.function_name_for_relative(name_path) end
     generated = Div.compile_source(source, function_name)
+    Dir.mkdir_p(File.dirname(output_path))
     output = File.open(output_path, "w")
     output.write(Div.source_stamp(Digest.sha256(source)) + generated)
     output.close()
   end
 end
+
+
+
 

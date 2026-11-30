@@ -98,17 +98,22 @@ Class methods such as `RequestLogging.call` and `Pages.visits` can be passed as
 middleware and handlers; a plain top-level `def` can be passed from top-level code
 but not by name from inside another `def`, which is why `Pages` is a class.
 
-## Notes
+## Included middleware
 
-`rack_compose` returns a plain Array of steps, `rack_run_chain(chain, index, request,
-context)` runs the step at `index`, and a middleware that calls `forward` more times
-than the chain has steps raises `RuntimeError`.
+Each is configured once per worker in your chain builder, then passed to
+`rack_compose` as `Name.call`. The API reference below has their options and
+examples.
 
-## Middleware behavior worth knowing
+| Middleware | What it does | Where in the chain |
+|---|---|---|
+| `HeadAsGet` | lets every `GET` route answer `HEAD` | first |
+| `Cors` | lets other origins' JavaScript read your responses, and answers preflights | before authentication |
+| `RateLimit` | answers `429` once a client goes over a request budget | before expensive work |
+| `StaticFiles` | serves files from a directory | before the router and sessions |
+| `SecurityHeaders` | adds `X-Frame-Options`, `nosniff`, `Referrer-Policy`, and optionally CSP and HSTS | anywhere |
 
-- `Cors.configure({"credentials": true})` needs an explicit `"origins"` list. With the wildcard it would answer every site's request with that site's own origin and `Access-Control-Allow-Credentials: true`, so any page a user visits could read their authenticated responses; the combination raises `ArgumentError`. With a list, every response carries `Vary: Origin`, and a preflight also varies by `Access-Control-Request-Headers`.
-- `SecurityHeaders` only fills in headers the handler did not set, in any spelling; a route's own stricter `X-Frame-Options` or `Content-Security-Policy` is kept.
-- `StaticFiles` ignores the query string (`/app.css?v=3` serves `app.css`), never serves a path with a segment that starts with a dot (`.env`, `.git/config`), and treats the prefix as a path segment (`/assets` does not match `/assetsX/...`).
-- `ContentNegotiation` treats `q=0` as "not acceptable" and adds `Vary: Accept` to a negotiated response.
-- `HeadAsGet` runs a `HEAD` request through the chain as a `GET` (with `request["head"]` set), so GET routes answer `HEAD`; gremlin and `http_serve` then send the headers and `Content-Length` without the body. Put it first in the chain.
-- `RateLimit` drops buckets of finished windows once more than `"max_keys"` (default 100000) distinct keys are held.
+`ContentNegotiation` isn't a middleware. Call it from a handler to serve one URL as
+HTML or JSON, depending on what the client asked for.
+
+A middleware that calls `forward` more times than the chain has steps raises
+`RuntimeError`.

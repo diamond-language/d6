@@ -1,25 +1,74 @@
-## Markdown to HTML.
+## Turns Markdown into HTML: for a blog, a help center, release notes, or a README shown
+## in your app. It covers the Markdown most documents use: ATX headings (`#`),
+## paragraphs, fenced code, bullet and ordered lists (nested by indentation), tables,
+## block quotes, horizontal rules, inline code, links, autolinks, **strong**, *emphasis*
+## and backslash escapes. It is not a full CommonMark implementation.
 ##
-## Covers the Markdown most documents use: ATX headings, paragraphs, fenced code,
-## bullet and ordered lists (nested by indentation), tables, block quotes,
-## horizontal rules, raw HTML blocks, inline `<a>`, `<br>`, `<kbd>`, `<sup>` and
-## `<sub>`, and inline code, links, autolinks, **strong**, *emphasis* and backslash
-## escapes. It is not a full CommonMark implementation. Any other `<` in running
-## text is escaped.
+## Headings get ids and anchor links, so `## Setup` becomes `<h2 id="setup">` and can be
+## linked as `#setup`.
+##
+## **Only render Markdown you trust.** Raw HTML blocks (a line starting with a tag, such as
+## `<script>`) and the inline tags `<a>`, `<br>`, `<kbd>`, `<sup>` and `<sub>` pass through
+## as written, and link URLs aren't filtered (`javascript:` links work). That's right for
+## your own docs and posts. For comments or profiles written by users, it lets them run
+## scripts on your pages. Other `<` in running text is escaped.
 module Markdown
-  ## A `##` or `###` heading: its level, the id its `<h2>`/`<h3>` got, and its text.
+  ## One `##` or `###` heading of a rendered document: its `level` (2 or 3), the `id` its
+  ## element got, and its `text`. `Document#headings` lists them in order, for a table of
+  ## contents.
   struct Heading(level: Int, id: String, text: String)
   end
 
-  ## A rendered document: the HTML body, the text of its first `#` heading ("" when it
-  ## has none), and its `##` and `###` headings in order, for a table of contents.
+  ## The result of `Renderer#render`: the `html` body, the `title` (the text of the first `#`
+  ## heading, `""` when there is none), and the `##`/`###` `headings` in order. Use the title
+  ## for the page's `<title>` and the headings for a table of contents.
+  ##
+  ## ```ruby
+  ## require_cut "markdown"
+  ##
+  ## doc = Markdown::Renderer.new().render("# Install\n\n## Linux\n\ntext\n\n## macOS\n\ntext\n")
+  ## doc.title()                                         # => "Install"
+  ## doc.headings().map() do |h| "#{h.id()}" end          # => ["linux", "macos"]
+  ##
+  ## toc = doc.headings().map() do |h| "<li><a href=\"##{h.id()}\">#{h.text()}</a></li>" end
+  ## "<ul>#{toc.join("")}</ul>"                          # => "<ul><li><a href=\"#linux\">Linux</a></li><li><a href=\"#macos\">macOS</a></li></ul>"
+  ## ```
   struct Document(html: String, title: String, headings: Array)
   end
 
-  ## Renders Markdown with the default options and returns the HTML.
+  ## Renders Markdown with the default options and returns the HTML body. For links between
+  ## files, language aliases or a title and table of contents, use `Markdown::Renderer`.
+  ##
+  ## ```ruby
+  ## require_cut "markdown"
+  ##
+  ## Markdown.render("Some *emphasis* and `code`.")   # => "<p>Some <em>emphasis</em> and <code>code</code>.</p>"
+  ## ```
+  ##
+  ## A blog that keeps posts as Markdown files:
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ## require_cut "markdown"
+  ##
+  ## class Blog
+  ##   def self.post(request, context)
+  ##     slug = request["path"].sub("/posts/", "")
+  ##     return [404, {}, "not found"] unless Regexp.new("\\A[a-z0-9-]+\\z").match?(slug)
+  ##     path = "posts/#{slug}.md"
+  ##     return [404, {}, "not found"] unless File.exist?(path)
+  ##     [200, {"Content-Type": "text/html"}, "<article>#{Markdown.render(File.read(path))}</article>"]
+  ##   end
+  ## end
+  ##
+  ## gremlin_serve(8080, Blog.post)
+  ## ```
   def self.render(source: String) -> String = Markdown::Renderer.new().render(source).html()
 
-  ## Renders Markdown. One renderer can render many documents, one at a time.
+  ## A configured renderer. Make one with your options and render many documents with it,
+  ## one at a time. This is the one to use for a documentation site: links between `.md`
+  ## files are rewritten to your published URLs, and each document gives back its title and
+  ## headings.
   class Renderer
     FENCE = Regexp.new("^(\\s*)(```+|~~~+)\\s*([A-Za-z0-9_+-]*)")
     ATX_HEADING = Regexp.new("^(\#{1,6})\\s+(.*?)\\s*#*\\s*$")
@@ -43,20 +92,32 @@ module Markdown
     URL_SCHEME = Regexp.new("^[A-Za-z][A-Za-z0-9+.-]*:")
     ESCAPABLE = "\\`*_{}[]()#+-.!|<>"
 
-    ## Options, all optional:
+    ## A renderer with these options, all optional:
     ##
-    ## - `links`: maps a Markdown file name ("guide.md", or a path as links write it) to
-    ##   the URL its page is published at. A link to a mapped file goes there, keeping its
-    ##   "#fragment".
-    ## - `fallback`: a prefix for every other relative link, such as the repository URL
-    ##   the files live under. Absolute paths and URLs are left alone.
-    ## - `language_aliases`: renames a fence's language for its `class="language-..."`,
-    ##   so `{"rb": "ruby"}` makes ```` ```rb ```` blocks `language-ruby`.
-    ## - `code_markers`: an HTML comment right above a fenced block whose text contains
-    ##   a key adds that key's value to the block's `<code>` attributes:
-    ##   `{"no-run": "data-run=\"no\""}`.
-    ## - `table_class`: when given, each table is wrapped in `<div class="...">`, which
-    ##   lets a stylesheet scroll a wide table on its own.
+    ## | Option | Effect |
+    ## |---|---|
+    ## | `links` | maps a Markdown file name, as links write it (`"install.md"`), to the URL its page is published at. A link to a mapped file goes there and keeps its `#fragment`. |
+    ## | `fallback` | a prefix for every other relative link, such as the repository URL the files live under. Absolute paths and URLs are left alone. |
+    ## | `language_aliases` | renames a fence's language in its `class="language-..."`: `{"rb": "ruby"}` |
+    ## | `code_markers` | when an HTML comment right above a fence contains a key, that key's value is added to the block's `<code>` attributes: `{"no-run": "data-run=\"no\""}` |
+    ## | `table_class` | wraps each table in `<div class="...">`, so a stylesheet can scroll a wide table on its own |
+    ##
+    ## Publishing a `docs/` folder of Markdown as a site, where pages link to each other by
+    ## file name:
+    ##
+    ## ```ruby
+    ## require_cut "markdown"
+    ##
+    ## renderer = Markdown::Renderer.new(
+    ##   links: {"install.md": "/docs/install.html", "faq.md": "/docs/faq.html"},
+    ##   fallback: "https://github.com/acme/app/blob/main/docs/",
+    ##   language_aliases: {"rb": "ruby"},
+    ##   table_class: "table-scroll")
+    ##
+    ## doc = renderer.render("# Guide\n\nSee [installing](install.md#linux) and [the changelog](CHANGELOG.md).\n")
+    ## doc.html().include?("href=\"/docs/install.html#linux\"")                                 # => true
+    ## doc.html().include?("href=\"https://github.com/acme/app/blob/main/docs/CHANGELOG.md\"")  # => true
+    ## ```
     def initialize(links: Hash = {}, fallback: String = "", language_aliases: Hash = {},
                    code_markers: Hash = {}, table_class: String = "")
       @links = links
@@ -71,7 +132,18 @@ module Markdown
       @pending_attributes = []
     end
 
-    ## Renders one document.
+    ## Renders one document and returns a `Markdown::Document` with its HTML, title and
+    ## headings. Heading ids are unique within the document: a second `## Notes` gets
+    ## `notes-1`, a third `notes-2`.
+    ##
+    ## ```ruby
+    ## require_cut "markdown"
+    ##
+    ## renderer = Markdown::Renderer.new()
+    ## pages = {"intro": "# Introduction\n\nHello.\n", "usage": "# Usage\n\n## Options\n\nText.\n"}
+    ## titles = pages.map() do |name, source| renderer.render(source).title() end
+    ## titles   # => ["Introduction", "Usage"]
+    ## ```
     def render(source: String) -> Markdown::Document
       @headings = []
       @title = ""
@@ -483,3 +555,10 @@ module Markdown
     end
   end
 end
+
+
+
+
+
+
+

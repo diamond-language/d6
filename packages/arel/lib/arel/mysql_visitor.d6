@@ -38,6 +38,13 @@ module Arel
   ## Renders MySQL 8 SQL: backtick quoting and `ON DUPLICATE KEY UPDATE` upserts.
   ## No `RETURNING`, `NULLS FIRST`/`LAST`, conflict-target predicates,
   ## named-constraint targets or write CTEs.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## users = Arel.table("users")
+  ## Arel.from(users).where(users.column("id").eq(1)).to_sql(Arel::MySQLVisitor.new())   # => ["SELECT * FROM `users` WHERE `users`.`id` = ?", [1]]
+  ## ```
   class MySQLVisitor < Visitor
     def visitor_name() -> String = "MySQL"
     def quote_identifier(name: String) -> String = arel_quote_identifier_backtick(name)
@@ -307,4 +314,5 @@ module Arel
   end
 
 end
+
 

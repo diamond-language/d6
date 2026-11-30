@@ -39,14 +39,43 @@ module ActiveRecord
     # eager, non-Relation callers.
     ## Adds conditions: a Hash of `column => value` (ANDed equality) or an Arel
     ## predicate.
+    ##
+    ## With the `Author` model from `Model`. Pass a Hash for equality, or an Arel predicate for anything else:
+    ## ```ruby
+    ## authors = Arel.table("authors")
+    ## Author.all().where({"country": "UK"}).count(db)                            # => 1
+    ## Author.all().where(authors.column("name").like("G%")).first(db).name()    # => "Grace"
+    ## ```
     def where(conditions) -> Relation[T] = self.wrap(@query.where(conditions))
     ## Adds an ORDER BY: a column, an Arel ordering, or an Array of them.
+    ##
+    ##
+    ## ```ruby
+    ## authors = Arel.table("authors")
+    ## newest_first = Author.all().order(authors.column("id").desc()).to_a(db)
+    ## newest_first[0].name()   # => "Grace"
+    ## ```
     def order(column_or_columns) -> Relation[T] = self.wrap(@query.order(column_or_columns))
     ## Limits the result to `n` rows.
+    ##
+    ## One page of a listing:
+    ## ```ruby
+    ## books = Arel.table("books")
+    ## page = Book.all().order(books.column("title").asc()).take(2).skip(0).to_a(db)
+    ## titles = page.map() do |book| book.title() end
+    ## titles   # => ["COBOL", "Letters"]
+    ## ```
     def take(n: Int) -> Relation[T] = self.wrap(@query.take(n))
     ## Same as `take`.
     def limit(n: Int) -> Relation[T] = self.take(n)
     ## Skips the first `n` rows.
+    ##
+    ##
+    ## ```ruby
+    ## books = Arel.table("books")
+    ## second_page = Book.all().order(books.column("title").asc()).take(2).skip(2).to_a(db)
+    ## second_page.length()   # => 2
+    ## ```
     def skip(n: Int) -> Relation[T] = self.wrap(@query.skip(n))
     ## Same as `skip`.
     def offset(n: Int) -> Relation[T] = self.skip(n)
@@ -57,11 +86,27 @@ module ActiveRecord
     # existing projection and is intentionally identical here because Arel's
     # own #select already replaces rather than appends.
     ## Replaces the projection with `columns` (names or Arel expressions).
+    ##
+    ## Loading fewer columns. The mapper gets only those, so the rest are `nil` on the model:
+    ## ```ruby
+    ## slim = Author.all().select(["id", "name"]).first(db)
+    ## slim.name()      # => "Ada"
+    ## slim.country()   # => nil
+    ## ```
     def select(columns) -> Relation[T] = self.wrap(@query.select(columns))
     ## Same as `select`, which already replaces.
     def reselect(columns) -> Relation[T] = self.select(columns)
     ## Names associations (a name or an Array) to preload when `to_a` runs, each with
     ## one extra query. The repository must have an `AssociationReflection` for each.
+    ##
+    ## Listing authors with their books in two queries, not one per author:
+    ## ```ruby
+    ## listed = Author.all().includes("books").to_a(db)
+    ## counts = listed.map() do |author| "#{author.name()}: #{author.preloaded_association("books").length()}" end
+    ## counts   # => ["Ada: 3", "Grace: 1"]
+    ## ```
+    ##
+    ## An association name the repository has no reflection for raises `AssociationNotFoundError` ("unknown association 'reviews'").
     def includes(associations) -> Relation[T]
       additions = if associations is Array then associations else [associations] end
       names = @included_associations
@@ -78,6 +123,13 @@ module ActiveRecord
 
     ## Runs the query and returns the mapped records, with included associations
     ## preloaded.
+    ##
+    ##
+    ## ```ruby
+    ## everyone = Author.where({"country": "US"}).to_a(db)
+    ## names = everyone.map() do |author| author.name() end
+    ## names   # => ["Grace"]
+    ## ```
     def to_a(db) -> Array[T]
       rows = @query.to_a(db, @visitor)
       mapped = []
@@ -112,14 +164,35 @@ module ActiveRecord
     # deterministic result.
     ## The first record or `nil`. There is no implicit ORDER BY, so chain `order`
     ## first for a predictable row.
+    ##
+    ##
+    ## ```ruby
+    ## books = Arel.table("books")
+    ## Book.all().order(books.column("title").asc()).first(db).title()   # => "COBOL"
+    ## Book.where({"title": "Missing"}).first(db)                        # => nil
+    ## ```
     def first(db) -> T | Nil
       rows = self.take(1).to_a(db)
       if rows.length() == 0 then nil else rows[0] end
     end
 
     ## Runs `SELECT COUNT(*)` for the query.
+    ##
+    ##
+    ## ```ruby
+    ## Book.where({"author_id": 1}).count(db)   # => 3
+    ## ```
     def count(db) -> Int = @query.count(db, @visitor)
   end
 
 end
+
+
+
+
+
+
+
+
+
 

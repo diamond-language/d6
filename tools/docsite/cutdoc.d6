@@ -1,7 +1,7 @@
 # API reference for a cut, from its `##` doc comments.
 #
 # A doc comment is a run of `##` lines directly above a `class`, `module`,
-# `struct` or `def` in the cut's lib/ files; a blank line or any other line in
+# `struct`, `def`, constant or `attr_*` in the cut's lib/ files; a blank line or any other line in
 # between detaches it. Only documented items appear, so a cut's internal
 # helpers stay out of its reference. Ordinary `#` comments are never read.
 #
@@ -49,8 +49,16 @@ def paren_balance(text: String) -> Int
   depth
 end
 
-# `sealed class Foo < Bar` -> ["class", "Foo"]; nil when the line declares nothing.
+# `sealed class Foo < Bar` -> ["class", "Foo"], `LIMIT = 5` -> ["constant", "LIMIT"];
+# nil when the line declares nothing.
+CONSTANT_LINE = Regexp.new("^([A-Z][A-Z0-9_]*)\\s*=[^=]")
+
 def declaration(stripped: String)
+  constant = CONSTANT_LINE.match(stripped)
+  return ["constant", constant[1]] if constant != nil
+  ["attr_reader", "attr_accessor", "attr_writer"].each() do |macro|
+    return ["attr", macro] if stripped.start_with?(macro + " ")
+  end
   text = stripped
   ["sealed ", "abstract "].each() do |prefix|
     text = text.slice(prefix.length(), text.length() - prefix.length()) if text.start_with?(prefix)
@@ -138,8 +146,9 @@ def cut_api(dir: String, name: String) -> Array
       kind = decl[0]
       parent = stack.length() > 0 ? stack[stack.length() - 1][1] : ""
       text = doc.join("\n")
-      if kind == "def"
-        item = ApiItem.new(kind, decl[1], without_body(signature), text, parent)
+      if kind == "def" || kind == "constant" || kind == "attr"
+        shown = kind == "def" ? without_body(signature) : kind == "attr" ? signature : decl[1]
+        item = ApiItem.new(kind, decl[1], shown, text, parent)
         if parent == ""
           functions.push(item) if text != ""
         elsif text != ""
@@ -177,14 +186,101 @@ def container_for(name: String, signature: String, doc: String, containers: Arra
   replaced
 end
 
-# A documented `initialize` is shown the way it is called: `Name.new(...)`.
-def item_markdown(item: ApiItem) -> String
-  signature = item.signature()
-  if item.name() == "initialize" && item.container() != ""
-    owner = item.container().split("::").last()
-    signature = "#{owner}.new" + signature.slice("def initialize".length(), signature.length() - "def initialize".length())
+# `RedisClient` -> `redis_client`, `API` -> `api`, `HTTPSession` -> `http_session`:
+# the receiver an instance method is shown on. A capital starts a new word after a
+# lowercase letter or digit, or when it ends a run of capitals before a lowercase letter.
+def receiver_name(owner: String) -> String
+  chars = owner.chars()
+  text = ""
+  chars.each_with_index() do |c, i|
+    lower = c.downcase()
+    if c != lower && i > 0
+      before = chars[i - 1]
+      after = i + 1 < chars.length() ? chars[i + 1] : ""
+      before_lower = before.downcase() == before
+      after_lower = after != "" && after.downcase() == after && after.upcase() != after
+      text += "_" if before_lower || after_lower
+    end
+    text += lower
   end
-  "```ruby\n#{signature}\n```\n\n#{item.doc()}\n"
+  text
+end
+
+# An item as it is called rather than declared, under its full name: `def self.get(b)` in RackChain
+# is `RackChain.get(b)`, `def initialize(x)` is `RackChain.new(x)`, and an
+# instance method `def get(key)` in RedisClient is `redis_client.get(key)`. A
+# module's functions (`module_function`) are called on the module.
+def call_form(item: ApiItem, in_module: Bool) -> String
+  return attribute_form(item) if item.kind() == "attr"
+  if item.kind() == "constant"
+    return item.container() == "" ? item.name() : "#{item.container()}::#{item.name()}"
+  end
+  rest = item.signature().slice(4, item.signature().length() - 4)
+  return rest if item.container() == ""
+  owner = item.container()
+  return "#{owner}.#{rest.slice(5, rest.length() - 5)}" if rest.start_with?("self.")
+  return "#{owner}.#{rest}" if in_module
+  return "#{owner}.new#{rest.slice(10, rest.length() - 10)}" if rest.start_with?("initialize")
+  receiver = receiver_name(owner.split("::").last())
+  return index_form(receiver, rest) if rest.start_with?("[]")
+  "#{receiver}.#{rest}"
+end
+
+# `[](key: String) -> V` is shown as `element[key: String] -> V`, and
+# `[]=(key, value)` as `element[key] = value`.
+def index_form(receiver: String, rest: String) -> String
+  setter = rest.start_with?("[]=")
+  open = rest.index("(")
+  close = rest.index(")")
+  return "#{receiver}.#{rest}" if open == nil || close == nil
+  inside = rest.slice(open + 1, close - open - 1)
+  after = rest.slice(close + 1, rest.length() - close - 1)
+  return "#{receiver}[#{inside}]#{after}" unless setter
+  comma = inside.rindex(",")
+  return "#{receiver}[#{inside}]#{after}" if comma == nil
+  key = inside.slice(0, comma).strip()
+  value = inside.slice(comma + 1, inside.length() - comma - 1).strip()
+  "#{receiver}[#{key}] = #{value}#{after}"
+end
+
+# `attr_reader parent: HTML::Element | Nil` in HTML::Node is shown as
+# `node.parent() -> HTML::Element | Nil`; an accessor or writer says it can be set.
+def attribute_form(item: ApiItem) -> String
+  signature = item.signature()
+  macro = item.name()
+  rest = signature.slice(macro.length(), signature.length() - macro.length()).strip()
+  receiver = receiver_name(item.container().split("::").last())
+  colon = rest.index(":")
+  names = colon == nil ? rest : rest.slice(0, colon)
+  type = colon == nil ? "" : " -> " + rest.slice(colon + 1, rest.length() - colon - 1).strip()
+  shown = names.split(",").map() do |name| "#{receiver}.#{name.strip()}()" end.join(", ")
+  return "#{shown}#{type}" if macro == "attr_reader"
+  return "#{shown}#{type} (also settable)" if macro == "attr_accessor"
+  "#{shown} = value"
+end
+
+def item_markdown(item: ApiItem, in_module: Bool = false) -> String
+  "#### `#{call_form(item, in_module)}`\n\n#{item.doc()}\n"
+end
+
+# What a container's declaration adds beyond its name: a superclass, a
+# struct's fields, `sealed` or `abstract`.
+def container_note(container: ApiContainer) -> String
+  signature = container.signature()
+  short = container.name().split("::").last()
+  if signature.include?("struct ")
+    open = signature.index("(")
+    fields = open == nil ? "()" : signature.slice(open, signature.length() - open)
+    return "A struct: `#{short}.new#{fields}`."
+  end
+  notes = []
+  notes.push("Sealed.") if signature.start_with?("sealed ")
+  notes.push("Abstract.") if signature.start_with?("abstract ")
+  less = signature.index(" < ")
+  if less != nil
+    notes.push("Subclass of `#{signature.slice(less + 3, signature.length() - less - 3).strip()}`.")
+  end
+  notes.join(" ")
 end
 
 REGISTRY = "https://cuts.rolld6.codes"
@@ -230,13 +326,21 @@ def cut_api_markdown(dir: String, name: String) -> String
   parts = ["## API reference"]
   containers.each() do |container|
     parts.push("### #{container.name()}")
-    parts.push("```ruby\n#{container.signature()}\n```") if container.signature() != ""
+    note = container_note(container)
+    parts.push("*#{note}*") if note != ""
     parts.push(container.doc()) if container.doc() != ""
-    container.items().each() do |item| parts.push(item_markdown(item)) end
+    in_module = container.signature().start_with?("module ")
+    container.items().each() do |item| parts.push(item_markdown(item, in_module)) end
   end
-  if functions.length() > 0
+  constants = functions.select() do |item| item.kind() == "constant" end
+  plain = functions.reject() do |item| item.kind() == "constant" end
+  if plain.length() > 0
     parts.push("### Functions")
-    functions.each() do |item| parts.push(item_markdown(item)) end
+    plain.each() do |item| parts.push(item_markdown(item)) end
+  end
+  if constants.length() > 0
+    parts.push("### Constants")
+    constants.each() do |item| parts.push(item_markdown(item)) end
   end
   parts.join("\n\n") + "\n"
 end

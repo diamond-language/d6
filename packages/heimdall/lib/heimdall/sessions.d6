@@ -1,9 +1,14 @@
 module Heimdall
-  # Bearer-token sessions for one kind of account, in their own table:
-  # id, owner_id, token_digest (unique), expires_at, created_at, plus any
-  # `extra_fields` the app adds (Pheint ties some player sessions to one
-  # game). Tokens look like `<prefix><64 hex>` and are shown once.
+  ## Bearer-token sessions for one kind of account, in their own table. A session token
+  ## looks like `<prefix><64 hex>`, is shown to the client once at sign-in, and is sent back
+  ## as `Authorization: Bearer <token>`. `Realm` issues and ends sessions for you. Use this
+  ## class directly for maintenance such as sweeping expired rows.
   class Sessions
+    ## Sessions in `table`, with tokens starting with `prefix` and lasting `lifetime` seconds
+    ## (30 days by default). Give each kind of account its own table and a distinct prefix,
+    ## since the prefix decides which realm a token belongs to. `extra_fields` maps more
+    ## columns to their types, for apps that tag sessions (with a device name, say). Those
+    ## columns must exist in the table.
     def initialize(store, table, prefix, lifetime = 30 * 86400, extra_fields = {})
       @store = store
       @prefix = prefix
@@ -17,8 +22,24 @@ module Heimdall
     def prefix() = @prefix
     def store() = @store
 
-    # A new session for `owner_id`: {"token", "expires_at", "session"}. The
-    # token can't be recovered later. `extra` fills extra fields.
+    ## A new session for `owner_id`: `{"token", "expires_at", "session"}`. Hand `token` to the
+    ## client; it can't be recovered later. `extra` fills extra fields, and `lifetime`
+    ## overrides the default length.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## db.execute("INSERT INTO users (email, password_digest) VALUES ('ada@example.com', 'x')")
+    ## sessions = Heimdall::Sessions.new(store, "user_sessions", "ust_")
+    ## issued = sessions.issue(1)
+    ## issued["token"].start_with?("ust_")                              # => true
+    ## sessions.find(issued["token"])["owner_id"]                       # => 1
+    ## sessions.find(issued["token"] + "x")                             # => nil
+    ## ```
     def issue(owner_id, extra = {}, lifetime = nil)
       token = Tokens.generate(@prefix)
       now = Heimdall.now()
@@ -29,7 +50,9 @@ module Heimdall
       {"token": token, "expires_at": expires_at, "session": session}
     end
 
-    # The live session for a token, or nil. An expired one is removed.
+    ## The live session row for `token`, or `nil` when the token is malformed, unknown or
+    ## expired. An expired row is deleted on the way. `Heimdall.principal` calls this for each
+    ## request.
     def find(token)
       if !Tokens.shaped?(token, @prefix) then return nil end
       repo = @store.repo()
@@ -42,29 +65,71 @@ module Heimdall
       session
     end
 
-    # The token from an `Authorization: Bearer <token>` header, or nil.
+    ## The token from an `Authorization: Bearer <token>` header, or `nil` for a missing header
+    ## or another scheme.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## Heimdall::Sessions.bearer("Bearer ust_abc")   # => "ust_abc"
+    ## Heimdall::Sessions.bearer("Basic YWRhOg==")   # => nil
+    ## Heimdall::Sessions.bearer(nil)                # => nil
+    ## ```
     def self.bearer(authorization)
       if authorization == nil || !authorization.start_with?("Bearer ") then return nil end
       authorization.slice(7, authorization.length()).strip()
     end
 
+    ## Deletes one session: a sign-out. In a `signOut` mutation, end the caller's own session:
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## def sign_out(realm, context)
+    ##   principal = Heimdall.signed_in!(context)
+    ##   realm.sessions().end_session(principal["session"])
+    ##   true
+    ## end
+    ## ```
     def end_session(session) = @store.repo().delete(@schema, session["id"])
 
-    # Ends every session of the owner: after a password reset, nobody stays
-    # signed in with a stolen token.
+    ## Deletes every session of `owner_id`, signing them out on every device. A password reset
+    ## does this, so a stolen token stops working.
     def end_all(owner_id) = @store.repo().delete_all(@schema.query().where({"owner_id": owner_id}))
 
-    # Ends every session of the owner except `keep`, so a changed password
-    # signs out other devices but not this one.
+    ## Deletes every session of `owner_id` except `keep` (a session row): "sign out other
+    ## devices", without signing out the one asking.
     def end_others(owner_id, keep)
       query = @schema.query().where({"owner_id": owner_id}).where(@schema.column("id").not_eq(keep["id"]))
       @store.repo().delete_all(query)
     end
 
-    # Removes expired sessions. Returns how many.
+    ## Deletes sessions expired at `now` (epoch seconds, default the current time) and
+    ## returns how many. Expired sessions already stop working; sweeping keeps the table
+    ## small. Run it from a daily job:
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
+    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+    ## sessions = Heimdall::Sessions.new(store, "user_sessions", "ust_")
+    ## sessions.sweep()   # => 0
+    ## ```
     def sweep(now = nil)
       cutoff = if now == nil then Heimdall.now() else now end
       @store.repo().delete_all(@schema.query().where(@schema.column("expires_at").lteq(cutoff)))
     end
   end
 end
+
+
+
+
+
+
+
+
+

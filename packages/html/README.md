@@ -42,24 +42,10 @@ This installs the cut into `cuts/html/`; load it with `require_cut "html"`.
 | `HTML::Comment` | `content`, the text between `<!--` and `-->` |
 | `HTML::Doctype` | `content`, what follows `<!DOCTYPE`, such as `"html"` |
 
-Every node has `parent`, `next_sibling`, `previous_sibling`, `text` and `to_html`.
-
-An element also has:
-
-- `element["href"]` reads an attribute (`nil` when it's missing), and `element["href"] = "/x"` sets one.
-- `has_attribute?`, `id` and `classes`, plus `has_class?("x")`.
-- `elements` gives the child elements, and `descendants` every element inside, in document order.
-  `each_element() do |e| ... end` walks them with a block.
-- `select("css")` returns every matching element inside, `at("css")` the first one or `nil`, and
-  `matches?("css")` tests the element itself.
-- `inner_html` serializes the children, and `to_html` the element with them.
-- `append(node)` adds a child and `remove(node)` takes one out.
-
-The document also has `doctype`, `root` (the first top-level element) and `title`, which is the stripped
-text of the first `<title>`.
-
-`HTML.decode(text)` decodes character references on their own: every HTML 4 named reference, HTML5's
-ASCII punctuation names, and decimal and hex references.
+Every node has `parent`, `next_sibling`, `previous_sibling`, `text` and `to_html`. Elements add
+attribute access (`element["href"]`), `classes`, `select`/`at`/`matches?` for CSS selectors, and
+`append`/`remove` for changing the tree; the document adds `doctype`, `root` and `title`. The API
+reference below has an example for each.
 
 ## Selectors
 

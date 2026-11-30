@@ -19,9 +19,42 @@
 # rejecting with 403 if it's missing or doesn't match. The field is read
 # here rather than through core URI so the cut keeps working on runtimes
 # older than URI; the token is hex, so it needs no percent-decoding.
-## CSRF protection for `CookieSession` apps.
+## Protection against cross-site request forgery: another site's page submitting a form to
+## yours, using your user's logged-in cookies. Each session gets a random token. Your
+## pages include it in their forms, and `Csrf.call` rejects any state-changing request
+## that doesn't send it back.
+##
+## Needs `CookieSession.call` earlier in the chain.
 class Csrf
-  ## The session's CSRF token, created on first use. Put it in pages that submit forms.
+  ## The session's CSRF token, a 64-character hex String, created the first time it's asked
+  ## for and the same for the rest of the session. Put it in every form as a hidden
+  ## `csrf_token` field, or give it to your JavaScript to send as `X-CSRF-Token`.
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## class Comments
+  ##   def self.form(request, context)
+  ##     token = Csrf.token(request)
+  ##     html = <<~HTML
+  ##       <form method="post" action="/comments">
+  ##         <input type="hidden" name="csrf_token" value="#{token}">
+  ##         <textarea name="body"></textarea>
+  ##         <button>Post</button>
+  ##       </form>
+  ##       <meta name="csrf-token" content="#{token}">
+  ##     HTML
+  ##     [200, {"Content-Type": "text/html"}, html]
+  ##   end
+  ## end
+  ## ```
+  ##
+  ## From the page's JavaScript:
+  ##
+  ## ```js
+  ## fetch("/comments", {method: "POST", headers: {"X-CSRF-Token":
+  ##   document.querySelector('meta[name="csrf-token"]').content}, body: data})
+  ## ```
   def self.token(request)
     token = request["session"]["csrf_token"]
     if token == nil
@@ -31,7 +64,21 @@ class Csrf
     token
   end
 
-  ## Whether `submitted` matches the session's token.
+  ## Whether `submitted` matches the session's token, compared in constant time. `false`
+  ## when either is missing. `Csrf.call` does this for you. Call it yourself to check a token
+  ## that arrives some other way, such as in a JSON body:
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## class Api
+  ##   def self.update(request, context)
+  ##     payload = JSON.parse(request["body"])
+  ##     return [403, {}, "bad token"] unless Csrf.valid?(request, payload["csrf_token"])
+  ##     [200, {"Content-Type": "application/json"}, "{}"]
+  ##   end
+  ## end
+  ## ```
   def self.valid?(request, submitted)
     token = request["session"]["csrf_token"]
     if token == nil || submitted == nil
@@ -41,8 +88,20 @@ class Csrf
     end
   end
 
-  ## The token a request sent: its `x-csrf-token` header, or else the `csrf_token`
-  ## field of an `application/x-www-form-urlencoded` or `multipart/form-data` body.
+  ## The token a request sent: its `X-CSRF-Token` header, or else the `csrf_token` field of
+  ## a form body (`application/x-www-form-urlencoded` or `multipart/form-data`). `nil` when
+  ## there is neither.
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## form = {"method": "POST", "headers": {"content-type": "application/x-www-form-urlencoded"},
+  ##   "body": "body=hello&csrf_token=abc123"}
+  ## Csrf.submitted(form)   # => "abc123"
+  ##
+  ## script = {"method": "POST", "headers": {"x-csrf-token": "abc123"}, "body": "{}"}
+  ## Csrf.submitted(script)   # => "abc123"
+  ## ```
   def self.submitted(request)
     header = request["headers"]["x-csrf-token"]
     return header if header != nil
@@ -68,9 +127,29 @@ class Csrf
     end
   end
 
-  ## Middleware: lets `GET`, `HEAD` and `OPTIONS` through and answers 403 to any other
-  ## request without the session's token, in an `x-csrf-token` header or a
-  ## `csrf_token` form field.
+  ## Middleware. `GET`, `HEAD` and `OPTIONS` pass through, since they shouldn't change
+  ## anything. Any other method must send the session's token, or it gets
+  ## `403 invalid or missing CSRF token` and the handler never runs. It also makes sure
+  ## the session has a token, so a page can always call `Csrf.token`.
+  ##
+  ## Put it after `CookieSession.call`. Requests from other servers, such as webhooks and
+  ## API clients with their own credentials, don't have a session token. Route those
+  ## around it, or put them in a chain without it.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "cookies"
+  ##
+  ## class Posts
+  ##   def self.create(request, context) = [201, {"Content-Type": "text/plain"}, "created"]
+  ## end
+  ##
+  ## CookieSession.configure(secret: "an example secret, use ENV[...] in real code")
+  ## chain = rack_compose([CookieSession.call, Csrf.call], Posts.create)
+  ##
+  ## forged = {"method": "POST", "path": "/posts", "headers": {}, "body": "title=spam"}
+  ## rack_run_chain(chain, 0, forged, {})[0]   # => 403
+  ## ```
   def self.call(request, context, forward)
     Csrf.token(request)
     if ["GET", "HEAD", "OPTIONS"].include?(request["method"])
@@ -83,3 +162,8 @@ class Csrf
     end
   end
 end
+
+
+
+
+

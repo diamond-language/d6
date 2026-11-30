@@ -4,15 +4,62 @@ require "./html/nodes"
 require "./html/selector"
 require "./html/parser"
 
+## Parses HTML into a tree of nodes, and finds elements in it with CSS selectors. Use it to
+## scrape a page, check links, pull text out of an email, or test the HTML your own app
+## renders.
+##
+## ```ruby
+## require_cut "html"
+##
+## page = HTML.parse("<ul id=products><li class=\"product sale\"><a href=\"/p/1\">Lamp</a> " +
+##   "<span class=price>&euro;20</span><li class=product><a href=\"/p/2\">Desk</a> " +
+##   "<span class=price>&euro;150</span></ul>")
+## products = page.select("li.product").map() do |item|
+##   {"name": item.at("a").text(), "url": item.at("a")["href"], "price": item.at(".price").text()}
+## end
+## products[1]   # => {"name": "Desk", "url": "/p/2", "price": "€150"}
+## ```
 module HTML
-  ## The tree for a page or a fragment of one. Never raises: like a browser,
-  ## it reads any input, closing what the markup left open.
+  ## The tree for a whole page or a fragment of one, as an `HTML::Document`. It never
+  ## raises: like a browser, it reads any input and closes whatever the markup left open.
+  ## It adds no `<html>`, `<head>` or `<body>` that the markup didn't write.
+  ##
+  ## ```ruby
+  ## require_cut "html"
+  ##
+  ## doc = HTML.parse("<p>Unclosed <b>bold</p><p>next")
+  ## doc.to_html()                                    # => "<p>Unclosed <b>bold</b></p><p>next</p>"
+  ## doc.select("p").map() do |p| p.text() end        # => ["Unclosed bold", "next"]
+  ## ```
+  ##
+  ## Fetching a page and listing its links, with the `http` cut:
+  ##
+  ## ```ruby
+  ## require_cut "html"
+  ## require_cut "http"
+  ##
+  ## def links(url)
+  ##   response = http_get(url)
+  ##   HTML.parse(response["body"]).select("a[href]").map() do |a| a["href"] end
+  ## end
+  ## ```
   def self.parse(text: String) -> HTML::Document
     HTML::Parser.new(text).parse()
   end
 
-  ## The text with its character references decoded: every HTML 4 named
-  ## reference (`&eacute;`), HTML5's ASCII punctuation names (`&colon;`),
-  ## and decimal and hex references (`&#233;`, `&#xE9;`).
+  ## `text` with its character references decoded: every HTML 4 named reference
+  ## (`&eacute;`), HTML5's ASCII punctuation names (`&colon;`), and decimal and hex
+  ## references (`&#233;`, `&#x1F600;`). `parse` already decodes text and attribute
+  ## values. Use this for HTML-escaped strings from elsewhere, such as a feed's titles.
+  ##
+  ## ```ruby
+  ## require_cut "html"
+  ##
+  ## HTML.decode("caf&eacute; &lt;3 &#x1F600; &colon;")   # => "café <3 😀 :"
+  ## HTML.decode("Tom &amp; Jerry")                      # => "Tom & Jerry"
+  ## ```
   def self.decode(text: String) -> String = HTML::Entities.decode(text)
 end
+
+
+

@@ -31,13 +31,9 @@
 # RedisSubscriber connection, so the ambiguity never actually arises
 # here.
 
-# One error class for anything Redis's own server reports back as an
-# error reply (`-ERR ...`, `-WRONGTYPE ...`, RESP3's own bulk-error
-# `!...` included) -- matching SQLite3Error's own "one class per
-# external system" precedent (docs/databases.md) rather than trying to
-# model Redis's own informal error-code-prefix convention as distinct
-# Diamond exception types.
-## An error reply from the server; the message is the server's text.
+## An error reply from Redis, with its message, such as `"WRONGTYPE Operation against a key
+## holding the wrong kind of value"`. A connection that fails to open raises `IOError`
+## instead.
 class RedisError < StandardError
 end
 
@@ -243,4 +239,5 @@ def redis_read_reply(conn)
     raise IOError.new("unrecognized RESP reply type '#{reply_type}'")
   end
 end
+
 
