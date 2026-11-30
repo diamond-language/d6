@@ -132,8 +132,7 @@ end
 ## ```ruby
 ## require_cut "network_safety"
 ##
-## resolve_public_hostname("https://api.example.com/v1/users?page=2")
-## # => {"scheme": "https", "host": "api.example.com", "port": 443, "path": "/v1/users?page=2", "default_port": 443}
+## resolve_public_hostname("https://api.example.com/v1/users?page=2")   # => {"scheme": "https", "host": "api.example.com", "port": 443, "path": "/v1/users?page=2", "default_port": 443}
 ##
 ## def rejection(url)
 ##   resolve_public_hostname(url)
@@ -191,5 +190,6 @@ def resolve_public_hostname(url)
   end
   parsed
 end
+
 
 

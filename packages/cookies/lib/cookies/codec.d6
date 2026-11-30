@@ -72,8 +72,7 @@ end
 ## ```ruby
 ## require_cut "cookies"
 ##
-## cookie_serialize("theme", "dark", {"path": "/", "max_age": 31536000, "http_only": false})
-## # => "theme=dark; Path=/; Max-Age=31536000; SameSite=Lax"
+## cookie_serialize("theme", "dark", {"path": "/", "max_age": 31536000, "http_only": false})   # => "theme=dark; Path=/; Max-Age=31536000; SameSite=Lax"
 ## ```
 ##
 ## Remembering a visitor's language, and signing them out by deleting a cookie, in one
@@ -256,6 +255,7 @@ def constant_time_equal(a, b)
   key = "cookies.constant_time_equal"
   HMAC.verify(a, key, HMAC.sha256(key, b))
 end
+
 
 
 
