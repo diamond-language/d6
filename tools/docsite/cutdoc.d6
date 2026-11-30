@@ -1,7 +1,7 @@
 # API reference for a cut, from its `##` doc comments.
 #
 # A doc comment is a run of `##` lines directly above a `class`, `module`,
-# `struct` or `def` in the cut's lib/ files; a blank line or any other line in
+# `struct`, `def`, constant or `attr_*` in the cut's lib/ files; a blank line or any other line in
 # between detaches it. Only documented items appear, so a cut's internal
 # helpers stay out of its reference. Ordinary `#` comments are never read.
 #
@@ -56,6 +56,9 @@ CONSTANT_LINE = Regexp.new("^([A-Z][A-Z0-9_]*)\\s*=[^=]")
 def declaration(stripped: String)
   constant = CONSTANT_LINE.match(stripped)
   return ["constant", constant[1]] if constant != nil
+  ["attr_reader", "attr_accessor", "attr_writer"].each() do |macro|
+    return ["attr", macro] if stripped.start_with?(macro + " ")
+  end
   text = stripped
   ["sealed ", "abstract "].each() do |prefix|
     text = text.slice(prefix.length(), text.length() - prefix.length()) if text.start_with?(prefix)
@@ -143,8 +146,8 @@ def cut_api(dir: String, name: String) -> Array
       kind = decl[0]
       parent = stack.length() > 0 ? stack[stack.length() - 1][1] : ""
       text = doc.join("\n")
-      if kind == "def" || kind == "constant"
-        shown = kind == "constant" ? decl[1] : without_body(signature)
+      if kind == "def" || kind == "constant" || kind == "attr"
+        shown = kind == "def" ? without_body(signature) : kind == "attr" ? signature : decl[1]
         item = ApiItem.new(kind, decl[1], shown, text, parent)
         if parent == ""
           functions.push(item) if text != ""
@@ -199,6 +202,7 @@ end
 # instance method `def get(key)` in RedisClient is `redis_client.get(key)`. A
 # module's functions (`module_function`) are called on the module.
 def call_form(item: ApiItem, in_module: Bool) -> String
+  return attribute_form(item) if item.kind() == "attr"
   if item.kind() == "constant"
     return item.container() == "" ? item.name() : "#{item.container()}::#{item.name()}"
   end
@@ -228,6 +232,22 @@ def index_form(receiver: String, rest: String) -> String
   key = inside.slice(0, comma).strip()
   value = inside.slice(comma + 1, inside.length() - comma - 1).strip()
   "#{receiver}[#{key}] = #{value}#{after}"
+end
+
+# `attr_reader parent: HTML::Element | Nil` in HTML::Node is shown as
+# `node.parent() -> HTML::Element | Nil`; an accessor or writer says it can be set.
+def attribute_form(item: ApiItem) -> String
+  signature = item.signature()
+  macro = item.name()
+  rest = signature.slice(macro.length(), signature.length() - macro.length()).strip()
+  receiver = receiver_name(item.container().split("::").last())
+  colon = rest.index(":")
+  names = colon == nil ? rest : rest.slice(0, colon)
+  type = colon == nil ? "" : " -> " + rest.slice(colon + 1, rest.length() - colon - 1).strip()
+  shown = names.split(",").map() do |name| "#{receiver}.#{name.strip()}()" end.join(", ")
+  return "#{shown}#{type}" if macro == "attr_reader"
+  return "#{shown}#{type} (also settable)" if macro == "attr_accessor"
+  "#{shown} = value"
 end
 
 def item_markdown(item: ApiItem, in_module: Bool = false) -> String

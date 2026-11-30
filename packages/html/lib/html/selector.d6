@@ -1,5 +1,18 @@
 module HTML
-  ## Raised for a CSS selector `select`, `at` or `matches?` can't read.
+  ## Raised by `select`, `at` and `matches?` for a selector they can't read, with the
+  ## position of the problem. It's an `ArgumentError`, so a selector typed by a user can be
+  ## rescued and reported:
+  ##
+  ## ```ruby
+  ## require_cut "html"
+  ##
+  ## doc = HTML.parse("<li>one</li>")
+  ## begin
+  ##   doc.select("li[")
+  ## rescue error: HTML::SelectorError
+  ##   error.message()   # => "expected an attribute name at 4 in \"li[\""
+  ## end
+  ## ```
   class SelectorError < ArgumentError
     attr_reader message: String
 
@@ -94,11 +107,12 @@ module HTML
     end
   end
 
-  ## A compiled CSS selector list: tags, `*`, `#id`, `.class`, attribute tests
-  ## (`[a]`, `[a=v]`, `~=`, `|=`, `^=`, `$=`, `*=`, with an `i` flag),
-  ## `:first-child`, `:last-child`, `:only-child`, `:nth-child()`,
-  ## `:nth-last-child()`, `:empty`, `:root` and `:not()`, joined by descendant,
-  ## `>`, `+` and `~` combinators, and grouped with commas.
+  ## A compiled CSS selector. `select`, `at` and `matches?` take selector strings and build
+  ## one of these. The README lists everything it supports: tags, `*`, `#id`, `.class`,
+  ## attribute tests (`[a]`, `=`, `~=`, `|=`, `^=`, `$=`, `*=`, with an `i` flag),
+  ## `:first-child`, `:last-child`, `:only-child`, `:nth-child()`, `:nth-last-child()`,
+  ## `:empty`, `:root` and `:not()`, the descendant, `>`, `+` and `~` combinators, and
+  ## comma-separated lists.
   class Selector
     # Each complex selector is an Array of [combinator, Compound], left to
     # right; the first combinator is nil.
@@ -336,3 +350,5 @@ module HTML
     end
   end
 end
+
+
