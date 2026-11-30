@@ -44,21 +44,102 @@ end
 #   def rack_app(request, context)
 #     rack_run_chain(RackChain.get(build_chain), 0, request, context)
 #   end
-## A session Hash kept in an encrypted cookie.
+## Sessions without a session store. The session is a Hash serialized to JSON, encrypted
+## and authenticated with your secret, and kept in one cookie. A user can't read or change
+## it, and a cookie made with another secret, or altered, is ignored and the session
+## starts empty.
+##
+## Because it lives in the cookie, keep it small. Browsers drop cookies over about 4 KB,
+## and the cookie travels with every request. Store ids, not records: a user id, a cart
+## id, a CSRF token. Values must survive `JSON.stringify` and `JSON.parse`. Changing the
+## secret signs everyone out.
+##
+## `Csrf` and `Flash` build on it, so put `CookieSession.call` before them in the chain.
 class CookieSession
   # The cookie carries Secure under DIAMOND_ENV=production (the same default as active_auth);
   # pass `secure: false` for a production deployment that serves plain HTTP with no TLS proxy.
-  ## Sets the secret, cookie name and `Secure` flag for this worker. Call it inside the
-  ## per-worker chain builder. `secure` defaults to `true` when `DIAMOND_ENV` is
-  ## `production`.
+  ## Sets up sessions for this worker. Call it in the chain builder you pass to
+  ## `RackChain.get`, so every gremlin worker is configured.
+  ##
+  ## - `secret`: the encryption key. Use a long random value kept out of your source, such
+  ##   as `openssl rand -hex 32` in an environment variable.
+  ## - `cookie_name`: default `"_session"`. Use different names if two apps share a domain.
+  ## - `secure`: send the cookie only over HTTPS. Defaults to `true` when `DIAMOND_ENV` is
+  ##   `production`. Behind nginx terminating TLS, keep it `true`: the browser sees HTTPS
+  ##   even though your app speaks plain HTTP to nginx.
+  ##
+  ## The cookie is sent with `Path=/`, `HttpOnly` and `SameSite=Lax`.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "cookies"
+  ##
+  ## class App
+  ##   def self.route(request, context) = [200, {"Content-Type": "text/plain"}, "hi"]
+  ##
+  ##   def self.chain()
+  ##     CookieSession.configure(secret: ENV["SESSION_SECRET"], cookie_name: "_shop")
+  ##     rack_compose([CookieSession.call, Csrf.call], App.route)
+  ##   end
+  ## end
+  ## ```
   def self.configure(secret: String, cookie_name: String = "_session", secure: Bool = ENV["DIAMOND_ENV"] == "production")
     @@secret = secret
     @@cookie_name = cookie_name
     @@secure = secure
   end
 
-  ## Middleware: decrypts the cookie into `request["session"]` (a Hash handlers may
-  ## change), then writes it back as a `Set-Cookie` header on the response.
+  ## Middleware. It decrypts the session cookie into `request["session"]`, a Hash (empty for
+  ## a new visitor) that your handlers read and change. After the handler, it encrypts the
+  ## Hash and adds it to the response's `Set-Cookie`, keeping any cookies the handler set. A
+  ## `nil` response, from a handler that took over the connection, passes through.
+  ##
+  ## A shopping cart that survives between requests. The second request sends back the
+  ## cookie the first one set, as a browser would:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "cookies"
+  ##
+  ## class Cart
+  ##   def self.add(request, context)
+  ##     items = request["session"]["cart"] || []
+  ##     items.push("d20")
+  ##     request["session"]["cart"] = items
+  ##     [200, {"Content-Type": "text/plain"}, "#{items.length()} in cart"]
+  ##   end
+  ## end
+  ##
+  ## CookieSession.configure(secret: "an example secret, use ENV[...] in real code")
+  ## chain = rack_compose([CookieSession.call], Cart.add)
+  ##
+  ## [status, headers, body] = rack_run_chain(chain, 0, {"method": "POST", "path": "/cart", "headers": {}}, {})
+  ## body                                              # => "1 in cart"
+  ## cookie = headers["Set-Cookie"][0].split(";")[0]   # what the browser stores
+  ##
+  ## [status, headers, body] = rack_run_chain(chain, 0, {"method": "POST", "path": "/cart", "headers": {"cookie": cookie}}, {})
+  ## body                                              # => "2 in cart"
+  ## ```
+  ##
+  ## Signing in and out is a matter of what you put in the session:
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## class Auth
+  ##   def self.login(request, context, user_id)
+  ##     request["session"]["user_id"] = user_id
+  ##     [303, {"Location": "/dashboard"}, ""]
+  ##   end
+  ##
+  ##   def self.logout(request, context)
+  ##     request["session"].clear()
+  ##     [303, {"Location": "/"}, ""]
+  ##   end
+  ##
+  ##   def self.current_user_id(request) = request["session"]["user_id"]
+  ## end
+  ## ```
   def self.call(request, context, forward)
     cookie_name = @@cookie_name
     cookies = cookie_parse(request["headers"]["cookie"])
@@ -97,4 +178,7 @@ class CookieSession
     [status, headers.merge({"Set-Cookie": merged}), body]
   end
 end
+
+
+
 

@@ -3,14 +3,57 @@
 # + its HMAC-SHA256 hex signature; .verify uses HMAC.verify's constant-
 # time comparison rather than plain `==`, matching how BCrypt.verify
 # already avoids a timing side-channel on its own comparison.
-## Cookie values the client can read but not change.
+## Cookie values the browser can read but not change: an HMAC-SHA256 signature made with
+## your secret is appended, and a value whose signature doesn't match is rejected. Use it
+## when the value isn't secret but must be trustworthy, such as a user id for a
+## "remember me" cookie. The value is only base64-encoded, so anyone can read it. Use
+## `EncryptedCookies` when it must stay private.
 class SignedCookies
-  ## `value` with an HMAC signature appended.
+  ## `value` with a signature appended, as a cookie-safe String. Put it in a cookie with
+  ## `cookie_serialize`.
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## class RememberMe
+  ##   def self.cookie(user_id)
+  ##     signed = SignedCookies.sign("#{user_id}", ENV["COOKIE_SECRET"])
+  ##     cookie_serialize("remember", signed, {"path": "/", "max_age": 30 * 86400, "secure": true})
+  ##   end
+  ## end
+  ##
+  ## SignedCookies.sign("7", "k")   # => "Nw.9c737d163bcd1315bb695b00262e3ba4487ae2670bb2b0e6b8ee7f6ad354215a"
+  ## ```
   def self.sign(value: String, secret: String) -> String
     "#{base64url_encode(value)}.#{HMAC.sha256(secret, value)}"
   end
 
-  ## The original value, or `nil` when the signature does not match.
+  ## The original value if the signature matches `secret`, or `nil` if the cookie was
+  ## altered, made with another secret, or isn't a signed value at all.
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## signed = SignedCookies.sign("7", "k")
+  ## SignedCookies.verify(signed, "k")              # => "7"
+  ## SignedCookies.verify(signed, "other secret")   # => nil
+  ## SignedCookies.verify("8.forged", "k")          # => nil
+  ## ```
+  ##
+  ## Reading a "remember me" cookie in a handler:
+  ##
+  ## ```ruby
+  ## require_cut "cookies"
+  ##
+  ## class RememberMe
+  ##   def self.user_id(request)
+  ##     raw = cookie_parse(request["headers"]["cookie"])["remember"]
+  ##     return nil if raw == nil
+  ##     id = SignedCookies.verify(raw, ENV["COOKIE_SECRET"])
+  ##     id == nil ? nil : id.to_i()
+  ##   end
+  ## end
+  ## ```
   def self.verify(cookie_value: String, secret: String)
     dot = cookie_value.index_of(".")
     if dot == nil
@@ -29,4 +72,7 @@ class SignedCookies
     end
   end
 end
+
+
+
 
