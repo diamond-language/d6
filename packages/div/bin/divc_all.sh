@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Recursively compile every *.html.div template below one source directory.
 # Generated files use divc.d6's ordinary per-directory .cache convention.
-diamond="${DIAMOND_BIN:-diamond}"
+diamond="${DIAMOND_BIN:-d6}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ $# -ne 1 ]]; then

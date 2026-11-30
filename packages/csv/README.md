@@ -5,10 +5,11 @@ separator, and files too large to load at once.
 
 ## Installation
 
-From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+A project needs a `Cutfile` first: `facet new` creates one along with the project, and
+`facet init` adds one to an existing directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md)).
+Then, from the project directory:
 
 ```sh
-facet init myapp          # once, if the project has no Cutfile yet
 facet add csv
 facet install
 ```

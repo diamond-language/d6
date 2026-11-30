@@ -4,13 +4,13 @@ Normalize tag names and manage tags on records using `active_record`.
 
 ## Installation
 
-`active_tagging` is not published to the registry yet. Until it is, copy `packages/active_tagging` from a checkout of the [Diamond repository](https://github.com/diamond-language/d6) into your project as `cuts/active_tagging/`, then load it with `require_cut "active_tagging"`. `facet update` leaves hand-copied cuts in place.
+`active_tagging` is not published to the registry yet. Until it is, copy `packages/active_tagging` from a checkout of the [d6 repository](https://github.com/diamond-language/d6) into your project as `cuts/active_tagging/`, then load it with `require_cut "active_tagging"`. `facet install` and `facet update` leave hand-copied cuts in place.
 
 It depends on `active_record`, which is published. Add it with `facet`:
 
 ```sh
-facet add active_record --registry https://cuts.rolld6.codes --version "^0.19.0"
-facet update
+facet add active_record
+facet install
 ```
 
 ## Usage

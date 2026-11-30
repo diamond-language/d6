@@ -7,10 +7,11 @@ runtime dependency on this cut.
 
 ## Installation
 
-From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+A project needs a `Cutfile` first: `facet new` creates one along with the project, and
+`facet init` adds one to an existing directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md)).
+Then, from the project directory:
 
 ```sh
-facet init myapp          # once, if the project has no Cutfile yet
 facet add div
 facet install
 ```
@@ -75,7 +76,7 @@ cuts/div/bin/divc_all.sh views
 ```
 
 It wipes and rebuilds every `.cache/` under that directory each run, so deleted
-templates do not linger. Set `DIAMOND_BIN` if `diamond` is not on `PATH`. Add
+templates do not linger. Set `DIAMOND_BIN` if `d6` is not on `PATH`. Add
 `.cache/` to `.gitignore` and run this step from your build script, deploy script,
 or a `make views` target. Generated files are not meant to be edited or committed.
 
@@ -104,7 +105,7 @@ http_serve(8080, handler)
 ```
 
 ```sh
-diamond app.d6
+d6 app.d6
 curl localhost:8080/notes
 ```
 
@@ -157,7 +158,7 @@ two same-named templates from different directories would collide.
 ## Compiling one file
 
 ```sh
-diamond cuts/div/bin/divc.d6 views/index.html.div
+d6 cuts/div/bin/divc.d6 views/index.html.div
 # Writes views/.cache/index.html.d6
 ```
 

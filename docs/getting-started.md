@@ -259,8 +259,8 @@ covers `require` in full.
 
 ## 5. Tests
 
-The generated test file registers each test with minitest and exits with a
-status CI can check:
+The generated test file, `test/greeter_test.d6`, registers each test with minitest
+and exits with a status CI can check:
 
 ```ruby
 require_cut "minitest"
@@ -269,8 +269,17 @@ require "../lib/greeter"
 def run_tests()
   def test_greeting() = Minitest.assert_equal("Hello, Ada!", Greeter.greeting("Ada"))
 
+  def test_help_succeeds() = Minitest.assert_equal(0, Greeter.main(["--help"]))
+
+  def test_version_comes_from_cutfile() = Minitest.assert_equal("0.1.0", Greeter::VERSION)
+
+  def test_unknown_option_is_a_usage_error() = Minitest.assert_equal(64, Greeter.main(["--bogus"]))
+
   suite = Minitest.new()
   suite.test("greeting names the person", test_greeting)
+  suite.test("--help exits 0", test_help_succeeds)
+  suite.test("the version comes from Cutfile", test_version_comes_from_cutfile)
+  suite.test("an unknown option exits 64", test_unknown_option_is_a_usage_error)
   exit(suite.run() ? 0 : 1)
 end
 run_tests()
@@ -283,7 +292,7 @@ a value that can be passed to `suite.test`. Change the greeting in
 ```text
 FAIL: greeting names the person
   expected "Hello, Ada!", got "Hi, Ada!"
-3 tests, 2 passed, 1 failed, 0 errors, 0 skipped
+4 tests, 3 passed, 1 failed, 0 errors, 0 skipped
 ```
 
 and exits 1. The other assertions (`assert`, `assert_nil`, `assert_includes`,

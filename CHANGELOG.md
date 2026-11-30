@@ -10,13 +10,24 @@ come only in minor releases, marked **Breaking** here.
 ### Fixed
 
 - Cut READMEs read more consistently: the ones that differed now share the standard Installation section
-  (`facet init`, `facet add`, `facet install`, then the `require_cut` line), and the
-  long ones are split into lists. `html` 0.1.2 fixes its example, which used `require`
+  (`facet add`, `facet install`, then the `require_cut` line), and the long ones are split
+  into lists. `html` 0.1.2 fixes its example, which used `require`
   instead of `require_cut` and failed in an installed project. `gremlin` 0.5.14 shows
   keyword arguments instead of positional ones and drops a stale note that
   `cancellation` wasn't on the registry. `cancellation` 0.7.3 and `registry` 0.3.4 are
   restructured. `heimdall` 0.1.1 and `resend` 0.1.1 drop a redundant `--registry` flag.
   `markdown` 0.1.1, `mustache` 0.1.1 and `terminal` 0.1.1 gain the standard install steps.
+- Every cut README gives current usage instructions. The install steps no longer start with
+  `facet init myapp`: they say a project needs a `Cutfile` (`facet new` creates the project
+  with one, and `facet init` adds one to an existing directory). Run commands say `d6`
+  instead of `diamond`, and the `log_viewer` and `div` launchers (`bin/diamond-log`,
+  `bin/divc_all.sh`) run `d6` unless `DIAMOND_BIN` says otherwise. 28 published cuts get a
+  patch release for this. The unpublished `active_auth`, `active_discussion`,
+  `active_social` and `active_tagging` READMEs pinned `active_record ^0.19.0` (and
+  `cookies ^0.1.0`), which install releases older than these cuts need; they now use a
+  plain `facet add` and `facet install`. The getting-started guide shows the test file
+  `facet new cli` generates today (four tests), and the packages quick start begins with
+  `facet new`.
 
 ## 1.8.0
 

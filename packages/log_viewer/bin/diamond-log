@@ -2,5 +2,5 @@
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-diamond="${DIAMOND_BIN:-diamond}"
+diamond="${DIAMOND_BIN:-d6}"
 exec "$diamond" "$script_dir/diamond-log.d6" "$@"

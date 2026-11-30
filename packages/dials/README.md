@@ -4,7 +4,7 @@ Route requests to controllers and construct HTTP responses.
 
 ## Installation
 
-`dials` is not published to the registry yet. Until it is, copy `packages/dials` from a checkout of the [Diamond repository](https://github.com/diamond-language/d6) into your project as `cuts/dials/`, then load it with `require_cut "dials"`. `facet update` leaves hand-copied cuts in place.
+`dials` is not published to the registry yet. Until it is, copy `packages/dials` from a checkout of the [d6 repository](https://github.com/diamond-language/d6) into your project as `cuts/dials/`, then load it with `require_cut "dials"`. `facet install` and `facet update` leave hand-copied cuts in place.
 
 ## Usage
 
@@ -49,7 +49,7 @@ gremlin_serve(8080, app)
 ```
 
 ```sh
-diamond app.d6
+d6 app.d6
 curl localhost:8080/authors/7        # author 7
 curl -d name=ada localhost:8080/authors   # 302 to /authors/ada
 curl localhost:8080/nope             # 404 "not found: /nope"

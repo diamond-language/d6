@@ -6,10 +6,11 @@ release may change the API.
 
 ## Installation
 
-From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+A project needs a `Cutfile` first: `facet new` creates one along with the project, and
+`facet init` adds one to an existing directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md)).
+Then, from the project directory:
 
 ```sh
-facet init myapp          # once, if the project has no Cutfile yet
 facet add cancellation
 facet install
 ```
@@ -87,7 +88,7 @@ retry `rescue`. The [design](https://github.com/diamond-language/d6/blob/main/do
 covers error precedence, deadlines, limitations and the native wait lifetime protocol.
 
 Run the interpreted and compiled tests with
-`DIAMOND_BIN=/absolute/path/to/diamond bash test.sh`.
+`DIAMOND_BIN=/absolute/path/to/d6 bash test.sh`.
 
 ## DNS and outbound TCP connections
 
