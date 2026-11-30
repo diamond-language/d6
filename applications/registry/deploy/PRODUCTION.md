@@ -682,3 +682,16 @@ verified snapshot was taken first
 (`~/diamond-registry-backups/cutbackup-2026-11-29-190228-pre-readme-cuts`). Every published
 sha256 matches `docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6`
 passed for all 29 public cuts.
+
+28 README-only patch releases (#702: current usage instructions; install steps no longer open
+with `facet init myapp`, run commands say `d6`, and the log_viewer and div launchers default to
+`d6`) were published on 2026-11-30 UTC from main `55c506a3`: active_record 0.21.5, arel 0.35.8,
+cancellation 0.7.4, cookies 0.2.8, csv 0.1.2, database_config 0.2.5, div 0.3.5, graphql 0.3.8,
+graphsql 0.2.6, gremlin 0.5.15, heimdall 0.1.2, html 0.1.3, http 0.2.13, jobs 0.2.5,
+log_viewer 0.2.4, logger 0.6.1, markdown 0.1.2, mjolnir 0.4.5, multipart 0.3.4, mustache 0.1.2,
+network_safety 0.2.5, rack 0.2.6, redis 0.2.6, registry 0.3.5, resend 0.1.2, terminal 0.1.2,
+toml 0.1.3 and websocket 0.2.7. One 30-minute credential for `diamond-language` carried the 28
+`publish:<name>` scopes (id 61, revoked afterwards). A verified snapshot was taken first
+(`~/diamond-registry-backups/cutbackup-2026-11-30-040551-pre-usage-cuts`). Every published
+sha256 matches `docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6`
+passed for all 29 public cuts.
