@@ -49,8 +49,13 @@ def paren_balance(text: String) -> Int
   depth
 end
 
-# `sealed class Foo < Bar` -> ["class", "Foo"]; nil when the line declares nothing.
+# `sealed class Foo < Bar` -> ["class", "Foo"], `LIMIT = 5` -> ["constant", "LIMIT"];
+# nil when the line declares nothing.
+CONSTANT_LINE = Regexp.new("^([A-Z][A-Z0-9_]*)\\s*=[^=]")
+
 def declaration(stripped: String)
+  constant = CONSTANT_LINE.match(stripped)
+  return ["constant", constant[1]] if constant != nil
   text = stripped
   ["sealed ", "abstract "].each() do |prefix|
     text = text.slice(prefix.length(), text.length() - prefix.length()) if text.start_with?(prefix)
@@ -138,8 +143,9 @@ def cut_api(dir: String, name: String) -> Array
       kind = decl[0]
       parent = stack.length() > 0 ? stack[stack.length() - 1][1] : ""
       text = doc.join("\n")
-      if kind == "def"
-        item = ApiItem.new(kind, decl[1], without_body(signature), text, parent)
+      if kind == "def" || kind == "constant"
+        shown = kind == "constant" ? decl[1] : without_body(signature)
+        item = ApiItem.new(kind, decl[1], shown, text, parent)
         if parent == ""
           functions.push(item) if text != ""
         elsif text != ""
@@ -193,6 +199,9 @@ end
 # instance method `def get(key)` in RedisClient is `redis_client.get(key)`. A
 # module's functions (`module_function`) are called on the module.
 def call_form(item: ApiItem, in_module: Bool) -> String
+  if item.kind() == "constant"
+    return item.container() == "" ? item.name() : "#{item.container()}::#{item.name()}"
+  end
   rest = item.signature().slice(4, item.signature().length() - 4)
   return rest if item.container() == ""
   owner = item.container().split("::").last()
@@ -294,9 +303,15 @@ def cut_api_markdown(dir: String, name: String) -> String
     in_module = container.signature().start_with?("module ")
     container.items().each() do |item| parts.push(item_markdown(item, in_module)) end
   end
-  if functions.length() > 0
+  constants = functions.select() do |item| item.kind() == "constant" end
+  plain = functions.reject() do |item| item.kind() == "constant" end
+  if plain.length() > 0
     parts.push("### Functions")
-    functions.each() do |item| parts.push(item_markdown(item)) end
+    plain.each() do |item| parts.push(item_markdown(item)) end
+  end
+  if constants.length() > 0
+    parts.push("### Constants")
+    constants.each() do |item| parts.push(item_markdown(item)) end
   end
   parts.join("\n\n") + "\n"
 end

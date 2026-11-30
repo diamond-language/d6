@@ -532,7 +532,38 @@ end
 # supplied; skipping `threads` while naming `tick_interval`/`on_tick`
 # leaves a gap and fails to compile ("missing argument"), not a bug in
 # this function itself.
-## The limits `gremlin_serve` uses for any key a `limits` Hash leaves out.
+## The values `gremlin_serve` uses for any key your `limits:` Hash leaves out:
+##
+## | Key | Default | Bounds |
+## |---|---|---|
+## | `"line_bytes"` | 8192 | the request line and each header line; over it answers `431` |
+## | `"header_bytes"` | 32768 | all header lines together; over it answers `431` |
+## | `"header_count"` | 100 | how many headers; over it answers `431` |
+## | `"body_bytes"` | 1048576 (1 MiB) | the request body; over it answers `413` |
+## | `"connections"` | 1024 | open connections on each worker; more are closed at once |
+## | `"timeout_seconds"` | 30 | how long a request may take to arrive and its response to be written, from accept |
+##
+## Every value must be a positive integer, and an unknown key raises `ArgumentError`
+## naming it. Errors are answered with a small JSON body and `X-Request-ID`. A timeout
+## doesn't interrupt a handler that is computing; it bounds waiting on the socket. An
+## accepted WebSocket is exempt from the timeout but still counts as a connection.
+##
+## Raise only what your app needs. An upload endpoint needs a larger body:
+##
+## ```ruby
+## require_cut "gremlin"
+##
+## GREMLIN_DEFAULT_LIMITS["body_bytes"]   # => 1048576
+##
+## class Uploads
+##   def self.handle(request, context) = [201, {"Content-Type": "text/plain"}, "got #{request["body"].bytesize()} bytes"]
+## end
+##
+## limits = {"body_bytes": 50 * 1024 * 1024, "timeout_seconds": 120}
+## gremlin_serve(8080, Uploads.handle, limits: limits)
+## ```
+##
+## `limits: {}` turns on bounded parsing with every default.
 GREMLIN_DEFAULT_LIMITS = {"line_bytes": 8192, "header_bytes": 32768, "header_count": 100,
   "body_bytes": 1048576, "connections": 1024, "timeout_seconds": 30}
 
@@ -556,21 +587,126 @@ def gremlin_complete_limits(limits)
   complete
 end
 
-## Serves HTTP on `port`, handling each connection in its own fiber. `handler` takes
-## `(request, context)` and returns `[status, headers, body]`; `context` is private to
-## its worker. Optional arguments:
+## Runs a production HTTP server on `port`. Each connection gets its own fiber, so a slow
+## client never holds up the others, and `threads:` runs several workers to use more than
+## one core. It doesn't return unless a shutdown option says to: `TERM` or `INT` drains
+## open connections and exits.
 ##
-## - `threads`: worker threads, each its own VM (so `handler` must not capture variables)
-## - `tick_interval`, `on_tick`: a callback every `tick_interval` seconds in each worker
-## - `limits`: any of `{"line_bytes", "header_bytes", "header_count", "body_bytes", "connections", "timeout_seconds"}` for bounded parsing and per-worker connection limits; keys left out take `GREMLIN_DEFAULT_LIMITS`
-## - `return_after_shutdown`: return after draining instead of exiting (one worker)
-## - `shutdown_token`, `shutdown_timeout`: drain when a `cancellation` token is cancelled, then return
-## - `host`: listen on one address only, such as `"127.0.0.1"`
-## - `keep_alive`: opt in to HTTP/1.1 reuse with bounded request parsing
-## - `on_event`: optional timing callback receiving `(event, context)` on the worker
+## `handler` takes `(request, context)` and returns `[status, headers, body]`, or `nil`
+## after taking over the connection itself (see `NonblockingConnection`).
 ##
-## A handler that raises gets a 500 and a logged `request.handler_failed`; the server
-## keeps running. `TERM` or `INT` drains and stops it, unless a token manages shutdown.
+## | Request key | Value |
+## |---|---|
+## | `"method"`, `"path"`, `"headers"`, `"body"` | as in `http_serve`: the path includes the query string, and header names are lower-case |
+## | `"peer_address"` | the client's address from the socket (`"203.0.113.7"`). Behind a proxy, it's the proxy's address. |
+## | `"request_id"` | a random id for logs and `X-Request-ID`, when `limits:` or `keep_alive:` is on |
+## | `"http_version"` | `"HTTP/1.1"` or `"HTTP/1.0"`, when `limits:` or `keep_alive:` is on |
+## | `"gremlin_connection"` | the live `NonblockingConnection`, for handlers that take over the socket |
+##
+## `context` is a Hash that belongs to the worker and lives as long as it does. It starts
+## empty, and whatever one request stores is there for the next request on that worker.
+## Use it for per-worker caches and connections. With `threads: 4` there are four
+## separate contexts that never share anything.
+##
+## | Argument | Default | Effect |
+## |---|---|---|
+## | `threads` | `1` | worker threads, each its own VM listening on the same port. `handler` (and `on_tick`, `on_event`) must then be functions or class methods that capture no variables. |
+## | `host` | all addresses | listen on one address, such as `"127.0.0.1"` behind a reverse proxy |
+## | `limits` | none | bound request sizes, connections and time; see `GREMLIN_DEFAULT_LIMITS`. Without it nothing is bounded, so set it on any server the internet can reach. |
+## | `keep_alive` | `false` | reuse connections for later HTTP/1.1 requests, up to 100 per connection. Turns on bounded parsing. |
+## | `tick_interval`, `on_tick` | none | call `on_tick(context)` on every worker about every `tick_interval` seconds |
+## | `on_event` | none | call `on_event(event, context)` with timings after each response and tick (see the README) |
+## | `shutdown_token`, `shutdown_timeout` | none, `10.0` | drain when a `cancellation` token is cancelled, then return instead of exiting |
+## | `return_after_shutdown` | `false` | with one worker, return after draining on a signal instead of exiting |
+##
+## A handler that raises gets a `500` with a generic body; the error is logged as
+## `request.handler_failed` and never sent to the client. The server keeps running.
+##
+## A production setup behind nginx: four workers, local-only, bounded, keep-alive, with a
+## rack middleware chain:
+##
+## ```ruby
+## require_cut "gremlin"
+## require_cut "rack"
+##
+## class Shop
+##   def self.route(request, context)
+##     case request["path"]
+##     when "/" then [200, {"Content-Type": "text/html"}, "<h1>Shop</h1>"]
+##     else [404, {"Content-Type": "text/plain"}, "not found"]
+##     end
+##   end
+##
+##   def self.chain() = rack_compose([HeadAsGet.call, SecurityHeaders.call], Shop.route)
+##   def self.handle(request, context) = rack_run_chain(RackChain.get(Shop.chain), 0, request, context)
+## end
+##
+## gremlin_serve(8080, Shop.handle, threads: 4, host: "127.0.0.1", keep_alive: true,
+##   limits: {"body_bytes": 10_000_000, "timeout_seconds": 15})
+## ```
+##
+## Using `context` to open one database connection per worker, on its first request:
+##
+## ```ruby
+## require_cut "gremlin"
+##
+## class Notes
+##   def self.db(context)
+##     context["db"] = SQLite3.open("notes.db") if context["db"] == nil
+##     context["db"]
+##   end
+##
+##   def self.handle(request, context)
+##     rows = Notes.db(context).query("SELECT title FROM notes ORDER BY id DESC LIMIT 20")
+##     titles = rows.map() do |row| row["title"] end
+##     [200, {"Content-Type": "application/json"}, JSON.stringify(titles)]
+##   end
+## end
+##
+## gremlin_serve(8080, Notes.handle, threads: 4)
+## ```
+##
+## Using `on_tick` to reload a feature-flag file every 30 seconds on every worker, so a
+## change takes effect without a restart:
+##
+## ```ruby
+## require_cut "gremlin"
+##
+## class Flags
+##   def self.reload(context)
+##     context["flags"] = JSON.parse(File.read("flags.json"))
+##   end
+##
+##   def self.handle(request, context)
+##     Flags.reload(context) if context["flags"] == nil
+##     banner = context["flags"]["sale"] == true ? "Sale on now! " : ""
+##     [200, {"Content-Type": "text/plain"}, "#{banner}Welcome"]
+##   end
+## end
+##
+## gremlin_serve(8080, Flags.handle, threads: 2, tick_interval: 30, on_tick: Flags.reload)
+## ```
+##
+## Logging slow requests with `on_event`:
+##
+## ```ruby
+## require_cut "gremlin"
+##
+## class Metrics
+##   def self.observe(event, context)
+##     return nil unless event["type"] == "http_request"
+##     took = event["response_finished_at"] - event["parse_started_at"]
+##     puts("slow #{event["method"]} #{event["status"]} #{(took * 1000).round()}ms #{event["request_id"]}") if took > 0.5
+##     nil
+##   end
+##
+##   def self.handle(request, context) = [200, {"Content-Type": "text/plain"}, "ok"]
+## end
+##
+## gremlin_serve(8080, Metrics.handle, limits: {}, on_event: Metrics.observe)
+## ```
+##
+## The README covers keep-alive, timing events and both shutdown modes in more detail.
 def gremlin_serve(port, handler: Callable[2], threads = 1, tick_interval = nil, on_tick = nil, limits = nil, return_after_shutdown: Bool = false, shutdown_token = nil, shutdown_timeout = 10.0, host = nil, keep_alive: Bool = false, on_event = nil)
   if shutdown_token == nil && shutdown_timeout != 10.0 && threads != 1
     raise ArgumentError.new("custom shutdown_timeout without a token requires threads = 1")
@@ -609,4 +745,6 @@ def gremlin_serve(port, handler: Callable[2], threads = 1, tick_interval = nil, 
   end
   gremlin_worker(port, handler, tick_interval, on_tick, limits, host, on_event)
 end
+
+
 
