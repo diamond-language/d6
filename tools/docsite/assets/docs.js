@@ -263,7 +263,14 @@
   // Keep focus in the box while a result is pressed, so blur doesn't close the list
   // before the click lands; the link itself navigates, so a new-tab click works too.
   list.addEventListener('mousedown', (event) => event.preventDefault());
-  input.addEventListener('blur', () => open(false));
+  // Close only when focus moves elsewhere in the page. Leaving the window (a
+  // screenshot tool, another app) blurs the box too, but keeps the results open;
+  // the check waits a tick because focus hasn't settled during the blur event.
+  input.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.hasFocus() && document.activeElement !== input) open(false);
+    }, 0);
+  });
 
   // "/" anywhere outside a text field jumps to the search box.
   document.addEventListener('keydown', (event) => {
