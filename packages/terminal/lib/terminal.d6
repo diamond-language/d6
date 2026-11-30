@@ -15,22 +15,54 @@ module Terminal
   ## be split across reads: what isn't complete yet waits for the next `feed`. A
   ## lone ESC is the Escape key only once a read comes back empty (see `flush`).
   class Keys
-    ## The final byte of a CSI sequence (ESC [ ... X) and the key it means.
+    # The final byte of a CSI sequence (ESC [ ... X) and the key it means.
     FINALS = {"A" => "up", "B" => "down", "C" => "right", "D" => "left", "H" => "home", "F" => "end",
               "Z" => "shift-tab"}
 
-    ## ESC [ N ~ sequences, by N.
+    # ESC [ N ~ sequences, by N.
     TILDES = {"1" => "home", "2" => "insert", "3" => "delete", "4" => "end", "5" => "page-up",
               "6" => "page-down", "7" => "home", "8" => "end"}
 
+    ## A decoder with nothing pending. Keep one for the life of the program: it holds partial
+    ## sequences between reads.
     def initialize()
       @pending = ""
     end
 
-    ## Whether part of a key is waiting for more bytes.
+    ## Whether part of a key is waiting for more bytes: a split escape sequence or multi-byte
+    ## character, or a lone ESC. When a read comes back empty and this is `true`, call
+    ## `flush`.
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## keys = Terminal::Keys.new()
+    ## keys.feed("\e[5")   # => []
+    ## keys.pending?()     # => true
+    ## keys.feed("~")      # => ["page-up"]
+    ## keys.pending?()     # => false
+    ## ```
     def pending?() -> Bool = @pending != ""
 
-    ## The keys in what has arrived so far.
+    ## The keys in what has arrived so far, as names:
+    ##
+    ## - printable characters as themselves: `"a"`, `"é"`, `"日"`
+    ## - `"enter"`, `"tab"`, `"shift-tab"`, `"backspace"`, `"escape"`
+    ## - `"up"`, `"down"`, `"left"`, `"right"`, `"home"`, `"end"`, `"insert"`, `"delete"`,
+    ##   `"page-up"`, `"page-down"`
+    ## - control keys as `"ctrl-c"`, `"ctrl-d"` and so on
+    ##
+    ## Alt with a key arrives as `"escape"` followed by the key. Bytes that end partway
+    ## through a key are kept for the next call.
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## keys = Terminal::Keys.new()
+    ## keys.feed("a\e[A\r\x03")   # => ["a", "up", "enter", "ctrl-c"]
+    ## keys.feed("\xe6\x97")      # => []
+    ## keys.feed("\xa5")          # => ["日"]
+    ## ```
     def feed(bytes: String) -> Array[String]
       @pending += bytes
       keys = []
@@ -44,8 +76,29 @@ module Terminal
       keys
     end
 
-    ## A read came back empty, so nothing more of a sequence is coming: a lone
-    ## ESC is the Escape key, and anything else left over is dropped.
+    ## Call when a read came back empty: nothing more of a sequence is coming. A lone ESC
+    ## becomes `"escape"`, and any other partial input is dropped. Without this, pressing
+    ## Escape would do nothing until the next key.
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## keys = Terminal::Keys.new()
+    ## keys.feed("\e")   # => []
+    ## keys.flush()      # => ["escape"]
+    ## ```
+    ##
+    ## The usual read loop:
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## def next_keys(screen, keys)
+    ##   bytes = screen.read(200)
+    ##   return nil if bytes == nil
+    ##   bytes.empty?() && keys.pending?() ? keys.flush() : keys.feed(bytes)
+    ## end
+    ## ```
     def flush() -> Array[String]
       keys = @pending.start_with?("\e") ? ["escape"] : []
       @pending = ""
@@ -116,8 +169,32 @@ module Terminal
   ## Text measured in terminal columns, where a wide character such as 日 or an
   ## emoji takes two (`String#display_width`).
   module Cells
-    ## `text` cut or padded with spaces to exactly `width` columns. Cut text ends
-    ## in "…"; a wide character that would straddle the edge becomes a space.
+    ## `text` cut or padded with spaces to exactly `width` columns, so a row of a list or table
+    ## fills the screen line and overwrites what was there. Cut text ends in `…`, and a wide
+    ## character that would straddle the edge becomes a space.
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## Terminal::Cells.fit("Buy milk and eggs", 10)   # => "Buy milk …"
+    ## Terminal::Cells.fit("ok", 5)                   # => "ok   "
+    ## Terminal::Cells.fit("日本語", 5)                # => "日本…"
+    ## ```
+    ##
+    ## Drawing a list with the selected row marked:
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## def list_lines(items, selected, width)
+    ##   items.map_with_index() do |item, index|
+    ##     marker = index == selected ? "> " : "  "
+    ##     Terminal::Cells.fit(marker + item, width)
+    ##   end
+    ## end
+    ##
+    ## list_lines(["Inbox", "Archive"], 1, 12)   # => ["  Inbox     ", "> Archive   "]
+    ## ```
     def self.fit(text: String, width: Int) -> String
       return "" if width <= 0
       over = text.display_width() > width
@@ -138,8 +215,16 @@ module Terminal
       out.to_s()
     end
 
-    ## `text` broken into lines at most `width` columns wide, at spaces when it
-    ## can be and inside a word when the word is wider than a line.
+    ## `text` broken into lines at most `width` columns wide: at spaces where it can, and
+    ## inside a word only when the word is wider than a line. Use it for message bodies and
+    ## help text.
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## Terminal::Cells.wrap("the quick brown fox jumps", 10)   # => ["the quick", "brown fox", "jumps"]
+    ## Terminal::Cells.wrap("supercalifragilistic", 8)         # => ["supercal", "ifragili", "stic"]
+    ## ```
     def self.wrap(text: String, width: Int) -> Array[String]
       return [text] if width <= 0 || text.display_width() <= width
       lines = []
@@ -176,7 +261,10 @@ module Terminal
     end
   end
 
-  ## The controlling terminal: raw mode, its size, reading keys and drawing.
+  ## The controlling terminal, in raw mode on the alternate screen, as a full-screen program
+  ## such as an editor or `htop` uses it. Get one from `Terminal::Screen.open`. Keep the
+  ## logic that decides what to draw in plain functions that take keys and return lines, as
+  ## `Keys` and `Cells` let you, so it can be tested without a terminal.
   class Screen
     # Alternate screen on, cursor hidden; and the reverse.
     ENTER = "\e[?1049h\e[?25l"
@@ -187,9 +275,45 @@ module Terminal
       @shown = []
     end
 
-    ## Runs the block with the terminal in raw mode on the alternate screen, and
-    ## puts both back afterwards, however the block ends. Raises IOError when
-    ## standard input is not a terminal.
+    ## Runs the block with a `Screen`, the terminal in raw mode and switched to the alternate
+    ## screen. Afterwards both are put back, however the block ends, even when it raises, so a
+    ## crash doesn't leave the user's terminal broken. Raises `IOError` when standard input
+    ## isn't a terminal.
+    ##
+    ## A small to-do list: arrow keys move, space toggles, `q` quits:
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## items = [["Write docs", false], ["Ship release", false], ["Rest", false]]
+    ## selected = 0
+    ## keys = Terminal::Keys.new()
+    ## Terminal::Screen.open() do |screen|
+    ##   loop do
+    ##     rows, columns = screen.size()
+    ##     lines = items.map_with_index() do |item, index|
+    ##       box = item[1] ? "[x]" : "[ ]"
+    ##       cursor = index == selected ? ">" : " "
+    ##       Terminal::Cells.fit("#{cursor} #{box} #{item[0]}", columns)
+    ##     end
+    ##     lines = lines + Array.new(rows - lines.length() - 1, " " * columns)
+    ##     lines.push(Terminal::Cells.fit("up/down move  space toggle  q quit", columns))
+    ##     screen.draw(lines)
+    ##
+    ##     bytes = screen.read(200)
+    ##     break if bytes == nil
+    ##     pressed = bytes.empty?() && keys.pending?() ? keys.flush() : keys.feed(bytes)
+    ##     pressed.each() do |key|
+    ##       case key
+    ##       when "up" then selected = [selected - 1, 0].max()
+    ##       when "down" then selected = [selected + 1, items.length() - 1].min()
+    ##       when " " then items[selected][1] = !items[selected][1]
+    ##       end
+    ##     end
+    ##     break if pressed.include?("q") || pressed.include?("ctrl-c")
+    ##   end
+    ## end
+    ## ```
     def self.open(&block)
       screen = Terminal::Screen.new()
       STDIN.raw() do
@@ -202,14 +326,29 @@ module Terminal
       end
     end
 
-    ## [rows, columns], or [24, 80] when the size can't be read.
+    ## `[rows, columns]` of the terminal, or `[24, 80]` when the size can't be read. Read it
+    ## before each draw, so the layout follows a resize.
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## def status_bar(screen, text)
+    ##   rows, columns = screen.size()
+    ##   Terminal::Cells.fit(text, columns)
+    ## end
+    ## ```
     def size() -> Array[Int]
       size = STDOUT.winsize()
       size == nil ? [24, 80] : size
     end
 
-    ## The bytes that arrive within `wait` milliseconds: "" when none do, nil
-    ## when the terminal has gone away. Feed them to a `Terminal::Keys`.
+    ## The bytes that arrive within `wait` milliseconds: `""` when none do, `nil` when the
+    ## terminal has gone away (end the program then). Feed them to a `Terminal::Keys`. A short
+    ## `wait` (100 to 250 ms) also gives a loop a chance to update a clock or a progress
+    ## display between key presses.
+    ##
+    ## To wait on a socket as well as the keyboard, skip `read`: pass `STDIN` to `IO.poll`
+    ## next to the socket, then read the keys with `STDIN.readpartial(64)`.
     def read(wait: Int) -> String | Nil
       return "" unless IO.poll([STDIN], [], wait)["readable"][0]
       STDIN.readpartial(64)
@@ -220,8 +359,22 @@ module Terminal
       STDOUT.flush()
     end
 
-    ## Draws `lines`, one per screen row from the top, sending only the ones that
-    ## changed since the last draw. Each should fill its row (see `Cells.fit`).
+    ## Draws `lines`, one per screen row from the top, sending only the rows that changed
+    ## since the last draw, so redrawing every loop is cheap and doesn't flicker. Each line
+    ## should fill its row (use `Cells.fit`), or leftovers from the previous frame stay on
+    ## screen.
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## def render(screen, title, body)
+    ##   rows, columns = screen.size()
+    ##   lines = [Terminal::Cells.fit(title, columns)]
+    ##   Terminal::Cells.wrap(body, columns).each() do |line| lines.push(Terminal::Cells.fit(line, columns)) end
+    ##   lines.push(" " * columns) while lines.length() < rows
+    ##   screen.draw(lines.take(rows))
+    ## end
+    ## ```
     def draw(lines: Array[String])
       out = StringBuilder.new()
       lines.each_with_index() do |line, index|
@@ -233,11 +386,40 @@ module Terminal
       self.write(out.to_s()) if out.length() > 0
     end
 
-    ## Forgets what is on screen, so the next draw repaints everything. Use it
-    ## after a resize.
+    ## Forgets what's on screen, so the next `draw` repaints every row. Call it after a resize
+    ## (trap the `WINCH` signal), or when something else may have written to the terminal.
+    ##
+    ## ```ruby
+    ## require_cut "terminal"
+    ##
+    ## class Resize
+    ##   def self.pending() = @@pending == true
+    ##   def self.mark() = @@pending = true
+    ##   def self.done() = @@pending = false
+    ## end
+    ##
+    ## Signal.trap("WINCH", Resize.mark)
+    ## # In the draw loop:
+    ## #   if Resize.pending()
+    ## #     screen.clear()
+    ## #     Resize.done()
+    ## #   end
+    ## ```
     def clear()
       @shown = []
       self.write("\e[2J")
     end
   end
 end
+
+
+
+
+
+
+
+
+
+
+
+

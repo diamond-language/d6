@@ -194,7 +194,7 @@ def receiver_name(owner: String) -> String
   text
 end
 
-# An item as it is called rather than declared: `def self.get(b)` in RackChain
+# An item as it is called rather than declared, under its full name: `def self.get(b)` in RackChain
 # is `RackChain.get(b)`, `def initialize(x)` is `RackChain.new(x)`, and an
 # instance method `def get(key)` in RedisClient is `redis_client.get(key)`. A
 # module's functions (`module_function`) are called on the module.
@@ -204,11 +204,11 @@ def call_form(item: ApiItem, in_module: Bool) -> String
   end
   rest = item.signature().slice(4, item.signature().length() - 4)
   return rest if item.container() == ""
-  owner = item.container().split("::").last()
+  owner = item.container()
   return "#{owner}.#{rest.slice(5, rest.length() - 5)}" if rest.start_with?("self.")
   return "#{owner}.#{rest}" if in_module
   return "#{owner}.new#{rest.slice(10, rest.length() - 10)}" if rest.start_with?("initialize")
-  receiver = receiver_name(owner)
+  receiver = receiver_name(owner.split("::").last())
   return index_form(receiver, rest) if rest.start_with?("[]")
   "#{receiver}.#{rest}"
 end
