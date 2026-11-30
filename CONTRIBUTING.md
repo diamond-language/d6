@@ -24,7 +24,7 @@ standalone binaries.
 
 Required system dependencies:
 
-- GCC 15+ or Clang 19+ with C23 support;
+- GCC 14+ or Clang 19+ with C23 support;
 - OpenSSL development headers and libraries (optional: `NO_TLS` and `NO_CRYPTO`, below);
 - SQLite3, PostgreSQL (`libpq`), and MariaDB/MySQL client development
   headers and libraries, each optional (below);

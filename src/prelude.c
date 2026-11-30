@@ -12,31 +12,59 @@
  * separately before this file existed), so consolidating here makes
  * that parity structural instead of hand-maintained. */
 static constexpr unsigned char DIAMOND_CORE_SOURCE[] = {
+#if defined(__has_embed)
 #embed "../lib/core.d6" suffix(,)
+#else
+#include "lib/core.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char DIAMOND_CORE_STRING_BUILDER_SOURCE[] = {
+#if defined(__has_embed)
 #embed "../lib/core/string_builder.d6" suffix(,)
+#else
+#include "lib/core/string_builder.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char DIAMOND_CORE_REGEXP_SOURCE[] = {
+#if defined(__has_embed)
 #embed "../lib/core/regexp.d6" suffix(,)
+#else
+#include "lib/core/regexp.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char DIAMOND_CORE_URI_SOURCE[] = {
+#if defined(__has_embed)
 #embed "../lib/core/uri.d6" suffix(,)
+#else
+#include "lib/core/uri.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char DIAMOND_CORE_NUMERIC_SOURCE[] = {
+#if defined(__has_embed)
 #embed "../lib/core/numeric.d6" suffix(,)
+#else
+#include "lib/core/numeric.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char DIAMOND_CORE_JSON_CODEC_SOURCE[] = {
+#if defined(__has_embed)
 #embed "../lib/core/json_codec.d6" suffix(,)
+#else
+#include "lib/core/json_codec.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char DIAMOND_CORE_JSON_SOURCE[] = {
+#if defined(__has_embed)
 #embed "../lib/core/json.d6" suffix(,)
+#else
+#include "lib/core/json.d6.inc"
+#endif
     0
 };
 

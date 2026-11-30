@@ -324,12 +324,9 @@ built and tested in CI but no longer attached to releases.
   items below are the main ones.
 
 - **More distros and releases** -- Debian stable, Ubuntu LTS, older Fedora, openSUSE, Arch and
-  Alpine. The obstacle is the compiler, not the package format. GCC 15 is needed only for
-  `#embed`, in two files (`src/prelude.c`, `src/compiled_prelude_data.c`); a GCC 14 sweep
-  rejected nothing else. Generating those arrays when `#embed` is missing would bring the
-  floor to GCC 14 (`<stdckdint.h>`), which Debian 13 and Ubuntu 24.04 ship; a
-  `__builtin_*_overflow` fallback for `ckd_*` would reach GCC 13. Clang 19 already has
-  `#embed`.
+  Alpine. d6 builds with GCC 14, which Debian 13 and Ubuntu 24.04 ship, so what is left is a
+  package build and CI leg for each. A `__builtin_*_overflow` fallback for `ckd_*` would reach
+  GCC 13.
 - **Portable binary speed** -- the static musl `d6` (`tools/build_portable.sh`) targets
   baseline x86-64 and has no JIT. Measure what the baseline ISA and musl's allocator cost
   against the x86-64-v3 packages; if it is large, try runtime dispatch for the hot paths or a

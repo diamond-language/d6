@@ -216,7 +216,35 @@ static int write_c_string(FILE *file, const char *text) {
     return fputc('"', file) == EOF ? -1 : 0;
 }
 
-/* Generates a `.c` file at `embed_path` that #embeds `bin_path` and
+/* Writes the bytes of `bin_path` to `list_path` as a C initializer list (`35,10,...`), for a
+ * compiler without `#embed`, such as GCC 14, to #include in its place. */
+static bool write_byte_list(const char *bin_path, const char *list_path) {
+    FILE *in = fopen(bin_path, "rb");
+    if (in == nullptr) {
+        fprintf(stderr, "d6: cannot read '%s': %s\n", bin_path, strerror(errno));
+        return false;
+    }
+    FILE *out = fopen(list_path, "w");
+    if (out == nullptr) {
+        fprintf(stderr, "d6: cannot create '%s': %s\n", list_path, strerror(errno));
+        fclose(in);
+        return false;
+    }
+    bool ok = true;
+    unsigned column = 0;
+    for (int byte; ok && (byte = fgetc(in)) != EOF;) {
+        ok = fprintf(out, "%d,", byte) >= 0;
+        if (ok && ++column % 24 == 0) ok = fputc('\n', out) != EOF;
+    }
+    ok = ok && !ferror(in) && fputc('\n', out) != EOF;
+    fclose(in);
+    ok = fclose(out) == 0 && ok;
+    if (!ok) fprintf(stderr, "d6: error writing '%s'\n", list_path);
+    return ok;
+}
+
+/* Generates a `.c` file at `embed_path` that #embeds `bin_path` (or, for a compiler without
+ * `#embed`, #includes its byte list at `bin_path`.inc, see write_byte_list) and
  * exposes it via diamond_aot_program_data()/_size() -- the exact
  * accessor-function shape src/compiled_prelude_data.c already uses for
  * the prelude's own embedded bytecode, just generated per `diamond
@@ -235,13 +263,17 @@ static bool write_embed_data_file(const char *bin_path, const char *embed_path,
         "#include <stddef.h>\n"
         "#include <stdint.h>\n"
         "static const uint8_t DIAMOND_AOT_PROGRAM_BYTES[] = {\n"
+        "#if defined(__has_embed)\n"
         "#embed \"%s\"\n"
+        "#else\n"
+        "#include \"%s.inc\"\n"
+        "#endif\n"
         "};\n"
         "const uint8_t *diamond_aot_program_data(void) "
             "{ return DIAMOND_AOT_PROGRAM_BYTES; }\n"
         "size_t diamond_aot_program_size(void) "
             "{ return sizeof(DIAMOND_AOT_PROGRAM_BYTES); }\n",
-        bin_path) >= 0;
+        bin_path, bin_path) >= 0;
     const struct { const char *function; const char *value; } strings[] = {
         {"diamond_aot_app_name", identity->name},
         {"diamond_aot_app_version", identity->version},
@@ -875,11 +907,14 @@ static int handle_build_command(int argc, char **argv) {
         return 74;
     }
 
-    char embed_path[4104];
+    char embed_path[4104], list_path[4104];
     (void)snprintf(embed_path, sizeof embed_path, "%s.c", bin_path);
+    (void)snprintf(list_path, sizeof list_path, "%s.inc", bin_path);
     resolve_build_identity(source_path, output_path, &identity);
-    if (!write_embed_data_file(bin_path, embed_path, &identity)) {
+    if (!write_byte_list(bin_path, list_path) ||
+        !write_embed_data_file(bin_path, embed_path, &identity)) {
         unlink(bin_path);
+        unlink(list_path);
         free(derived_output);
         return 74;
     }
@@ -903,6 +938,7 @@ static int handle_build_command(int argc, char **argv) {
     }
     free(kit);
     unlink(bin_path);
+    unlink(list_path);
     unlink(embed_path);
     if (status == 0) {
         if (target != nullptr) printf("d6: built '%s' for %s\n", output_path, target);

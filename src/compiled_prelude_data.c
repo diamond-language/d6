@@ -7,7 +7,11 @@
 #include "compiled_prelude_data.h"
 
 static constexpr uint8_t DIAMOND_COMPILED_PRELUDE_BYTES[] = {
+#if defined(__has_embed)
 #embed "../build/compiled_prelude.bin"
+#else
+#include "compiled_prelude.bin.inc"
+#endif
 };
 
 const uint8_t *diamond_compiled_prelude_data(void) {

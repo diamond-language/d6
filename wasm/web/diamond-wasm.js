@@ -360,7 +360,8 @@ export class DiamondRepl {
   }
 
   // Feeds one line. Returns { kind: 'continue' } while an entry is unfinished, else
-  // { kind: 'ok' | 'error', text }.
+  // { kind: 'ok' | 'error', text }; an error also carries `output` when the line printed
+  // something before it failed.
   submit(line) {
     // A blank or comment-only line starts no entry: nothing to evaluate, so nothing to print
     // (src/repl.c does the same). Inside an unfinished entry it is ordinary input.
@@ -391,12 +392,13 @@ export class DiamondRepl {
       }
       ({ candidate, attempt } = block);
     }
-    if (attempt.status !== 0) {
-      this.#pending = '';
-      return { kind: 'error', text: attempt.error };
-    }
     const fresh = attempt.output.startsWith(this.#previousOutput)
       ? attempt.output.slice(this.#previousOutput.length) : attempt.output;
+    if (attempt.status !== 0) {
+      this.#pending = '';
+      // What the line printed before it failed, as the terminal REPL shows it above the error.
+      return fresh ? { kind: 'error', text: attempt.error, output: fresh } : { kind: 'error', text: attempt.error };
+    }
     // A declaration's value is always nil: say nothing rather than print it.
     const declaration = DiamondRepl.#isDeclaration(this.#pending);
     this.#session = candidate;
