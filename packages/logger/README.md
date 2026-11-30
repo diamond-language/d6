@@ -39,7 +39,7 @@ log = Logger.new("myapp", "info", nil, ENV["LOG_FORMAT"] || "auto")
 `info`, `warn`, `error`, and `off`. Formats:
 
 - `"text"` writes `[time] LEVEL tag: message` followed by the fields as `key=value`. A value
-  with spaces, quotes or `=` is quoted like JSON, a Float is shown to two places, and a Hash
+  with spaces, quotes or `=` is quoted like JSON, a Float is rounded to two decimal places, and a Hash
   or Array is written as JSON.
 - `"json"` writes one JSON object per line, which the
   [`log_viewer`](https://github.com/diamond-language/d6/tree/main/packages/log_viewer) cut formats for reading.
@@ -50,7 +50,7 @@ log = Logger.new("myapp", "info", nil, ENV["LOG_FORMAT"] || "auto")
 
 `RequestLogging` is a [`rack`](https://github.com/diamond-language/d6/tree/main/packages/rack) middleware that gives each request a
 `request_id` and logs `request.started` (at debug level), then `request.completed` (with status and
-`duration_ms`, to two places) or `request.failed` before re-raising, so the info level shows one line per request. Put it first in the chain so its
+`duration_ms`, rounded to two decimal places) or `request.failed` before re-raising, so the info level shows one line per request. Put it first in the chain so its
 timing covers the other middleware, and configure it inside the per-worker chain builder:
 
 ```ruby

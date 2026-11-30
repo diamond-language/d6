@@ -28,7 +28,14 @@
 # stdout via the ordinary `puts` builtin; `.write` itself never appends
 # its own trailing newline (matching File/TCPSocket), so a real
 # destination gets one added explicitly here instead.
-## A tagged logger that writes lines at or above its level.
+## A logger for one part of your program, named by its `tag`. It writes one line per call
+## at or above its level, as readable text or as JSON for log tools. Give each component
+## its own logger (`"billing"`, `"mailer"`, `"worker"`) so lines say where they came from.
+##
+## Pass details as a `fields` Hash rather than building them into the message. The message
+## stays constant and searchable ("charge failed"), and the fields become `key=value`
+## pairs in text or JSON keys, which tools such as `log_viewer`, `jq` and journald can
+## filter on.
 class Logger
   def self.level_rank(name: String) -> Int
     if name == "debug"
@@ -46,15 +53,15 @@ class Logger
     end
   end
 
-  ## The format `"auto"` stands for: `"text"` when the log goes to standard output and that
-  ## is a terminal, `"json"` otherwise (a file, a pipe, journald).
+  # The format `"auto"` stands for: `"text"` when the log goes to standard output and that
+  # is a terminal, `"json"` otherwise (a file, a pipe, journald).
   def self.resolve_format(format: String, output) -> String
     if format != "auto" then return format end
     if output == nil && IO.tty?(:stdout) then "text" else "json" end
   end
 
-  ## One field value as text writes it: a String bare when it has no spaces, quotes or `=`
-  ## (quoted like JSON otherwise), a Float to two places, a Hash or Array as JSON, nil as `nil`.
+  # One field value as text writes it: a String bare when it has no spaces, quotes or `=`
+  # (quoted like JSON otherwise), a Float to two places, a Hash or Array as JSON, nil as `nil`.
   def self.text_value(value) -> String
     if value == nil then return "nil" end
     if value is Float then return value.round(2).to_s() end
@@ -65,16 +72,58 @@ class Logger
     if plain then text else JSON.stringify(text) end
   end
 
-  ## `fields` as ` key=value` pairs, in the order given; "" when there are none.
+  # `fields` as ` key=value` pairs, in the order given; "" when there are none.
   def self.text_fields(fields: Hash) -> String
     parts = fields.keys().map() do |key| "#{key}=#{Logger.text_value(fields[key])}" end
     if parts.empty?() then "" else " " + parts.join(" ") end
   end
 
-  ## `level` is `"debug"`, `"info"`, `"warn"`, `"error"` or `"off"`. `output` is an open
-  ## file (standard output when `nil`). `format` is `"text"`
-  ## (`[time] LEVEL tag: message key=value ...`), `"json"` (one object per line, with
-  ## `fields` merged in) or `"auto"` (text on a terminal, JSON otherwise).
+  ## A logger tagged `tag`.
+  ##
+  ## | Argument | Values |
+  ## |---|---|
+  ## | `level` | `"debug"`, `"info"` (default), `"warn"`, `"error"`, or `"off"`. Calls below it write nothing. |
+  ## | `output` | an open file to write to; `nil` (default) writes to standard output |
+  ## | `format` | `"text"` (default), `"json"` or `"auto"` |
+  ##
+  ## Formats:
+  ##
+  ## - `"text"`: `[2026-11-30 06:55:49] INFO billing: charged customer=cus_42 amount=19.5`. A
+  ##   value with spaces, quotes or `=` is quoted like JSON, a Float is rounded to two decimal
+  ##   places, and a Hash or Array is written as JSON.
+  ## - `"json"`: one object per line with your fields plus `timestamp`, `level`, `tag` and
+  ##   `message`.
+  ## - `"auto"`: text when writing to standard output on a terminal, JSON otherwise (a file,
+  ##   a pipe, systemd's journal). This lets one setting read well in development and parse
+  ##   well in production.
+  ##
+  ## An unknown level or format raises `ArgumentError`.
+  ##
+  ## Text in development, JSON in production, chosen by the environment:
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## level = ENV["LOG_LEVEL"] || "info"
+  ## log = Logger.new("api", level, nil, ENV["LOG_FORMAT"] || "auto")
+  ## log.info("listening", {"port": 8080})
+  ## ```
+  ##
+  ## Writing JSON lines to a file:
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## file = File.open("billing.log", "w")
+  ## log = Logger.new("billing", "info", file, "json")
+  ## log.warn("card expiring", {"customer": "cus_42", "months_left": 1})
+  ## file.close()
+  ##
+  ## entry = JSON.parse(File.read("billing.log"))
+  ## entry["message"]    # => "card expiring"
+  ## entry["customer"]   # => "cus_42"
+  ## entry["level"]      # => "warn"
+  ## ```
   def initialize(tag: String, level: String = "info", output = nil, format: String = "text")
     @tag = tag
     @level = Logger.level_rank(level)
@@ -85,16 +134,69 @@ class Logger
     @format = Logger.resolve_format(format, output)
   end
 
-  ## The format lines are written in: `"text"` or `"json"` (`"auto"` already decided).
+  ## The format lines are written in, `"text"` or `"json"`, with `"auto"` already resolved.
+  ## Useful for logging which one a deployment ended up with:
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## file = File.open("app.log", "w")
+  ## Logger.new("app", "info", file, "auto").format()   # => "json"
+  ## file.close()
+  ## ```
   def format() -> String = @format
 
-  ## Logs `message` at debug level, with optional extra `fields`.
+  ## Logs `message` at debug level, with optional `fields`. Debug lines are for following
+  ## what the program does while you develop or chase a bug. They're hidden at the default
+  ## `info` level, so they cost nothing in production until you lower the level.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## log = Logger.new("sync", ENV["LOG_LEVEL"] || "info")
+  ## log.debug("fetched page", {"page": 3, "rows": 250})
+  ## ```
   def debug(message, fields: Hash = {}) = self.emit("DEBUG", 0, message, fields)
-  ## Logs `message` at info level.
+  ## Logs `message` at info level, with optional `fields`: the normal events of a running
+  ## service, such as startup, requests handled and jobs finished.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## file = File.open("app.log", "w")
+  ## log = Logger.new("billing", "info", file)
+  ## log.info("charged", {"customer": "cus_42", "amount": 19.5, "note": "first month"})
+  ## file.close()
+  ##
+  ## File.read("app.log").split("] ")[1]   # => "INFO billing: charged customer=cus_42 amount=19.5 note=\"first month\"\n"
+  ## ```
   def info(message, fields: Hash = {}) = self.emit("INFO", 1, message, fields)
-  ## Logs `message` at warn level.
+  ## Logs `message` at warn level, with optional `fields`: something unexpected that the
+  ## program handled but someone should look at, such as a retry, a slow dependency or a
+  ## deprecated call.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## log = Logger.new("mailer")
+  ## attempt = 2
+  ## log.warn("smtp retry", {"attempt": attempt, "error": "connection reset"})
+  ## ```
   def warn(message, fields: Hash = {}) = self.emit("WARN", 2, message, fields)
-  ## Logs `message` at error level.
+  ## Logs `message` at error level, with optional `fields`: something failed. Include what
+  ## was being attempted and the error's class and message, so the line is enough to start
+  ## debugging from.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## log = Logger.new("import")
+  ## begin
+  ##   JSON.parse("{not json")
+  ## rescue error: JSONError
+  ##   log.error("import failed", {"file": "orders.json", "error_class": error.class(), "error": error.message()})
+  ## end
+  ## ```
   def error(message, fields: Hash = {}) = self.emit("ERROR", 3, message, fields)
 
   private
@@ -115,4 +217,11 @@ class Logger
     end
   end
 end
+
+
+
+
+
+
+
 

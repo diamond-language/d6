@@ -14,12 +14,36 @@
 # fully independent VM/heap, so this has to be looked up per-request,
 # not built once at startup and captured), reused by every log call
 # within a request instead of constructing a fresh Logger per call.
-## `rack` middleware that gives each request a `request_id` and logs (at debug)
-## `request.started`, then `request.completed` (with `status` and `duration_ms`) or
-## `request.failed` before re-raising.
+## Request logging for web apps, as `rack` middleware. Every request gets a random
+## `request_id`, and at the default `info` level you get exactly one line per request:
+##
+## | Event | Level | Fields |
+## |---|---|---|
+## | `request.started` | debug | `method`, `path`, `request_id` |
+## | `request.completed` | info | adds `status`, `duration_ms` |
+## | `request.upgraded` | info | adds `duration_ms`, for a handler that took over the connection (WebSocket) |
+## | `request.failed` | error | adds `error_class`, `error_message`, `duration_ms`; the error is then re-raised |
+##
+## Handlers log their own events through `RequestLogging.info` and friends, which attach
+## the same `request_id`, so you can grep one id and see everything a request did.
 class RequestLogging
-  ## Sets up the worker's logger, with the same arguments as `Logger.new`. Call it inside
-  ## the per-worker chain builder, since each `gremlin_serve` worker has its own VM.
+  ## Sets up the request logger for this worker, with the same arguments as `Logger.new`.
+  ## Call it in the chain builder you pass to `RackChain.get`, so every gremlin worker is
+  ## configured.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "logger"
+  ##
+  ## class Web
+  ##   def self.route(request, context) = [200, {"Content-Type": "text/plain"}, "ok"]
+  ##
+  ##   def self.chain()
+  ##     RequestLogging.configure("web", ENV["LOG_LEVEL"] || "info", nil, "auto")
+  ##     rack_compose([RequestLogging.call, SecurityHeaders.call], Web.route)
+  ##   end
+  ## end
+  ## ```
   def self.configure(tag: String, level: String = "info", output = nil, format: String = "text")
     @@tag = tag
     @@level = level
@@ -51,9 +75,34 @@ class RequestLogging
     head.merge(fields).merge(tail).merge(head)
   end
 
-  ## Adds `fields` to the line that ends the request (`request.completed`, `request.upgraded` or
-  ## `request.failed`): what a handler learned that the log should say, such as the GraphQL
-  ## operation it ran. Later calls add to earlier ones.
+  ## Adds `fields` to the line that ends this request (`request.completed`,
+  ## `request.upgraded` or `request.failed`). Use it for what the handler learned that
+  ## belongs on the one-line summary: the signed-in user, which GraphQL operation ran, how
+  ## many rows a search returned. Later calls add to earlier ones.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "logger"
+  ##
+  ## class Search
+  ##   def self.run(request, context)
+  ##     results = ["d4", "d6", "d8"]
+  ##     RequestLogging.annotate(request, {"user_id": 7, "results": results.length()})
+  ##     [200, {"Content-Type": "application/json"}, JSON.stringify(results)]
+  ##   end
+  ## end
+  ##
+  ## file = File.open("requests.log", "w")
+  ## RequestLogging.configure("shop", "info", file, "json")
+  ## rack_run_chain(rack_compose([RequestLogging.call], Search.run), 0, {"method": "GET", "path": "/search", "headers": {}}, {})
+  ## file.close()
+  ##
+  ## line = JSON.parse(File.read("requests.log"))
+  ## line["message"]   # => "request.completed"
+  ## line["status"]    # => 200
+  ## line["user_id"]   # => 7
+  ## line["results"]   # => 3
+  ## ```
   def self.annotate(request, fields: Hash)
     known = request["log_fields"]
     request["log_fields"] = if known == nil then fields else known.merge(fields) end
@@ -67,12 +116,59 @@ class RequestLogging
     if known == nil then fields else fields.merge(known).merge(fields) end
   end
 
-  ## Logs `event` at debug level with `fields`, adding the request's `request_id`,
-  ## `method` and `path`.
+  ## Logs `event` at debug level from inside a handler, with `fields` plus the request's
+  ## `request_id`, `method` and `path`. `context` is the handler's second argument; the
+  ## logger is kept there, one per worker.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## class Checkout
+  ##   def self.handle(request, context)
+  ##     RequestLogging.debug(request, context, "checkout.cart_loaded", {"items": 3})
+  ##     [200, {"Content-Type": "text/plain"}, "ok"]
+  ##   end
+  ## end
+  ## ```
   def self.debug(request, context, event, fields: Hash = {}) = RequestLogging.get(context).debug(event, RequestLogging.fields(request, fields))
-  ## Logs `event` at info level; see `debug`.
+  ## Logs `event` at info level from inside a handler, with `fields` plus the request's
+  ## `request_id`, `method` and `path`. Use it for business events worth keeping:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "logger"
+  ##
+  ## class Orders
+  ##   def self.create(request, context)
+  ##     RequestLogging.info(request, context, "order.placed", {"order_id": 1001, "total": 42.5})
+  ##     [201, {"Content-Type": "text/plain"}, "created"]
+  ##   end
+  ## end
+  ##
+  ## file = File.open("orders.log", "w")
+  ## RequestLogging.configure("shop", "info", file, "json")
+  ## rack_run_chain(rack_compose([RequestLogging.call], Orders.create), 0, {"method": "POST", "path": "/orders", "headers": {}}, {})
+  ## file.close()
+  ##
+  ## placed = JSON.parse(File.read("orders.log").split("\n")[0])
+  ## placed["message"]    # => "order.placed"
+  ## placed["order_id"]   # => 1001
+  ## placed["path"]       # => "/orders"
+  ## ```
   def self.info(request, context, event, fields: Hash = {}) = RequestLogging.get(context).info(event, RequestLogging.fields(request, fields))
-  ## Logs `event` at warn level; see `debug`.
+  ## Logs `event` at warn level from inside a handler, with `fields` plus the request's
+  ## `request_id`, `method` and `path`.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## class Login
+  ##   def self.attempt(request, context)
+  ##     RequestLogging.warn(request, context, "login.failed", {"user": "ada", "reason": "bad password"})
+  ##     [401, {"Content-Type": "text/plain"}, "wrong email or password"]
+  ##   end
+  ## end
+  ## ```
   def self.warn(request, context, event, fields: Hash = {}) = RequestLogging.get(context).warn(event, RequestLogging.fields(request, fields))
 
   # The correlation Hash the current request's own `.call` (below)
@@ -95,8 +191,33 @@ class RequestLogging
   # cross this middleware with no record of it. Put this outermost in
   # your rack_compose chain so its timing covers every other
   # middleware's own work too, not just the route handler's.
-  ## The middleware itself: put it first in `rack_compose` so its timing covers the rest
-  ## of the chain.
+  ## The middleware. Put it first in `rack_compose`, so its `duration_ms` covers every
+  ## other middleware and it logs requests that later middleware reject. It sets
+  ## `request["request_id"]` before the rest of the chain runs. A handler that raises is
+  ## logged as `request.failed` and the error re-raised, so gremlin still answers `500`.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "logger"
+  ##
+  ## class Broken
+  ##   def self.handle(request, context) = raise(ArgumentError.new("unknown sku"))
+  ## end
+  ##
+  ## file = File.open("errors.log", "w")
+  ## RequestLogging.configure("shop", "info", file, "json")
+  ## chain = rack_compose([RequestLogging.call], Broken.handle)
+  ## begin
+  ##   rack_run_chain(chain, 0, {"method": "GET", "path": "/items/x", "headers": {}}, {})
+  ## rescue error: ArgumentError
+  ## end
+  ## file.close()
+  ##
+  ## failure = JSON.parse(File.read("errors.log"))
+  ## failure["message"]         # => "request.failed"
+  ## failure["error_class"]     # => "ArgumentError"
+  ## failure["error_message"]   # => "unknown sku"
+  ## ```
   def self.call(request, context, forward)
     request["request_id"] = SecureRandom.hex(8)
     context["log_context"] = RequestLogging.fields(request)
@@ -128,4 +249,11 @@ class RequestLogging
     end
   end
 end
+
+
+
+
+
+
+
 
