@@ -1,49 +1,46 @@
 # Sorted set commands. Reopens RedisConnection (see connection.d6).
 class RedisConnection
-  ## Runs `ZADD`.
+  ## Adds `member` with `score` to the sorted set at `key` (or updates its score), and returns
+  ## 1 if it's new. Sorted sets make leaderboards and time-ordered indexes.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.zadd("leaderboard", 120, "ada")   # => 1
+  ## redis.zadd("leaderboard", 90, "bob")    # => 1
+  ## redis.zadd("leaderboard", 150, "cy")    # => 1
+  ## ```
   def zadd(key, score, member) = self.command("ZADD", key, score, member)
-  ## Runs `ZREM`.
+  ## Removes `members` from the sorted set and returns how many were there.
   def zrem(key, *members) = self.command("ZREM", key, *members)
-  ## Runs `ZCARD`.
+  ## How many members the sorted set has.
   def zcard(key) = self.command("ZCARD", key)
-  ## Runs `ZINCRBY`.
+  ## Adds `amount` to `member`'s score and returns the new score as a String (as Redis
+  ## sends it).
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.zincrby("leaderboard", 40, "bob")   # => "130"
+  ## ```
   def zincrby(key, amount, member) = self.command("ZINCRBY", key, amount, member)
 
-  # Under RESP2, a String reply (Redis scores are wire-formatted as
-  # text regardless of being stored as doubles) -- converted to a real
-  # Float here since every score is numeric by definition; a caller
-  # never actually wants the raw string. Under RESP3, the reply is
-  # already a real Float (protocol.d6's own `,` Double decoding) --
-  # `Float` has no `#to_f` of its own (confirmed directly: "undefined
-  # method 'to_f' for Float"), so calling it unconditionally would
-  # crash exactly the callers RESP3 is supposed to serve better, not
-  # worse. `nil` (member not in the set) is left as nil either way --
-  # nil.to_f() isn't a meaningful thing to ask for.
-  ## The score of `member` as a Float, or `nil` when it is not in the set.
+  ## The member's score as a Float, or `nil` when it isn't in the set.
   def zscore(key, member)
     reply = self.command("ZSCORE", key, member)
     if reply == nil || self.resp3?() then reply else reply.to_f() end
   end
 
-  # Redis's own rank is 0-indexed by ascending score, ties broken by
-  # member name -- nil if `member` isn't in the set (matching zscore's
-  # own "not present" contract) rather than raising.
-  ## Runs `ZRANK`.
+  ## The member's position by ascending score, from 0, or `nil`. For "highest first" ranks,
+  ## count from the end: `zcard(key) - 1 - zrank(key, member)`.
   def zrank(key, member) = self.command("ZRANK", key, member)
 
-  # `withscores`: true returns an Array of [member, score: Float] pairs
-  # instead of Redis's own raw flat [member1, score1, member2, score2,
-  # ...] RESP2 reply -- a caller almost always wants each member paired
-  # with its own score, not a flat list they'd have to re-pair
-  # themselves (the same reasoning HGETALL's own rebuild in hashes.d6
-  # already applies). Under RESP3, Redis already sends this same
-  # WITHSCORES reply pre-paired (an Array of 2-element Arrays, the
-  # score already a real Float via protocol.d6's own `,` Double
-  # decoding) -- nothing left to rebuild, and re-pairing it anyway
-  # would misread each already-Float score as if it were the next
-  # member's own name.
-  ## Members by rank from `start` to `stop` (inclusive; -1 is the last). With
-  ## `withscores`, an Array of `[member, score]` pairs.
+  ## Members from position `start` to `stop` by ascending score (`-1` is the last). With
+  ## `withscores`, each is `[member, score]`.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.zrange("leaderboard")                 # => ["ada", "bob", "cy"]
+  ## redis.zrange("leaderboard", -2, -1, true)   # => [["bob", 130.0], ["cy", 150.0]]
+  ## ```
   def zrange(key, start = 0, stop = -1, withscores = false)
     if withscores
       reply = self.command("ZRANGE", key, start, stop, "WITHSCORES")
@@ -56,12 +53,15 @@ class RedisConnection
     end
   end
 
-  # min/max accept a plain number (an inclusive bound) or Redis's own
-  # "-inf"/"+inf" String sentinels for an unbounded end -- passed
-  # through to the command exactly as given, no translation needed
-  # either way. See #zrange's own comment on `withscores`/RESP3.
-  ## Members with scores between `min` and `max` (numbers, or `"-inf"`/`"+inf"`). See
-  ## `zrange` for `withscores`.
+  ## Members with scores from `min` to `max` (inclusive), ascending, with `[member, score]`
+  ## pairs when `withscores`. With timestamps as scores, it finds what falls in a time range:
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## now = Time.now().to_i()
+  ## redis.zadd("reminders", now + 60, "reminder:41")
+  ## due = redis.zrangebyscore("reminders", 0, now)
+  ## ```
   def zrangebyscore(key, min, max, withscores = false)
     if withscores
       reply = self.command("ZRANGEBYSCORE", key, min, max, "WITHSCORES")
@@ -88,4 +88,12 @@ class RedisConnection
 
   public
 end
+
+
+
+
+
+
+
+
 

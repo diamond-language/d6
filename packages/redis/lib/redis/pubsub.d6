@@ -2,26 +2,32 @@
 # special connection state involved (reopens RedisConnection, see
 # connection.d6).
 class RedisConnection
-  # Number of subscribers that received it (0 if no one's listening on
-  # `channel` right now -- Redis pub/sub has no queueing or delivery
-  # guarantee at all: a message published with nobody subscribed is
-  # simply gone).
-  ## Publishes `message` on `channel` and returns how many subscribers received it.
+  ## Sends `message` to `channel` and returns how many subscribers got it. Delivery is
+  ## fire-and-forget: a subscriber that isn't connected misses it.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.publish("orders", JSON.stringify({"id": 7, "status": "paid"}))   # => 1
+  ## ```
   def publish(channel, message) = self.command("PUBLISH", channel, message)
 end
 
-# A dedicated connection for the subscriber side of pub/sub -- kept
-# entirely separate from RedisConnection because SUBSCRIBE (or
-# PSUBSCRIBE) puts *that* connection into a mode where the server will
-# only accept more (P)SUBSCRIBE/(P)UNSUBSCRIBE on it, not ordinary
-# commands; mixing the two roles on one connection would make GET/SET/
-# etc. silently stop working the moment anything ever subscribed to
-# anything on it. #receive loops like WebSocketConnection#receive
-# (packages/websocket) already does -- block for the next message,
-# `while (event = sub.receive()) != nil` -- the same shape for the same
-# reason (a long-lived push feed, not a request/response round trip).
-## A connection used only for receiving pub/sub messages (a subscribed connection
-## accepts no other commands).
+## A connection for receiving pub/sub messages. A subscribed connection accepts no other
+## commands, so publish from a separate `RedisConnection`.
+##
+## <!-- doc-check: skip -->
+## ```ruby
+## require_cut "redis"
+##
+## events = RedisSubscriber.connect("127.0.0.1")
+## events.subscribe("orders")
+## loop do
+##   event = events.receive()
+##   next unless event["type"] == "message"
+##   order = JSON.parse(event["payload"])
+##   puts("order #{order["id"]} is #{order["status"]}")
+## end
+## ```
 class RedisSubscriber
   def initialize(socket)
     @socket = socket
@@ -32,38 +38,39 @@ class RedisSubscriber
     RedisSubscriber.new(TCPSocket.connect(host, port, options))
   end
 
-  ## Subscribes to `channels`.
+  ## Subscribes to `channels`. Each subscription is confirmed by a `"subscribe"` event from
+  ## `receive`.
   def subscribe(*channels)
     @socket.write(redis_encode_command(["SUBSCRIBE"].concat(channels)))
   end
 
-  ## Subscribes to channels matching `patterns`.
+  ## Subscribes to every channel matching the glob `patterns`, such as `"chat:*"`. Messages
+  ## arrive as `"pmessage"` events with the `pattern` set.
   def psubscribe(*patterns)
     @socket.write(redis_encode_command(["PSUBSCRIBE"].concat(patterns)))
   end
 
-  ## Unsubscribes from `channels` (all when none are given).
+  ## Unsubscribes from `channels`, or from all when none are given.
   def unsubscribe(*channels)
     @socket.write(redis_encode_command(["UNSUBSCRIBE"].concat(channels)))
   end
 
-  ## Unsubscribes from `patterns` (all when none are given).
+  ## Unsubscribes from `patterns`, or from all when none are given.
   def punsubscribe(*patterns)
     @socket.write(redis_encode_command(["PUNSUBSCRIBE"].concat(patterns)))
   end
 
-  # Blocks for the next push reply off this connection -- a
-  # subscribe/unsubscribe confirmation (payload: the Int count of
-  # channels/patterns now subscribed) or an actual published message
-  # (payload: the published data). A pattern-matched message
-  # ("pmessage", from a PSUBSCRIBE) carries one extra element (the
-  # pattern that matched, ahead of the concrete channel it matched on)
-  # -- both shapes normalize to the same Hash here, with "pattern" nil
-  # for the plain (non-pattern) case rather than the caller needing to
-  # branch on reply length itself.
-  ## Waits for the next event: `{"type", "pattern", "channel", "payload"}`. `type` is
-  ## `"message"`, `"pmessage"`, `"subscribe"` and so on; `pattern` is `nil` except for
-  ## pattern matches.
+  ## Waits for the next event and returns `{"type", "pattern", "channel", "payload"}`. `type`
+  ## is `"message"` or `"pmessage"` for a published message (then `payload` is the message),
+  ## or `"subscribe"`, `"unsubscribe"` and so on for confirmations (then `payload` is the
+  ## subscription count). `pattern` is `nil` except for pattern matches.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## events.subscribe("orders")
+  ## events.receive()   # => {"type": "subscribe", "pattern": nil, "channel": "orders", "payload": 1}
+  ## events.receive()   # => {"type": "message", "pattern": nil, "channel": "orders", "payload": "order 7 paid"}
+  ## ```
   def receive()
     reply = redis_read_reply(@socket)
     if reply.length() == 4
@@ -73,9 +80,18 @@ class RedisSubscriber
     end
   end
 
-  ## Closes the connection.
+  ## Closes the connection, ending every subscription.
   def close()
     @socket.close()
   end
 end
+
+
+
+
+
+
+
+
+
 

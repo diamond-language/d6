@@ -1,29 +1,59 @@
 # List commands. Reopens RedisConnection (see connection.d6).
 class RedisConnection
-  ## Runs `LPUSH`.
+  ## Adds `values` to the front of the list at `key` and returns its new length.
   def lpush(key, *values) = self.command("LPUSH", key, *values)
-  ## Runs `RPUSH`.
+  ## Adds `values` to the end of the list at `key` and returns its new length. With `lpop`
+  ## it is a simple work queue.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.rpush("emails", JSON.stringify({"to": "ada@example.com", "template": "welcome"}))   # => 1
+  ## job = redis.lpop("emails")
+  ## JSON.parse(job)["template"]   # => "welcome"
+  ## ```
   def rpush(key, *values) = self.command("RPUSH", key, *values)
-  ## Runs `LPOP`.
+  ## Removes and returns the first element of the list, or `nil` when it's empty.
   def lpop(key) = self.command("LPOP", key)
-  ## Runs `RPOP`.
+  ## Removes and returns the last element of the list, or `nil` when it's empty.
   def rpop(key) = self.command("RPOP", key)
-  ## Runs `LLEN`.
+  ## The list's length, 0 when missing.
   def llen(key) = self.command("LLEN", key)
-  ## Runs `LINDEX`.
+  ## The element at `index` (negative counts from the end), or `nil`.
   def lindex(key, index) = self.command("LINDEX", key, index)
-  ## Runs `LSET`.
+  ## Replaces the element at `index` and returns `"OK"`; an index out of range raises
+  ## `RedisError`.
   def lset(key, index, value) = self.command("LSET", key, index, value)
-  ## Runs `LTRIM`.
+  ## Keeps only the elements from `start` to `stop` (inclusive, negative from the end), and
+  ## returns `"OK"`. After an `lpush`, it caps a "recent items" list:
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.lpush("recent:ada", "/docs/arel")
+  ## redis.ltrim("recent:ada", 0, 9)   # => "OK"
+  ## ```
   def ltrim(key, start, stop) = self.command("LTRIM", key, start, stop)
-  ## Runs `LREM`.
+  ## Removes elements equal to `value` and returns how many: the first `count` from the front
+  ## when positive, from the back when negative, all when 0.
   def lrem(key, count, value) = self.command("LREM", key, count, value)
 
-  # 0..-1 (the whole list) is the common case a caller reaches for most
-  # -- both bounds default so `lrange(key)` alone already does that,
-  # matching Redis's own `-1` "last element" convention rather than
-  # needing the list's own length known up front.
-  ## Runs `LRANGE`.
+  ## The elements from `start` to `stop` (inclusive; `-1` is the last), all by default.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.rpush("queue", "a", "b", "c")
+  ## redis.lrange("queue")         # => ["a", "b", "c"]
+  ## redis.lrange("queue", 0, 1)   # => ["a", "b"]
+  ## ```
   def lrange(key, start = 0, stop = -1) = self.command("LRANGE", key, start, stop)
 end
+
+
+
+
+
+
+
+
+
+
 
