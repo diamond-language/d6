@@ -98,6 +98,16 @@ end: `array[1..-1]` is everything but the first element, and `array[0...-1]`
 everything but the last. A start before the beginning or past the end raises
 `IndexError`.
 
+```ruby
+tags = ["d6", "web", "cli", "db", "jit"]
+tags.join(", ")      # => "d6, web, cli, db, jit"
+tags.slice(1, 2)     # => ["web", "cli"]
+tags.slice(3, 10)    # => ["db", "jit"]
+tags[1..-1]          # => ["web", "cli", "db", "jit"]
+tags[0...-1]         # => ["d6", "web", "cli", "db"]
+tags.each_slice(2)   # => [["d6", "web"], ["cli", "db"], ["jit"]]
+```
+
 ## Equality and hashing
 
 `==` on Arrays and Hashes compares structure, not identity.
@@ -152,6 +162,30 @@ Details:
 - `.tally` returns a `Hash` of element to count.
 - `.zip` pads the shorter array with `nil` out to the receiver's length, as Ruby
   does: `[1, 2, 3].zip([4, 5])` is `[[1, 4], [2, 5], [3, nil]]`.
+
+A sales summary from a list of orders, using several of them together:
+
+```ruby
+orders = [
+  {"customer": "ada", "status": "paid", "total": 40},
+  {"customer": "bob", "status": "refunded", "total": 15},
+  {"customer": "ada", "status": "paid", "total": 25},
+  {"customer": "cy", "status": "paid", "total": 90}
+]
+paid, refunded = orders.partition() do |order| order["status"] == "paid" end
+revenue = paid.sum() do |order| order["total"] end
+revenue   # => 155
+
+by_customer = paid.group_by() do |order| order["customer"] end
+spend = by_customer.map() do |customer, list|
+  [customer, list.sum() do |order| order["total"] end]
+end
+spend                                    # => [["ada", 65], ["cy", 90]]
+top = spend.max_by() do |pair| pair[1] end
+top                                      # => ["cy", 90]
+statuses = orders.map() do |order| order["status"] end
+statuses.tally()                         # => {"paid": 3, "refunded": 1}
+```
 
 The Hash versions are listed under [Prelude methods](#prelude-methods).
 
@@ -220,6 +254,14 @@ For binary data and wire protocols, use the byte methods: `bytesize`,
 - `.repeat(n)` (or `s * n`) repeats the string `n` times. `n == 0` gives `""`,
   and a negative `n` raises `RangeError`.
 
+Cleaning up a line of user input:
+
+```ruby
+line = "  Ada Lovelace  \n"
+line.chomp().strip()                        # => "Ada Lovelace"
+line.strip().downcase().split(" ")          # => ["ada", "lovelace"]
+```
+
 ### Converting to numbers
 
 `.to_i()` and `.to_f()` parse decimals leniently.
@@ -230,7 +272,17 @@ For binary data and wire protocols, use the byte methods: `bytesize`,
 - Neither skips leading whitespace.
 - `"nan"` and `"inf"` parse as `0.0`, matching Ruby's `String#to_f`.
 
-`.ord()` returns the first character's code point as an `Int`; an empty String
+Strip input before converting it, since leading whitespace gives `0`:
+
+```ruby
+" 42".to_i()                       # => 0
+" 42".strip().to_i()               # => 42
+"PORT=8080".split("=")[1].to_i()   # => 8080
+"12.5kg".to_f()                    # => 12.5
+```
+
+`.ord()` returns
+ the first character's code point as an `Int`; an empty String
 raises `IndexError`.
 
 `Int#chr()` returns a one-byte String, so it reverses `ord` only for ASCII. A
@@ -261,6 +313,13 @@ or consecutive separators. This is a deliberate simplification.
 matches, plus what follows the last match, or the whole string when nothing
 matches. A zero-width match is skipped, as in `.scan`. Any other separator type
 raises `TypeError`.
+
+```ruby
+"a,,b,".split(",")                 # => ["a", "", "b", ""]
+"a, b;c".split(/[,;] ?/)           # => ["a", "b", "c"]
+date = "2026-11-30".split("-").map() do |part| part.to_i() end
+date                               # => [2026, 11, 30]
+```
 
 ### Prefixes, padding and translation
 
