@@ -122,10 +122,57 @@ end
 # nil rather than partially succeeding, so a caller always gets either a
 # fully-parsed request or a clean "reject this" signal, never a
 # half-populated Hash to reason about.
-## Parses a `multipart/form-data` request Hash (from `http` or `gremlin`) into
-## `{"fields": {name => value}, "files": {name => {"filename", "content_type", "data"}}}`,
-## or returns `nil` when the request is not multipart. `filename` comes from the client:
-## never use it as a path.
+## Parses a `multipart/form-data` request (an HTML form with `enctype="multipart/form-data"`,
+## which is what file uploads use) into:
+##
+## ```
+## {"fields": {"title" => "Cat"},
+##  "files":  {"photo" => {"filename" => "cat.jpg", "content_type" => "image/jpeg", "data" => "..."}}}
+## ```
+##
+## `request` is the request Hash from `http_serve` or `gremlin_serve`. Returns `nil` when
+## the request isn't multipart, so a handler can fall back to other body types. If a name
+## appears more than once, the last value wins.
+##
+## The whole body is in memory. gremlin's `limits` default `"body_bytes"` is 1 MiB, so
+## raise it for uploads. `filename` and `content_type` come from the client and can be
+## anything. Never use `filename` as a path, and don't trust `content_type`;
+## `multipart_save_file` stores files under fresh names.
+##
+## ```ruby
+## require_cut "http"
+## require_cut "multipart"
+##
+## # What a browser would send for a form with a "title" field and a "photo" file.
+## encoded = http_encode_multipart({"title": "Cat"},
+##   {"photo": {"filename": "cat.jpg", "content_type": "image/jpeg", "data": "...jpeg bytes..."}})
+## request = {"method": "POST", "path": "/photos",
+##   "headers": {"content-type": encoded["content_type"]}, "body": encoded["body"]}
+##
+## form = multipart_parse(request)
+## form["fields"]["title"]               # => "Cat"
+## form["files"]["photo"]["filename"]    # => "cat.jpg"
+## form["files"]["photo"]["data"]        # => "...jpeg bytes..."
+## ```
+##
+## A complete upload endpoint:
+##
+## ```ruby
+## require_cut "gremlin"
+## require_cut "multipart"
+##
+## class Photos
+##   def self.upload(request, context)
+##     form = multipart_parse(request)
+##     return [415, {"Content-Type": "text/plain"}, "send multipart/form-data"] if form == nil
+##     stored = multipart_save_file(form["files"]["photo"], ["jpg", "jpeg", "png", "webp"], "public/uploads")
+##     return [422, {"Content-Type": "text/plain"}, "choose a JPEG, PNG or WebP image"] if stored == nil
+##     [303, {"Location": "/photos/#{stored}"}, ""]
+##   end
+## end
+##
+## gremlin_serve(8080, Photos.upload, limits: {"body_bytes": 20 * 1024 * 1024, "timeout_seconds": 120})
+## ```
 def multipart_parse(request)
   boundary = multipart_boundary(request["headers"]["content-type"])
   if boundary == nil
@@ -204,8 +251,16 @@ end
 
 # The lowercased extension of `filename` (no leading "."), or nil if it
 # has none at all -- `"a.b.ZIP"` -> `"zip"`, `"noext"` -> nil.
-## The lower-cased extension of `filename` without the dot (`"a.b.ZIP"` gives `"zip"`),
-## or `nil` when it has none.
+## The extension of `filename`, lower-cased and without the dot, or `nil` when it has none.
+## Only the part after the last dot counts, so `"photo.php.jpg"` is `"jpg"`.
+##
+## ```ruby
+## require_cut "multipart"
+##
+## multipart_file_extension("Holiday.JPG")     # => "jpg"
+## multipart_file_extension("archive.tar.gz")  # => "gz"
+## multipart_file_extension("README")          # => nil
+## ```
 def multipart_file_extension(filename)
   reversed = filename.reverse()
   dot_from_end = reversed.index_of(".")
@@ -233,9 +288,31 @@ end
 # itself rejects a ".." request path for on the read side. Keep the real
 # original filename (for display/download-name purposes) in your own
 # model/database instead -- it never touches the filesystem here.
-## Writes one `multipart_parse` file entry under `directory` with a fresh random name
-## that keeps its extension, and returns that name. Returns `nil` and writes nothing
-## when `file` is `nil` or its extension is not in `allowed_extensions`.
+## Saves one uploaded file from `multipart_parse` into `directory`, under a fresh random
+## name that keeps the file's extension (`"9f86d081884c7d65.png"`), and returns that name.
+## Store the name in your database, and serve the file from that directory. Returns `nil`,
+## writing nothing, when `file` is `nil` (the field wasn't sent) or its extension isn't in
+## `allowed_extensions` (lower-case, without dots).
+##
+## The random name means a client can't pick the path or overwrite another upload. The
+## check is by extension only; it doesn't look at the bytes. If the type matters for
+## safety, check the content too, and serve uploads with `X-Content-Type-Options:
+## nosniff` (`SecurityHeaders` in `rack` sends it). `directory` must exist.
+##
+## ```ruby
+## require_cut "http"
+## require_cut "multipart"
+##
+## encoded = http_encode_multipart({}, {"avatar": {"filename": "me.PNG", "data": "png bytes"}})
+## form = multipart_parse({"method": "POST", "path": "/", "headers": {"content-type": encoded["content_type"]}, "body": encoded["body"]})
+##
+## Dir.mkdir_p("uploads")
+## name = multipart_save_file(form["files"]["avatar"], ["png", "jpg"], "uploads")
+## name.end_with?(".png")                                           # => true
+## File.read("uploads/#{name}")                                     # => "png bytes"
+## multipart_save_file(form["files"]["avatar"], ["pdf"], "uploads") # => nil
+## multipart_save_file(form["files"]["missing"], ["png"], "uploads") # => nil
+## ```
 def multipart_save_file(file, allowed_extensions, directory)
   if file == nil
     return nil
@@ -250,4 +327,7 @@ def multipart_save_file(file, allowed_extensions, directory)
   handle.close()
   stored_name
 end
+
+
+
 

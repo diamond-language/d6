@@ -51,4 +51,4 @@ end
 
 ## Notes
 
-Call `resolve_public_hostname(url)` before `http_get(url)`. This function checks the URL text; it does not resolve DNS or pin the connection address. A public-looking hostname that resolves to a private address is not blocked.
+Call `resolve_public_hostname(url)` before `http_get(url)`. This function checks the URL text; it does not resolve DNS or pin the connection address. A public-looking hostname that resolves to a private address is not blocked. It does not follow redirects either, so fetch without `"follow_redirects": true` and check each `Location` before following it; the API reference below has a webhook sender that does.

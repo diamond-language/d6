@@ -108,11 +108,63 @@ end
 # unsupported/missing scheme (http_parse_url's own check), embedded
 # userinfo, a literal IPv6 host, a missing host, a blocked IPv4
 # literal, or an obviously-local hostname.
-## Parses `url` and returns `{"scheme", "host", "port", "path", "default_port"}`, or
-## raises `ArgumentError` when the host is `localhost`, a `.local`/`.localhost` name,
-## a numeric form other than dotted IPv4, or an IPv4 literal in a private, loopback,
-## link-local or reserved range. It checks the URL text only: it does not resolve DNS,
-## so a public name that resolves to a private address still passes.
+## Checks that a URL a user gave you points at the public internet, before your server
+## fetches it. Without this, a webhook URL or "import from URL" field lets anyone make your
+## server request `http://localhost:6379/`, your cloud provider's metadata service at
+## `169.254.169.254`, or machines on your private network (server-side request forgery).
+##
+## Returns the parsed URL as `{"scheme", "host", "port", "path", "default_port"}` (the
+## path includes the query). Raises `ArgumentError`, with a message saying why, when the
+## URL:
+##
+## - isn't `http://` or `https://`, or has no host
+## - has a user name or password in it (`http://user:pass@host/`)
+## - names `localhost`, or a host under `.localhost`, `.local` or `.internal`
+## - is an IPv4 address in a private, loopback, link-local or reserved range
+## - is a numeric host in any other form (`0x7f000001`, `2130706433`, `127.1`)
+## - is an IPv6 literal (`http://[::1]/`)
+##
+## It checks the URL text only. It doesn't look up DNS, so a public-looking name that
+## resolves to a private address still passes. It doesn't follow redirects either, so
+## don't fetch with `"follow_redirects": true`: a public server could redirect you
+## inside. Fetch without following, and check each `Location` yourself.
+##
+## ```ruby
+## require_cut "network_safety"
+##
+## resolve_public_hostname("https://api.example.com/v1/users?page=2")
+## # => {"scheme": "https", "host": "api.example.com", "port": 443, "path": "/v1/users?page=2", "default_port": 443}
+##
+## def rejection(url)
+##   resolve_public_hostname(url)
+##   "allowed"
+## rescue error: ArgumentError
+##   error.message()
+## end
+##
+## rejection("http://169.254.169.254/latest/meta-data")   # => "URL host is a private/reserved IPv4 address: 169.254.169.254"
+## rejection("http://localhost:6379/")                    # => "URL host is a local hostname: localhost"
+## rejection("http://0x7f000001/")                        # => "URL host is a non-canonical numeric address: 0x7f000001"
+## ```
+##
+## Delivering webhooks to URLs your users registered, following at most three redirects
+## and checking each one:
+##
+## ```ruby
+## require_cut "http"
+## require_cut "network_safety"
+##
+## def deliver_webhook(url, payload)
+##   3.times() do
+##     resolve_public_hostname(url)
+##     response = http_post(url, "", {}, {"json": payload, "connect_timeout_ms": 3000, "read_timeout_ms": 5000})
+##     location = response["headers"]["location"]
+##     return response unless [301, 302, 303, 307, 308].include?(response["status"]) && location != nil
+##     url = URI.join(url, location)
+##   end
+##   raise ArgumentError.new("too many redirects")
+## end
+## ```
 def resolve_public_hostname(url)
   raw_host_and_port = network_safety_host_and_port_segment(url)
   if raw_host_and_port.index_of("@") != nil
@@ -139,4 +191,5 @@ def resolve_public_hostname(url)
   end
   parsed
 end
+
 
