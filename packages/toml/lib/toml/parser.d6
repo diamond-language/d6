@@ -1,6 +1,18 @@
 module TOML
-  ## Raised for text that isn't valid TOML 1.0. The message starts with the
-  ## line and column; `line()` and `column()` are 1-based.
+  ## Raised for text that isn't valid TOML 1.0. The message starts with the line and column,
+  ## and `line()` and `column()` give them as 1-based Ints, for pointing an editor at the
+  ## problem:
+  ##
+  ## ```ruby
+  ## require_cut "toml"
+  ##
+  ## begin
+  ##   TOML.parse("[server]\nport = \n")
+  ## rescue error: TOML::ParseError
+  ##   error.message()   # => "line 2, column 8: expected a value, found a newline"
+  ##   error.line()      # => 2
+  ## end
+  ## ```
   class ParseError < StandardError
     attr_reader message: String
     attr_reader line: Int
@@ -694,8 +706,21 @@ module TOML
     if bare then text else TOML.format_string(text) end
   end
 
-  ## A String as a TOML basic string, with quotes, backslashes and control
-  ## characters escaped.
+  ## A String as a TOML basic string, with quotes, backslashes and control characters
+  ## escaped. Use it when writing TOML by hand, such as appending one setting to an existing
+  ## file without rewriting its comments:
+  ##
+  ## ```ruby
+  ## require_cut "toml"
+  ##
+  ## TOML.format_string("C:\\data \"live\"")   # => "\"C:\\\\data \\\"live\\\"\""
+  ##
+  ## File.write("app.toml", "# Edited by hand\nname = \"shop\"\n")
+  ## log = File.open("app.toml", "a")
+  ## log.write("data_dir = #{TOML.format_string("/var/lib/shop")}\n")
+  ## log.close()
+  ## TOML.parse_file("app.toml")["data_dir"]   # => "/var/lib/shop"
+  ## ```
   def self.format_string(text: String) -> String
     out = StringBuilder.new()
     out.append("\"")
@@ -851,3 +876,5 @@ module TOML
     text.to_f()
   end
 end
+
+

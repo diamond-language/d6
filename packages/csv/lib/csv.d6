@@ -3,21 +3,79 @@
 require "./csv/reader"
 require "./csv/writer"
 
+## Reads and writes CSV (RFC 4180): spreadsheet exports, bank statements, data imports,
+## reports for download. Any one-byte separator works, such as `"\t"` for TSV or `";"` for
+## European spreadsheet exports.
+##
+## Parsed values are always `String`s; convert them where you use them. For a file too
+## big to load at once, use `CSV.foreach` or `CSV.foreach_record`, or feed a
+## `CSV::Reader` yourself.
 module CSV
-  ## Every row of `text`, each an `Array` of `String`s. Quoted fields may hold
-  ## separators, `""` for a quote, and line breaks. Blank lines are skipped.
-  ## Raises `CSV::MalformedError` for a quoted field that never closes or text
-  ## after a closing quote.
+  ## Every row of `text`, each an `Array` of `String`s. Quoted fields may contain the
+  ## separator, line breaks, and `""` for a quote character. Blank lines are skipped. Raises
+  ## `CSV::MalformedError` for a quoted field that never closes, or text right after a
+  ## closing quote.
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## rows = CSV.parse("name,city\nAda,London\n\"Grace\",\"New York, NY\"\n")
+  ## rows[2]                                              # => ["Grace", "New York, NY"]
+  ## CSV.parse("id;amount\n7;12,50\n", separator: ";")    # => [["id", "amount"], ["7", "12,50"]]
+  ## ```
+  ##
+  ## Importing a bank statement whose columns you know by position:
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## statement = "Date,Description,Amount\n2026-11-01,Coffee,-3.50\n2026-11-02,Salary,2500.00\n"
+  ## rows = CSV.parse(statement).drop(1)
+  ## spent = rows.map() do |row| row[2].to_f() end.select() do |amount| amount < 0 end
+  ## spent.sum()   # => -3.5
+  ## ```
   def self.parse(text: String, separator: String = ",") -> Array
     reader = CSV::Reader.new(separator)
     rows = reader.feed(text)
     rows.concat(reader.finish())
   end
 
-  ## Like `parse`, but the first row names the columns and every other row
-  ## becomes a `Hash` from column name to value. A row with fewer fields than
-  ## the header gives `nil` for the missing columns; one with more raises
-  ## `CSV::MalformedError`.
+  ## Like `parse`, but the first row names the columns, and every other row becomes a `Hash`
+  ## from column name to value. Use it whenever the file has a header row; your code then
+  ## survives reordered columns. A row with fewer fields than the header gives `nil` for the
+  ## missing columns, and one with more raises `CSV::MalformedError`.
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## people = CSV.parse_records("name,age\nAda,36\nBob\n")
+  ## people[0]          # => {"name": "Ada", "age": "36"}
+  ## people[1]["age"]   # => nil
+  ## ```
+  ##
+  ## Importing users from an uploaded spreadsheet export, collecting bad rows to report
+  ## back:
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## def import_users(db, text)
+  ##   errors = []
+  ##   CSV.parse_records(text).each_with_index() do |row, index|
+  ##     email = (row["email"] || "").strip().downcase()
+  ##     if email.include?("@")
+  ##       db.execute("INSERT INTO users (email, name) VALUES (?, ?)", [email, row["name"]])
+  ##     else
+  ##       errors.push("row #{index + 2}: missing or invalid email")
+  ##     end
+  ##   end
+  ##   errors
+  ## end
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE users (email TEXT, name TEXT)")
+  ## import_users(db, "name,email\nAda,ADA@example.com\nBob,\n")   # => ["row 3: missing or invalid email"]
+  ## ```
   def self.parse_records(text: String, separator: String = ",") -> Array
     rows = CSV.parse(text, separator)
     return [] if rows.empty?()
@@ -31,8 +89,20 @@ module CSV
     records
   end
 
-  ## Calls the block with each row of the file at `path`, reading it in 64 KiB
-  ## chunks so a large file never has to fit in memory.
+  ## Calls the block with each row of the file at `path`, an `Array` of `String`s, reading
+  ## 64 KiB at a time, so a file of any size can be processed in constant memory. Raises
+  ## `CSV::MalformedError` as `parse` does, and `IOError` if the file can't be read.
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## File.write("access.csv", "ip,path\n1.2.3.4,/\n5.6.7.8,/login\n1.2.3.4,/cart\n")
+  ## hits = Hash.new(0)
+  ## CSV.foreach("access.csv") do |row|
+  ##   hits[row[0]] += 1 unless row[0] == "ip"
+  ## end
+  ## hits["1.2.3.4"]   # => 2
+  ## ```
   def self.foreach(path: String, separator: String = ",", &block)
     reader = CSV::Reader.new(separator)
     file = File.open(path, "r")
@@ -49,8 +119,21 @@ module CSV
     nil
   end
 
-  ## Like `foreach`, but the first row names the columns and the block gets
-  ## each later row as a `Hash`, as `parse_records` builds them.
+  ## Like `foreach`, but the first row names the columns, and the block gets each later row
+  ## as a `Hash`, as `parse_records` builds them. The usual way to import a large export:
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## File.write("orders.csv", "id,customer,total\n1,ada,9.50\n2,bob,12.00\n3,ada,4.25\n")
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE orders (id INTEGER, customer TEXT, total REAL)")
+  ## insert = db.prepare("INSERT INTO orders VALUES (?, ?, ?)")
+  ## CSV.foreach_record("orders.csv") do |order|
+  ##   insert.execute([order["id"].to_i(), order["customer"], order["total"].to_f()])
+  ## end
+  ## db.query("SELECT SUM(total) AS total FROM orders WHERE customer = 'ada'")[0]["total"]   # => 13.75
+  ## ```
   def self.foreach_record(path: String, separator: String = ",", &block)
     headers = nil
     number = 0
@@ -76,3 +159,8 @@ module CSV
     record
   end
 end
+
+
+
+
+

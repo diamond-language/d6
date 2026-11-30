@@ -7,8 +7,18 @@ module CSV
       text.include?("\r") || text.start_with?(" ") || text.end_with?(" ")
   end
 
-  ## One field as CSV text: `nil` becomes an empty field, other values their
-  ## `to_s` form, quoted (with inner quotes doubled) when needed.
+  ## One value as a CSV field: `nil` becomes an empty field, other values their `to_s` form,
+  ## quoted (with inner quotes doubled) when it contains the separator, a quote or a line
+  ## break.
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## CSV.format_field("New York, NY")   # => "\"New York, NY\""
+  ## CSV.format_field("say \"hi\"")     # => "\"say \"\"hi\"\"\""
+  ## CSV.format_field(nil)              # => ""
+  ## CSV.format_field(9.5)              # => "9.5"
+  ## ```
   def self.format_field(value, separator: String = ",") -> String
     return "" if value == nil
     text = "#{value}"
@@ -16,15 +26,36 @@ module CSV
     "\"" + text.gsub("\"", "\"\"") + "\""
   end
 
-  ## One row as a line of CSV, ending in `line_ending`.
+  ## One row as a line of CSV, ending in `line_ending`. Use it to write a large export one
+  ## row at a time instead of building it all in memory:
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## CSV.generate_line(["Ada", 36, nil])   # => "Ada,36,\n"
+  ##
+  ## out = File.open("export.csv", "w")
+  ## out.write(CSV.generate_line(["id", "email"]))
+  ## [[1, "ada@example.com"], [2, "bob@example.com"]].each() do |row| out.write(CSV.generate_line(row)) end
+  ## out.close()
+  ## File.read("export.csv")   # => "id,email\n1,ada@example.com\n2,bob@example.com\n"
+  ## ```
   def self.generate_line(row: Array, separator: String = ",", line_ending: String = "\n") -> String
     CSV.separator_byte(separator)
     fields = row.map() do |value| CSV.format_field(value, separator) end
     fields.join(separator) + line_ending
   end
 
-  ## An `Array` of rows as CSV text, one line per row. Pass
-  ## `line_ending: "\r\n"` for the RFC 4180 form some Windows tools expect.
+  ## An Array of rows (each an Array of values) as CSV text, one line per row. Pass
+  ## `line_ending: "\r\n"` for the RFC 4180 form some Windows tools expect, and
+  ## `separator: ";"` for spreadsheets set to a European locale.
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## CSV.generate([["id", "total"], [1, 9.5], [2, "12.00"]])   # => "id,total\n1,9.5\n2,12.00\n"
+  ## CSV.generate([["a", "b"]], separator: ";", line_ending: "\r\n")   # => "a;b\r\n"
+  ## ```
   def self.generate(rows: Array, separator: String = ",", line_ending: String = "\n") -> String
     CSV.separator_byte(separator)
     out = StringBuilder.new()
@@ -34,9 +65,30 @@ module CSV
     out.to_s()
   end
 
-  ## An `Array` of `Hash`es as CSV with a header row. `headers` picks and orders
-  ## the columns; by default they are the first record's keys. A key a record
-  ## lacks gives an empty field.
+  ## An Array of Hashes as CSV with a header row. `headers` picks and orders the columns; by
+  ## default they're the first record's keys. A key a record lacks gives an empty field, and
+  ## keys not in `headers` are left out, which keeps internal fields out of an export.
+  ##
+  ## Spreadsheet programs run a cell starting with `=`, `+`, `-` or `@` as a formula. If an
+  ## export may contain text your users typed and will be opened in Excel or Sheets, prefix
+  ## such values with `'`.
+  ##
+  ## A report download from a handler:
+  ##
+  ## ```ruby
+  ## require_cut "csv"
+  ##
+  ## class Reports
+  ##   def self.customers(request, context)
+  ##     customers = [{"id": 1, "email": "ada@example.com", "password_hash": "x", "plan": "pro"},
+  ##                  {"id": 2, "email": "bob@example.com", "password_hash": "y"}]
+  ##     body = CSV.generate_records(customers, ["id", "email", "plan"])
+  ##     [200, {"Content-Type": "text/csv", "Content-Disposition": "attachment; filename=customers.csv"}, body]
+  ##   end
+  ## end
+  ##
+  ## Reports.customers({}, {})[2]   # => "id,email,plan\n1,ada@example.com,pro\n2,bob@example.com,\n"
+  ## ```
   def self.generate_records(records: Array, headers: Array | Nil = nil, separator: String = ",",
                             line_ending: String = "\n") -> String
     columns = headers
@@ -52,3 +104,7 @@ module CSV
     out.to_s()
   end
 end
+
+
+
+

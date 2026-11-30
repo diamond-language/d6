@@ -90,11 +90,3 @@ puts(text)
 `TOML.parse(TOML.generate(doc))` gives back `doc`. TOML has no null, so a `nil` anywhere raises
 `TOML::GenerateError`, as does an integer outside 64 bits or a value of any other class.
 Comments and formatting in a file you read aren't kept when you write it back.
-
-## API
-
-- `TOML.parse(text) -> Hash`
-- `TOML.parse_file(path) -> Hash`
-- `TOML.generate(document) -> String`
-- `TOML::ParseError`, with `line()` and `column()`
-- `TOML::GenerateError`
