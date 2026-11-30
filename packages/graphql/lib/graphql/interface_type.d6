@@ -1,14 +1,9 @@
 module GraphQL
 
-  # Interface fields declare a name/type/arguments contract but are never
-  # resolved directly -- only a concrete ObjectType that `.implements()`
-  # this interface actually resolves a value, via its own same-named
-  # field's resolver. So `.field(...)` here has no `resolve` parameter at
-  # all (unlike ObjectType#field); internally each Field is still built
-  # with Field.new's full positional shape, just with `nil` passed for
-  # resolve.
-  ## An interface: fields that implementing object types must resolve.
+  ## A set of fields several object types share, such as `Node { id: ID! }`. A field of an
+  ## interface type returns any implementing type; `resolve_type` says which.
   class InterfaceType < Type
+    ## An interface type called `name`, with no fields yet.
     def initialize(name)
       @interface_name = name
       @fields = []
@@ -19,7 +14,8 @@ module GraphQL
     def name() = @interface_name
     def kind() = "INTERFACE"
 
-    ## Adds a field (no resolver; implementing types resolve it) and returns the type.
+    ## Adds field `name` of `type` to the interface, and returns it. Interface fields have no
+    ## resolver: the implementing types' fields resolve.
     def field(name, type, arguments = [], description = nil, directives = [])
       @fields << Field.new(name, type, nil, arguments, description, directives)
       self
@@ -44,15 +40,19 @@ module GraphQL
 
     def implementors() = @implementors
 
-    # `callable` is `(object, context) -> String` -- the concrete
-    # implementing ObjectType's name for a resolved value. Required for
-    # any interface-typed field the executor actually completes (there's
-    # no way to guess which implementing type a plain Diamond value
-    # belongs to otherwise, same "explicit Callable, no magic" reasoning
-    # as Field#resolve). Chainable, matching #field/#implements.
-    ## Sets `callable(object, context)`, which returns the name of the concrete
-    ## object type for a value. Required for any interface-typed field that is
-    ## resolved. Returns the type.
+    ## Sets how a value finds its concrete type: `callable(value, context)` returns the
+    ## `ObjectType`. Returns the interface.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## def node_interface(user, post)
+    ##   node = GraphQL::InterfaceType.new("Node")
+    ##   node.field("id", GraphQL::ScalarType.id().non_null())
+    ##   def which(value, context) = value.has_key?("email") ? user : post
+    ##   node.resolve_type(which)
+    ## end
+    ## ```
     def resolve_type(callable)
       @type_resolver = callable
       self
@@ -68,4 +68,8 @@ module GraphQL
   end
 
 end
+
+
+
+
 

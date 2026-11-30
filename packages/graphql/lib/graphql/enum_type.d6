@@ -1,11 +1,16 @@
 module GraphQL
 
-  # Each value is a plain Hash ({"name": ..., "description": ...}), not a
-  # dedicated EnumValue class -- matches packages/dials/lib/dials/router.d6's
-  # own convention of using a Hash for a small internal metadata record
-  # rather than inventing a class for it.
-  ## An enum type.
+  ## A fixed set of names, such as `Role { ADMIN USER }`. Values reach resolvers, and are
+  ## returned, as Strings.
+  ##
+  ## ```ruby
+  ## require_cut "graphql"
+  ##
+  ## role = GraphQL::EnumType.new("Role")
+  ## role.value("ADMIN", "Can change anything").value("USER")
+  ## ```
   class EnumType < Type
+    ## An enum type called `name`, with no values yet.
     def initialize(name)
       @enum_name = name
       @values = []
@@ -14,7 +19,7 @@ module GraphQL
     def name() = @enum_name
     def kind() = "ENUM"
 
-    ## Adds a value named `value_name` and returns the type.
+    ## Adds `value_name`, with an optional description, and returns the enum.
     def value(value_name, description = nil)
       @values << {"name": value_name, "description": description}
       self
@@ -30,4 +35,7 @@ module GraphQL
   end
 
 end
+
+
+
 

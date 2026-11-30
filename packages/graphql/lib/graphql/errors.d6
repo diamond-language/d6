@@ -1,42 +1,81 @@
 module GraphQL
 
-  # Raised by a resolver to produce a specific, client-visible field
-  # error message (rather than a generic "internal error" for whatever
-  # StandardError the resolver happened to raise) -- the one error class
-  # this package expects application code to reach for directly. Caught
-  # by the executor at the same point any other resolver exception is
-  # caught; distinguished only so a resolver can choose its own message
-  # with intent instead of it being an implementation-detail leak.
-  # `extensions` is an optional Hash returned to the client under the
-  # error's "extensions" key (the spec's place for things like a code).
-  ## Raise from a resolver to return this message to the client for that field.
-  ## `extensions` is returned under the error's `"extensions"` key (omitted when
-  ## empty):
-  ## `raise GraphQL::ExecutionError.new("invalid password", {"code": "UNAUTHENTICATED"})`.
+  ## An error meant for the client. Raise it from a resolver: its message is shown as is,
+  ## unlike other exceptions, which are masked. The field becomes `null` with an entry in
+  ## `"errors"`.
   class ExecutionError < StandardError
     attr_reader message: String
     attr_reader extensions: Hash
+    ## An error with `message` and optional `extensions`, the spec's place for machine-readable
+    ## detail. `GraphQL::Fail.signal` is the shorthand for a code.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class Accounts
+    ##   def self.sign_in(object, args, context) =
+    ##     raise(GraphQL::ExecutionError.new("invalid email or password", {"code": "UNAUTHENTICATED"}))
+    ## end
+    ##
+    ## mutation = GraphQL::ObjectType.new("Mutation")
+    ## mutation.field("signIn", GraphQL::ScalarType.string(), Accounts.sign_in)
+    ## query = GraphQL::ObjectType.new("Query")
+    ## query.field("ok", GraphQL::ScalarType.boolean())
+    ## schema = GraphQL::Schema.new()
+    ## schema.query(query)
+    ## schema.mutation(mutation)
+    ## schema.execute("mutation { signIn }")["errors"][0]   # => {"message": "invalid email or password", "path": ["signIn"], "extensions": {"code": "UNAUTHENTICATED"}}
+    ## ```
     def initialize(message: String, extensions: Hash = {})
       @message = message
       @extensions = extensions
     end
   end
 
-  ## Errors with a machine-readable code, so a client branches on the code and never on
-  ## the message: `GraphQL::Fail.signal("NOT_FOUND", "no such board")` reaches the client
-  ## as `{"message": "no such board", "extensions": {"code": "NOT_FOUND"}}`.
+  ## Errors with a machine-readable code, so a client branches on the code and never on the
+  ## message. `GraphQL::Fail.signal("NOT_FOUND", "no such board")` reaches the client as
+  ## `{"message": "no such board", "extensions": {"code": "NOT_FOUND"}}`. Common codes are
+  ## `BAD_USER_INPUT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND` and `RATE_LIMITED`.
   module Fail
-    ## Raises an `ExecutionError` carrying `code` in its extensions.
+    ## Raises an `ExecutionError` with `message` and `{"code": code}` as its extensions.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## def find_board(db, slug)
+    ##   rows = db.query("SELECT * FROM boards WHERE slug = ?", [slug])
+    ##   board = rows.empty?() ? nil : rows[0]
+    ##   GraphQL::Fail.signal("NOT_FOUND", "no board called #{slug}") if board == nil
+    ##   board
+    ## end
+    ## ```
     def self.signal(code, message)
       raise GraphQL::ExecutionError.new(message, {"code": code})
     end
 
-    ## The code an `ExecutionError` carries, or `"INTERNAL"` when it has none.
+    ## The code an `ExecutionError` carries, or `"INTERNAL"` when it has none. Useful in tests:
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## begin
+    ##   GraphQL::Fail.signal("FORBIDDEN", "admins only")
+    ## rescue error: GraphQL::ExecutionError
+    ##   GraphQL::Fail.code(error)   # => "FORBIDDEN"
+    ## end
+    ## ```
     def self.code(error) = error.extensions()["code"] || "INTERNAL"
 
-    ## Gives every error in an `execute` result a code and returns the result: errors
-    ## raised through `signal` keep theirs, others get `"INTERNAL"`, or `"BAD_REQUEST"`
-    ## when the whole request was rejected (the result has no `"data"`).
+    ## Gives every error in an `execute` result a code, and returns the result, so every error a
+    ## client sees has one. Errors raised through `signal` keep theirs; others get
+    ## `"INTERNAL"`, or `"BAD_REQUEST"` when the whole request was refused (no `"data"`).
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## schema = GraphQL::Schema.from_sdl("type Query { version: String }")
+    ## GraphQL::Fail.annotate(schema.execute("{ nope }"))["errors"][0]["extensions"]   # => {"code": "BAD_REQUEST"}
+    ## ```
     def self.annotate(result)
       errors = result["errors"]
       if errors == nil then return result end
@@ -52,14 +91,9 @@ module GraphQL
     end
   end
 
-  # Raised for a request-level problem the executor can't attribute to
-  # one field -- an unparseable document, an unknown operation name, a
-  # missing required variable, a variable/argument that doesn't coerce
-  # against its declared type. Schema#execute catches this at the top
-  # and turns it into the request-level `{"errors": [...]}` shape (no
-  # `"data"` key at all, per spec -- distinct from a field-level error,
-  # which still returns partial `"data"` alongside its own error entry).
-  ## A request-level failure that `Schema#execute` turns into `{"errors": [...]}`.
+  ## A whole request refused before execution: bad variables, an unknown operation, a query
+  ## over the limits. `execute` catches it and returns `{"errors": [...]}`; you don't rescue
+  ## it yourself.
   class RequestError < StandardError
     attr_reader message: String
     def initialize(message: String)
@@ -68,4 +102,12 @@ module GraphQL
   end
 
 end
+
+
+
+
+
+
+
+
 

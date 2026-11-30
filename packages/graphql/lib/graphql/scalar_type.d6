@@ -1,25 +1,28 @@
 module GraphQL
 
-  # `coerce_input` takes a raw value (already lexed/parsed out of a query
-  # document literal, or out of a variables Hash) and returns the
-  # internal Diamond value to hand resolvers -- e.g. Int's coerce_input
-  # just returns the Int unchanged (the lexer already produced a real
-  # Int), while a hypothetical custom scalar might parse a String into
-  # something richer. `coerce_result` takes a resolver's return value and
-  # returns the value to place in the JSON-shaped result -- for the
-  # built-ins below this is always identity, but a custom scalar (a Time
-  # serialized as an ISO8601 String, say) would differ in this direction
-  # too. Both are required Callable[1]s -- no default/identity fallback,
-  # because a scalar's input and result semantics should remain explicit at
-  # the definition site.
-  ## A leaf type. The built-ins are strict about the input they accept.
+  ## A leaf value. The five built-in scalars are class methods. A custom scalar converts
+  ## between your values and JSON.
   class ScalarType < Type
     attr_reader coerce_input
     attr_reader coerce_result
 
-    ## A custom scalar. `coerce_input` turns a literal or variable into the value
-    ## resolvers receive; `coerce_result` turns a resolver's return value into the
-    ## value placed in the response. Both are required `Callable[1]`s.
+    ## A custom scalar called `name`. `coerce_input` turns a value from the query or variables
+    ## into yours, and raises `GraphQL::RequestError` to reject it, as the built-in scalars do. `coerce_result` turns a resolver's
+    ## value into JSON.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class DateScalar
+    ##   def self.input(value)
+    ##     raise GraphQL::RequestError.new("expected a date as YYYY-MM-DD") unless value is String && value.match?("^\\d{4}-\\d{2}-\\d{2}$")
+    ##     value
+    ##   end
+    ##   def self.result(value) = value.to_s()
+    ## end
+    ##
+    ## DATE = GraphQL::ScalarType.new("Date", DateScalar.input, DateScalar.result)
+    ## ```
     def initialize(name, coerce_input, coerce_result)
       @scalar_name = name
       @coerce_input = coerce_input
@@ -87,22 +90,24 @@ module GraphQL
       value
     end
 
-    ## The built-in `String` scalar (a new instance each call).
+    ## The built-in `String`.
     def self.string() = ScalarType.new("String", ScalarType.string_input, ScalarType.primitive_result)
-    ## The built-in `Int` scalar.
+    ## The built-in `Int`. Input must be an integer; a Float such as `2.5` is refused.
     def self.int() = ScalarType.new("Int", ScalarType.int_input, ScalarType.primitive_result)
-    ## The built-in `Float` scalar; accepts an Int or Float as input.
+    ## The built-in `Float`. An Int input is accepted.
     def self.float() = ScalarType.new("Float", ScalarType.float_input, ScalarType.primitive_result)
-    ## The built-in `Boolean` scalar.
+    ## The built-in `Boolean`.
     def self.boolean() = ScalarType.new("Boolean", ScalarType.boolean_input, ScalarType.primitive_result)
-    # ID coerces exactly like String (both accept String or Int literals
-    # in real GraphQL; this v1 keeps it simple and treats an ID's
-    # incoming value as already-correct, same as String/Int) -- it's a
-    # distinct type name for introspection/schema purposes only.
-    ## The built-in `ID` scalar; accepts a String or Int and passes it to resolvers
-    ## unchanged.
+    ## The built-in `ID`: an opaque identifier, sent as a String. Input may be a String or an Int.
     def self.id() = ScalarType.new("ID", ScalarType.id_input, ScalarType.primitive_result)
   end
 
 end
+
+
+
+
+
+
+
 

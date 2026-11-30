@@ -1,23 +1,33 @@
 module GraphQL
 
-  # Common base every concrete type kind (ScalarType, ObjectType,
-  # InterfaceType, UnionType, EnumType, InputObjectType, and the two
-  # wrapper kinds, ListType and NonNullType) subclasses, purely for these two chainable
-  # wrapping methods -- there is no shared behavior beyond this. Diamond
-  # has no class-body macros (see ROADMAP.md), so every concrete type is
-  # built as a plain value via chained instance-method calls
-  # (packages/dials's Router#get/#post is the template), not a DSL.
-  ## The base of every schema type: wrapping (`non_null`, `list`) and a description.
+  ## What every GraphQL type has: wrapping in non-null and list types, and a description. The
+  ## type classes are the code-first way to build a schema; with SDL, `GraphQL::App` builds
+  ## them for you.
   class Type
-    ## This type as `T!`.
+    ## This type made non-null (`String!`): a resolver returning `nil` for it is an error, and the
+    ## null spreads up to the nearest nullable parent.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## GraphQL::ScalarType.string().non_null().class()   # => "GraphQL::NonNullType"
+    ## ```
     def non_null() = NonNullType.new(self)
-    ## This type as `[T]`.
+    ## A list of this type (`[Book]`). `ListType.of(book)` is the same. For a non-null list of
+    ## non-null items (`[Book!]!`), write `book.non_null().list().non_null()`.
     def list() = ListType.new(self)
 
-    ## The type's description, or `nil`. Introspection and `Schema#to_sdl` show it.
+    ## The type's description, or `nil`. It appears in introspection, so GraphiQL shows it.
     def description() = @description
 
-    ## Sets the type's description and returns the type.
+    ## Sets the description and returns the type.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## money = GraphQL::ScalarType.string().describe("An amount with currency, as \"12.50 EUR\".")
+    ## money.description()   # => "An amount with currency, as \"12.50 EUR\"."
+    ## ```
     def describe(text)
       @description = text
       self
@@ -25,4 +35,9 @@ module GraphQL
   end
 
 end
+
+
+
+
+
 

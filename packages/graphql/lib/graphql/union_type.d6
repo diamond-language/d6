@@ -1,7 +1,9 @@
 module GraphQL
 
-  ## A union of object types.
+  ## One of several object types, with no shared fields, such as a search result that is a
+  ## `Book` or an `Author`. Queries select fields with `... on Book { title }`.
   class UnionType < Type
+    ## A union type called `name`, with no members yet.
     def initialize(name)
       @union_name = name
       @possible_types = []
@@ -11,7 +13,7 @@ module GraphQL
     def name() = @union_name
     def kind() = "UNION"
 
-    ## Adds `object_type` as a member and returns the union.
+    ## Adds `object_type` as a member, and returns the union.
     def possible_type(object_type)
       @possible_types << object_type
       self
@@ -19,13 +21,19 @@ module GraphQL
 
     def possible_types() = @possible_types
 
-    # `callable` is `(object, context) -> String` -- the concrete member
-    # ObjectType's name for a resolved value. Required for any
-    # union-typed field the executor actually completes, same reasoning
-    # as InterfaceType#resolve_type.
-    ## Sets `callable(object, context)`, which returns the name of the member type for
-    ## a value. Required for any union-typed field that is resolved. Returns the
-    ## union.
+    ## Sets how a value finds its member type: `callable(value, context)` returns the
+    ## `ObjectType`. Returns the union.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## def search_result(book, author)
+    ##   result = GraphQL::UnionType.new("SearchResult")
+    ##   result.possible_type(book).possible_type(author)
+    ##   def which(value, context) = value.has_key?("isbn") ? book : author
+    ##   result.resolve_type(which)
+    ## end
+    ## ```
     def resolve_type(callable)
       @type_resolver = callable
       self
@@ -41,4 +49,8 @@ module GraphQL
   end
 
 end
+
+
+
+
 

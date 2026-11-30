@@ -1,11 +1,17 @@
 module GraphQL
 
-  # An input object's own fields are typed inputs with no resolver --
-  # exactly what Argument already models (name/type/default/description),
-  # so this reuses it directly rather than inventing a near-duplicate
-  # class.
-  ## An input object type for structured arguments.
+  ## A structured argument type, such as `NewBook { title: String! year: Int }`. The resolver
+  ## receives it as a Hash.
+  ##
+  ## ```ruby
+  ## require_cut "graphql"
+  ##
+  ## new_book = GraphQL::InputObjectType.new("NewBook")
+  ## new_book.argument("title", GraphQL::ScalarType.string().non_null())
+  ## new_book.argument("year", GraphQL::ScalarType.int())
+  ## ```
   class InputObjectType < Type
+    ## An input object type called `name`, with no fields yet.
     def initialize(name)
       @input_name = name
       @arguments = []
@@ -14,7 +20,8 @@ module GraphQL
     def name() = @input_name
     def kind() = "INPUT_OBJECT"
 
-    ## Adds an input field (same parameters as `Argument.new`) and returns the type.
+    ## Adds input field `name` of `type`, and returns the input type. A default applies when
+    ## `has_default` is `true`, so a default of `nil` can be told apart from no default.
     def argument(name, type, default_value = nil, has_default = false, description = nil)
       @arguments << Argument.new(name, type, default_value, has_default, description)
       self
@@ -30,4 +37,7 @@ module GraphQL
   end
 
 end
+
+
+
 
