@@ -3,8 +3,16 @@
 # does. Every function here takes `db` explicitly, the same convention
 # ActiveRecord::Migrator and every app model already use -- this
 # package owns no connection of its own.
-## Durable background jobs stored in the application's database (the `jobs` and
-## `recurring_jobs` tables in the README).
+## Background jobs kept in your application's own database, so work survives restarts and
+## deploys without Redis or a separate queue service. A web request enqueues a job and
+## returns at once, and a worker process runs it: sending email, resizing images, calling
+## slow APIs, nightly cleanup.
+##
+## A job is a `kind` (which handler runs it) and JSON `args`. A handler that raises is
+## retried with backoff (5 s, 10 s, 20 s, ..., at most 5 minutes) until `max_attempts`,
+## then marked `failed` with the error kept. Jobs run at least once: a worker that dies
+## mid-job leaves it to be run again, so make handlers safe to repeat, for example by
+## checking whether the email was already sent.
 module Jobs
 
   # Inserts one pending row into the app's own `jobs` table (see
@@ -16,8 +24,35 @@ module Jobs
   # column type. `run_at` defaults to now (run as soon as a worker
   # polls); pass an epoch-seconds Int to delay it, or use #enqueue_in/
   # #enqueue_at below instead of computing that yourself.
-  ## Adds a job of `kind` with JSON-serializable `args` and returns its id. It runs as
-  ## soon as a worker polls, or at `run_at` (epoch seconds) when given.
+  ## Adds a job and returns its id. It runs as soon as a worker polls, or not before
+  ## `run_at` (epoch seconds) when given.
+  ##
+  ## - `kind`: which handler runs it, a key of the worker's `handlers`
+  ## - `args`: a Hash the handler receives, stored as JSON, so keep it to ids and small
+  ##   values, not whole records
+  ## - `queue`: a name for running some kinds on dedicated workers (default `"default"`)
+  ## - `max_attempts`: tries before the job is marked `failed` (default 5)
+  ##
+  ## Enqueueing from a signup handler, so the response doesn't wait for the mail server:
+  ##
+  ## ```ruby
+  ## require_cut "jobs"
+  ##
+  ## class Signup
+  ##   def self.create(request, context, db)
+  ##     db.execute("INSERT INTO users (email) VALUES (?)", [request["body"]])
+  ##     user_id = db.last_insert_row_id()
+  ##     Jobs.enqueue(db, kind: "send_welcome_email", args: {"user_id": user_id}, queue: "mail")
+  ##     [303, {"Location": "/welcome"}, ""]
+  ##   end
+  ## end
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## Jobs.create_tables(db)
+  ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)")
+  ## Signup.create({"body": "ada@example.com"}, {}, db)[0]             # => 303
+  ## db.query("SELECT kind, queue, status FROM jobs")[0]["kind"]        # => "send_welcome_email"
+  ## ```
   def self.enqueue(db, kind: String, args: Hash = {}, queue: String = "default", run_at = nil, max_attempts = 5)
     scheduled_at = if run_at == nil then Time.now().to_i() else run_at end
     db.execute("INSERT INTO jobs (kind, payload, queue, status, run_at, attempts, max_attempts, created_at) VALUES (?, ?, ?, 'pending', ?, 0, ?, ?)",
@@ -25,12 +60,38 @@ module Jobs
     db.last_insert_row_id()
   end
 
-  ## Adds a job that runs `seconds` from now.
+  ## Adds a job that runs `seconds` from now and returns its id. Takes the same options as
+  ## `enqueue`. Useful for timeouts and reminders:
+  ##
+  ## ```ruby
+  ## require_cut "jobs"
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## Jobs.create_tables(db)
+  ## # Release a held ticket if checkout isn't finished within 15 minutes.
+  ## Jobs.enqueue_in(db, 15 * 60, kind: "release_hold", args: {"reservation_id": 31})
+  ##
+  ## class Noop
+  ##   def self.call(args) = nil
+  ## end
+  ## Jobs::Worker.run_once(db, handlers: {"release_hold": Noop.call})   # => false
+  ## ```
+  ##
+  ## The worker's `run_once` returns `false` because the job isn't due yet.
   def self.enqueue_in(db, seconds, kind: String, args: Hash = {}, queue: String = "default", max_attempts = 5)
     Jobs.enqueue(db, kind: kind, args: args, queue: queue, run_at: Time.now().to_i() + seconds, max_attempts: max_attempts)
   end
 
-  ## Adds a job that runs at `epoch_seconds`.
+  ## Adds a job that runs at `epoch_seconds` (a Unix timestamp) and returns its id. Takes the
+  ## same options as `enqueue`.
+  ##
+  ## ```ruby
+  ## require_cut "jobs"
+  ##
+  ## def schedule_post(db, post_id, publish_at)
+  ##   Jobs.enqueue_at(db, publish_at.to_i(), kind: "publish_post", args: {"post_id": post_id})
+  ## end
+  ## ```
   def self.enqueue_at(db, epoch_seconds, kind: String, args: Hash = {}, queue: String = "default", max_attempts = 5)
     Jobs.enqueue(db, kind: kind, args: args, queue: queue, run_at: epoch_seconds, max_attempts: max_attempts)
   end
@@ -44,8 +105,27 @@ module Jobs
   # expression -- see README.md's own "Explicitly out of scope" on why.
   # A worker's own poll loop enqueues a fresh `jobs` row from this
   # whenever `next_run_at` comes due (Jobs::Worker.tick_recurring).
-  ## Registers a job that a worker enqueues every `every_seconds`. Idempotent by `name`,
-  ## so call it at every boot; returns the schedule's id.
+  ## Registers a job that workers enqueue every `every_seconds`, first `every_seconds` from
+  ## now, and returns the schedule's id. It's keyed by `name`: calling it again with the
+  ## same name does nothing, so call it at every boot. With several workers, each interval
+  ## enqueues the job once.
+  ##
+  ## Because an existing name is left alone, changing `every_seconds` or `args` in code
+  ## doesn't update a schedule already in the database. Delete its `recurring_jobs` row, or
+  ## use a new name.
+  ##
+  ## ```ruby
+  ## require_cut "jobs"
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## Jobs.create_tables(db)
+  ## first = Jobs.schedule_recurring(db, name: "nightly_cleanup", kind: "cleanup", every_seconds: 86400)
+  ## again = Jobs.schedule_recurring(db, name: "nightly_cleanup", kind: "cleanup", every_seconds: 86400)
+  ## first == again   # => true
+  ##
+  ## Jobs.schedule_recurring(db, name: "digest_emails", kind: "send_digest", every_seconds: 7 * 86400,
+  ##   args: {"template": "weekly"}, queue: "mail")
+  ## ```
   def self.schedule_recurring(db, name: String, kind: String, every_seconds, args: Hash = {}, queue: String = "default")
     existing = db.query("SELECT id FROM recurring_jobs WHERE name = ?", [name])
     if existing.length() > 0 then return existing[0]["id"] end
@@ -55,4 +135,9 @@ module Jobs
     db.last_insert_row_id()
   end
 end
+
+
+
+
+
 

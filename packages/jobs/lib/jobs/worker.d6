@@ -12,10 +12,16 @@ module Jobs
   # would let two workers both see the same pending row before either
   # claims it). SQLite serializes concurrent writers on its own; this
   # needs no extra locking beyond that.
-  ## Runs queued jobs. `handlers` maps each job kind to a callable taking the job's
-  ## `args`. A handler that raises is retried with backoff until the job's
-  ## `max_attempts`, after which the job is marked `failed` with the error in
-  ## `last_error`.
+  ## Runs jobs. `handlers` maps each job kind to a callable taking the job's `args`
+  ## Hash. Use class methods, or top-level functions when calling from top-level code.
+  ##
+  ## - A handler that returns marks the job `succeeded`.
+  ## - A handler that raises retries it with backoff, until `max_attempts` marks it
+  ##   `failed` with the message in `last_error`.
+  ## - A kind with no handler is marked `failed` at once.
+  ##
+  ## Run the worker as its own process next to your web server (a second systemd unit, say);
+  ## they share only the database.
   class Worker
 
     def self.claim_next(db, queues, now)
@@ -76,8 +82,33 @@ module Jobs
     # job succeeded, failed, or was retried). `handlers` is a Hash of
     # `kind => Callable[1]` the calling app owns -- this package never
     # knows what any `kind` actually does.
-    ## Claims and runs one due job from `queues` (all queues when `nil`). Returns `false`
-    ## when nothing was due, `true` otherwise.
+    ## Claims and runs one due job from `queues` (an Array of queue names; every queue when
+    ## `nil`). Returns `true` if it ran (or failed) a job, and `false` if nothing was due. Use
+    ## it in tests, or to drain the queue in a script.
+    ##
+    ## ```ruby
+    ## require_cut "jobs"
+    ##
+    ## class Mailer
+    ##   def self.welcome(args) = puts("emailing user #{args["user_id"]}")
+    ##   def self.flaky(args) = raise(IOError.new("smtp connection refused"))
+    ## end
+    ## HANDLERS = {"welcome": Mailer.welcome, "flaky": Mailer.flaky}
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## Jobs.create_tables(db)
+    ## ok = Jobs.enqueue(db, kind: "welcome", args: {"user_id": 7})
+    ## bad = Jobs.enqueue(db, kind: "flaky")
+    ##
+    ## Jobs::Worker.run_once(db, handlers: HANDLERS)   # => true
+    ## Jobs::Worker.run_once(db, handlers: HANDLERS)   # => true
+    ## Jobs::Worker.run_once(db, handlers: HANDLERS)   # => false
+    ##
+    ## db.query("SELECT status FROM jobs WHERE id = ?", [ok])[0]["status"]   # => "succeeded"
+    ## again = db.query("SELECT status, attempts, last_error FROM jobs WHERE id = ?", [bad])[0]
+    ## again["status"]       # => "pending"
+    ## again["last_error"]   # => "smtp connection refused"
+    ## ```
     def self.run_once(db, handlers: Hash, queues = nil)
       row = Worker.claim_next(db, queues, Time.now().to_i())
       if row == nil then return false end
@@ -124,6 +155,18 @@ module Jobs
     # A job left `running` by a worker that crashed or was killed would otherwise never run again. One whose lock is older than
     # `lock_timeout_seconds` counts as a failed attempt: it goes back to pending with its attempt recorded, or to failed once max_attempts
     # is used up. Pick a timeout longer than your slowest job; a job still running past it may run a second time.
+    ## Puts jobs locked as `running` for more than `lock_timeout_seconds` (left by a worker that
+    ## crashed or was killed) back to `pending` for a retry, or marks them `failed` once
+    ## `max_attempts` is used up. Returns how many it found. `run_forever` calls this on every
+    ## poll. Call it yourself if you drive `run_once` from your own loop.
+    ##
+    ## ```ruby
+    ## require_cut "jobs"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## Jobs.create_tables(db)
+    ## Jobs::Worker.reap_stale!(db, 3600, Time.now().to_i())   # => 0
+    ## ```
     def self.reap_stale!(db, lock_timeout_seconds, now)
       stale = db.query("SELECT * FROM jobs WHERE status = 'running' AND locked_at <= ?", [now - lock_timeout_seconds])
       stale.each() do |row|
@@ -143,9 +186,34 @@ module Jobs
       @@stop_requested = true
     end
 
-    ## Polls until the process gets `TERM` or `INT`: runs due jobs, enqueues due
-    ## recurring jobs, waits `poll_interval_seconds` when idle, and returns jobs locked
-    ## longer than `lock_timeout_seconds` (from a worker that died) to the queue.
+    ## The worker loop. Until the process gets `TERM` or `INT`, it:
+    ##
+    ## 1. returns stale jobs to the queue (see `reap_stale!`),
+    ## 2. runs one due job,
+    ## 3. enqueues due recurring jobs,
+    ## 4. waits `poll_interval_seconds` when there was nothing to do.
+    ##
+    ## On `TERM` it finishes the current job and returns, so a deploy that restarts the worker
+    ## doesn't cut a job off. Pick `lock_timeout_seconds` longer than your slowest job: a job
+    ## still running past it may be started a second time.
+    ##
+    ## A worker script, with handlers in a file the web app also requires:
+    ##
+    ## ```ruby
+    ## require_cut "jobs"
+    ##
+    ## class Handlers
+    ##   def self.send_welcome_email(args) = puts("emailing user #{args["user_id"]}")
+    ##   def self.cleanup(args) = puts("deleting expired sessions")
+    ## end
+    ##
+    ## db = SQLite3.open("app.db")
+    ## Jobs.create_tables(db)
+    ## Jobs.schedule_recurring(db, name: "nightly_cleanup", kind: "cleanup", every_seconds: 86400)
+    ## Jobs::Worker.run_forever(db,
+    ##   handlers: {"send_welcome_email": Handlers.send_welcome_email, "cleanup": Handlers.cleanup},
+    ##   queues: ["default", "mail"], poll_interval_seconds: 1, lock_timeout_seconds: 600)
+    ## ```
     def self.run_forever(db, handlers: Hash, queues = nil, poll_interval_seconds = 2, lock_timeout_seconds = 3600)
       @@stop_requested = false
       def jobs_worker_stop_handler()
@@ -164,4 +232,8 @@ module Jobs
     end
   end
 end
+
+
+
+
 
