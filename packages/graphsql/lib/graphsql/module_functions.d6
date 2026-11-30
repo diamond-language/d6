@@ -1,9 +1,37 @@
 module GraphSQL
 
-  ## Plans `relation` for the fields `lookahead` selects. Returns an
-  ## `ActiveRecord::Relation` (finish it with `to_a(db)`) when nothing nested needed
-  ## planning, or an Array of loaded records with nested associations preloaded.
-  ## `required_columns` and `required_associations` add what custom resolvers need.
+  ## Plans `relation` (an `ActiveRecord::Relation` over `mapping`'s repository) for the fields
+  ## `lookahead` selects. Filtering, ordering and limits stay yours; this only changes what is
+  ## selected and preloaded.
+  ##
+  ## - `required_columns` adds columns that resolvers you didn't map need, such as
+  ##   `"first_name"` for a computed `displayName` field.
+  ## - `required_associations` preloads associations they need.
+  ##
+  ## The result depends on the query: an `ActiveRecord::Relation` to finish with `to_a(db)`
+  ## when nothing nested needed planning, or an Array of loaded records with their
+  ## associations preloaded. A list resolver handles both:
+  ##
+  ## ```ruby
+  ## require_cut "graphsql"
+  ##
+  ## module QueryResolvers
+  ##   module_function
+  ##
+  ##   def authors(object, args, context)
+  ##     db = context["db"]
+  ##     relation = Author.all().order("name").limit(args["first"] || 20)
+  ##     planned = GraphSQL.resolve(relation, db, context["lookahead"], context["author_mapping"],
+  ##       required_columns: ["first_name", "last_name"])
+  ##     planned is ActiveRecord::Relation ? planned.to_a(db) : planned
+  ##   end
+  ## end
+  ## ```
+  ##
+  ## Field resolvers then read preloaded associations with `record.preloaded_association("books")`.
+  ## A `relation` over another repository, or a value that isn't a relation, comes back
+  ## unchanged. Raises `UnknownColumnError` for a column the repository doesn't list, and
+  ## `AliasedAssociationError` when the query selects one association under two names.
   def self.resolve(relation, db, lookahead, mapping: Mapping,
                    required_associations: Array = [], required_columns: Array = [])
     Resolver.new(relation, db, lookahead, mapping,
@@ -11,4 +39,5 @@ module GraphSQL
   end
 
 end
+
 
