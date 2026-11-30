@@ -136,7 +136,7 @@ repository.delete(db, 1)
 | `inheritance_column` | Single-table-inheritance column, if any. |
 | `association_reflections` | Array of `AssociationReflection`. See [Associations](#associations). |
 
-Methods: `all(db)`, `find(db, id)` (returns `nil` when absent), `where(db, conditions_hash)`, `relation()`, `create(db, attributes)` (returns the new row's id), `update(db, id, attributes, expected_lock_version = nil)`, `delete(db, id)`, `find_in_batches(db, callback, batch_size = 1000)`, `find_each(db, callback, batch_size = 1000)`.
+`find` returns `nil` when the row is absent, and `create` returns the new row's id. The API reference below has an example for every method.
 
 `find_in_batches`/`find_each` page by primary key (`WHERE id > last_id ORDER BY id LIMIT n`), not by `OFFSET`, so they stay fast and don't skip or repeat rows if the table changes while you iterate.
 
@@ -156,7 +156,7 @@ first = relation.first(db)   # one object or nil
 total = relation.count(db)
 ```
 
-Chain methods (each returns a new `Relation`): `where(hash_or_predicate)`, `order(column_or_columns)`, `take(n)` / `limit(n)`, `skip(n)` / `offset(n)`, `select(columns)` / `reselect(columns)`, `includes(association_names)`.
+Each chain method returns a new `Relation`, so a base query can be reused and narrowed.
 
 `first` adds **no implicit `ORDER BY`**. Without a preceding `order`, which row you get is up to the database.
 
@@ -203,11 +203,9 @@ Game.configure(ActiveRecord::Repository.new(
   nil, nil, nil, ["id", "owner_id", "title"]))
 ```
 
-Instance methods: `id()`, `persisted?()`, `save(db)`, `destroy(db)`, `save!`/`destroy!` (identical; the plain forms already raise on failure), `read_attribute(name)`, `as_json()` / `to_json()`.
+`save!` and `destroy!` are the same as `save` and `destroy`, which already raise on failure. `all` and `where` return a `Relation` (no `db` argument). `find` and `find_by` return `Self | Nil`: an instance of the model they were called on, so its repository's mapper has to build that model.
 
-Class methods: `find(db, id)`, `all()`, `where(conditions)`, `find_by(db, conditions)`, `create(db, attributes)`, `create!`, `find_each`, `find_in_batches`. `all` and `where` return a `Relation` (no `db` argument). `find` and `find_by` return `Self | Nil`: an instance of the model they were called on, so its repository's mapper has to build that model.
-
-`save` inserts when the model has no id and updates when it has one. After an insert it sets the model's id from `last_insert_row_id()`.
+`save` inserts when the model has no id and updates when it has one. After an insert it sets the model's id and returns it; after an update it returns the affected row count.
 
 ### Secure passwords
 
@@ -307,7 +305,7 @@ migrations = [create_games_migration()]
 ActiveRecord::Migrator.run(db, migrations)
 ```
 
-`Migrator` methods, all taking the same `migrations` Array: `run(db, migrations)`, `rollback(db, migrations, steps = 1)`, `pending(db, migrations)`, `applied(db, migrations)`.
+`run`, `rollback`, `pending` and `applied` all take the same `migrations` Array.
 
 - Applied versions are recorded in a `schema_migrations` table, created on first use.
 - The Array's own order is the only order. Versions are never sorted.
@@ -331,7 +329,6 @@ dirty["country"] = "England"
 repository.update(db, row["id"], dirty.changes()) if dirty.changed?()
 ```
 
-Also: `changed_keys()`, `attribute_changed?(key)`, `to_h()`.
 
 ## Query logging
 
