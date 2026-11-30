@@ -1,0 +1,81 @@
+# Checks the documentation site's search index (tools/docsite/search.d6): the
+# text extraction on its own, then a built site's search-index.json against the
+# pages it describes. Every entry must link to a page that exists and an id on
+# that page, and every page must have at least one entry.
+#
+#   build/diamond tests/docsite/search_test.d6 build/docsite
+
+require "../../tools/docsite/search"
+
+ID = Regexp.new("\\sid=\"([^\"]+)\"")
+
+failures = []
+
+def check(failures: Array, ok: Bool, message: String)
+  failures.push(message) unless ok
+end
+
+# Highlighted code keeps its spacing, block tags separate words, and the
+# renderer's entities come back as the characters they stand for.
+check(failures, search_text("<pre><code><span class=\"tok-const\">TCPServer</span>.listen(<span>0</span>)</code></pre>") == "TCPServer.listen(0)",
+  "inline tags should vanish without adding spaces")
+check(failures, search_text("<p>one</p><p>two</p>") == "one two", "block tags should separate words")
+check(failures, search_text("<p>a &lt;b&gt; &amp;amp; &quot;c&quot; &#39;d&#39;</p>") == "a <b> &amp; \"c\" 'd'",
+  "entities should be decoded once")
+
+# One page splits into an intro entry under its h1, then one entry per heading.
+html = "<h1 id=\"page\">Page</h1>\n<p>Intro.</p>\n<h2 id=\"first\">First <code>x</code></h2>\n<p>One.</p>\n<h4 id=\"deep\">Deep</h4>\n<p>Two.</p>"
+entries = search_entries(3, html)
+check(failures, entries.length() == 3, "expected 3 entries, got #{entries.length()}")
+if entries.length() == 3
+  check(failures, entries[0] == [3, "Page", "page", 1, "", "Intro."], "intro entry: #{entries[0]}")
+  check(failures, entries[1] == [3, "First x", "first", 2, "", "One."], "h2 entry: #{entries[1]}")
+  check(failures, entries[2] == [3, "Deep", "deep", 4, "First x", "Two."], "h4 entry: #{entries[2]}")
+end
+
+# The built index.
+root = ARGV.length() > 0 ? ARGV[0] : "build/docsite"
+index = JSON.parse(File.read("#{root}/search-index.json"))
+pages = index["pages"]
+ids = {}
+pages.each() do |page|
+  path = "#{root}/#{page[1]}"
+  if File.exist?(path)
+    ids[page[1]] = File.read(path).scan(ID).map() do |match| match[0] end
+  else
+    failures.push("index lists #{page[1]}, which was not built")
+  end
+end
+
+covered = {}
+index["entries"].each() do |entry|
+  page = pages[entry[0]]
+  covered[entry[0]] = true
+  check(failures, entry[1] != "", "#{page[1]}##{entry[2]} has an empty heading")
+  if ids.include_key?(page[1])
+    check(failures, ids[page[1]].include?(entry[2]), "#{page[1]} has no id \"#{entry[2]}\"")
+  end
+end
+pages.each_with_index() do |page, at|
+  check(failures, covered.include_key?(at), "#{page[1]} has no search entries")
+end
+
+# Same-named sections on one page are told apart by their parents.
+parameters = index["entries"].select() do |entry|
+  pages[entry[0]][1] == "reference/databases.html" && entry[1] == "Parameters"
+end
+parent_names = parameters.map() do |entry| entry[4] end
+check(failures, parent_names == ["SQLite3", "PostgreSQL", "MySQL"], "databases.html Parameters parents: #{parent_names}")
+
+# A known section is findable, with its text.
+listening = index["entries"].select() do |entry|
+  pages[entry[0]][1] == "reference/networking.html" && entry[2] == "listening"
+end
+check(failures, listening.length() == 1, "networking.html#listening should have one entry")
+if listening.length() == 1
+  check(failures, listening[0][5].include?("TCPServer.listen(0, host:"), "networking.html#listening text: #{listening[0][5].slice(0, 80)}")
+end
+
+failures.each() do |line| puts(line) end
+puts("search: #{index["entries"].length()} entries over #{pages.length()} pages, #{failures.length()} failures")
+exit(failures.length() == 0 ? 0 : 1)

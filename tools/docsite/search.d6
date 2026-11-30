@@ -1,0 +1,91 @@
+# The search index for the documentation site.
+#
+# Each page is split at its headings (h1-h4, which the Markdown renderer gives
+# ids), and every section becomes one entry: the heading, the link to it, and
+# the section's text with tags removed. docs.js loads search-index.json the
+# first time someone focuses the search box and searches it in the browser.
+#
+# The index is compact JSON:
+#
+#   {"pages": [[title, url, section], ...],
+#    "entries": [[page, heading, id, level, parents, text], ...]}
+#
+# `page` indexes "pages", and `parents` names the headings a section sits under
+# below the h1 ("SQLite3", or "TLS › Connect as a client"), so sections with the
+# same heading on one page can be told apart. The text before a page's first h2 is an entry with
+# the page's h1 id, and links to the page itself.
+
+HEADING_TAG = Regexp.new("<h([1-4]) id=\"([^\"]+)\"[^>]*>(.*?)</h[1-4]>")
+# Inline tags vanish without a trace, so highlighted code keeps its spacing;
+# any other tag separates words.
+INLINE_TAG = Regexp.new("</?(span|code|a|em|strong|mark|kbd|sub|sup)(\\s[^>]*)?>")
+TAG = Regexp.new("<[^>]+>")
+SPACE = Regexp.new("\\s+")
+
+# Longest text kept for one section. Long API sections are rare, and their
+# opening says what they are about.
+SECTION_TEXT_LIMIT = 4000
+
+# HTML as plain text: tags dropped, the renderer's entities decoded, and runs of
+# whitespace folded to one space.
+def search_text(html: String) -> String
+  text = html.gsub(INLINE_TAG, "").gsub(TAG, " ")
+  text = text.gsub("&lt;", "<").gsub("&gt;", ">").gsub("&quot;", "\"").gsub("&#39;", "'")
+  text = text.gsub("&amp;", "&")
+  text.gsub(SPACE, " ").strip()
+end
+
+# Every heading in `html`, as [level, id, text, start, end] with the byte
+# offsets of the whole heading tag.
+def heading_spans(html: String) -> Array
+  spans = []
+  position = 0
+  loop do
+    found = HEADING_TAG.match_data(html, position)
+    break if found == nil
+    offset = found.offset(0)
+    spans.push([found[1].to_i(), found[2], search_text(found[3]), offset[0], offset[1]])
+    position = offset[1]
+  end
+  spans
+end
+
+# The text between the end of heading `index` and the start of the next one.
+def section_html(html: String, spans: Array, index: Int) -> String
+  start = spans[index][4]
+  finish = index + 1 < spans.length() ? spans[index + 1][3] : html.length()
+  html.slice(start, finish - start)
+end
+
+# The index entries for one page, given its position in "pages".
+def search_entries(page_index: Int, html: String) -> Array
+  spans = heading_spans(html)
+  entries = []
+  # The open heading at each level, h2 to h4, as the walk goes down the page.
+  open = ["", "", ""]
+  spans.each_with_index() do |span, index|
+    level = span[0]
+    parents = []
+    if level >= 2
+      open[level - 2] = span[2]
+      (level - 1).upto(2) do |below| open[below] = "" end
+      (0...(level - 2)).each() do |above| parents.push(open[above]) if open[above] != "" end
+    end
+    text = search_text(section_html(html, spans, index))
+    text = text.slice(0, SECTION_TEXT_LIMIT) if text.length() > SECTION_TEXT_LIMIT
+    entries.push([page_index, span[2], span[1], level, parents.join(" › "), text])
+  end
+  entries
+end
+
+# The whole index as JSON, from [title, url, section, html] for each page in
+# sidebar order.
+def search_index_json(pages: Array) -> String
+  listed = []
+  entries = []
+  pages.each_with_index() do |page, index|
+    listed.push([page[0], page[1], page[2]])
+    search_entries(index, page[3]).each() do |entry| entries.push(entry) end
+  end
+  JSON.stringify({"pages" => listed, "entries" => entries})
+end
