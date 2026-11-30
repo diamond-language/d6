@@ -674,6 +674,17 @@ ranked = ContentNegotiation.negotiate("text/html;q=0.5, application/json;q=0.9",
 [[ "$actual" == "html|nil|json|200|Accept|406" ]]
 count=$((count + 1))
 
+# --- ContentNegotiation: a wildcard never selects a format a more specific range refused ---
+actual="$(run_case '
+available = ["html", "json"]
+after_refusal = ContentNegotiation.negotiate("text/html;q=0, */*", available, "html")
+specific_wins = ContentNegotiation.negotiate("*/*;q=0, application/json", available, "html")
+type_wildcard = ContentNegotiation.negotiate("text/*;q=0.2, application/json;q=0.5", available, "html")
+"#{after_refusal}|#{specific_wins}|#{type_wildcard}"
+')"
+[[ "$actual" == "json|json|json" ]]
+count=$((count + 1))
+
 # --- RateLimit: once more keys than "max_keys" are held, buckets of finished windows are dropped ---
 actual="$(run_case '
 def app(request, context)

@@ -41,16 +41,86 @@
 # controlled are removed from every modern browser, and enabling it on
 # the browsers that still had it introduced real cross-site leak
 # vulnerabilities of its own.
-## Adds defensive response headers the handler did not set itself.
+## Adds the standard defensive response headers to every response, so each route
+## doesn't have to remember them.
+##
+## | Header | Default |
+## |---|---|
+## | `X-Frame-Options` | `SAMEORIGIN`: other sites can't put your pages in a frame (clickjacking) |
+## | `X-Content-Type-Options` | `nosniff`: browsers use your `Content-Type` instead of guessing |
+## | `Referrer-Policy` | `strict-origin-when-cross-origin` |
+## | `Content-Security-Policy` | not sent until you configure one, since a policy depends on where your scripts and styles come from |
+## | `Strict-Transport-Security` | not sent until you turn it on, because it makes browsers refuse plain HTTP to your host |
+##
+## A header the handler already set, in any capitalisation, is kept. So a route that needs a
+## stricter or looser value just sets its own. `X-XSS-Protection` is deliberately left out:
+## current OWASP advice is not to send it.
 class SecurityHeaders
-  ## Options: `"frame_options"` (default `"SAMEORIGIN"`, `false` to omit),
-  ## `"content_type_options"` (`false` to omit `nosniff`), `"referrer_policy"`,
-  ## `"content_security_policy"` and `"hsts"` (`true` for a one-year policy). Optional.
+  ## Sets the headers `SecurityHeaders.call` adds. Every option is optional, and calling
+  ## `call` without ever configuring uses the defaults above.
+  ##
+  ## | Option | Value |
+  ## |---|---|
+  ## | `"frame_options"` | `X-Frame-Options` value, such as `"DENY"`; `false` leaves the header out (for a page meant to be embedded) |
+  ## | `"content_type_options"` | `false` leaves out `X-Content-Type-Options: nosniff` |
+  ## | `"referrer_policy"` | `Referrer-Policy` value, such as `"no-referrer"` |
+  ## | `"content_security_policy"` | the full `Content-Security-Policy` value |
+  ## | `"hsts"` | `true` for `max-age=31536000; includeSubDomains`, or the exact `Strict-Transport-Security` value. Only turn it on once the site is served over HTTPS. |
+  ##
+  ## Settings live in the worker's VM, so in a threaded gremlin server call this inside the
+  ## chain builder you pass to `RackChain.get`, not at the top of the program.
+  ##
+  ## A production site behind TLS, serving its own scripts and styles:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class Site
+  ##   def self.page(request, context) = [200, {"Content-Type": "text/html"}, "<h1>Shop</h1>"]
+  ##
+  ##   def self.chain()
+  ##     SecurityHeaders.configure({
+  ##       "frame_options": "DENY",
+  ##       "content_security_policy": "default-src 'self'; img-src 'self' https://cdn.example.com",
+  ##       "hsts": true
+  ##     })
+  ##     rack_compose([SecurityHeaders.call], Site.page)
+  ##   end
+  ## end
+  ##
+  ## [status, headers, body] = rack_run_chain(Site.chain(), 0, {"method": "GET", "path": "/", "headers": {}}, {})
+  ## headers["X-Frame-Options"]             # => "DENY"
+  ## headers["Strict-Transport-Security"]   # => "max-age=31536000; includeSubDomains"
+  ## headers["X-Content-Type-Options"]      # => "nosniff"
+  ## ```
   def self.configure(options = {})
     @@options = options
   end
 
-  ## Middleware: adds the configured headers to every response.
+  ## Middleware: forwards the request, then adds each configured header the response
+  ## doesn't already have. Where it sits in the chain doesn't matter. A `nil` response (a
+  ## handler that took over the connection, as a WebSocket upgrade does) passes through
+  ## untouched.
+  ##
+  ## A route that has to be embeddable by a partner site overrides the frame header
+  ## itself, and the middleware leaves it alone:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class Widget
+  ##   def self.call(request, context)
+  ##     headers = {"Content-Type": "text/html", "X-Frame-Options": "ALLOW-FROM https://partner.example"}
+  ##     [200, headers, "<div>widget</div>"]
+  ##   end
+  ## end
+  ##
+  ## SecurityHeaders.configure()
+  ## chain = rack_compose([SecurityHeaders.call], Widget.call)
+  ## [status, headers, body] = rack_run_chain(chain, 0, {"method": "GET", "path": "/widget", "headers": {}}, {})
+  ## headers["X-Frame-Options"]   # => "ALLOW-FROM https://partner.example"
+  ## headers["Referrer-Policy"]   # => "strict-origin-when-cross-origin"
+  ## ```
   def self.call(request, context, forward)
     response = forward(request, context)
     # `nil` means a handler already fully took over the connection
@@ -92,4 +162,7 @@ class SecurityHeaders
     [status, RackHeaders.add_missing(headers, security), body]
   end
 end
+
+
+
 

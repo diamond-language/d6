@@ -33,10 +33,52 @@
 # that package's own server.d6), so a literal ".." is the only way a
 # request could ever name one; there is no encoded form to also guard
 # against here.
-## Serves files from a directory.
+## Serves files straight from a directory: stylesheets, scripts, images, fonts. Drop
+## `public/app.css` on disk and it's served at `/app.css` (or `/assets/app.css` with a
+## prefix). There's no build step, bundling or fingerprinting.
+##
+## Only `GET` is served. A request that doesn't name a readable file falls through to the
+## rest of the chain, so your routes still get every other path. Directories aren't
+## listed, and there's no `index.html` lookup. Paths containing `..` or any segment that
+## starts with a dot (`.env`, `.git/config`) are never served. The query string is
+## ignored, so `/app.css?v=3` serves `app.css`, which lets you bust caches by changing
+## the query.
+##
+## The `Content-Type` comes from the extension: `html css js mjs json svg png jpg jpeg gif
+## ico woff woff2 txt pdf`. Anything else is `application/octet-stream`.
 class StaticFiles
-  ## Options: `"root"` (required) and `"prefix"` (a URL prefix such as `"/assets"`,
-  ## default none).
+  ## Sets where files come from.
+  ##
+  ## | Option | Value |
+  ## |---|---|
+  ## | `"root"` | the directory to serve (required), relative to the working directory or absolute |
+  ## | `"prefix"` | a URL prefix that must come first, such as `"/assets"`; default none. It matches whole path segments, so `/assets` doesn't match `/assetsX/app.css`. |
+  ##
+  ## Call it in the chain builder, so each worker is configured.
+  ##
+  ## A site with its stylesheet under `public/css/`:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class Site
+  ##   def self.page(request, context) = [200, {"Content-Type": "text/html"}, "<link rel=stylesheet href=/assets/css/site.css>"]
+  ## end
+  ##
+  ## Dir.mkdir_p("public/css")
+  ## File.write("public/css/site.css", "body { font-family: sans-serif }")
+  ##
+  ## StaticFiles.configure({"root": "public", "prefix": "/assets"})
+  ## chain = rack_compose([StaticFiles.call], Site.page)
+  ##
+  ## css = {"method": "GET", "path": "/assets/css/site.css?v=2", "headers": {}}
+  ## [status, headers, body] = rack_run_chain(chain, 0, css, {})
+  ## headers["Content-Type"]   # => "text/css"
+  ## body                      # => "body { font-family: sans-serif }"
+  ##
+  ## page = {"method": "GET", "path": "/", "headers": {}}
+  ## rack_run_chain(chain, 0, page, {})[1]["Content-Type"]   # => "text/html"
+  ## ```
   def self.configure(options)
     @@root = options["root"]
     prefix = options["prefix"]
@@ -115,9 +157,34 @@ class StaticFiles
     end
   end
 
-  ## Middleware: answers a `GET` for a readable file under the root with its contents
-  ## and a content type; anything else falls through. Paths with `..` or a segment
-  ## starting with `.` are never served.
+  ## Middleware: answers a `GET` for a readable file under the root with `200`, its
+  ## `Content-Type` and its contents. Anything else (other methods, missing files,
+  ## directories, hidden or `..` paths) goes on to the rest of the chain.
+  ##
+  ## Put it before the router, and before session middleware so asset requests don't load a
+  ## session. Put logging before it if you want asset requests in your logs. The response
+  ## has no caching headers; add `Cache-Control` in a middleware after it if you need them.
+  ## For heavy traffic, let nginx serve the directory and skip this middleware.
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ## require_cut "rack"
+  ## require_cut "logger"
+  ##
+  ## class Web
+  ##   def self.route(request, context) = [404, {"Content-Type": "text/plain"}, "not found"]
+  ##
+  ##   def self.chain()
+  ##     RequestLogging.configure("web", "info", nil, "json")
+  ##     StaticFiles.configure({"root": "public"})
+  ##     rack_compose([RequestLogging.call, StaticFiles.call], Web.route)
+  ##   end
+  ##
+  ##   def self.handle(request, context) = rack_run_chain(RackChain.get(Web.chain), 0, request, context)
+  ## end
+  ##
+  ## gremlin_serve(8080, Web.handle)
+  ## ```
   def self.call(request, context, forward)
     if request["method"] != "GET"
       return forward(request, context)
@@ -136,4 +203,7 @@ class StaticFiles
     [200, {"Content-Type": StaticFiles.content_type_for(relative)}, body]
   end
 end
+
+
+
 

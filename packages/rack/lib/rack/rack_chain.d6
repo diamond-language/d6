@@ -9,9 +9,40 @@
 # (not the common case this is built for) should write its own small
 # memoizing class following this same two-line pattern, keyed however
 # it needs -- RackChain itself only ever holds one.
-## One composed chain per worker VM.
+## Builds your middleware chain once per server worker and hands back the same chain
+## on every later request.
+##
+## `gremlin_serve(port, handler, threads: 4)` runs each worker thread in its own VM,
+## and a handler passed to a thread can't capture variables. So the chain can't be
+## built once at the top of the program and closed over. Instead the handler asks
+## `RackChain.get` for it, and the first request on each worker builds that worker's
+## copy. Configure middleware (`CookieSession.configure`, `Cors.configure`, ...)
+## inside the builder, so each worker gets the settings too.
+##
+## A process holds one chain. An app that needs two different chains at once can
+## write its own class with the same three lines, keyed however it needs.
 class RackChain
-  ## The chain `builder` returns, built once per worker and reused after that.
+  ## The chain `builder` returns. The first call on each worker runs `builder`,
+  ## and later calls return the same chain without running it again.
+  ##
+  ## ```ruby
+  ## require_cut "gremlin"
+  ## require_cut "rack"
+  ##
+  ## class Api
+  ##   def self.route(request, context) = [200, {"Content-Type": "application/json"}, "{\"ok\":true}"]
+  ##
+  ##   # Runs once per worker thread.
+  ##   def self.chain()
+  ##     Cors.configure({"origins": ["https://app.example.com"]})
+  ##     rack_compose([Cors.call, SecurityHeaders.call], Api.route)
+  ##   end
+  ##
+  ##   def self.handle(request, context) = rack_run_chain(RackChain.get(Api.chain), 0, request, context)
+  ## end
+  ##
+  ## gremlin_serve(8080, Api.handle, threads: 4)
+  ## ```
   def self.get(builder: Callable[0])
     if @@instance == nil
       @@instance = builder()
@@ -19,4 +50,3 @@ class RackChain
     @@instance
   end
 end
-

@@ -8,13 +8,119 @@ end
 # middlewares: Array of Callable[3]. app: Callable[2], the terminal
 # handler. Returns a plain Array -- see the package-level comment
 # (rack.d6) for why that matters.
-## A chain of `middlewares` (callables taking `request, context, forward`) ending in
-## `app` (taking `request, context`). Middleware runs in list order.
+## Builds a middleware chain that ends in your application handler.
+##
+## - `middlewares` is an Array of callables taking `(request, context, forward)`. Each
+##   returns a `[status, headers, body]` response, either its own (to answer early, like
+##   an auth check) or the one `forward(request, context)` returns from the rest of the
+##   chain.
+## - `app` is the handler at the end, taking `(request, context)`: the same shape
+##   `gremlin_serve` and `http_serve` call directly, so an existing handler needs no
+##   changes.
+##
+## Middleware runs in list order on the way in, and in reverse on the way out, so list
+## the one that should see every request (logging) first. The result is a plain Array,
+## not a closure, which is what lets a chain live in a threaded server (see
+## `RackChain`). Run it with `rack_run_chain`.
+##
+## A typical web app puts logging first, then security headers and sessions, then
+## its router:
+##
+## ```ruby
+## require_cut "gremlin"
+## require_cut "rack"
+## require_cut "cookies"
+## require_cut "logger"
+##
+## class App
+##   def self.route(request, context)
+##     case request["path"]
+##     when "/" then [200, {"Content-Type": "text/html"}, "<h1>Home</h1>"]
+##     when "/health" then [200, {"Content-Type": "text/plain"}, "ok"]
+##     else [404, {"Content-Type": "text/plain"}, "not found"]
+##     end
+##   end
+##
+##   def self.chain()
+##     RequestLogging.configure("web", "info", nil, "json")
+##     CookieSession.configure(secret: ENV["SESSION_SECRET"])
+##     middleware = [HeadAsGet.call, RequestLogging.call, SecurityHeaders.call, CookieSession.call]
+##     rack_compose(middleware, App.route)
+##   end
+##
+##   def self.handle(request, context) = rack_run_chain(RackChain.get(App.chain), 0, request, context)
+## end
+##
+## gremlin_serve(8080, App.handle, threads: 4)
+## ```
+##
+## A middleware of your own is any class method of that shape. This one times each
+## request and reports it in a header:
+##
+## ```ruby
+## require_cut "rack"
+##
+## class Timing
+##   def self.call(request, context, forward)
+##     started = Time.monotonic()
+##     [status, headers, body] = forward(request, context)
+##     elapsed = ((Time.monotonic() - started) * 1000).round(1)
+##     [status, headers.merge({"Server-Timing": "app;dur=#{elapsed}"}), body]
+##   end
+## end
+##
+## class Hello
+##   def self.call(request, context) = [200, {"Content-Type": "text/plain"}, "hi"]
+## end
+##
+## chain = rack_compose([Timing.call], Hello.call)
+## response = rack_run_chain(chain, 0, {"method": "GET", "path": "/", "headers": {}}, {})
+## response[0]                                       # => 200
+## response[1]["Server-Timing"].start_with?("app;")  # => true
+## ```
 def rack_compose(middlewares, app)
   middlewares.concat([rack_terminal_wrap(app)])
 end
 
-## Runs the chain from step `index` (pass 0) and returns the response.
+## Runs a request through a chain from `rack_compose` and returns the response.
+##
+## Pass `0` for `index` to start at the first middleware; each `forward` call moves one
+## step along. `request` is the request Hash your server hands you (`"method"`,
+## `"path"`, `"headers"` with lowercase names, `"body"`), and `context` is passed
+## through untouched for whatever per-request data your middleware share.
+##
+## Raises `RuntimeError` if a middleware calls `forward` past the end of the chain.
+##
+## Your server's handler is usually just this call. `http_serve` passes only the
+## request, so this handler supplies an empty context:
+##
+## ```ruby
+## require_cut "http"
+## require_cut "rack"
+##
+## class Site
+##   def self.page(request, context) = [200, {"Content-Type": "text/plain"}, "hello"]
+##   def self.chain() = rack_compose([SecurityHeaders.call], Site.page)
+##   def self.handle(request) = rack_run_chain(RackChain.get(Site.chain), 0, request, {})
+## end
+##
+## http_serve(3000, Site.handle)
+## ```
+##
+## It also makes middleware easy to test without a server:
+##
+## ```ruby
+## require_cut "rack"
+##
+## class Page
+##   def self.call(request, context) = [200, {"Content-Type": "text/plain"}, "hello"]
+## end
+##
+## chain = rack_compose([SecurityHeaders.call], Page.call)
+## [status, headers, body] = rack_run_chain(chain, 0, {"method": "GET", "path": "/", "headers": {}}, {})
+## status                       # => 200
+## headers["X-Frame-Options"]   # => "SAMEORIGIN"
+## ```
 def rack_run_chain(chain, index, request, context)
   if index >= chain.length()
     raise RuntimeError.new("rack: chain exhausted without a response " +
@@ -26,4 +132,3 @@ def rack_run_chain(chain, index, request, context)
   end
   current(request, context, forward)
 end
-

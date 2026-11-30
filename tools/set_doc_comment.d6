@@ -1,0 +1,33 @@
+# Replaces the `##` doc comment above a declaration in a cut's source with the
+# Markdown in a file, prefixing each line with `## ` at the declaration's
+# indentation. Used to rewrite cut API docs without hand-editing comment
+# prefixes.
+#
+#   build/diamond tools/set_doc_comment.d6 SOURCE.d6 "def self.call(" DOC.md
+#
+# The second argument is matched against the start of each stripped line; the
+# first match is the declaration. An existing `##` block directly above it is
+# replaced, otherwise the doc is inserted.
+
+if ARGV.length() != 3
+  puts("usage: set_doc_comment.d6 SOURCE DECLARATION_PREFIX DOC.md")
+  exit(64)
+end
+source = ARGV[0]
+prefix = ARGV[1]
+doc = File.read(ARGV[2]).rstrip().split("\n")
+lines = File.read(source).split("\n")
+target = lines.find_index() do |line| line.strip().start_with?(prefix) end
+if target == nil
+  puts("set_doc_comment: no line in #{source} starts with #{prefix}")
+  exit(1)
+end
+indent = lines[target].slice(0, lines[target].length() - lines[target].lstrip().length())
+start = target
+start -= 1 while start > 0 && lines[start - 1].strip().start_with?("##")
+commented = doc.map() do |text|
+  text == "" ? "#{indent}##" : "#{indent}## #{text}"
+end
+before = start > 0 ? lines.slice(0, start) : []
+after = lines.slice(target, lines.length() - target)
+File.write(source, before.concat(commented).concat(after).join("\n") + "\n")

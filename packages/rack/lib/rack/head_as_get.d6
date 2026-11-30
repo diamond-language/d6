@@ -3,9 +3,35 @@
 # and can skip work. The response comes back with its body; the request's
 # method is HEAD again by then, so gremlin and http_serve send the GET's headers
 # and Content-Length and leave the body out.
+## Lets every `GET` route answer `HEAD` requests too, without writing a `HEAD` route.
+##
+## Uptime monitors, link checkers and caches send `HEAD` to check that a page exists
+## and see its headers. Without this middleware, a router that only matches `GET`
+## answers them 404 or 405.
 class HeadAsGet
-  ## Middleware: a HEAD request reaches the rest of the chain as a GET with
-  ## `request["head"]` set. The server then sends the response without its body.
+  ## Middleware. A `HEAD` request continues down the chain as a `GET`, with
+  ## `request["head"]` set to `true`. Then the method is set back to `HEAD`, so gremlin
+  ## and `http_serve` send the `GET` response's status, headers and `Content-Length`
+  ## without the body. Other methods pass through untouched.
+  ##
+  ## Put it first, so every later middleware and the router see a `GET`. A handler that
+  ## builds an expensive body can check `request["head"]` and skip the work:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class Reports
+  ##   def self.call(request, context)
+  ##     return [200, {"Content-Type": "text/csv"}, ""] if request["head"]
+  ##     [200, {"Content-Type": "text/csv"}, "id,total\n1,9.50\n"]
+  ##   end
+  ## end
+  ##
+  ## chain = rack_compose([HeadAsGet.call], Reports.call)
+  ## request = {"method": "HEAD", "path": "/report.csv", "headers": {}}
+  ## rack_run_chain(chain, 0, request, {})[0]   # => 200
+  ## request["method"]                          # => "HEAD"
+  ## ```
   def self.call(request, context, forward)
     return forward(request, context) unless request["method"] == "HEAD"
     request["method"] = "GET"

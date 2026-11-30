@@ -1,0 +1,20 @@
+# Writes the API reference of every published cut, as the docs site shows it,
+# to OUTPUT/NAME.md, so tools/check_doc_examples.d6 can run the examples in the
+# cuts' `##` doc comments (make test-docs does).
+#
+#   build/diamond tools/docsite/cut_api_pages.d6 OUTPUT
+
+require "cutdoc"
+
+if ARGV.length() != 1
+  puts("usage: cut_api_pages.d6 OUTPUT")
+  exit(64)
+end
+output = ARGV[0]
+root = File.expand_path(File.dirname(__FILE__) + "/../..")
+Dir.mkdir_p(output)
+names = JSON.parse(File.read("#{root}/applications/registry/launch-cuts.json")).keys().sort()
+names.each() do |name|
+  api = cut_api_markdown("#{root}/packages/#{name}", name)
+  File.write("#{output}/#{name}.md", api) if api != ""
+end

@@ -177,14 +177,72 @@ def container_for(name: String, signature: String, doc: String, containers: Arra
   replaced
 end
 
-# A documented `initialize` is shown the way it is called: `Name.new(...)`.
-def item_markdown(item: ApiItem) -> String
-  signature = item.signature()
-  if item.name() == "initialize" && item.container() != ""
-    owner = item.container().split("::").last()
-    signature = "#{owner}.new" + signature.slice("def initialize".length(), signature.length() - "def initialize".length())
+# `RedisClient` -> `redis_client`: the receiver an instance method is shown on.
+def receiver_name(owner: String) -> String
+  text = ""
+  owner.chars().each_with_index() do |c, i|
+    lower = c.downcase()
+    text += "_" if c != lower && i > 0
+    text += lower
   end
-  "```ruby\n#{signature}\n```\n\n#{item.doc()}\n"
+  text
+end
+
+# An item as it is called rather than declared: `def self.get(b)` in RackChain
+# is `RackChain.get(b)`, `def initialize(x)` is `RackChain.new(x)`, and an
+# instance method `def get(key)` in RedisClient is `redis_client.get(key)`. A
+# module's functions (`module_function`) are called on the module.
+def call_form(item: ApiItem, in_module: Bool) -> String
+  rest = item.signature().slice(4, item.signature().length() - 4)
+  return rest if item.container() == ""
+  owner = item.container().split("::").last()
+  return "#{owner}.#{rest.slice(5, rest.length() - 5)}" if rest.start_with?("self.")
+  return "#{owner}.#{rest}" if in_module
+  return "#{owner}.new#{rest.slice(10, rest.length() - 10)}" if rest.start_with?("initialize")
+  receiver = receiver_name(owner)
+  return index_form(receiver, rest) if rest.start_with?("[]")
+  "#{receiver}.#{rest}"
+end
+
+# `[](key: String) -> V` is shown as `element[key: String] -> V`, and
+# `[]=(key, value)` as `element[key] = value`.
+def index_form(receiver: String, rest: String) -> String
+  setter = rest.start_with?("[]=")
+  open = rest.index("(")
+  close = rest.index(")")
+  return "#{receiver}.#{rest}" if open == nil || close == nil
+  inside = rest.slice(open + 1, close - open - 1)
+  after = rest.slice(close + 1, rest.length() - close - 1)
+  return "#{receiver}[#{inside}]#{after}" unless setter
+  comma = inside.rindex(",")
+  return "#{receiver}[#{inside}]#{after}" if comma == nil
+  key = inside.slice(0, comma).strip()
+  value = inside.slice(comma + 1, inside.length() - comma - 1).strip()
+  "#{receiver}[#{key}] = #{value}#{after}"
+end
+
+def item_markdown(item: ApiItem, in_module: Bool = false) -> String
+  "#### `#{call_form(item, in_module)}`\n\n#{item.doc()}\n"
+end
+
+# What a container's declaration adds beyond its name: a superclass, a
+# struct's fields, `sealed` or `abstract`.
+def container_note(container: ApiContainer) -> String
+  signature = container.signature()
+  short = container.name().split("::").last()
+  if signature.include?("struct ")
+    open = signature.index("(")
+    fields = open == nil ? "()" : signature.slice(open, signature.length() - open)
+    return "A struct: `#{short}.new#{fields}`."
+  end
+  notes = []
+  notes.push("Sealed.") if signature.start_with?("sealed ")
+  notes.push("Abstract.") if signature.start_with?("abstract ")
+  less = signature.index(" < ")
+  if less != nil
+    notes.push("Subclass of `#{signature.slice(less + 3, signature.length() - less - 3).strip()}`.")
+  end
+  notes.join(" ")
 end
 
 REGISTRY = "https://cuts.rolld6.codes"
@@ -230,9 +288,11 @@ def cut_api_markdown(dir: String, name: String) -> String
   parts = ["## API reference"]
   containers.each() do |container|
     parts.push("### #{container.name()}")
-    parts.push("```ruby\n#{container.signature()}\n```") if container.signature() != ""
+    note = container_note(container)
+    parts.push("*#{note}*") if note != ""
     parts.push(container.doc()) if container.doc() != ""
-    container.items().each() do |item| parts.push(item_markdown(item)) end
+    in_module = container.signature().start_with?("module ")
+    container.items().each() do |item| parts.push(item_markdown(item, in_module)) end
   end
   if functions.length() > 0
     parts.push("### Functions")
