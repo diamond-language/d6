@@ -162,6 +162,7 @@ def layout(page: Page, nav: String, previous, following) -> String
     "</header>",
     "<div class=\"shell\">",
     "<aside class=\"sidebar\" id=\"sidebar\">",
+    "<nav class=\"sidebar-links\" aria-label=\"Site\"><a href=\"../../\">Home</a><a href=\"#{REPOSITORY}\">GitHub</a></nav>",
     nav,
     "</aside>",
     "<main class=\"content\" id=\"content\">",

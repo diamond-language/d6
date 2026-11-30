@@ -123,6 +123,9 @@ a:hover { text-decoration: underline; }
   scrollbar-color: var(--border) transparent;
 }
 
+/* Home and GitHub, shown at the top of the drawer once the top bar has no room for them. */
+.sidebar-links { display: none; }
+
 .nav-section + .nav-section { margin-top: 22px; }
 .nav-section h2 {
   margin: 0 0 6px;
@@ -377,4 +380,18 @@ a:hover { text-decoration: underline; }
   .search-key { display: none; }
   .search-results { position: fixed; top: calc(var(--topbar) + 4px); left: 16px; }
   .top-links { display: none; }
+  /* Sticky, because opening the drawer scrolls it to the current page. */
+  .sidebar-links {
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: -24px;
+    z-index: 1;
+    margin: -24px -16px 18px -20px;
+    padding: 14px 16px 12px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .sidebar-links a { padding: 6px 10px; border-radius: 6px; color: var(--text); font-size: 15px; font-weight: 500; }
+  .sidebar-links a:hover { background: var(--bg-card); text-decoration: none; }
 }
