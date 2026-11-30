@@ -1,11 +1,12 @@
 module Mjolnir
 
-  # The only object that touches the database. Stateless apart from the
-  # connection it was handed: no identity map, no unit of work, no hidden
-  # flush -- every method is one visible round trip (or a transaction).
-  ## Runs queries and changesets against one database connection.
+  ## Runs queries and writes for every schema over one connection. It keeps no state between
+  ## calls (no identity map, no change tracking), so it's cheap to create one per request or
+  ## worker.
   class Repo
-    ## Uses `db`; `visitor` picks the SQL dialect (SQLite by default).
+    ## A repo over `db`. Pass the Arel visitor for a database other than SQLite
+    ## (`Arel::PostgreSQLVisitor.new()`, `Arel::MySQLVisitor.new()`, `Arel::MariaDBVisitor.new()`),
+    ## which also tells it whether the database supports `RETURNING`.
     def initialize(db, visitor = nil)
       @db = db
       @visitor = visitor
@@ -13,16 +14,87 @@ module Mjolnir
 
     def db() = @db
 
-    ## Every entity the query matches.
+    ## Every entity `query` matches, built by the schema's builder.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.all(users.query().where(users.column("age").lt(18))).map() do |user| user.name() end   # => ["Bob"]
+    ## ```
     def all[T](query: Query[T]) -> Array[T] = query.schema().build_all(query.arel().to_a(@db, @visitor))
 
-    ## The first entity the query matches, or `nil`.
+    ## The first entity `query` matches, or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.one(users.query().order_by("age", :desc)).name()   # => "Ada"
+    ## repo.one(users.query().where({"name": "Zed"}))         # => nil
+    ## ```
     def one[T](query: Query[T]) -> T | Nil
       found = self.all(query.limit(1))
       if found.empty?() then nil else found[0] end
     end
 
-    ## The entity with primary key `id` (an Array for a composite key), or `nil`.
+    ## The entity with primary key `id` (an Array of parts for a composite key), or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.get(users, 2).name()   # => "Bob"
+    ## repo.get(users, 99)         # => nil
+    ## ```
     def get[T](schema: Schema[T], id) -> T | Nil
       query = schema.query()
       schema.key_predicates(id).each() do |predicate|
@@ -31,28 +103,89 @@ module Mjolnir
       self.one(query)
     end
 
-    ## How many rows the query matches.
+    ## How many rows `query` matches, counted by the database. Limits and offsets are ignored.
     def count(query: Query) -> Int = query.arel().count(@db, @visitor)
 
-    ## Whether the query matches any row.
+    ## Whether `query` matches any row. Cheaper than `count` for a yes-or-no check.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.exists?(users.query().where({"email": "bob@example.com"}))   # => true
+    ## ```
     def exists?(query: Query) -> Bool = self.one(query) != nil
 
-    # The first row whose fields equal `conditions` (a Hash, as for
-    # Query#where), or nil.
-    ## The first entity whose fields equal `conditions`, or `nil`.
+    ## The first entity whose fields equal `conditions` (as for `Query#where`), or `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.get_by(users, {"email": "cy@example.com"}).name()   # => "Cy"
+    ## ```
     def get_by[T](schema: Schema[T], conditions: Hash) -> T | Nil = self.one(schema.query().where(conditions))
 
-    # Loads one association for many entities in a single query and returns
-    # a Hash keyed by each entity's primary key: an Array of rows for
-    # has_many (empty when none), a row or nil for belongs_to. `scope` is an
-    # optional Query on the target schema (ordering, extra conditions)
-    # applied before the lookup.
-    #
-    #   posts = repo.preload(users, users_list, "posts")
-    #   posts[user.id()]   # Array of Post
-    ## Loads association `name` for all of `entities` in one query and returns a Hash
-    ## keyed by each entity's primary key (an Array for `has_many`, an entity or `nil` for
-    ## `belongs_to`). `scope` is an optional query on the target schema.
+    # A field of an entity, whether its schema builds structs or plain Hash rows.
+    def self.field_of(entity, name) = entity is Hash ? entity[name] : entity.public_send(name)
+
+    ## Loads association `name` (declared with `has_many` or `belongs_to`) for all of
+    ## `entities` in one query, and returns a Hash keyed by each entity's primary key: an
+    ## Array (empty when none) for `has_many`, an entity or `nil` for `belongs_to`. `scope` is
+    ## a query on the target schema for ordering or extra conditions. Composite keys aren't
+    ## supported.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def hash_row(row) = row
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)")
+    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+    ## db.execute("INSERT INTO authors (name) VALUES ('Ada'), ('Bob')")
+    ## db.execute("INSERT INTO books (author_id, title) VALUES (1, 'Notes'), (1, 'Sketch')")
+    ## authors = Mjolnir::Schema.new("authors", {"id": :int, "name": :string}, hash_row)
+    ## books = Mjolnir::Schema.new("books", {"id": :int, "author_id": :int, "title": :string}, hash_row)
+    ## authors.has_many("books", books, "author_id")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## listed = repo.all(authors.query().order_by("id"))
+    ## by_author = repo.preload(authors, listed, "books", books.query().order_by("title", :desc))
+    ## by_author[1].map() do |book| book["title"] end   # => ["Sketch", "Notes"]
+    ## by_author[2]                                     # => []
+    ## ```
     def preload(schema: Schema, entities: Array, name: String, scope = nil) -> Hash
       if schema.composite?()
         raise ArgumentError.new("preload does not support the composite key of #{schema.table_name()}")
@@ -66,36 +199,36 @@ module Mjolnir
       end
       base = if scope == nil then target.query() else scope end
       if found["kind"] == "has_many"
-        owner_ids = entities.map() do |entity| entity.public_send(schema.primary_key()) end
+        owner_ids = entities.map() do |entity| Repo.field_of(entity, schema.primary_key()) end
         owner_ids.each() do |id| result[id] = [] end
         condition = {}
         condition[key] = owner_ids
         self.all(base.where(condition)).each() do |row|
-          result[row.public_send(key)].push(row)
+          result[Repo.field_of(row, key)].push(row)
         end
       else
         wanted = {}
         entities.each() do |entity|
-          value = entity.public_send(key)
+          value = Repo.field_of(entity, key)
           if value != nil then wanted[value] = true end
         end
         by_id = {}
         condition = {}
         condition[target.primary_key()] = wanted.keys()
         self.all(base.where(condition)).each() do |row|
-          by_id[row.public_send(target.primary_key())] = row
+          by_id[Repo.field_of(row, target.primary_key())] = row
         end
         entities.each() do |entity|
-          result[entity.public_send(schema.primary_key())] = by_id[entity.public_send(key)]
+          result[Repo.field_of(entity, schema.primary_key())] = by_id[Repo.field_of(entity, key)]
         end
       end
       result
     end
 
-    # Ok(entity) with the stored row, or Err(changeset) if the changeset
-    # is invalid or a declared unique constraint failed.
-    ## Inserts the changeset's row and returns `Ok(entity)`, or `Err(changeset)` when it
-    ## is invalid or a declared unique constraint fails.
+    ## Inserts a new-record changeset. Returns `Ok` with the written entity (database defaults
+    ## and generated id included), or `Err` with the changeset when it's invalid (no query is
+    ## sent) or breaks a declared `unique_constraint`. Any other database error raises.
+    ## `Result` shows handling both.
     def insert(changeset: Changeset)
       unless changeset.valid?()
         return Err.new(changeset)
@@ -115,10 +248,35 @@ module Mjolnir
       end
     end
 
-    # Writes only the changed fields of a persisted entity. A changeset
-    # with no changes is Ok(entity) without a query.
-    ## Updates the loaded entity's row with the changes and returns `Ok(entity)` or
-    ## `Err(changeset)`. Raises `StaleEntryError` when the row is gone.
+    ## Writes a changeset's changes to the entity's row, found by the loaded entity's own
+    ## primary key (so a submitted `id` can't redirect the update). Returns `Ok` with the
+    ## updated entity, or `Err` like `insert`. Only changed fields are written. Raises
+    ## `StaleEntryError` when the row is gone.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## bob = repo.get(users, 2)
+    ## updated = repo.update(user_changeset(users, bob, {"age": "18"}))
+    ## updated.value().age()   # => 18
+    ## ```
     def update(changeset: Changeset)
       if changeset.new_record?()
         raise ArgumentError.new("cannot update a changeset for a new record; use insert")
@@ -150,18 +308,40 @@ module Mjolnir
       result
     end
 
-    # Like insert/update, but returns the entity and raises
-    # InvalidChangesetError (or a constraint's own error) instead of Err.
-    ## Like `insert`, but returns the entity or raises `InvalidChangesetError`.
+    ## Like `insert`, but returns the entity, and raises `InvalidChangesetError` instead of
+    ## returning `Err`. Use it where invalid input is a bug, such as seeds and tests.
     def insert!(changeset: Changeset) = self.unwrap(self.insert(changeset))
-    ## Like `update`, but returns the entity or raises `InvalidChangesetError`.
+    ## Like `update`, but returns the entity, and raises `InvalidChangesetError` instead of
+    ## returning `Err`.
     def update!(changeset: Changeset) = self.unwrap(self.update(changeset))
 
-    # Sets `changes` (a Hash) on every row `query` matches; returns the
-    # number of rows changed. Stamps updated_at on a timestamped schema.
-    # Refuses a query with no condition.
-    ## Sets `changes` on every matching row and returns the count. Refuses a query with no
-    ## condition.
+    ## Sets `changes` (field to value) on every row `query` matches, in one statement without
+    ## validation, and returns how many changed. Refuses a query with no condition, so a
+    ## missing `where` can't rewrite the whole table. Refreshes `updated_at` on a timestamped
+    ## schema.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.update_all(users.query().where({"age": nil}), {"age": 0})   # => 1
+    ## ```
     def update_all(query: Query, changes: Hash)
       schema = query.schema()
       predicates = query.arel().predicates()
@@ -187,9 +367,36 @@ module Mjolnir
       statement.execute(@db, @visitor)
     end
 
-    # Removes every row `query` matches; returns the number removed.
-    # Refuses a query with no condition.
-    ## Deletes every matching row and returns the count. Refuses a query with no condition.
+    ## Deletes every row `query` matches and returns how many. Like `update_all`, it refuses a
+    ## query with no condition.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ## ["Ada", "Bob", "Cy"].each_with_index() do |name, i|
+    ##   repo.insert!(user_changeset(users, nil, {"name": name, "email": "#{name.downcase()}@example.com", "age": [36, 17, nil][i]}))
+    ## end
+    ##
+    ## repo.delete_all(users.query().where(users.column("age").lt(18)))   # => 1
+    ## begin
+    ##   repo.delete_all(users.query())
+    ## rescue error: ArgumentError
+    ##   error.message()   # => "delete_all needs a condition on users"
+    ## end
+    ## ```
     def delete_all(query: Query)
       schema = query.schema()
       predicates = query.arel().predicates()
@@ -203,8 +410,7 @@ module Mjolnir
       statement.execute(@db, @visitor)
     end
 
-    # Rows removed.
-    ## Deletes the row with primary key `id` (an Array for a composite key).
+    ## Deletes the row with primary key `id` and returns how many rows went (0 or 1).
     def delete(schema: Schema, id)
       statement = Arel.delete_from(schema.table())
       schema.key_predicates(id).each() do |predicate|
@@ -213,14 +419,43 @@ module Mjolnir
       statement.execute(@db, @visitor)
     end
 
-    # Runs `callback` (given this repo) in a transaction. An exception
-    # rolls back and propagates; a returned Err rolls back and is returned;
-    # anything else commits. On SQLite the write lock is taken up front
-    # (BEGIN IMMEDIATE), so a read followed by a write cannot fail partway through
-    # when another connection writes in between; a competing writer waits
-    # for the connection's busy timeout instead.
-    ## Runs the block in a transaction and returns its value. A returned `Err` or a raised
-    ## exception rolls back; anything else commits.
+    ## Runs the block with a repo inside one transaction and returns the block's value. A
+    ## raised error, or a returned `Err`, rolls everything back; anything else commits. On
+    ## SQLite it starts with `BEGIN IMMEDIATE`, taking the write lock at once, so a read then a
+    ## write can't fail because another connection wrote in between.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## def user_changeset(users, entity, attrs)
+    ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
+    ##     .validate_required(["name", "email"])
+    ##     .unique_constraint("email")
+    ## end
+    ##
+    ## def transfer_name(repo, users, from_id, to_id)
+    ##   repo.transaction() do |tx|
+    ##     from = tx.get(users, from_id)
+    ##     to = tx.get(users, to_id)
+    ##     tx.update!(Mjolnir::Changeset.cast(users, to, {"name": from.name()}, ["name"]))
+    ##     tx.delete(users, from_id)
+    ##   end
+    ## end
+    ##
+    ## repo.insert!(user_changeset(users, nil, {"name": "Ada", "email": "ada@example.com"}))
+    ## repo.insert!(user_changeset(users, nil, {"name": "Tmp", "email": "tmp@example.com"}))
+    ## transfer_name(repo, users, 1, 2)
+    ## repo.get(users, 2).name()   # => "Ada"
+    ## repo.count(users.query())   # => 1
+    ## ```
     def transaction(callback: Callable[1])
       sqlite = @visitor == nil || @visitor.is_a?(Arel::SQLiteVisitor)
       @db.execute(if sqlite then "BEGIN IMMEDIATE" else "BEGIN" end)
@@ -361,4 +596,21 @@ module Mjolnir
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

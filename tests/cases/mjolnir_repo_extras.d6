@@ -210,6 +210,25 @@ def run_tests()
     changed = repo.update!(Mjolnir::Changeset.cast(flags, all[1], {"active": true}, ["active"]))
     Minitest.assert_equal(true, changed.active())
   end
+  suite.test("preload works when the builders return plain Hash rows") do
+    def hash_row(row) = row
+    db = SQLite3.open(":memory:")
+    db.execute("CREATE TABLE owners (id INTEGER PRIMARY KEY, name TEXT)")
+    db.execute("CREATE TABLE pets (id INTEGER PRIMARY KEY, owner_id INTEGER, name TEXT)")
+    owners = Mjolnir::Schema.new("owners", {"id": :int, "name": :string}, hash_row)
+    pets = Mjolnir::Schema.new("pets", {"id": :int, "owner_id": :int, "name": :string}, hash_row)
+    owners.has_many("pets", pets, "owner_id")
+    pets.belongs_to("owner", owners, "owner_id")
+    db.execute("INSERT INTO owners (name) VALUES ('Ada'), ('Bob')")
+    db.execute("INSERT INTO pets (owner_id, name) VALUES (1, 'Rex'), (1, 'Tom')")
+    repo = Mjolnir::Repo.new(db)
+    everyone = repo.all(owners.query().order_by("id"))
+    grouped = repo.preload(owners, everyone, "pets")
+    Minitest.assert_equal(["Rex", "Tom"], grouped[1].map() do |pet| pet["name"] end)
+    Minitest.assert_equal([], grouped[2])
+    all_pets = repo.all(pets.query().order_by("id"))
+    Minitest.assert_equal("Ada", repo.preload(pets, all_pets, "owner")[all_pets[0]["id"]]["name"])
+  end
   suite.run!()
 end
 

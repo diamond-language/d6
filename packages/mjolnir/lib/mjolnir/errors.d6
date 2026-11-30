@@ -1,27 +1,44 @@
 module Mjolnir
 
-  # Raised for programmer mistakes (a typo'd field name), never for bad
-  # user input -- that is what a Changeset's errors are for.
-  ## A query or changeset named a field the schema does not have.
+  ## Raised for a field name the schema doesn't declare, in `where`, `order_by`, `column` or
+  ## `update_all`, instead of generating SQL that fails later or reads the wrong column.
+  ##
+  ## ```ruby
+  ## require_cut "mjolnir"
+  ##
+  ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+  ## end
+  ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+  ##
+  ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+  ## repo = Mjolnir::Repo.new(db)
+  ## begin
+  ##   users.query().where({"agee": 30})
+  ## rescue error: Mjolnir::UnknownFieldError
+  ##   error.message()   # => "unknown field agee on users"
+  ## end
+  ## ```
   class UnknownFieldError < StandardError
     def initialize(table: String, field)
       super("unknown field #{field} on #{table}")
     end
   end
 
-  # Raised by Repo#insert! / #update! when the changeset is invalid.
-  ## Raised by `insert!` and `update!` for an invalid changeset.
+  ## Raised by `insert!` and `update!` for a changeset that `insert`/`update` would return as
+  ## `Err`. Its message lists the errors.
   class InvalidChangesetError < StandardError
     def initialize(changeset: Changeset)
       @changeset = changeset
       super("invalid changeset for #{changeset.schema().table_name()}: #{changeset.errors()}")
     end
-    ## The invalid changeset.
+    ## The changeset that failed.
     def changeset() -> Changeset = @changeset
   end
 
-  # An update or delete matched no row: it was removed since it was loaded.
-  ## An update found no row with the entity's primary key.
+  ## Raised when an update's row no longer exists, typically because another request deleted
+  ## it between the read and the write. Answer with 404 or 409.
   class StaleEntryError < StandardError
     def initialize(table: String, id)
       super("no #{table} row with id #{id}")
@@ -29,4 +46,8 @@ module Mjolnir
   end
 
 end
+
+
+
+
 

@@ -1,20 +1,33 @@
 module Mjolnir
 
-  # A table declared in code. `fields` maps field name to a type symbol
-  # (:int, :float, :string, :bool, :any); `builder` turns one result row
-  # (a Hash) into an entity. Entities are plain objects -- typically a
-  # `struct` -- with no persistence methods; builds come back frozen.
-  ## Maps a table to entities of type `T`.
+  ## A table and how its rows become entities. Declare one per table, once, at startup.
+  ##
+  ## ```ruby
+  ## require_cut "mjolnir"
+  ##
+  ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+  ## end
+  ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+  ##
+  ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+  ## db = SQLite3.open(":memory:")
+  ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+  ## repo = Mjolnir::Repo.new(db)
+  ## users.table_name()   # => "users"
+  ## ```
   class Schema[T]
-    # `primary_key` is a field name, or an Array of field names for a
-    # composite key (a join table keyed by its two foreign keys). A
-    # composite key has no autoincrement: the caller supplies every part.
-    # With `timestamps: true` the fields must include `created_at` and
-    # `updated_at` (:int, epoch seconds); Repo stamps them on insert and
-    # update unless the changeset sets them itself.
-    ## `fields` maps each column to `:int`, `:float`, `:string`, `:bool` or `:any`, and
-    ## `builder` turns a row Hash into an entity. `primary_key` may be an Array for a
-    ## composite key. `timestamps` maintains `created_at`/`updated_at` integer fields.
+    ## A schema for `table_name`:
+    ##
+    ## - `fields` maps each column to its type: `:int`, `:float`, `:string`, `:bool` (read back
+    ##   as `true`/`false` even where the database stores 0 or 1) or `:any`.
+    ## - `builder` turns a row Hash into an entity. Built entities come back frozen. A builder
+    ##   with a declared return type (`def build_user(row: Hash) -> User`) makes this a
+    ##   `Schema[User]`, and every read is then typed; `def hash_row(row) = row` keeps rows as
+    ##   Hashes.
+    ## - `primary_key` is a field name, or an Array of names for a composite key (then `get`,
+    ##   `update` and `delete` take the key parts as an Array).
+    ## - `timestamps: true` needs integer `created_at` and `updated_at` fields, which inserts
+    ##   and updates fill in.
     def initialize(table_name: String, fields: Hash, builder: Callable[[Hash], T], primary_key: String | Array = "id", timestamps: Bool = false)
       @table_name = table_name
       @fields = fields
@@ -43,18 +56,26 @@ module Mjolnir
     def timestamps?() -> Bool = @timestamps
     def associations() -> Hash = @associations
 
-    # Declare that `target` rows point back here through `foreign_key` (a
-    # field of `target`). Loaded explicitly with Repo#preload; nothing is
-    # ever fetched implicitly. Returns self so declarations chain.
-    ## Declares association `name`: rows of `target` whose `foreign_key` is this entity's key.
+    ## Declares that each entity has many rows of `target` whose `foreign_key` holds its
+    ## primary key, and returns the schema. Load the association with `Repo#preload`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def hash_row(row) = row
+    ## authors = Mjolnir::Schema.new("authors", {"id": :int, "name": :string}, hash_row)
+    ## books = Mjolnir::Schema.new("books", {"id": :int, "author_id": :int, "title": :string}, hash_row)
+    ## authors.has_many("books", books, "author_id")
+    ## books.belongs_to("author", authors, "author_id")
+    ## ```
     def has_many(name: String, target: Schema, foreign_key: String) -> Schema[T]
       target.column(foreign_key)
       @associations[name] = {"kind": "has_many", "target": target, "key": foreign_key}
       self
     end
 
-    # Declare that this schema's `foreign_key` field points at a `target` row.
-    ## Declares association `name`: the `target` row this entity's `foreign_key` points to.
+    ## Declares that each entity's `foreign_key` holds the primary key of one `target` row, and
+    ## returns the schema. `Repo#preload` loads it; `has_many` shows both declared together.
     def belongs_to(name: String, target: Schema, foreign_key: String) -> Schema[T]
       self.column(foreign_key)
       @associations[name] = {"kind": "belongs_to", "target": target, "key": foreign_key}
@@ -105,8 +126,24 @@ module Mjolnir
     def field?(name) -> Bool = @fields.has_key?("#{name}")
     def type_of(name) = @fields[name]
 
-    # The Arel column for a declared field.
-    ## The Arel attribute for field `name`, for building conditions.
+    ## The Arel attribute for field `name`, for conditions a Hash can't express: comparisons,
+    ## `LIKE`, `OR`. Raises `UnknownFieldError` for a field the schema doesn't declare.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct User(id: Int, name: String, email: String, age: Int | Nil)
+    ## end
+    ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## repo = Mjolnir::Repo.new(db)
+    ## age = users.column("age")
+    ## adults = users.query().where(age.gteq(18).and_also(age.lt(65)))
+    ## adults.to_sql()[0]   # => "SELECT * FROM \"users\" WHERE (\"users\".\"age\" >= ? AND \"users\".\"age\" < ?)"
+    ## ```
     def column(name)
       unless self.field?(name)
         raise UnknownFieldError.new(@table_name, name)
@@ -155,9 +192,16 @@ module Mjolnir
       values
     end
 
-    ## A query for every row of the table.
+    ## A query for every row of the table, to narrow with `where`, `order_by`, `limit` and
+    ## `offset`.
     def query() -> Query[T] = Query.new(self, Arel.from(@table))
   end
 
 end
+
+
+
+
+
+
 
