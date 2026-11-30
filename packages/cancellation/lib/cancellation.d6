@@ -1,6 +1,89 @@
+## Stops work that is no longer wanted: a request whose client went away, a fan-out where
+## one call already failed, anything past its deadline. It is cooperative: code checks a
+## **token** at points where stopping is safe, and every wait the token offers (`sleep`,
+## channel `receive`/`send`, socket I/O, DNS, connecting) returns early with
+## `Cancellation::Cancelled` when the token is cancelled.
+##
+## - A `Source` owns a token and cancels it. Sources nest, so a request's deadline covers
+##   every call it makes.
+## - `Cancellation.scope` runs tasks on threads and always joins them. When one fails, the
+##   others are cancelled, and the first error is raised.
+##
+## Fetching three things in parallel, with a five-second budget for all of them:
+##
+## ```ruby
+## require_cut "cancellation"
+##
+## def fetch(token, id, results)
+##   token.sleep(0.01 * id)              # stands in for a network call
+##   token.send(results, {"id": id, "price": id * 10})
+## end
+##
+## def prices(scope)
+##   results = Channel.new(3)
+##   [1, 2, 3].each() do |id| scope.spawn(fetch, id, results) end
+##   scope.join()
+##   results.close()
+##   found = []
+##   loop do
+##     item = scope.token().receive(results)
+##     break if item == nil
+##     found.push(item["price"])
+##   end
+##   found.sort()
+## end
+##
+## Cancellation.scope(prices, 5)   # => [10, 20, 30]
+## ```
 module Cancellation
+  ## Raised by a token's `checkpoint` and waits once its source, or any parent source, is
+  ## cancelled. Inside a scope's task it ends that task quietly. Elsewhere, rescue it before
+  ## any general `rescue` that retries, so a cancelled operation isn't retried:
+  ##
+  ## ```ruby
+  ## require_cut "cancellation"
+  ##
+  ## def with_retries(token, attempts)
+  ##   attempts.times() do |attempt|
+  ##     begin
+  ##       token.checkpoint()
+  ##       return "ok on attempt #{attempt + 1}"
+  ##     rescue error: Cancellation::Cancelled
+  ##       raise error
+  ##     rescue error
+  ##       token.sleep(0.1)
+  ##     end
+  ##   end
+  ##   nil
+  ## end
+  ##
+  ## source = Cancellation::Source.new()
+  ## source.cancel()
+  ## begin
+  ##   with_retries(source.token(), 3)
+  ## rescue error: Cancellation::Cancelled
+  ##   error.message()   # => "operation cancelled"
+  ## end
+  ## ```
   class Cancelled < StandardError
   end
+  ## The `Cancelled` raised when a token's deadline, or an inherited one, has passed. Rescue it
+  ## on its own to answer differently for a timeout, such as a `504`:
+  ##
+  ## ```ruby
+  ## require_cut "cancellation"
+  ##
+  ## def lookup(token) = token.sleep(10)
+  ##
+  ## def handle(token)
+  ##   lookup(token)
+  ##   [200, {}, "found"]
+  ## rescue error: Cancellation::DeadlineExceeded
+  ##   [504, {}, "upstream timed out"]
+  ## end
+  ##
+  ## handle(Cancellation::Source.new(nil, 0.05).token())[0]   # => 504
+  ## ```
   class DeadlineExceeded < Cancelled
   end
 
@@ -16,6 +99,9 @@ module Cancellation
     value
   end
 
+  ## What code doing the work holds: it can see cancellation and wait under it, but can't
+  ## cancel. Get one from `Source#token` or `Scope#token`, and pass it down as the first
+  ## argument. Tokens can be sent to other threads and through channels.
   class Token
     def initialize(state, parent, deadline)
       @state = state
@@ -23,6 +109,24 @@ module Cancellation
       @deadline = deadline
     end
 
+    ## Raises `Cancelled` if this token or a parent was cancelled, or `DeadlineExceeded` if a
+    ## deadline passed; otherwise returns. Put it in CPU loops and between steps, wherever
+    ## stopping leaves things consistent, since nothing interrupts code that never waits.
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## def checksum(token, rows)
+    ##   total = 0
+    ##   rows.each_with_index() do |row, index|
+    ##     token.checkpoint() if index % 1000 == 0
+    ##     total += row
+    ##   end
+    ##   total
+    ## end
+    ##
+    ## checksum(Cancellation::Source.new().token(), (1..5000).to_a())   # => 12502500
+    ## ```
     def checkpoint()
       if @state.closed?()
         raise Cancelled.new("operation cancelled")
@@ -50,6 +154,20 @@ module Cancellation
       deadline
     end
 
+    ## Waits `seconds` (an Int or Float, not negative), or raises as soon as the token is
+    ## cancelled or a deadline passes, without polling. Use it instead of `sleep` for backoff
+    ## and periodic work, so a shutdown doesn't wait out the delay.
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## source = Cancellation::Source.new(nil, 0.05)
+    ## begin
+    ##   source.token().sleep(60)
+    ## rescue error: Cancellation::DeadlineExceeded
+    ##   error.message()   # => "operation deadline exceeded"
+    ## end
+    ## ```
     def sleep(seconds)
       Cancellation.duration(seconds)
       until_time = Time.monotonic() + seconds
@@ -65,6 +183,11 @@ module Cancellation
 
     # Readiness is only a hint. Check cancellation on both sides of the wait,
     # including when a descriptor and the cancellation pipe wake together.
+    ## `IO.poll(readables, writables)` that also wakes on cancellation and stops at the
+    ## earliest deadline. Returns the same `[readable, writable]` flags. Readiness is a hint:
+    ## any entry may come back `false`, so retry the operation and poll again on
+    ## `WouldBlockError`. `read`, `write` and `connect` already do this; use `poll` for your
+    ## own protocol loop.
     def poll(readables, writables)
       self.checkpoint()
       result = IO.poll(readables, writables, {"cancellations": self.wait_channels(), "deadline": self.wait_deadline()})
@@ -73,6 +196,18 @@ module Cancellation
     end
 
     # Check cancellation before starting DNS and again before returning results.
+    ## The IPv4 and IPv6 addresses of `host`, as strings in the system resolver's order,
+    ## with the wait cancellable. It uses the system resolver, hosts file included, and
+    ## caches nothing. A lookup abandoned on cancellation may finish in the background. At
+    ## most eight can be outstanding per process, and another lookup then raises `IOError`.
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## def addresses(host)
+    ##   Cancellation::Source.new(nil, 2.0).token().resolve(host)
+    ## end
+    ## ```
     def resolve(host)
       self.checkpoint()
       addresses = DNS.resolve(host, self.wait_channels(), self.wait_deadline())
@@ -80,6 +215,34 @@ module Cancellation
       addresses
     end
 
+    ## A connected, nonblocking TCP `Socket` to `host` (a name or numeric IP) on `port`. It
+    ## tries each resolved address in turn and raises the last `IOError` when all fail. DNS and
+    ## every attempt share the token's deadline, which does not restart per address. Failed
+    ## and cancelled attempts close their sockets. Once it returns, the socket is yours to
+    ## close.
+    ##
+    ## A request to a plain-HTTP service with a two-second budget for the whole exchange:
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## def health(host)
+    ##   token = Cancellation::Source.new(nil, 2.0).token()
+    ##   socket = token.connect(host, 80)
+    ##   begin
+    ##     token.write(socket, "GET /health HTTP/1.0\r\nHost: #{host}\r\n\r\n")
+    ##     reply = ""
+    ##     loop do
+    ##       chunk = token.read(socket, 4096)
+    ##       break if chunk == nil
+    ##       reply += chunk
+    ##     end
+    ##     reply.split("\r\n")[0]
+    ##   ensure
+    ##     socket.close()
+    ##   end
+    ## end
+    ## ```
     def connect(host, port)
       self.checkpoint()
       unless port is Int then raise TypeError.new("connect port must be an Int") end
@@ -101,6 +264,9 @@ module Cancellation
 
     # Return ownership only after both connection completion and a final
     # checkpoint. Failure/cancellation closes the in-progress descriptor.
+    ## `connect` for one numeric address, without DNS: a connected nonblocking `Socket`, or an
+    ## `IOError`. Use it when you already chose the address, such as one checked by the
+    ## `network_safety` cut.
     def connect_address(address, port)
       self.checkpoint()
       socket = nil
@@ -125,6 +291,27 @@ module Cancellation
 
     # DNS, TCP, and the TLS handshake all use this token's original deadline.
     # Successful application reads/writes retain TLSSocket's blocking contract.
+    ## `connect` followed by a TLS handshake, under one deadline. Returns a `TLSSocket`.
+    ## `host` is used for SNI and certificate checks, and verification is always on.
+    ## `options` are those of `TLSSocket.connect` (`ca_file`, client certificate, ALPN, ...)
+    ## except `connect_timeout_ms`. Any failure closes the connection.
+    ##
+    ## The returned socket is an ordinary **blocking** TLS socket: its reads and writes aren't
+    ## cancellable, and `token.read`/`token.write` reject it.
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## def send_hello(host)
+    ##   token = Cancellation::Source.new(nil, 5.0).token()
+    ##   socket = token.connect_tls(host, 8443, {"ca_file": "ca.pem"})
+    ##   begin
+    ##     socket.write("hello")
+    ##   ensure
+    ##     socket.close()
+    ##   end
+    ## end
+    ## ```
     def connect_tls(host, port, options = nil)
       self.checkpoint()
       tcp = nil
@@ -154,6 +341,9 @@ module Cancellation
 
     # Nonblocking TCP sockets only: a blocking File/TLS read cannot
     # safely be retried under this cooperative contract.
+    ## Up to `count` bytes from a nonblocking TCP `Socket` (from `connect`), or `nil` at end of
+    ## input, waiting under the token. Raises `TypeError` for a File or TLS socket, whose
+    ## blocking reads can't be cancelled safely. `connect` shows a read loop.
     def read(socket, count)
       unless socket is Socket then raise TypeError.new("expected a nonblocking Socket") end
       loop do
@@ -168,6 +358,9 @@ module Cancellation
 
     # Successful return means every byte was written. Cancellation can leave
     # a prefix on the wire; callers must not blindly retry the whole message.
+    ## Writes all of `value` to a nonblocking TCP `Socket` and returns the byte count, waiting
+    ## under the token. If cancelled midway, part of the string may already be sent. Don't
+    ## retry the whole message on that socket; close it, in `ensure`.
     def write(socket, value)
       unless socket is Socket then raise TypeError.new("expected a nonblocking Socket") end
       unless value is String then raise TypeError.new("expected a String") end
@@ -185,6 +378,34 @@ module Cancellation
       offset
     end
 
+    ## `channel.receive()` that gives up when the token is cancelled: the next value, or `nil`
+    ## once the channel is closed and empty. A worker that stops on shutdown even while idle:
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## def worker(token, jobs)
+    ##   done = 0
+    ##   loop do
+    ##     job = token.receive(jobs)
+    ##     break if job == nil
+    ##     done += 1
+    ##   end
+    ##   done
+    ## end
+    ##
+    ## jobs = Channel.new(4)
+    ## jobs.send("resize 1.jpg")
+    ## jobs.send("resize 2.jpg")
+    ## jobs.close()
+    ## worker(Cancellation::Source.new().token(), jobs)   # => 2
+    ##
+    ## begin
+    ##   worker(Cancellation::Source.new(nil, 0.05).token(), Channel.new(1))
+    ## rescue error: Cancellation::DeadlineExceeded
+    ##   "idle worker stopped"
+    ## end
+    ## ```
     def receive(channel)
       channels = self.wait_channels()
       deadline = self.wait_deadline()
@@ -198,6 +419,20 @@ module Cancellation
       end
     end
 
+    ## `channel.send(value)` that gives up when the token is cancelled, so a producer doesn't
+    ## block forever on a full channel nobody reads any more. Returns `nil`.
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## full = Channel.new(1)
+    ## full.send("first")
+    ## begin
+    ##   Cancellation::Source.new(nil, 0.05).token().send(full, "second")
+    ## rescue error: Cancellation::DeadlineExceeded
+    ##   error.message()   # => "operation deadline exceeded"
+    ## end
+    ## ```
     def send(channel, value)
       channels = self.wait_channels()
       deadline = self.wait_deadline()
@@ -213,14 +448,55 @@ module Cancellation
     end
   end
 
+  ## Owns a token and cancels it. Give the worker `source.token()` and keep the source.
   class Source
+    ## A source whose token is also cancelled when `parent` (a token) is, and whose deadline is
+    ## `timeout` seconds from now. With both, the earlier deadline wins. Cancelling a child
+    ## doesn't affect its parent. This is how a whole request's budget covers one step with a
+    ## shorter one:
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## request = Cancellation::Source.new(nil, 30.0)
+    ## cache_lookup = Cancellation::Source.new(request.token(), 0.05)
+    ## begin
+    ##   cache_lookup.token().sleep(1)
+    ## rescue error: Cancellation::DeadlineExceeded
+    ##   "cache too slow, skipping"
+    ## end
+    ## request.token().checkpoint()   # => nil
+    ##
+    ## request.cancel()
+    ## begin
+    ##   Cancellation::Source.new(request.token()).token().checkpoint()
+    ## rescue error: Cancellation::Cancelled
+    ##   error.message()   # => "operation cancelled"
+    ## end
+    ## ```
     def initialize(parent = nil, timeout = nil)
       if timeout != nil then Cancellation.duration(timeout) end
       @state = Channel.new(1)
       deadline = if timeout == nil then nil else Time.monotonic() + timeout end
       @token = Token.new(@state, parent, deadline)
     end
+    ## The token to hand to the work. Every call returns the same token.
     def token() = @token
+    ## Cancels the token and every token below it, waking all their waits at once on every
+    ## thread. Calling it again does nothing.
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## source = Cancellation::Source.new()
+    ## token = source.token()
+    ## source.cancel()
+    ## begin
+    ##   token.checkpoint()
+    ## rescue error: Cancellation::Cancelled
+    ##   "stopped"
+    ## end
+    ## ```
     def cancel() = @state.close()
   end
 
@@ -237,14 +513,53 @@ module Cancellation
     end
   end
 
+  ## A group of tasks that ends together. `Cancellation.scope` makes one for the length of a
+  ## block. Use `Scope.new` directly for an owner that lives longer, such as a server
+  ## holding its connection handlers, and make sure `close` runs when it exits:
+  ##
+  ## ```ruby
+  ## require_cut "cancellation"
+  ##
+  ## def heartbeat(token, beats)
+  ##   loop do
+  ##     token.sleep(0.01)
+  ##     token.send(beats, "beat")
+  ##   end
+  ## end
+  ##
+  ## beats = Channel.new(100)
+  ## service = Cancellation::Scope.new()
+  ## begin
+  ##   service.spawn(heartbeat, beats)
+  ##   service.token().sleep(0.05)
+  ## ensure
+  ##   service.close()
+  ## end
+  ## beats.try_receive()   # => "beat"
+  ## ```
+  ##
+  ## A scope must be used from the thread that created it.
   class Scope
+    ## An open scope. Its token is a child of `parent` (a token, or `nil`), with a deadline
+    ## `timeout` seconds from now when given.
     def initialize(parent = nil, timeout = nil)
       @source = Source.new(parent, timeout)
       @threads = []
       @closed = false
     end
+    ## The scope's token. Spawned tasks get it as their first argument, and the scope's own
+    ## code uses it to wait.
     def token() = @source.token()
+    ## Cancels every task in the scope, without waiting for them. Follow with `join` or
+    ## `close`.
     def cancel() = @source.cancel()
+    ## Starts `callback(token, *arguments)` on a new thread. The callback follows the usual
+    ## `Thread` rules: a top-level function or class method, with arguments that can be sent
+    ## between threads, such as Channels, Strings and numbers.
+    ##
+    ## When a task raises, the scope cancels the other tasks, and `join` re-raises that error.
+    ## A task stopped by cancellation just ends. Raises `ArgumentError` once the scope is
+    ## joined or closed, and `Cancelled` if it was already cancelled.
     def spawn(callback, *arguments)
       if @closed then raise ArgumentError.new("scope is closed") end
       @source.token().checkpoint()
@@ -252,6 +567,27 @@ module Cancellation
       @threads.push(thread)
       nil
     end
+    ## Waits for every task, and then raises the first error any of them raised. After this the
+    ## scope takes no more tasks.
+    ##
+    ## ```ruby
+    ## require_cut "cancellation"
+    ##
+    ## def upstream_down(token) = raise(IOError.new("upstream 502"))
+    ## def slow_call(token) = token.sleep(30)
+    ##
+    ## scope = Cancellation::Scope.new()
+    ## scope.spawn(slow_call)
+    ## scope.spawn(upstream_down)
+    ## begin
+    ##   scope.join()
+    ## rescue error: IOError
+    ##   error.message()   # => "upstream 502"
+    ## end
+    ## ```
+    ##
+    ## `slow_call` was cancelled when `upstream_down` failed, so the join didn't wait 30
+    ## seconds.
     def join()
       @closed = true
       failure = nil
@@ -276,6 +612,8 @@ module Cancellation
       end
       [true, nil]
     end
+    ## Cancels every task and waits for them: the way to shut a long-lived scope down. Call it
+    ## from `ensure`. Raises the first task error, if there was one.
     def close()
       @source.cancel()
       self.join()
@@ -284,6 +622,32 @@ module Cancellation
 
   # The body exception takes precedence, but every child is still joined.
   # Normal body completion joins children before leaving the scope.
+  ## Runs `callback(scope)`, then joins every task it spawned, and returns the callback's
+  ## result. Nothing outlives the call:
+  ##
+  ## - If the callback raises, the tasks are cancelled and joined, then its error is raised.
+  ## - If a task raises, the other tasks are cancelled and that error is raised.
+  ## - With `timeout`, everything is cancelled after that many seconds, and
+  ##   `DeadlineExceeded` is raised.
+  ##
+  ## ```ruby
+  ## require_cut "cancellation"
+  ##
+  ## def poll_forever(scope)
+  ##   loop do scope.token().sleep(0.01) end
+  ## end
+  ##
+  ## begin
+  ##   Cancellation.scope(poll_forever, 0.05)
+  ## rescue error: Cancellation::DeadlineExceeded
+  ##   error.message()   # => "operation deadline exceeded"
+  ## end
+  ##
+  ## def answer(scope) = 42
+  ## Cancellation.scope(answer)   # => 42
+  ## ```
+  ##
+  ## The callback may be a nested `def` that uses the enclosing function's locals.
   def self.scope(callback, timeout = nil)
     scope = Scope.new(nil, timeout)
     failure = nil
@@ -304,3 +668,29 @@ module Cancellation
     result
   end
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
