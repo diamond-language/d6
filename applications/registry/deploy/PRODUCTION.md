@@ -695,3 +695,18 @@ toml 0.1.3 and websocket 0.2.7. One 30-minute credential for `diamond-language` 
 (`~/diamond-registry-backups/cutbackup-2026-11-30-040551-pre-usage-cuts`). Every published
 sha256 matches `docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6`
 passed for all 29 public cuts.
+
+29 patch releases with the rewritten API reference (#705: worked examples in every cut's doc
+comments, plus fixes in rack, div, heimdall, mjolnir and arel) were published on 2026-11-30 UTC
+from main `41a09929`: active_record 0.21.6, arel 0.35.9, cancellation 0.7.5, cookies 0.2.9,
+csv 0.1.3, database_config 0.2.6, div 0.3.6, graphql 0.3.9, graphsql 0.2.7, gremlin 0.5.16,
+heimdall 0.1.3, html 0.1.4, http 0.2.14, jobs 0.2.6, log_viewer 0.2.5, logger 0.6.2,
+markdown 0.1.3, minitest 0.1.5, mjolnir 0.4.6, multipart 0.3.5, mustache 0.1.3,
+network_safety 0.2.6, rack 0.2.7, redis 0.2.7, registry 0.3.6, resend 0.1.3, terminal 0.1.3,
+toml 0.1.4 and websocket 0.2.8. The first credential (id 62) published four cuts before the
+write limit (6 requests a minute, burst 3) answered 429; it was revoked, and a second
+20-minute credential (id 63, revoked afterwards) published the rest 12 seconds apart. Space
+publications at least 10 seconds apart. No snapshot was taken beforehand; a verified one was
+taken afterwards (`~/diamond-registry-backups/cutbackup-2026-11-30-163105-post-api-docs-cuts`).
+Every published sha256 matches `docs/registry-launch-inventory.json`, and
+`tools/verify_registry_launch.d6` passed for all 29 public cuts.
