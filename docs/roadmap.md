@@ -36,7 +36,8 @@ a concrete application gap.
 The language, commands, packages, logo, site (rolld6.codes), registry (cuts.rolld6.codes) and
 the repository (diamond-language/d6) carry the d6 name. Left:
 
-- **GitHub:** the org (`diamond-language`) becomes `roll1d6` or `rolld6` (not yet chosen). Rename it last.
+- **GitHub:** the org (`diamond-language`) becomes `rolld6`, relying on GitHub forwarding the old
+  name. Rename it last.
 - **Unchanged:** the **cut** and **facet** names, and `DIAMOND_` constants, environment
   variables and internal identifiers. Avoid plumbing changes whose only purpose would be
   to replace the codename.
