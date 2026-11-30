@@ -44,7 +44,7 @@ module GraphQL
     ##
     ## def find_board(db, slug)
     ##   rows = db.query("SELECT * FROM boards WHERE slug = ?", [slug])
-    ##   board = rows.empty?() ? nil : rows[0]
+    ##   board = rows.first_or(nil)
     ##   GraphQL::Fail.signal("NOT_FOUND", "no board called #{slug}") if board == nil
     ##   board
     ## end

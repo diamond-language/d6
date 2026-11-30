@@ -61,7 +61,7 @@ module GraphQL
   ##   def books(_, args, ctx) = ctx["db"].query("SELECT * FROM books ORDER BY id LIMIT ?", [args["first"]])
   ##   def book(_, args, ctx)
   ##     rows = ctx["db"].query("SELECT * FROM books WHERE id = ?", [args["id"].to_i()])
-  ##     rows.empty?() ? nil : rows[0]
+  ##     rows.first_or(nil)
   ##   end
   ## end
   ##
@@ -93,7 +93,7 @@ module GraphQL
     ## class QueryResolvers
     ##   def board(_, args, ctx)
     ##     rows = ctx["db"].query("SELECT * FROM boards WHERE slug = ?", [args["slug"]])
-    ##     rows.empty?() ? nil : rows[0]
+    ##     rows.first_or(nil)
     ##   end
     ## end
     ##
