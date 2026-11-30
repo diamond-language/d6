@@ -4,6 +4,28 @@
 #endif
 #include "facet_internal.h"
 
+#include <stdarg.h>
+
+/* One line of install progress, written as each step starts so a slow network step shows
+ * what facet is waiting on. Flushed at once: stdout is block-buffered in a pipe. */
+[[gnu::format(printf, 1, 2)]]
+static void progress(const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    fputs("facet: ", stdout);
+    vprintf(format, arguments);
+    va_end(arguments);
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+
+/* An archive size for a progress line: bytes, KB or MB. */
+static void format_size(uint64_t bytes, char *out, size_t out_size) {
+    if (bytes < 1024) (void)snprintf(out, out_size, "%llu B", (unsigned long long)bytes);
+    else if (bytes < 1024 * 1024) (void)snprintf(out, out_size, "%.1f KB", (double)bytes / 1024.0);
+    else (void)snprintf(out, out_size, "%.1f MB", (double)bytes / (1024.0 * 1024.0));
+}
+
 /* While `facet install` re-resolves (Cutfile changed) and during `facet update <name>...`,
  * a still-compatible registry lock is preferred over a newer candidate, so adding one
  * dependency or updating one cut moves nothing else. Plain `facet update` sets no
@@ -79,7 +101,7 @@ typedef struct FacetWorkQueue {
 } FacetWorkQueue;
 
 static bool run_curl_download(const char *url, const char *output, uint64_t max_size,
-                              char *error, size_t error_size);
+                              bool show_progress, char *error, size_t error_size);
 /* curl's exit status from the last run_curl_download; 22 is an HTTP error. */
 static int curl_exit_status = 0;
 static bool resolve_manifest_dependencies(const FacetManifest *manifest,
@@ -270,6 +292,7 @@ static bool handle_exact_dependency(const FacetDependency *dependency,
                        dependency->name);
         return false;
     }
+    progress("cloning %s %s", dependency->name, dependency->ref);
     if (!git_clone(dependency->git, dependency->ref, scratch_path, error,
                    error_size)) {
         return false;
@@ -475,7 +498,7 @@ static bool only_keys(const DiamondManifestValue *hash, const char *const keys[]
 static DiamondManifestValue *fetch_registry_hash(const char *url, const char *path,
         char *error, size_t error_size) {
     (void)remove(path);
-    if (!run_curl_download(url, path, 1024 * 1024, error, error_size)) {
+    if (!run_curl_download(url, path, 1024 * 1024, false, error, error_size)) {
         /* Registries older than the `d6` field answer any query with an HTTP error.
          * Ask again without it: such a registry holds no cut with a d6 range, and
          * facet still checks the range of every manifest it reads. */
@@ -484,7 +507,7 @@ static DiamondManifestValue *fetch_registry_hash(const char *url, const char *pa
         char plain[FACET_MAX_PATH];
         (void)snprintf(plain, sizeof plain, "%.*s", (int)(query - url), url);
         (void)remove(path);
-        if (!run_curl_download(plain, path, 1024 * 1024, error, error_size)) return NULL;
+        if (!run_curl_download(plain, path, 1024 * 1024, false, error, error_size)) return NULL;
     }
     struct stat info;
     if (stat(path, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
@@ -712,8 +735,11 @@ static bool resolve_one_pending(FacetPendingTable *pending, FacetResolution *res
            (pending->count - 1) * sizeof pending->entries[0]);
     pending->count--;
 
+    char range_text[128];
+    (void)semver_constraint_format(&entry.constraint, range_text, sizeof range_text);
     if (entry.source == FACET_SOURCE_REGISTRY) {
         char best_version[FACET_MAX_REF];
+        progress("resolving %s %s from %s", entry.name, range_text, entry.registry);
         if (!registry_best_version(&entry, scratch_root, best_version,
                                    sizeof best_version, error, error_size)) return false;
         if (resolution->count == FACET_MAX_DEPENDENCIES) {
@@ -738,13 +764,12 @@ static bool resolve_one_pending(FacetPendingTable *pending, FacetResolution *res
         return false;
     }
     size_t tag_count = 0;
+    progress("listing tags for %s (%s)", entry.name, entry.git);
     bool ok = git_list_semver_tags(entry.git, tags, MAX_TAGS, &tag_count, error, error_size);
     char best_tag[FACET_MAX_REF] = {0};
     if (ok) {
         if (!pick_best_matching_tag(tags, tag_count, &entry.constraint, best_tag,
                                     sizeof best_tag)) {
-            char range_text[128];
-            (void)semver_constraint_format(&entry.constraint, range_text, sizeof range_text);
             (void)snprintf(error, error_size,
                 "no tag on '%s' satisfies %s (required by '%s') for dependency '%s'",
                 entry.git, range_text, entry.first_requester, entry.name);
@@ -765,6 +790,7 @@ static bool resolve_one_pending(FacetPendingTable *pending, FacetResolution *res
         (void)snprintf(error, error_size, "path too long while resolving '%s'", entry.name);
         return false;
     }
+    progress("cloning %s %s", entry.name, best_tag);
     if (!git_clone(entry.git, best_tag, scratch_path, error, error_size)) return false;
     char commit[FACET_MAX_COMMIT];
     if (!git_rev_parse_head(scratch_path, commit, sizeof commit, error, error_size)) return false;
@@ -878,12 +904,15 @@ static bool strip_git_directory(const char *package_path) {
     return remove_directory_recursive(git_path);
 }
 
+/* show_progress swaps --silent for curl's progress bar on stderr. --show-error keeps
+ * failures reported either way. */
 static bool run_curl_download(const char *url, const char *output, uint64_t max_size,
-                              char *error, size_t error_size) {
+                              bool show_progress, char *error, size_t error_size) {
     char size_text[32];
     (void)snprintf(size_text, sizeof size_text, "%llu",
                    (unsigned long long)max_size);
-    char *const argv[] = {(char *)"curl", (char *)"--fail", (char *)"--silent",
+    char *const quiet = show_progress ? (char *)"--progress-bar" : (char *)"--silent";
+    char *const argv[] = {(char *)"curl", (char *)"--fail", quiet,
         (char *)"--show-error", (char *)"--proto", (char *)"=https",
         (char *)"--connect-timeout", (char *)"10", (char *)"--max-time",
         (char *)"60", (char *)"--retry", (char *)"2", (char *)"--retry-delay",
@@ -1033,8 +1062,13 @@ static bool prepare_registry_package(const FacetResolved *resolved,
                        resolved->name);
         return false;
     }
+    char size_text[32];
+    format_size(resolved->size, size_text, sizeof size_text);
+    progress("downloading %s %s (%s)", resolved->name, resolved->version, size_text);
+    /* A small archive arrives before a bar would be worth drawing. */
+    const bool show_bar = resolved->size >= 1024 * 1024 && isatty(STDERR_FILENO);
     (void)remove(archive);
-    if (!run_curl_download(url, archive, resolved->size, error, error_size)) {
+    if (!run_curl_download(url, archive, resolved->size, show_bar, error, error_size)) {
         (void)remove(archive);
         return false;
     }
@@ -1095,6 +1129,7 @@ static bool install_resolution(const FacetResolution *resolution,
                                resolved->name);
                 return false;
             }
+            progress("cloning %s %.12s", resolved->name, resolved->commit);
             if (!git_clone(resolved->git, resolved->commit, scratch_path, error,
                            error_size)) {
                 return false;

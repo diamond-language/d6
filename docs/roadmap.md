@@ -257,13 +257,13 @@ What 1.x promises is in [compatibility](compatibility.md). Left open:
 
 ## Tooling and distribution
 
-### `facet install` progress output
+### Fewer round trips in `facet install`
 
-`facet install` prints nothing until package hash validation, and it takes long enough to
-get there that it looks hung. Unknown yet: whether that time is the network, or facet
-fetching every package before it reports anything. Find out where the time goes, then
-report each resolve and download step as it happens (and the size or progress of slow
-downloads), so a slow install still visibly moves.
+Every registry request is its own `curl` process with a fresh TLS connection, made one
+after another. Measured 2026-11-29 on a `facet new web` project (5 cuts): 15 requests of
+about 0.3-0.6 s each, 6.0 of the install's 6.2 s: a version lookup and a release lookup per
+cut, then one archive each. Reusing one connection (one `curl` given several URLs) or
+fetching the archives in parallel would cut most of that.
 
 ### The REPL on the website
 
