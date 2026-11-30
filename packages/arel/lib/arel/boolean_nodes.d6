@@ -19,10 +19,35 @@ module Arel
     def operator() -> String = @operator
     def right() = @right
     ## This condition `AND other`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## adult_uk = users.column("age").gteq(18).and_also(users.column("country").eq("UK"))
+    ## Arel.from(users).where(adult_uk).to_sql()   # => ["SELECT * FROM \"users\" WHERE (\"users\".\"age\" >= ? AND \"users\".\"country\" = ?)", [18, "UK"]]
+    ## ```
+    ## Calling `where` twice ANDs too; `and_also` is for building a condition before it has a query, or inside an `or_else`.
     def and_also(other) -> Logical = Logical.new(self, "AND", other)
     ## This condition `OR other`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## staff = users.column("role").eq("admin").or_else(users.column("role").eq("owner"))
+    ## Arel.from(users).where(staff).to_sql()   # => ["SELECT * FROM \"users\" WHERE (\"users\".\"role\" = ? OR \"users\".\"role\" = ?)", ["admin", "owner"]]
+    ## ```
     def or_else(other) -> Logical = Logical.new(self, "OR", other)
     ## `NOT` this condition.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## real = users.column("email").like("%@spam.test").not_()
+    ## Arel.from(users).where(real).to_sql()   # => ["SELECT * FROM \"users\" WHERE (NOT \"users\".\"email\" LIKE ?)", ["%@spam.test"]]
+    ## ```
     def not_() -> Not = Not.new(self)
   end
 
@@ -77,4 +102,7 @@ module Arel
   end
 
 end
+
+
+
 

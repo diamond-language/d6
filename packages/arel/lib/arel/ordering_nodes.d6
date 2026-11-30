@@ -21,8 +21,23 @@ module Arel
     def nulls() -> String | Nil = @nulls
     ## This ordering with `NULLS FIRST` (not supported by the MariaDB and MySQL
     ## visitors).
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).order(users.column("due_at").asc().nulls_first()).to_sql(Arel::PostgreSQLVisitor.new())[0]   # => "SELECT * FROM \"users\" ORDER BY \"users\".\"due_at\" ASC NULLS FIRST"
+    ## ```
     def nulls_first() -> Ordering = Ordering.new(@expression, @direction, "FIRST")
     ## This ordering with `NULLS LAST`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## recent_first = users.column("last_seen_at").desc().nulls_last()
+    ## Arel.from(users).order(recent_first).to_sql()[0]   # => "SELECT * FROM \"users\" ORDER BY \"users\".\"last_seen_at\" DESC NULLS LAST"
+    ## ```
     def nulls_last() -> Ordering = Ordering.new(@expression, @direction, "LAST")
   end
 
@@ -37,4 +52,6 @@ module Arel
   end
 
 end
+
+
 

@@ -77,6 +77,32 @@ module Arel
     ## Adds a condition, ANDed with earlier ones: an Arel predicate, a Hash of
     ## `column => value` equalities, or a SQL String with `params` for its `?`
     ## placeholders.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## Arel.from(users).where({"role": "admin", "active": true}).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"role\" = ? AND \"users\".\"active\" = ?", ["admin", true]]
+    ## Arel.from(users).where("age >= ?", [18]).to_sql()                         # => ["SELECT * FROM \"users\" WHERE age >= ?", [18]]
+    ## ```
+    ##
+    ## Optional filters chain naturally, since each call returns a new Query:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## def search(role, min_age)
+    ##   users = Arel.table("users")
+    ##   query = Arel.from(users)
+    ##   query = query.where(users.column("role").eq(role)) unless role == nil
+    ##   query = query.where(users.column("age").gteq(min_age)) unless min_age == nil
+    ##   query
+    ## end
+    ##
+    ## search(nil, 18).to_sql()       # => ["SELECT * FROM \"users\" WHERE \"users\".\"age\" >= ?", [18]]
+    ## search("admin", 18).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"role\" = ? AND \"users\".\"age\" >= ?", ["admin", 18]]
+    ## ```
     def where(condition, params = nil) -> Query
       additions = []
       if condition is Hash
@@ -107,18 +133,43 @@ module Arel
 
     ## Replaces the selected columns with `columns` (one or an Array of columns,
     ## expressions or Strings).
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## Arel.from(users).project([users.column("id"), users.column("email")]).to_sql()[0]   # => "SELECT \"users\".\"id\", \"users\".\"email\" FROM \"users\""
+    ## ```
     def project(columns) -> Query
       self.copy(@predicates, @orderings, @limit_value, @offset_value, arel_array(columns))
     end
     ## Same as `project`.
     def select(columns) -> Query = self.project(columns)
     ## `SELECT DISTINCT`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## Arel.from(posts).project(posts.column("user_id")).distinct().to_sql()[0]   # => "SELECT DISTINCT \"posts\".\"user_id\" FROM \"posts\""
+    ## ```
     def distinct() -> Query
       Query.new(@table_name, @predicates, @orderings, @limit_value, @offset_value,
         @projections, @quoted_identifiers, @bind_limits, @table_alias, true, @groups,
         @havings, @joins, @source_query, @correlations, @ctes)
     end
     ## Adds `GROUP BY` expressions.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## per_user = Arel.from(posts).project([posts.column("user_id"), Arel.count(posts.column("id")).as("n")]).group(posts.column("user_id"))
+    ## per_user.to_sql()[0]   # => "SELECT \"posts\".\"user_id\", COUNT(\"posts\".\"id\") AS \"n\" FROM \"posts\" GROUP BY \"posts\".\"user_id\""
+    ## ```
     def group(expressions) -> Query
       Query.new(@table_name, @predicates, @orderings, @limit_value, @offset_value,
         @projections, @quoted_identifiers, @bind_limits, @table_alias, @distinct_value,
@@ -126,6 +177,18 @@ module Arel
         @correlations, @ctes)
     end
     ## Adds a `HAVING` condition.
+    ##
+    ## Authors with more than five posts:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## prolific = Arel.from(posts).project([posts.column("user_id"), Arel.count(posts.column("id")).as("n")])
+    ##   .group(posts.column("user_id")).having(Arel.count(posts.column("id")).gt(5))
+    ## prolific.to_sql()   # => ["SELECT \"posts\".\"user_id\", COUNT(\"posts\".\"id\") AS \"n\" FROM \"posts\" GROUP BY \"posts\".\"user_id\" HAVING COUNT(\"posts\".\"id\") > ?", [5]]
+    ## ```
     def having(predicate) -> Query
       Query.new(@table_name, @predicates, @orderings, @limit_value, @offset_value,
         @projections, @quoted_identifiers, @bind_limits, @table_alias, @distinct_value,
@@ -151,6 +214,18 @@ module Arel
     end
     ## `INNER JOIN table ON predicate`. Raises `ArgumentError` when the table's name
     ## or alias is already used in the query.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## with_authors = Arel.from(posts).join(users, users.column("id").eq(posts.column("user_id")))
+    ##   .project([posts.column("title"), users.column("name").as("author")])
+    ## with_authors.to_sql()[0]   # => "SELECT \"posts\".\"title\", \"users\".\"name\" AS \"author\" FROM \"posts\" INNER JOIN \"users\" ON \"users\".\"id\" = \"posts\".\"user_id\""
+    ## ```
+    ##
+    ## To join a table to itself, alias one side with `Table#as`.
     def join(table: Arel::Table, predicate) -> Query
       self.ensure_join_alias_available(table)
       Query.new(@table_name, @predicates, @orderings, @limit_value, @offset_value,
@@ -159,6 +234,18 @@ module Arel
         @source_query, @correlations, @ctes)
     end
     ## `LEFT OUTER JOIN table ON predicate`.
+    ##
+    ## Every user with their post count, including users with none:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## counts = Arel.from(users).left_join(posts, posts.column("user_id").eq(users.column("id")))
+    ##   .project([users.column("name"), Arel.count(posts.column("id")).as("posts")]).group(users.column("id"))
+    ## counts.to_sql()[0]   # => "SELECT \"users\".\"name\", COUNT(\"posts\".\"id\") AS \"posts\" FROM \"users\" LEFT OUTER JOIN \"posts\" ON \"posts\".\"user_id\" = \"users\".\"id\" GROUP BY \"users\".\"id\""
+    ## ```
     def left_join(table: Arel::Table, predicate) -> Query
       self.ensure_join_alias_available(table)
       Query.new(@table_name, @predicates, @orderings, @limit_value, @offset_value,
@@ -167,6 +254,14 @@ module Arel
         @source_query, @correlations, @ctes)
     end
     ## `CROSS JOIN table`.
+    ##
+    ## Every color in every size:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## Arel.from(Arel.table("colors")).cross_join(Arel.table("sizes")).to_sql()[0]   # => "SELECT * FROM \"colors\" CROSS JOIN \"sizes\""
+    ## ```
     def cross_join(table: Arel::Table) -> Query
       self.ensure_join_alias_available(table)
       Query.new(@table_name, @predicates, @orderings, @limit_value, @offset_value,
@@ -175,6 +270,17 @@ module Arel
         @source_query, @correlations, @ctes)
     end
     ## Marks `table` as coming from an enclosing query, for a correlated subquery.
+    ##
+    ## Without it, a subquery that mentions an outer table raises `ArgumentError` ("attribute belongs to a relation outside this query"). `Arel.exists` has a full example.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## their_posts = Arel.from(posts).where(posts.column("user_id").eq(users.column("id"))).correlate(users)
+    ## their_posts.to_sql()[0]   # => "SELECT * FROM \"posts\" WHERE \"posts\".\"user_id\" = \"users\".\"id\""
+    ## ```
     def correlate(table: Arel::Table) -> Query
       candidate = table.reference_name()
       if candidate.downcase() == self.base_reference_name().downcase()
@@ -208,6 +314,20 @@ module Arel
     end
     ## Adds a common table expression `WITH name AS (query)`; `relation_or_name` is a
     ## name or an `Arel.cte` relation.
+    ##
+    ## Users who posted this month, with the subquery named once:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## recent = Arel.cte("recent_authors")
+    ## authors = Arel.from(posts).project(posts.column("user_id")).where(posts.column("created_at").gt("2026-11-01"))
+    ## query = Arel.from(users).with(recent, authors)
+    ##   .where(users.column("id").in_subquery(Arel.from(recent).project(recent.column("user_id"))))
+    ## query.to_sql()   # => ["WITH \"recent_authors\" AS (SELECT \"posts\".\"user_id\" FROM \"posts\" WHERE \"posts\".\"created_at\" > ?) SELECT * FROM \"users\" WHERE \"users\".\"id\" IN (SELECT \"recent_authors\".\"user_id\" FROM \"recent_authors\")", ["2026-11-01"]]
+    ## ```
     def with(relation_or_name, query) -> Query
       name = arel_cte_name(relation_or_name)
       self.ensure_cte_name_available(name)
@@ -230,6 +350,20 @@ module Arel
       end
     end
     ## Adds a `WITH RECURSIVE` common table expression.
+    ##
+    ## A category and everything under it. The anchor picks the starting row; the recursive branch selects from the CTE and joins the next level:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## categories = Arel.table("categories")
+    ## tree = Arel.cte("tree")
+    ## columns = [categories.column("id"), categories.column("parent_id"), categories.column("name")]
+    ## anchor = Arel.from(categories).project(columns).where(categories.column("id").eq(1))
+    ## children = Arel.from(tree).join(categories, categories.column("parent_id").eq(tree.column("id"))).project(columns)
+    ## subtree = Arel.from(tree).with_recursive(tree, tree.recursive_body(anchor, children))
+    ## subtree.to_sql()[0]   # => "WITH RECURSIVE \"tree\" AS (SELECT \"categories\".\"id\", \"categories\".\"parent_id\", \"categories\".\"name\" FROM \"categories\" WHERE \"categories\".\"id\" = ? UNION ALL SELECT \"categories\".\"id\", \"categories\".\"parent_id\", \"categories\".\"name\" FROM \"tree\" INNER JOIN \"categories\" ON \"categories\".\"parent_id\" = \"tree\".\"id\") SELECT * FROM \"tree\""
+    ## ```
     def with_recursive(relation_or_name, query) -> Query
       name = arel_cte_name(relation_or_name)
       self.ensure_cte_name_available(name)
@@ -239,11 +373,33 @@ module Arel
         @ctes.concat([Cte.new(name, query, true)]))
     end
     ## Adds `ORDER BY` terms: an ordering, a column, or an Array of them.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## Arel.from(users).order([users.column("last_name").asc(), users.column("id").asc()]).to_sql()[0]   # => "SELECT * FROM \"users\" ORDER BY \"users\".\"last_name\" ASC, \"users\".\"id\" ASC"
+    ## ```
+    ##
+    ## Add a unique column last when paginating, so rows with equal names keep a stable order between pages.
     def order(column_or_columns) -> Query
       self.copy(@predicates, @orderings.concat(arel_array(column_or_columns)),
         @limit_value, @offset_value, @projections)
     end
     ## `LIMIT n` (`n` must not be negative).
+    ##
+    ## Page 3 of 20 posts per page:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## page = 3
+    ## query = Arel.from(posts).order(posts.column("created_at").desc()).take(20).skip((page - 1) * 20)
+    ## query.to_sql()   # => ["SELECT * FROM \"posts\" ORDER BY \"posts\".\"created_at\" DESC LIMIT ? OFFSET ?", [20, 40]]
+    ## ```
     def take(n: Int) -> Query
       if n < 0
         raise ArgumentError.new("limit must be non-negative")
@@ -253,6 +409,8 @@ module Arel
     ## Same as `take`.
     def limit(n: Int) -> Query = self.take(n)
     ## `OFFSET n` (`n` must not be negative).
+    ##
+    ## `take` has a pagination example.
     def skip(n: Int) -> Query
       if n < 0
         raise ArgumentError.new("offset must be non-negative")
@@ -282,6 +440,17 @@ module Arel
     # variable like any other in this codebase (Thread.new clones a
     # separate heap; each thread's own copy lazily initializes once).
     ## Renders the query as `[sql, params]`, through `visitor` or `SQLiteVisitor`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## sql, params = Arel.from(users).where(users.column("id").eq(7)).to_sql()
+    ## sql      # => "SELECT * FROM \"users\" WHERE \"users\".\"id\" = ?"
+    ## params   # => [7]
+    ## Arel.from(users).where(users.column("id").eq(7)).to_sql(Arel::MySQLVisitor.new())[0]   # => "SELECT * FROM `users` WHERE `users`.`id` = ?"
+    ## ```
     def to_sql(visitor = nil) -> Array
       renderer = visitor
       if renderer == nil
@@ -295,6 +464,16 @@ module Arel
 
     ## Runs the query on `db` and returns the rows as Hashes. SQLite connections reuse
     ## prepared statements.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## Arel.from(users).project([users.column("name"), users.column("role")]).order(users.column("name").asc()).to_a(db)   # => [{"name": "Ada", "role": "member"}, {"name": "Bob", "role": "member"}]
+    ## ```
     def to_a(db, visitor = nil) -> Array
       sql, params = self.to_sql(visitor)
       PreparedStatements.for(db, sql).query(params)
@@ -302,6 +481,17 @@ module Arel
 
     ## The number of rows the query returns (`SELECT COUNT(*)` over it as a
     ## subquery).
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## members = Arel.from(users).where(users.column("role").eq("member"))
+    ## members.count(db)   # => 2
+    ## ```
     def count(db, visitor = nil) -> Int
       sql, params = self.to_sql(visitor)
       count_sql = "SELECT COUNT(*) AS count FROM (#{sql})"
@@ -311,4 +501,21 @@ module Arel
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

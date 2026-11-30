@@ -10,43 +10,190 @@ module Arel
     def table() = @table
     def name() -> String = @name
     ## `column = value`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("email").eq("ada@example.com")).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"email\" = ?", ["ada@example.com"]]
+    ## Arel.from(users).where(users.column("deleted_at").eq(nil)).to_sql()        # => ["SELECT * FROM \"users\" WHERE \"users\".\"deleted_at\" IS NULL", []]
+    ## ```
     def eq(value) -> Predicate = Predicate.new(self, "=", value)
     ## `column != value`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("role").not_eq("guest")).to_sql()       # => ["SELECT * FROM \"users\" WHERE \"users\".\"role\" != ?", ["guest"]]
+    ## Arel.from(users).where(users.column("verified_at").not_eq(nil)).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"verified_at\" IS NOT NULL", []]
+    ## ```
     def not_eq(value) -> Predicate = Predicate.new(self, "!=", value)
     ## `column < value`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("age").lt(18)).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"age\" < ?", [18]]
+    ## ```
     def lt(value) -> Predicate = Predicate.new(self, "<", value)
     ## `column <= value`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("failed_logins").lteq(5)).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"failed_logins\" <= ?", [5]]
+    ## ```
     def lteq(value) -> Predicate = Predicate.new(self, "<=", value)
     ## `column > value`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("balance").gt(0)).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"balance\" > ?", [0]]
+    ## ```
     def gt(value) -> Predicate = Predicate.new(self, ">", value)
     ## `column >= value`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("age").gteq(18)).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"age\" >= ?", [18]]
+    ## ```
     def gteq(value) -> Predicate = Predicate.new(self, ">=", value)
     ## `column LIKE pattern`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("email").like("%@example.com")).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"email\" LIKE ?", ["%@example.com"]]
+    ## ```
+    ## A pattern built from user input should escape `%` and `_` first, or a search for `50%` matches everything starting with 50.
     def like(pattern: String) -> Predicate = Predicate.new(self, "LIKE", pattern)
     ## `column NOT LIKE pattern`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("name").not_like("test%")).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"name\" NOT LIKE ?", ["test%"]]
+    ## ```
     def not_like(pattern: String) -> Predicate = Predicate.new(self, "NOT LIKE", pattern)
     ## `column IN (...)` over an Array of values.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("role").in_list(["admin", "editor"])).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"role\" IN (?, ?)", ["admin", "editor"]]
+    ## ```
+    ## An empty Array matches nothing (`Arel.simplify` turns it into `1 = 0`).
     def in_list(values: Array) -> Membership = Membership.new(self, values, false)
     ## `column NOT IN (...)`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("id").not_in([1, 2])).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"id\" NOT IN (?, ?)", [1, 2]]
+    ## ```
     def not_in(values: Array) -> Membership = Membership.new(self, values, true)
     ## `column IN (subquery)`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## bans = Arel.table("bans")
+    ## banned = Arel.from(bans).project(bans.column("user_id"))
+    ## Arel.from(users).where(users.column("id").in_subquery(banned)).to_sql()[0]   # => "SELECT * FROM \"users\" WHERE \"users\".\"id\" IN (SELECT \"bans\".\"user_id\" FROM \"bans\")"
+    ## ```
     def in_subquery(query) -> Membership = Membership.new(self, query, false)
     ## `column NOT IN (subquery)`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## bans = Arel.table("bans")
+    ## banned = Arel.from(bans).project(bans.column("user_id"))
+    ## Arel.from(users).where(users.column("id").not_in_subquery(banned)).to_sql()[0]   # => "SELECT * FROM \"users\" WHERE \"users\".\"id\" NOT IN (SELECT \"bans\".\"user_id\" FROM \"bans\")"
+    ## ```
+    ## If the subquery can return `NULL`, `NOT IN` matches nothing at all; `Arel.not_exists` avoids that.
     def not_in_subquery(query) -> Membership = Membership.new(self, query, true)
     ## `column BETWEEN lower AND upper`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## november = users.column("created_at").between("2026-11-01", "2026-11-30")
+    ## Arel.from(users).where(november).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"created_at\" BETWEEN ? AND ?", ["2026-11-01", "2026-11-30"]]
+    ## ```
     def between(lower, upper) -> Between = Between.new(self, lower, upper, false)
     ## `column NOT BETWEEN lower AND upper`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).where(users.column("age").not_between(13, 17)).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"age\" NOT BETWEEN ? AND ?", [13, 17]]
+    ## ```
     def not_between(lower, upper) -> Between = Between.new(self, lower, upper, true)
     ## Ascending ordering.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).order([users.column("name").asc(), users.column("id").desc()]).to_sql()[0]   # => "SELECT * FROM \"users\" ORDER BY \"users\".\"name\" ASC, \"users\".\"id\" DESC"
+    ## ```
     def asc() -> Ordering = Ordering.new(self, "ASC")
     ## Descending ordering.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).order(users.column("created_at").desc()).take(10).to_sql()[0]   # => "SELECT * FROM \"users\" ORDER BY \"users\".\"created_at\" DESC LIMIT ?"
+    ## ```
     def desc() -> Ordering = Ordering.new(self, "DESC")
     ## `column AS name`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).project(users.column("name").as("display_name")).to_sql()[0]   # => "SELECT \"users\".\"name\" AS \"display_name\" FROM \"users\""
+    ## ```
     def as(name: String) -> Alias = Alias.new(self, name)
     ## `column COLLATE name`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## Arel.from(users).order(Arel.asc(users.column("name").collate("NOCASE"))).to_sql()[0]   # => "SELECT * FROM \"users\" ORDER BY \"users\".\"name\" COLLATE \"NOCASE\" ASC"
+    ## ```
     def collate(name: String) -> Collation = Collation.new(self, name)
     ## `column + value`, with `value` bound. `subtract`, `multiply`, `divide`,
     ## `concat` (`||`) and `modulo` work the same way.
+    ##
+    ## Prices with tax:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## products = Arel.table("products")
+    ## Arel.from(products).project(Arel.as(products.column("price").multiply(1.2), "gross")).to_sql()   # => ["SELECT (\"products\".\"price\" * ?) AS \"gross\" FROM \"products\"", [1.2]]
+    ## ```
+    ##
+    ## A `BinaryExpression` has no `as`; wrap it in `Arel.as`.
     def add(value) -> BinaryExpression = BinaryExpression.new(self, "+", value)
     def subtract(value) -> BinaryExpression = BinaryExpression.new(self, "-", value)
     def multiply(value) -> BinaryExpression = BinaryExpression.new(self, "*", value)
@@ -57,6 +204,16 @@ module Arel
     ## right instead of a bound value. `subtract_expression`, `multiply_expression`,
     ## `divide_expression`, `concat_expression` and `modulo_expression` work the same
     ## way.
+    ##
+    ## Comparing a sum of two columns:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## products = Arel.table("products")
+    ## low = products.column("sold").add_expression(products.column("reserved")).gteq(10)
+    ## Arel.from(products).where(low).to_sql()   # => ["SELECT * FROM \"products\" WHERE (\"products\".\"sold\" + \"products\".\"reserved\") >= ?", [10]]
+    ## ```
     def add_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "+", expression, false)
     def subtract_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "-", expression, false)
     def multiply_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "*", expression, false)
@@ -88,10 +245,37 @@ module Arel
       end
     end
     ## This table under an alias, for self-joins and correlated subqueries.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## referrer = users.as("referrer")
+    ## query = Arel.from(users).join(referrer, referrer.column("id").eq(users.column("referrer_id")))
+    ##   .project([users.column("name"), referrer.column("name").as("referred_by")])
+    ## query.to_sql()[0]   # => "SELECT \"users\".\"name\", \"referrer\".\"name\" AS \"referred_by\" FROM \"users\" INNER JOIN \"users\" AS \"referrer\" ON \"referrer\".\"id\" = \"users\".\"referrer_id\""
+    ## ```
     def as(name: String) -> Table = Table.new(@name, name)
     ## The column `name`, qualified by the table (or its alias).
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## email = users.column("email")
+    ## Arel.from(users).project(email).where(email.like("%@example.com")).to_sql()[0]   # => "SELECT \"users\".\"email\" FROM \"users\" WHERE \"users\".\"email\" LIKE ?"
+    ## ```
     def column(name: String) -> Attribute = Attribute.new(self, name)
     ## `table.*`.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## posts = Arel.table("posts")
+    ## query = Arel.from(users).join(posts, posts.column("user_id").eq(users.column("id"))).project(posts.star())
+    ## query.to_sql()[0]   # => "SELECT \"posts\".* FROM \"users\" INNER JOIN \"posts\" ON \"posts\".\"user_id\" = \"users\".\"id\""
+    ## ```
     def star() -> QualifiedStar = QualifiedStar.new(self)
   end
 
@@ -127,4 +311,27 @@ module Arel
   end
 
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

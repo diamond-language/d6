@@ -15,21 +15,61 @@ module Arel
     def ctes() -> Array = @ctes
     def structure() -> Array = [@table, @predicates, @returning, @allow_all, @ctes]
     ## Adds a condition, ANDed with earlier ones.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## Arel.delete_from(users).where(users.column("name").eq("Bob")).execute(db)   # => 1
+    ## ```
     def where(predicate) -> Delete
       Delete.new(@table, @predicates.concat([predicate]), @returning, @allow_all,
         @ctes)
     end
     ## Adds `RETURNING` expressions; run with `to_a` to read them.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## db = SQLite3.open(":memory:")
+    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
+    ## users = Arel.table("users")
+    ## Arel.insert_into(users).values_many([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}]).execute(db)
+    ## Arel.delete_from(users).where(users.column("name").eq("Bob")).returning([users.column("email")]).to_a(db)   # => [{"email": "bob@example.com"}]
+    ## ```
     def returning(expressions) -> Delete
       Delete.new(@table, @predicates, arel_array(expressions), @allow_all, @ctes)
     end
     ## Allows deleting every row.
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## Arel.delete_from(Arel.table("sessions")).all().to_sql()   # => ["DELETE FROM \"sessions\"", []]
+    ## ```
     def all() -> Delete = Delete.new(@table, @predicates, @returning, true, @ctes)
+    ## Adds a common table expression `WITH name AS (query)` (not supported by MariaDB or MySQL). Signing out accounts that have gone quiet:
+    ##
+    ## ```ruby
+    ## require_cut "arel"
+    ##
+    ## users = Arel.table("users")
+    ## sessions = Arel.table("sessions")
+    ## stale = Arel.cte("stale")
+    ## old = Arel.from(users).project(users.column("id")).where(users.column("last_seen_at").lt("2025-01-01"))
+    ## ids = Arel.from(stale).project(stale.column("id"))
+    ## cleanup = Arel.delete_from(sessions).with(stale, old).where(sessions.column("user_id").in_subquery(ids))
+    ## cleanup.to_sql()[0]   # => "WITH \"stale\" AS (SELECT \"users\".\"id\" FROM \"users\" WHERE \"users\".\"last_seen_at\" < ?) DELETE FROM \"sessions\" WHERE \"sessions\".\"user_id\" IN (SELECT \"stale\".\"id\" FROM \"stale\")"
+    ## ```
     def with(relation_or_name, query) -> Delete
       name = arel_cte_name(relation_or_name)
       Delete.new(@table, @predicates, @returning, @allow_all,
         Arel.append_cte(@ctes, name, query))
     end
+    ## Adds a `WITH RECURSIVE` common table expression; `Query#with_recursive` shows how to build one.
     def with_recursive(relation_or_name, query) -> Delete
       name = arel_cte_name(relation_or_name)
       Delete.new(@table, @predicates, @returning, @allow_all,
@@ -87,4 +127,9 @@ module Arel
   end
 
 end
+
+
+
+
+
 
