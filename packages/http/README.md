@@ -94,15 +94,12 @@ and `close()` for cleanup. An injected stream can yield while waiting
 for readiness. Its connector owns TLS setup and certificate verification
 for HTTPS. The client still handles HTTP framing, redirects, and cleanup.
 
-## Notes
+## Server limits
 
-`http_serve` accepts a request handler returning `[status, headers, body]`. The response to a `HEAD` request leaves the body out; `http_write_response(conn, response, false)` writes a response that way. `http_get` and `http_post` return hashes with `status`, `headers`, and `body`.
-
-`http_parse_request(conn, limits)` optionally enables bounded parsing using
-`line_bytes`, `header_bytes`, `header_count`, and `body_bytes` from a limits Hash.
-It requires CRLF, validates request framing, rejects duplicate headers and
-transfer encoding, checks body length before reading, and verifies complete
-receipt. It supports `Expect: 100-continue` after length validation. Failures
-raise `HttpRequestError` with status 400, 413, 417, or 431; Gremlin's optional
-limits policy turns them into JSON responses. The original one-argument parser
-retains its existing behavior. Deadlines belong to the server connection loop.
+`http_serve` handles one connection at a time and closes it after the response, with no
+keep-alive or chunked responses, and a handler that raises stops it. That suits
+development, tests and internal tools. For a production site, use
+[`gremlin`](https://github.com/diamond-language/d6/tree/main/packages/gremlin), which runs
+the same handlers on worker threads with keep-alive, limits and graceful shutdown.
+`http_parse_request` and `http_write_response` are there for writing your own accept
+loop; the API reference below shows one.
