@@ -265,21 +265,6 @@ about 0.3-0.6 s each, 6.0 of the install's 6.2 s: a version lookup and a release
 cut, then one archive each. Reusing one connection (one `curl` given several URLs) or
 fetching the archives in parallel would cut most of that.
 
-### The REPL on the website
-
-The homepage REPL (marketing repo, `js/repl.js`, running the WebAssembly build) is the first
-d6 most visitors see. Today Enter always submits the line, the REPL starts empty, and the
-example chips type a script in one line at a time, with comment lines as the explanation.
-
-- **Multi-line input** -- Shift+Enter adds a line instead of submitting, so a whole method
-  or block can be written and edited before it runs.
-- **Narrated examples** -- an example types out line by line, with a bubble beside each step
-  explaining what that line does, in place of the `#` comment lines.
-- **Start with an example loaded** -- open on a types demonstration: the same small program
-  untyped and typed, showing the error the typed version catches before it runs. The
-  explanation: annotations take a little more thought and groundwork up front, but once they
-  are in, they are a contract you no longer have to negotiate.
-
 ### The VS Code extension on Open VSX
 
 VSCodium, Cursor, Windsurf, Gitpod and code-server install from Open VSX, not the

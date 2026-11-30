@@ -1,8 +1,8 @@
 # REPL
 
 Run `d6` with no file argument at a terminal to get the interactive REPL, with line editing,
-history and Tab completion. With input from a pipe or file it falls back to plain reads, for
-scripts and tests.
+history and Tab completion. (Without a terminal, plain `d6` prints its usage; see
+[below](#without-a-terminal) for driving the REPL from a script.)
 
 A browser version of the same session runs on [rolld6.codes](https://rolld6.codes), from the
 WebAssembly build ([internal notes](internal/wasm.md)). It has only the page's own editing,
@@ -83,7 +83,11 @@ History is kept in `$HOME/.diamond_history`, one line per entry.
 
 ## Without a terminal
 
-When standard input isn't a terminal (a pipe, a redirect, or `DIAMOND_FORCE_REPL=1` driving the
-REPL from another process, as `tests/repl_test.sh` does), the REPL prints its prompt and reads
-plain lines: no editing, no history, no completion, and Ctrl-C handled by the shell as usual.
-That keeps it predictable in scripts and tests.
+With standard input from a pipe or a file, `d6` with no arguments prints its usage and exits
+64. Set `DIAMOND_FORCE_REPL=1` to start the REPL anyway, as `tests/repl_test.sh` does. It then
+prints its prompt and reads plain lines: no editing, no history, no completion, and Ctrl-C
+handled by the shell as usual. That keeps it predictable in scripts and tests:
+
+```sh
+printf '1 + 2\n' | DIAMOND_FORCE_REPL=1 d6
+```
