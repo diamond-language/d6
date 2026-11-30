@@ -4,10 +4,11 @@ Compose request middleware around an HTTP handler.
 
 ## Installation
 
-From your project directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md) for `facet`):
+A project needs a `Cutfile` first: `facet new` creates one along with the project, and
+`facet init` adds one to an existing directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md)).
+Then, from the project directory:
 
 ```sh
-facet init myapp          # once, if the project has no Cutfile yet
 facet add rack
 facet install
 ```
@@ -88,7 +89,7 @@ gremlin_serve(8080, app)
 ```
 
 ```sh
-SESSION_SECRET=$(openssl rand -hex 32) diamond app.d6
+SESSION_SECRET=$(openssl rand -hex 32) d6 app.d6
 curl -c jar -b jar localhost:8080/    # visit 1
 curl -c jar -b jar localhost:8080/    # visit 2
 ```

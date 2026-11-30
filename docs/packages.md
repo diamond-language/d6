@@ -17,10 +17,13 @@ This page covers what is implemented today.
 ## Quick start
 
 ```sh
-facet init myapp      # once: writes a Cutfile
+facet new cli myapp   # a new project, with its Cutfile
+cd myapp
 facet add csv         # adds the newest csv release as "^x.y.z"
 facet install         # fetches it into cuts/csv/ and writes Cutfile.lock
 ```
+
+In a directory you already have, `facet init` writes the `Cutfile` instead of `facet new`.
 
 ```ruby
 require_cut "csv"

@@ -4,14 +4,13 @@ Account, session, password reset, email verification, and recovery-code models b
 
 ## Installation
 
-`active_auth` is not published to the registry yet. Until it is, copy `packages/active_auth` from a checkout of the [Diamond repository](https://github.com/diamond-language/d6) into your project as `cuts/active_auth/`, then load it with `require_cut "active_auth"`. `facet update` leaves hand-copied cuts in place.
+`active_auth` is not published to the registry yet. Until it is, copy `packages/active_auth` from a checkout of the [d6 repository](https://github.com/diamond-language/d6) into your project as `cuts/active_auth/`, then load it with `require_cut "active_auth"`. `facet install` and `facet update` leave hand-copied cuts in place.
 
 It depends on `active_record` and `cookies`, which are published. Add them with `facet`:
 
 ```sh
-facet add active_record --registry https://cuts.rolld6.codes --version "^0.19.0"
-facet add cookies --registry https://cuts.rolld6.codes --version "^0.1.0"
-facet update
+facet add active_record cookies
+facet install
 ```
 
 ## Usage
@@ -87,7 +86,7 @@ gremlin_serve(8080, app)
 ```
 
 ```sh
-SESSION_SECRET=$(openssl rand -hex 32) diamond app.d6
+SESSION_SECRET=$(openssl rand -hex 32) d6 app.d6
 curl -c jar -b jar -d "email=ada@example.com&username=ada&password=correcthorse" localhost:8080/sign_up
 curl -c jar -b jar localhost:8080/        # signed in as ada
 ```
