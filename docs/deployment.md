@@ -77,7 +77,7 @@ make install PREFIX="$HOME/.local"
 An installed `d6 build` finds the kit at `<bin>/../lib/diamond/aot` (`DIAMOND_AOT_KIT`
 overrides that) and refuses a kit made for another d6 version.
 
-- It still needs a C23 compiler with `#embed` (GCC 15+ or Clang 19+) and the development
+- It still needs a C23 compiler (GCC 14+ or Clang 19+) and the development
   libraries in the recorded link flags.
 - It doesn't need the d6 sources, headers or `make`.
 - A kit only suits the platform and library versions it was built against.

@@ -12,167 +12,331 @@
 #include <time.h>
 
 static constexpr unsigned char DEV_CUT[] = {
+#if defined(__has_embed)
 #embed "new_templates/common/Cutfile.dev" suffix(,)
+#else
+#include "tools/new_templates/common/Cutfile.dev.inc"
+#endif
     0
 };
 static constexpr unsigned char TEST_SH[] = {
+#if defined(__has_embed)
 #embed "new_templates/common/test.sh" suffix(,)
+#else
+#include "tools/new_templates/common/test.sh.inc"
+#endif
     0
 };
 static constexpr unsigned char APP_GITIGNORE[] = {
+#if defined(__has_embed)
 #embed "new_templates/common/gitignore_app" suffix(,)
+#else
+#include "tools/new_templates/common/gitignore_app.inc"
+#endif
     0
 };
 static constexpr unsigned char CLI_MAIN[] = {
+#if defined(__has_embed)
 #embed "new_templates/cli/main.d6" suffix(,)
+#else
+#include "tools/new_templates/cli/main.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char CLI_LIB[] = {
+#if defined(__has_embed)
 #embed "new_templates/cli/lib.d6" suffix(,)
+#else
+#include "tools/new_templates/cli/lib.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char CLI_TEST[] = {
+#if defined(__has_embed)
 #embed "new_templates/cli/test.d6" suffix(,)
+#else
+#include "tools/new_templates/cli/test.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char CLI_CUT[] = {
+#if defined(__has_embed)
 #embed "new_templates/cli/Cutfile" suffix(,)
+#else
+#include "tools/new_templates/cli/Cutfile.inc"
+#endif
     0
 };
 static constexpr unsigned char CLI_README[] = {
+#if defined(__has_embed)
 #embed "new_templates/cli/README.md" suffix(,)
+#else
+#include "tools/new_templates/cli/README.md.inc"
+#endif
     0
 };
 static constexpr unsigned char WEB_MAIN[] = {
+#if defined(__has_embed)
 #embed "new_templates/web/main.d6" suffix(,)
+#else
+#include "tools/new_templates/web/main.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char WEB_LIB[] = {
+#if defined(__has_embed)
 #embed "new_templates/web/lib.d6" suffix(,)
+#else
+#include "tools/new_templates/web/lib.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char WEB_TEST[] = {
+#if defined(__has_embed)
 #embed "new_templates/web/test.d6" suffix(,)
+#else
+#include "tools/new_templates/web/test.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char WEB_CUT[] = {
+#if defined(__has_embed)
 #embed "new_templates/web/Cutfile" suffix(,)
+#else
+#include "tools/new_templates/web/Cutfile.inc"
+#endif
     0
 };
 static constexpr unsigned char WEB_README[] = {
+#if defined(__has_embed)
 #embed "new_templates/web/README.md" suffix(,)
+#else
+#include "tools/new_templates/web/README.md.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_MAIN[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql/main.d6" suffix(,)
+#else
+#include "tools/new_templates/graphql/main.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_LIB[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql/lib.d6" suffix(,)
+#else
+#include "tools/new_templates/graphql/lib.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_SCHEMA[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql/schema.graphql" suffix(,)
+#else
+#include "tools/new_templates/graphql/schema.graphql.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_TEST[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql/test.d6" suffix(,)
+#else
+#include "tools/new_templates/graphql/test.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_CUT[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql/Cutfile" suffix(,)
+#else
+#include "tools/new_templates/graphql/Cutfile.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_README[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql/README.md" suffix(,)
+#else
+#include "tools/new_templates/graphql/README.md.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_AUTH_MAIN[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql_auth/main.d6" suffix(,)
+#else
+#include "tools/new_templates/graphql_auth/main.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_AUTH_LIB[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql_auth/lib.d6" suffix(,)
+#else
+#include "tools/new_templates/graphql_auth/lib.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_AUTH_SCHEMA[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql_auth/schema.graphql" suffix(,)
+#else
+#include "tools/new_templates/graphql_auth/schema.graphql.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_AUTH_TEST[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql_auth/test.d6" suffix(,)
+#else
+#include "tools/new_templates/graphql_auth/test.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_AUTH_CUT[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql_auth/Cutfile" suffix(,)
+#else
+#include "tools/new_templates/graphql_auth/Cutfile.inc"
+#endif
     0
 };
 static constexpr unsigned char GRAPHQL_AUTH_README[] = {
+#if defined(__has_embed)
 #embed "new_templates/graphql_auth/README.md" suffix(,)
+#else
+#include "tools/new_templates/graphql_auth/README.md.inc"
+#endif
     0
 };
 static constexpr unsigned char TCP_MAIN[] = {
+#if defined(__has_embed)
 #embed "new_templates/tcp/main.d6" suffix(,)
+#else
+#include "tools/new_templates/tcp/main.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char TCP_LIB[] = {
+#if defined(__has_embed)
 #embed "new_templates/tcp/lib.d6" suffix(,)
+#else
+#include "tools/new_templates/tcp/lib.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char TCP_TEST[] = {
+#if defined(__has_embed)
 #embed "new_templates/tcp/test.d6" suffix(,)
+#else
+#include "tools/new_templates/tcp/test.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char TCP_CUT[] = {
+#if defined(__has_embed)
 #embed "new_templates/tcp/Cutfile" suffix(,)
+#else
+#include "tools/new_templates/tcp/Cutfile.inc"
+#endif
     0
 };
 static constexpr unsigned char TCP_README[] = {
+#if defined(__has_embed)
 #embed "new_templates/tcp/README.md" suffix(,)
+#else
+#include "tools/new_templates/tcp/README.md.inc"
+#endif
     0
 };
 static constexpr unsigned char UDP_MAIN[] = {
+#if defined(__has_embed)
 #embed "new_templates/udp/main.d6" suffix(,)
+#else
+#include "tools/new_templates/udp/main.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char UDP_LIB[] = {
+#if defined(__has_embed)
 #embed "new_templates/udp/lib.d6" suffix(,)
+#else
+#include "tools/new_templates/udp/lib.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char UDP_TEST[] = {
+#if defined(__has_embed)
 #embed "new_templates/udp/test.d6" suffix(,)
+#else
+#include "tools/new_templates/udp/test.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char UDP_CUT[] = {
+#if defined(__has_embed)
 #embed "new_templates/udp/Cutfile" suffix(,)
+#else
+#include "tools/new_templates/udp/Cutfile.inc"
+#endif
     0
 };
 static constexpr unsigned char UDP_README[] = {
+#if defined(__has_embed)
 #embed "new_templates/udp/README.md" suffix(,)
+#else
+#include "tools/new_templates/udp/README.md.inc"
+#endif
     0
 };
 static constexpr unsigned char LIB_LIB[] = {
+#if defined(__has_embed)
 #embed "new_templates/lib/lib.d6" suffix(,)
+#else
+#include "tools/new_templates/lib/lib.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char LIB_TEST[] = {
+#if defined(__has_embed)
 #embed "new_templates/lib/test.d6" suffix(,)
+#else
+#include "tools/new_templates/lib/test.d6.inc"
+#endif
     0
 };
 static constexpr unsigned char LIB_CUT[] = {
+#if defined(__has_embed)
 #embed "new_templates/lib/Cutfile" suffix(,)
+#else
+#include "tools/new_templates/lib/Cutfile.inc"
+#endif
     0
 };
 static constexpr unsigned char LIB_README[] = {
+#if defined(__has_embed)
 #embed "new_templates/lib/README.md" suffix(,)
+#else
+#include "tools/new_templates/lib/README.md.inc"
+#endif
     0
 };
 static constexpr unsigned char LIB_LICENSE[] = {
+#if defined(__has_embed)
 #embed "new_templates/lib/LICENSE" suffix(,)
+#else
+#include "tools/new_templates/lib/LICENSE.inc"
+#endif
     0
 };
 static constexpr unsigned char LIB_GITIGNORE[] = {
+#if defined(__has_embed)
 #embed "new_templates/lib/gitignore" suffix(,)
+#else
+#include "tools/new_templates/lib/gitignore.inc"
+#endif
     0
 };
 

@@ -261,6 +261,30 @@ jobs:
       - name: Build and check the minimal configuration
         run: make MINIMAL=1 test-minimal
 
+  # The oldest compiler d6 supports: GCC 14, as Debian 13 ships it. It has no #embed, so this
+  # builds the byte-list fallback (build/embed/, docs/portability.md#toolchain-assumptions) and
+  # links a `d6 build` binary through the same fallback.
+  test-gcc14:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: debian:trixie
+      options: --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Install dependencies (Debian 13, GCC 14)
+        run: |
+          sh tools/ci_apt.sh gcc-14 libc6-dev make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc openssl curl procps util-linux
+      - name: Build and test with GCC 14
+        run: make CC=gcc-14 test
+      - name: Build a standalone binary with GCC 14
+        run: |
+          printf 'puts("built with gcc 14")\n' > /tmp/hello.d6
+          build/diamond build /tmp/hello.d6 -o /tmp/hello --cc=gcc-14
+          test "$(/tmp/hello)" = "built with gcc 14"
+
   # The SQL the database packages generate, run against real MariaDB, MySQL and PostgreSQL servers. The build needs a newer gcc than this
   # runner has, and the servers are docker containers, so tools/ci_database_dialects.sh builds inside ubuntu:26.04 with the runner's docker.
   # The arm64 leg runs the same servers' arm64 images on arm64 hardware.

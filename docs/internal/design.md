@@ -15,7 +15,7 @@ library compatibility with Ruby is explicitly out of scope.
 
 ## Implementation
 
-d6 is implemented in C23, requiring GCC 15+ or Clang 19+ with `#embed`.
+d6 is implemented in C23, requiring GCC 14+ or Clang 19+. It uses `#embed` where the compiler has it (see [portability](../portability.md#toolchain-assumptions)).
 Linux is the primary development target; validated FreeBSD, macOS, musl, and
 arm64 coverage is described in [portability](../portability.md). It uses
 a register bytecode VM with 256 registers per call frame. Bytecode instructions

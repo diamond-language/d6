@@ -459,6 +459,22 @@ API_SOURCES := $(filter-out src/main.c src/repl.c,$(SOURCES))
 PRELUDE_BIN := $(BUILD_DIR)/compiled_prelude.bin
 GEN_PRELUDE_SOURCES := $(filter-out src/compiled_prelude_data.c src/run_source.c,$(API_SOURCES))
 
+# Byte lists for compilers without #embed, such as GCC 14. Each #embed in src/prelude.c,
+# src/compiled_prelude_data.c and tools/facet_new.c sits in `#if defined(__has_embed)`, and
+# the #else branch #includes the matching list from here instead. They are generated for
+# every build, whatever the compiler, so either branch finds its input; od is POSIX.
+EMBED_DIR := $(BUILD_DIR)/embed
+CPPFLAGS += -I$(EMBED_DIR)
+PRELUDE_EMBEDS := $(PRELUDE_SOURCES:%=$(EMBED_DIR)/%.inc)
+PRELUDE_BIN_EMBED := $(EMBED_DIR)/compiled_prelude.bin.inc
+BYTE_LIST = @mkdir -p $(@D) && od -An -v -tu1 $< | sed 's/[0-9][0-9]*/&,/g' > $@.tmp && mv $@.tmp $@
+
+$(EMBED_DIR)/%.inc: %
+	$(BYTE_LIST)
+
+$(PRELUDE_BIN_EMBED): $(PRELUDE_BIN)
+	$(BYTE_LIST)
+
 # Every tool and test binary below (gen_compiled_prelude, facet, the LSP and DAP servers, the
 # API and fiber tests, ...) links the same sources compiled with the same debug flags. They used
 # to recompile all of src/*.c, vm.c above all, in each one's own command; now the sources are
@@ -475,7 +491,8 @@ $(DBG_OBJ_DIR)/%.o: src/%.c
 	$(CC) $(CPPFLAGS) $(CFLAGS_COMMON) $(CFLAGS_DEBUG) -MMD -MP -c $< -o $@
 
 # Same reason as $(BUILD_DIR)/compiled_prelude_data.o's own line below.
-$(DBG_OBJ_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN)
+$(DBG_OBJ_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN) $(PRELUDE_BIN_EMBED)
+$(DBG_OBJ_DIR)/prelude.o: $(PRELUDE_EMBEDS)
 
 # The prelude sources too (lib/core.d6 and lib/core/*.d6): src/prelude.c
 # #embeds them, and this generator compiles the sources directly, so no .d
@@ -499,7 +516,8 @@ $(PRELUDE_BIN): $(BUILD_DIR)/gen_compiled_prelude
 # dependency via its #embed, exactly like every other src/%.o already
 # tracks its own #include'd headers -- this line only matters for the
 # very first build, before that .d file exists yet.
-$(BUILD_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN)
+$(BUILD_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN) $(PRELUDE_BIN_EMBED)
+$(BUILD_DIR)/prelude.o: $(PRELUDE_EMBEDS)
 
 # Built with whichever variant (debug/sanitize/release) is currently
 # active, same as $(TARGET) itself -- tests/run.sh's own file-based case
@@ -643,8 +661,9 @@ test-stack-overflow: test-fiber-run
 FACET_SOURCES := tools/facet.c tools/facet_resolve.c tools/facet_package.c tools/facet_new.c
 # facet_new.c #embeds these.
 FACET_TEMPLATES := $(wildcard tools/new_templates/*/*)
+FACET_EMBEDS := $(FACET_TEMPLATES:%=$(EMBED_DIR)/%.inc)
 
-$(BUILD_DIR)/facet: $(FACET_SOURCES) $(FACET_TEMPLATES) tools/facet_internal.h src/main.c $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
+$(BUILD_DIR)/facet: $(FACET_SOURCES) $(FACET_TEMPLATES) $(FACET_EMBEDS) tools/facet_internal.h src/main.c $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS_COMMON) $(CFLAGS_DEBUG) -DFACET_D6_VERSION='"$(DIAMOND_VERSION)"' $(API_DBG_OBJECTS) $(FACET_SOURCES) $(LDLIBS) -o $@
 
@@ -934,7 +953,8 @@ $(AOT_CACHE_DIR)/runtime_main.o: tools/aot_runtime_main.c
 	@mkdir -p $(AOT_CACHE_DIR)
 	$(CC) $(CPPFLAGS) $(AOT_CFLAGS) -MMD -MP -c $< -o $@
 
-$(AOT_CACHE_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN)
+$(AOT_CACHE_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN) $(PRELUDE_BIN_EMBED)
+$(AOT_CACHE_DIR)/prelude.o: $(PRELUDE_EMBEDS)
 
 $(AOT_RUNTIME_LIB): $(AOT_RUNTIME_OBJECTS)
 	$(AR) rcs $@ $^
@@ -947,7 +967,8 @@ $(AOT_LTO_DIR)/runtime_main.o: tools/aot_runtime_main.c
 	@mkdir -p $(AOT_LTO_DIR)
 	$(CC) $(CPPFLAGS) $(AOT_LTO_CFLAGS) -MMD -MP -c $< -o $@
 
-$(AOT_LTO_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN)
+$(AOT_LTO_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN) $(PRELUDE_BIN_EMBED)
+$(AOT_LTO_DIR)/prelude.o: $(PRELUDE_EMBEDS)
 
 $(AOT_LTO_LIB): $(AOT_LTO_OBJECTS)
 	$(AR) rcs $@ $^
@@ -1165,7 +1186,8 @@ $(FUZZ_OBJ_DIR)/%.o: fuzz/%.c
 	$(CC_FUZZ) $(CPPFLAGS) $(FUZZ_COMPILE_FLAGS) -MMD -MP -c $< -o $@
 
 # Same reason as $(BUILD_DIR)/compiled_prelude_data.o's own line.
-$(FUZZ_OBJ_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN)
+$(FUZZ_OBJ_DIR)/compiled_prelude_data.o: $(PRELUDE_BIN) $(PRELUDE_BIN_EMBED)
+$(FUZZ_OBJ_DIR)/prelude.o: $(PRELUDE_EMBEDS)
 
 $(BUILD_DIR)/compile_fuzzer: $(FUZZ_OBJ_DIR)/compile_fuzzer.o $(FUZZ_OBJECTS) $(REGINOLD_LIB)
 	$(CC_FUZZ) $(CFLAGS_FUZZ) $(FUZZ_OBJECTS) $< $(FUZZ_LIBS) -o $@

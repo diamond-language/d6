@@ -15,7 +15,7 @@ There are four ways to install d6, and each gives you the same four programs: `d
 | Runs on             | Fedora 44 and 45, Ubuntu 26.04   | Linux with glibc 2.38 or later   | wherever d6 builds            | Linux, macOS, FreeBSD, Alpine |
 | Installs            | system-wide, as root             | per user                         | per user                      | in a prefix of your choice    |
 | Libraries           | installed by apt or dnf          | four shared libraries (below)    | development packages (below)  | development packages (below)  |
-| C compiler          | only for `d6 build`              | only for `d6 build`              | GCC 15+ or Clang 19+          | GCC 15+ or Clang 19+          |
+| C compiler          | only for `d6 build`              | only for `d6 build`              | GCC 14+ or Clang 19+          | GCC 14+ or Clang 19+          |
 | New release         | when you download it             | 24 hours after it's published    | as soon as it's tagged        | as soon as it's tagged        |
 | Several versions    | no, one per system               | yes, pinned per project          | yes, plus `main`              | one per checkout              |
 | Upgrade             | install the next release's package | `mise upgrade`                 | `mise upgrade` (rebuilds)     | `git pull` and rebuild        |
@@ -118,7 +118,7 @@ finds the rest of the tarball relative to itself.
 
 ### From source
 
-On other systems, or for an unreleased version, build from source. You need GCC 15+ or
+On other systems, or for an unreleased version, build from source. You need GCC 14+ or
 Clang 19+ (d6 is C23), `make`, `git`, and the development headers for OpenSSL (3 or 4),
 SQLite, PostgreSQL (libpq), MariaDB Connector/C, zlib and libcrypt. On Fedora and Ubuntu:
 

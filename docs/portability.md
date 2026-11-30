@@ -106,9 +106,13 @@ validated there yet.
 
 ## Toolchain assumptions
 
-- **C23** (`-std=c23`): `nullptr`, `constexpr`, `#embed`, `typeof`, and `thread_local` as
-  a keyword. That needs GCC 15+ or Clang 19+. `#embed` is load-bearing (`src/prelude.c`,
-  `src/compiled_prelude_data.c`), and there is no fallback for an older compiler.
+- **C23** (`-std=c23`): `nullptr`, `constexpr`, `typeof`, `<stdckdint.h>`, and `thread_local`
+  as a keyword. That needs GCC 14+ or Clang 19+.
+- **`#embed` when available.** `src/prelude.c`, `src/compiled_prelude_data.c`,
+  `tools/facet_new.c` and the file `d6 build` generates use `#embed` (GCC 15+, Clang 19+).
+  A compiler without it, such as GCC 14, includes a byte list instead: the Makefile generates
+  them in `build/embed/` with `od`, and `d6 build` writes one beside its generated file. The
+  `test-gcc14` CI job builds and tests with GCC 14 on Debian 13.
 - **`-fPIE` is explicit** in `CFLAGS_COMMON`. Fedora's and Ubuntu's GCC pair `-fPIE` at
   compile time with `-pie` at link time either way, but Alpine's musl GCC links `-pie` by
   default without compiling `-fPIE`, so an object built without it fails to link

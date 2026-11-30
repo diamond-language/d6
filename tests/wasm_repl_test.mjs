@@ -29,6 +29,10 @@ const errorContaining = (fragment) => (r) => r.kind === 'error' && r.text.includ
 expect('arithmetic', '1 + 2', equals('3'));
 expect('assignment persists', ['x = 40', 'x + 2'], equals('42'));
 expect('puts output then value', 'puts("hi")', equals('hi\nnil'));
+// A line that prints and then fails at run time keeps what it printed, as the terminal REPL
+// shows it above the error; only the new output, not earlier lines'.
+expect('output before a runtime error', ['puts("earlier")', 'puts("before"); [].fetch(3)'],
+  (r) => r.kind === 'error' && r.output === 'before\n' && r.text.includes('runtime error'));
 expect('multi-line def', ['def sq(n)', '  n * n', 'end', 'sq(12)'], equals('144'));
 expect('class', ['class Dog', '  def speak() = "woof"', 'end', 'Dog.new().speak()'], equals('woof'));
 expect('block', ['[1, 2, 3].map() do |v|', '  v * 10', 'end'], equals('[10, 20, 30]'));
