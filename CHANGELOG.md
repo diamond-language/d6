@@ -18,9 +18,34 @@ come only in minor releases, marked **Breaking** here.
   Before, nothing appeared until every download had finished, so a slow install looked hung.
   An archive of 1 MiB or more also shows curl's progress bar when standard error is a
   terminal.
+- Every published cut's API reference was rewritten with worked examples. Entries had been
+  a `def` line and one sentence; they are now headed by how each method is called
+  (`RackChain.get(...)`, `redis_connection.get(key)`), and the examples show real use
+  (rate limits, upserts, pagination, migrations, pub/sub) with the values they return.
+  `make test-docs` runs the examples in every cut's doc comments (`tools/docsite/cut_api_pages.d6`),
+  except for services CI has no server for, such as Redis. 29 cuts get a patch release:
+  `active_record` 0.21.6, `arel` 0.35.9, `cancellation` 0.7.5, `cookies` 0.2.9, `csv` 0.1.3,
+  `database_config` 0.2.6, `div` 0.3.6, `graphql` 0.3.9, `graphsql` 0.2.7, `gremlin` 0.5.16,
+  `heimdall` 0.1.3, `html` 0.1.4, `http` 0.2.14, `jobs` 0.2.6, `log_viewer` 0.2.5,
+  `logger` 0.6.2, `markdown` 0.1.3, `minitest` 0.1.5, `mjolnir` 0.4.6, `multipart` 0.3.5,
+  `mustache` 0.1.3, `network_safety` 0.2.6, `rack` 0.2.7, `redis` 0.2.7, `registry` 0.3.6,
+  `resend` 0.1.3, `terminal` 0.1.3, `toml` 0.1.4 and `websocket` 0.2.8.
+- The guide's collections, classes-and-modules and callables pages, and the Channel and
+  Supervisor API pages, gain runnable examples where they had only prose.
 
 ### Fixed
 
+- `rack` 0.2.7: content negotiation chose a format the client had refused.
+  `Accept: text/html;q=0, */*` still picked HTML, because the wildcard matched it; each format
+  now takes the q of the most specific range that covers it.
+- `div` 0.3.6: `Div.compile_file` raised when its `.cache/` output directory didn't exist yet;
+  it now creates it.
+- `heimdall` 0.1.3: `Mailer.directory_sender` failed for a nested directory that didn't exist;
+  it now creates the whole path.
+- `mjolnir` 0.4.6: `preload` failed when a schema's builders returned plain Hash rows
+  instead of objects.
+- `arel` 0.35.9: `on_conflict_do_update` bound a bare `Arel.excluded(name)` as a parameter
+  value instead of rendering `excluded.name`, although the docs said to pass it directly.
 - The browser REPL kept nothing a line printed before failing at run time; it now shows that
   output above the error, as the terminal REPL does.
 - Cut READMEs read more consistently: the ones that differed now share the standard Installation section
