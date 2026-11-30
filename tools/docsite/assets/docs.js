@@ -13,6 +13,35 @@
   const current = document.querySelector('.sidebar a.current');
   if (current) current.scrollIntoView({ block: 'center' });
 
+  // Program output (the Run panel and ```output blocks) is mostly plain text with
+  // d6 values in it, so only value tokens get colour: double-quoted strings,
+  // numbers, :symbols, true/false/nil, and class names. Prose words stay plain,
+  // and an apostrophe never opens a string.
+  const escapeText = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const OUTPUT_TOKEN = new RegExp([
+    '("(?:[^"\\\\\\n]|\\\\.)*")',                                  // 1 string
+    '((?<![\\w.])-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?(?![\\w.]))',     // 2 number
+    '((?<![\\w:]):[A-Za-z_]\\w*[?!]?)',                             // 3 symbol
+    '(\\b(?:true|false|nil)\\b)',                                   // 4 value keyword
+    '((?<=#<)[A-Z]\\w*(?:::[A-Z]\\w*)*)',                           // 5 class in #<...>
+    '((?<![\\w:])[A-Z][a-z]\\w*(?:::[A-Z]\\w*)+)',                  // 6 namespaced constant
+  ].join('|'), 'g');
+  const OUTPUT_CLASSES = ['tok-str', 'tok-num', 'tok-sym', 'tok-kw', 'tok-const', 'tok-const'];
+  const highlightOutput = (text) => {
+    let html = '';
+    let last = 0;
+    for (const match of text.matchAll(OUTPUT_TOKEN)) {
+      const group = match.slice(1).findIndex((part) => part !== undefined);
+      html += escapeText(text.slice(last, match.index));
+      html += `<span class="${OUTPUT_CLASSES[group]}">${escapeText(match[0])}</span>`;
+      last = match.index + match[0].length;
+    }
+    return html + escapeText(text.slice(last));
+  };
+  document.querySelectorAll('pre > code.language-output').forEach((code) => {
+    code.innerHTML = highlightOutput(code.textContent);
+  });
+
   // Run buttons. The interpreter is the homepage REPL's WebAssembly build, served
   // from the site root; it is fetched on the first click, not on page load.
   const article = document.querySelector('article[data-runnable]');
@@ -29,7 +58,9 @@
   const show = (panel, text, failed) => {
     panel.hidden = false;
     panel.classList.toggle('run-error', failed);
-    panel.textContent = text;
+    // An error stays one colour, so it reads as an error rather than as values.
+    if (failed) panel.textContent = text;
+    else panel.innerHTML = highlightOutput(text);
   };
 
   article.querySelectorAll('pre > code.language-d6:not([data-run="no"])').forEach((code) => {

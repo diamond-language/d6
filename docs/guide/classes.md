@@ -245,7 +245,7 @@ puts(area(Square.new(3.0)))   # => 9.0
 
 Delete the `when Square` line and the program no longer compiles:
 
-```text
+```output
 error: case is not exhaustive over its subject's known closed type; missing: Square; add the missing branch or an 'else'
 ```
 

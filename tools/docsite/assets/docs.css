@@ -296,7 +296,10 @@ a:hover { text-decoration: underline; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.prose pre.run-output::before {
+.prose pre:has(> code.language-output) { background: #070a11; }
+.prose pre code.language-output { color: var(--text-dim); }
+.prose pre.run-output::before,
+.prose pre:has(> code.language-output)::before {
   content: 'Output';
   display: block;
   margin-bottom: 6px;

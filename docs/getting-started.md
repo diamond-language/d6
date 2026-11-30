@@ -164,7 +164,7 @@ bug reports.
 Run `d6` with no arguments in a terminal. Each line is evaluated and its
 value printed, and later lines see earlier definitions:
 
-```text
+```output
 d6 REPL -- Ctrl-D, exit, or quit to leave
 {> name = "Ada"
 Ada
@@ -199,7 +199,7 @@ end
 d6 hello.d6
 ```
 
-```text
+```output
 Hello, Ada!
 Hello, Grace!
 ```
@@ -215,7 +215,7 @@ Three things trip up newcomers from other scripting languages:
 - **Types are optional, and checked.** A script that calls `puts(greet(42))`
   on its second line fails before anything runs:
 
-  ```text
+  ```output
   typo.d6:2:6: error: argument 'name' of greet: expected String, got Int
   ```
 
@@ -289,7 +289,7 @@ Each test is a `def` nested inside another `def`, because only a nested `def` is
 a value that can be passed to `suite.test`. Change the greeting in
 `lib/greeter.d6` to `"Hi, #{name}!"` and `bash test.sh` reports:
 
-```text
+```output
 FAIL: greeting names the person
   expected "Hello, Ada!", got "Hi, Ada!"
 4 tests, 3 passed, 1 failed, 0 errors, 0 skipped
