@@ -1,1 +1,1 @@
-[dir_constants, true, true, true, dir_constants_helper, true, the text __dir__ in a string is not substituted, 7]
+[dir_constants, true, true, true, true, true, dir_constants_helper, true, the text __DIR__ in a string is not substituted, 7]

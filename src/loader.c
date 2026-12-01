@@ -164,15 +164,17 @@ static bool record_segment(Loader *loader,const char *path,size_t line,
     return true;
 }
 
-/* `__FILE__` and `__dir__`: the absolute path of the source file they appear in and its
- * directory. They are replaced here, in each file's own text before it is spliced into the
+/* `__FILE__` and `__DIR__`: the absolute path of the source file they appear in and its
+ * directory. `__dir__`, Ruby's spelling, works too. They are replaced here, in each file's own text before it is spliced into the
  * program, because only the loader knows which file a piece of source came from. A token-aware
  * pass (the real lexer) so a comment or a string that merely mentions them is left alone, plus
- * the `#{...}` parts of a string, where `"#{__dir__}/lib"` is the usual spelling. */
+ * the `#{...}` parts of a string, where `"#{__DIR__}/lib"` is the usual spelling. */
 static bool path_constant_at(const char *source,size_t at,size_t end,bool *is_dir,size_t *length) {
-    static const char dir_name[]="__dir__";
+    static const char dir_name[]="__DIR__";
+    static const char ruby_dir_name[]="__dir__";
     static const char file_name[]="__FILE__";
-    const bool dir=end-at>=sizeof dir_name-1&&memcmp(source+at,dir_name,sizeof dir_name-1)==0;
+    const bool dir=end-at>=sizeof dir_name-1&&(memcmp(source+at,dir_name,sizeof dir_name-1)==0||
+        memcmp(source+at,ruby_dir_name,sizeof ruby_dir_name-1)==0);
     const bool file=end-at>=sizeof file_name-1&&memcmp(source+at,file_name,sizeof file_name-1)==0;
     if(!dir&&!file)return false;
     const size_t name_length=dir?sizeof dir_name-1:sizeof file_name-1;
@@ -228,7 +230,8 @@ static void rewrite_append_literal(PathRewrite *rewrite,const char *value) {
 
 static bool rewrite_path_constants(const char *source,const char *path,char **out) {
     *out=nullptr;
-    if(strstr(source,"__dir__")==nullptr&&strstr(source,"__FILE__")==nullptr)return true;
+    if(strstr(source,"__DIR__")==nullptr&&strstr(source,"__dir__")==nullptr&&
+       strstr(source,"__FILE__")==nullptr)return true;
     char absolute[DIAMOND_MAX_SOURCE_PATH];
     char directory[DIAMOND_MAX_SOURCE_PATH];
     if(realpath(path,absolute)==nullptr) {
@@ -601,7 +604,7 @@ static bool expand(Loader *loader,const char *path,const char *source,
     char *rewritten=nullptr;
     if(!rewrite_path_constants(source,path,&rewritten)) {
         (void)snprintf(loader->error,loader->error_capacity,
-                       "%s: out of memory resolving __dir__",path);
+                       "%s: out of memory resolving __DIR__",path);
         return false;
     }
     char *embedded=nullptr;

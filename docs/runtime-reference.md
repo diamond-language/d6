@@ -74,14 +74,14 @@ either name shadows it.
 
 Constant definitions belong at top level or inside a class or module.
 
-### `__FILE__` and `__dir__`
+### `__FILE__` and `__DIR__`
 
-`__FILE__` is the absolute path of the source file it is written in, and `__dir__` is that
+`__FILE__` is the absolute path of the source file it is written in, and `__DIR__` is that
 file's directory.
 
 - Each file gets its own: a `require`d file reports itself, not the file that required it.
-  `"#{__dir__}/data.json"` finds a file next to the script whatever the working directory.
-- `-e` and the REPL have no file: `__FILE__` is the name given, and `__dir__` is the
+  `"#{__DIR__}/data.json"` finds a file next to the script whatever the working directory.
+- `-e` and the REPL have no file: `__FILE__` is the name given, and `__DIR__` is the
   working directory.
 - They are filled in when the program is loaded, so a bytecode cache or a `d6 build`
   binary keeps the path it was compiled from.
