@@ -1,0 +1,2 @@
+# A block is counted apart from the arguments in the arity message.
+[1, 2].map(5) do |x| x end
