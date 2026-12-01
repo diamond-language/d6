@@ -11993,6 +11993,9 @@ class Parser
     if namespace == "UDPSocket" && method == "bind"
       return self.parse_udp_bind_call()
     end
+    if namespace == "HMAC" && method == "verify" && self.hmac_verify_keywords_ahead()
+      return self.parse_hmac_verify_keywords()
+    end
     entry = nil
     entries.each() do |candidate| entry = candidate if candidate[0] == method end
     if entry == nil
@@ -12043,6 +12046,63 @@ class Parser
     arguments.each() do |argument| self.emit_register(argument) end
     self.emit_byte(entry[6]) if entry[6] != nil
     self.set_type_fact(destination, entry[5]) if entry[5] != nil
+    destination
+  end
+
+  # Is @current `verify` followed by `(` and a `name:` label?
+  def hmac_verify_keywords_ahead() -> Bool
+    lookahead = @lexer.clone()
+    return false if lookahead.next_token().kind() != :left_paren
+    token = lookahead.next_token()
+    token = lookahead.next_token() while token.kind() == :newline
+    token.kind() == :identifier && lookahead.next_token().kind() == :colon
+  end
+
+  # `HMAC.verify(key: k, data: d, signature: s)`: the keywords in any order,
+  # each once, evaluated as written; emits HMAC_VERIFY dest, data, key, signature.
+  def parse_hmac_verify_keywords()
+    names = ["key", "data", "signature"]
+    registers = [nil, nil, nil]
+    self.advance_token()
+    self.advance_token()
+    self.skip_newlines()
+    parsed = 0
+    loop do
+      which = if @current.kind() == :identifier then names.index(self.token_text(@current)) else nil end
+      if which == nil
+        self.fail("HMAC.verify takes key:, data: and signature:, or three positional arguments")
+        return 0
+      end
+      if registers[which] != nil
+        self.fail("HMAC.verify keyword given twice")
+        return 0
+      end
+      self.advance_token()
+      if @current.kind() != :colon
+        self.fail("HMAC.verify takes key:, data: and signature:, or three positional arguments")
+        return 0
+      end
+      self.advance_token()
+      self.skip_newlines()
+      registers[which] = self.parse_expression()
+      return 0 if @failed
+      self.skip_newlines()
+      parsed += 1
+      break if parsed == 3 && @current.kind() == :right_paren
+      if parsed == 3 || @current.kind() != :comma
+        self.fail(if parsed == 3 then "expected ')' after HMAC.verify arguments" else "HMAC.verify needs all of key:, data: and signature:" end)
+        return 0
+      end
+      self.advance_token()
+      self.skip_newlines()
+    end
+    self.advance_token()
+    destination = self.allocate_register()
+    self.emit_byte(118)
+    self.emit_register(destination)
+    self.emit_register(registers[1])
+    self.emit_register(registers[0])
+    self.emit_register(registers[2])
     destination
   end
 

@@ -14,6 +14,11 @@ come only in minor releases, marked **Breaking** here.
   Works on Array, Hash, Range and classes that include `Enumerable`.
 - `Time#minute` and `Time#second`, beside `min` and `sec`, matching `Int#minute` and
   `Int#second`; `Tensor#dup`, beside `clone`, matching every other value.
+- `HMAC.verify(key: k, data: d, signature: s)`: the three arguments by name, in any order.
+  The positional order, `(data, key, signature)`, becomes `(key, data, signature)` in 2.0 to
+  match `HMAC.sha256(key, data)`; a swapped call returns `false` rather than raising, so apps
+  that call it positionally should plan that change or move to the keyword form, which means
+  the same in both ([compatibility](docs/compatibility.md#planned-for-20)).
 
 ### Changed
 

@@ -1,0 +1,1 @@
+HMAC.verify needs all of key:, data: and signature:

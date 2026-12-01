@@ -84,7 +84,7 @@ class Vault
   # True when the entries still match the HMAC written with them. GCM already
   # protects each entry against tampering; this catches changes GCM cannot,
   # such as an entry being deleted or swapped for an older copy of itself.
-  def intact?() -> Bool = HMAC.verify(self.canonical(), @key, @data["mac"])
+  def intact?() -> Bool = HMAC.verify(key: @key, data: self.canonical(), signature: @data["mac"])
 
   # Writes a temporary file beside the vault, then renames it over the
   # vault, so a crash mid-save leaves the old vault intact rather than a

@@ -1,0 +1,2 @@
+sig = HMAC.sha256("k", "d")
+HMAC.verify(key: "k", data: "d")
