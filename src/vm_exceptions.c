@@ -145,16 +145,19 @@ bool catch_runtime_error(DiamondVm *vm,const DiamondChunk *chunk,
     return catch_exception(vm,chunk,handlers,handler_count,pending,registers,ip);
 }
 
+/* Is this argument a `do ... end` block (rather than a closure value)? */
+static bool argument_is_block(DiamondValue value) {
+    return value.kind==DIAMOND_VALUE_OBJECT&&
+        value.as.object->kind==DIAMOND_OBJECT_CLOSURE&&
+        ((const DiamondClosure *)value.as.object)->is_block;
+}
+
 /* Did this INVOKE pass a `do ... end` block to an instance method with
  * no &block parameter? Ruby passes blocks implicitly; Diamond doesn't. */
 static bool invoke_passes_unaccepted_block(const DiamondChunk *chunk,
         DiamondValue receiver,const DiamondStringConstant *method_name,
         const DiamondValue *arguments,uint8_t argc) {
-    if(argc==0)return false;
-    const DiamondValue last=arguments[argc-1];
-    if(last.kind!=DIAMOND_VALUE_OBJECT||
-       last.as.object->kind!=DIAMOND_OBJECT_CLOSURE||
-       !((const DiamondClosure *)last.as.object)->is_block)return false;
+    if(argc==0||!argument_is_block(arguments[argc-1]))return false;
     if(receiver.kind!=DIAMOND_VALUE_OBJECT||
        receiver.as.object->kind!=DIAMOND_OBJECT_INSTANCE)return false;
     const DiamondInstance *instance=(const DiamondInstance *)receiver.as.object;
@@ -186,14 +189,18 @@ size_t describe_invoke_arity_error(DiamondVm *vm,const DiamondChunk *chunk,
     const DiamondStringConstant *method_name=&chunk->strings[name];
     char receiver[80];
     diamond_format_value_type(receiver,sizeof receiver,registers[recv]);
+    /* A `do ... end` block travels as the last argument; count it apart, so
+     * `reduce() do ... end` reports "given 0 and a block", not "given 1". */
+    const bool block=argc>0&&argument_is_block(registers[base+argc-1]);
     const int written=invoke_passes_unaccepted_block(chunk,registers[recv],
             method_name,&registers[base],argc)?
         snprintf(vm->error,sizeof vm->error,
             "'%.*s' on %s does not take a block; add a &block parameter to accept one",
             (int)method_name->length,method_name->chars,receiver):
         snprintf(vm->error,sizeof vm->error,
-        "wrong number of arguments for '%.*s' on %s (given %u)",
-        (int)method_name->length,method_name->chars,receiver,argc);
+        "wrong number of arguments for '%.*s' on %s (given %u%s)",
+        (int)method_name->length,method_name->chars,receiver,
+        block?argc-1u:(unsigned)argc,block?" and a block":"");
     return written<0?0:strlen(vm->error);
 }
 

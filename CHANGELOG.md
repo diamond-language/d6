@@ -48,6 +48,8 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- A method-call arity error counts a `do ... end` block apart from the arguments:
+  `[1, 2].reduce() do |a, b| a + b end` reports "given 0 and a block", not "given 1".
 - `rack` 0.2.7: content negotiation chose a format the client had refused.
   `Accept: text/html;q=0, */*` still picked HTML, because the wildcard matched it; each format
   now takes the q of the most specific range that covers it.
