@@ -1,0 +1,66 @@
+# A class written as a value is the class itself: it prints as its name, compares
+# by identity, works as a Hash key, and calls on it dispatch at runtime.
+class Animal
+  def initialize(name: String)
+    @name = name
+  end
+
+  def name() -> String = @name
+  def self.kind() -> String = "animal"
+  def self.make(name: String) = self.new(name)
+end
+
+class Dog < Animal
+  def self.kind() -> String = "dog"
+end
+
+# Building from a class held in a variable or passed as an argument.
+def build(kind, name: String) = kind.new(name)
+
+kind = Animal
+puts(kind)
+puts(kind.class())
+puts(kind == Animal)
+puts(kind == Dog)
+puts(kind.kind())
+puts(build(Dog, "rex").name())
+puts(build(Dog, "rex").class())
+puts(Dog.make("fido").class())
+
+# A list of classes, each answering its own (or an inherited) class method.
+kinds = [Animal, Dog]
+puts(kinds.map() do |each| each.kind() end)
+puts(kinds.map() do |each| each.name() end)
+
+# name, superclass, to_s and inspect, without the class defining them.
+puts(Dog.superclass())
+puts(Animal.superclass().inspect())
+puts(Dog.name())
+puts("#{Dog}")
+
+# Hash keys: Dog and "Dog" stay different keys.
+counts = {Animal => 1, Dog => 2}
+puts(counts[Dog])
+puts(counts["Dog"].inspect())
+
+# Through 1.x x.class() is a String, so a class equals its own name.
+puts(Dog.new("x").class() == Dog)
+puts(Dog.new("x").class() == Animal)
+puts("Dog" != Dog)
+
+# case/when on a class held in a variable.
+target = Dog
+case Dog.new("y")
+when target then puts("matched")
+end
+
+# A Class parameter takes any class, and is_a? takes a class held in a variable.
+def label(kind: Class) -> String = "#{kind.name()} (#{kind.kind()})"
+puts(label(Dog))
+puts(Dog is Class)
+puts("Dog" is Class)
+animal_class = Animal
+dog_class = Dog
+puts(Dog.new("z").is_a?(animal_class))
+puts(Animal.new("z").is_a?(dog_class))
+puts(5.is_a?(dog_class))

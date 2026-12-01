@@ -127,6 +127,7 @@ static const struct {const char *name;DiamondObjectKind kind;} native_type_names
     {"ProcessHandle",DIAMOND_OBJECT_PROCESS_HANDLE},
     {"ProcessStream",DIAMOND_OBJECT_PROCESS_STREAM},{"Tensor",DIAMOND_OBJECT_TENSOR},
     {"Channel",DIAMOND_OBJECT_CHANNEL},{"Supervisor",DIAMOND_OBJECT_SUPERVISOR},
+    {"Class",(DiamondObjectKind)DIAMOND_NATIVE_KIND_CLASS},
 };
 
 bool diamond_native_type_kind(const char *name, uint8_t *kind) {

@@ -19,6 +19,14 @@ come only in minor releases, marked **Breaking** here.
   match `HMAC.sha256(key, data)`; a swapped call returns `false` rather than raising, so apps
   that call it positionally should plan that change or move to the keyword form, which means
   the same in both ([compatibility](docs/compatibility.md#planned-for-20)).
+- Classes are values. A class name written where a value goes (`kind = Author`,
+  `make(Author)`, `[Cat, Dog]`) is the class itself, of the new type `Class`. Calls on it
+  dispatch at run time: `kind.new(...)`, its class methods (inherited ones too), and
+  `name`, `superclass`, `to_s`, `inspect` and `respond_to?`. `x.is_a?(kind)` takes a class
+  held in a local variable. Class values compare by identity and work as Hash keys and
+  `when` patterns. Through 1.x `x.class()` stays a String, and a class equals its own
+  name, so `x.class() == Author` is true; 2.0 makes `class()` return the class. Writing a
+  class as a value used to be a compile error.
 
 ### Changed
 

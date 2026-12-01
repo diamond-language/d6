@@ -791,7 +791,7 @@ different already-compiled function, rather than resolving names at compile
 time. `name` is any expression evaluating to a `String`; `callable` is any
 expression evaluating to a `Callable` value, which in practice means a
 nested, named function referenced by its bare name (d6 has no anonymous
-closure literal). Because classes are not first-class runtime values,
+closure literal). Although a class is also a value (`kind = Author`),
 `redefine_method` is recognized contextually at the same call site that
 already special-cases `ClassName.new(...)`, and compiles to a dedicated
 opcode carrying the target class as a compile-time operand rather than an

@@ -77,6 +77,26 @@ end
 puts(Temperature.freezing().degrees())   # => 0.0
 ```
 
+A class is also a value of type `Class`. Store it, pass it, and call `new` or a
+class method on it:
+
+```ruby
+class Cat
+  def self.sound() -> String = "meow"
+end
+
+class Dog
+  def self.sound() -> String = "woof"
+end
+
+def speak(kind: Class) -> String = "#{kind.name()} says #{kind.sound()}"
+
+puts(speak(Dog))                                  # => Dog says woof
+puts([Cat, Dog].map() do |kind| kind.sound() end)  # => [meow, woof]
+```
+
+[Classes as values](../api/object.md#classes-as-values) has the details.
+
 ## Private methods
 
 Methods after `private` can only be called from inside the class, without a
@@ -260,7 +280,8 @@ be another struct.
 
 - **Ruby**: attributes are declared with a name and a type
   (`attr_reader name: String`), not with symbols. `obj.is_a?(C)` is written
-  `obj is C`. Classes are not objects you can pass around at run time.
+  `obj is C`. A class is a value you can pass around (`make(Author)`), but
+  `x.class()` returns its name as a String until d6 2.0.
 - **Python**: there is no `self` parameter; `@name` is `self.name`, and
   `initialize` is `__init__`. Fields are private unless you add readers.
 - **JavaScript**: `constructor` is `initialize`, `this.x` is `@x`, and

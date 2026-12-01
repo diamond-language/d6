@@ -1658,6 +1658,7 @@ DIAMOND_INTERNAL void format_type_set_index(char *buffer,size_t capacity,
                                   const DiamondChunk *chunk,uint16_t set_index);
 
 static inline bool value_is_native_kind(DiamondValue value,uint8_t kind) {
+    if(kind==DIAMOND_NATIVE_KIND_CLASS)return value.kind==DIAMOND_VALUE_CLASS;
     return value.kind==DIAMOND_VALUE_OBJECT&&(uint8_t)value.as.object->kind==kind;
 }
 
@@ -2203,6 +2204,9 @@ DIAMOND_INTERNAL DiamondVmStatus outlined_check_destructure_count(DiamondVm *vm,
         size_t depth,size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_invoke_self_method(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus invoke_class_value(DiamondVm *vm,const DiamondChunk *chunk,
+        DiamondValue *registers,DiamondValue receiver,uint16_t dest,
+        const DiamondStringConstant *method_name,uint16_t base,uint8_t argc,size_t depth);
 DIAMOND_INTERNAL DiamondVmStatus outlined_negate(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_json_stringify(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,

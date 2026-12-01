@@ -2768,6 +2768,12 @@ DiamondVmStatus diamond_invoke_general(DiamondVm *vm,const DiamondChunk *chunk,
         const DiamondVmStatus dispatch_status=numeric_invoke_helper(vm,chunk,depth,registers,recv,base,argc,dest,method_name);
         return dispatch_status;
     }
+    /* `kind.new(...)` / `kind.find(...)` where `kind` holds a class. */
+    if(registers[recv].kind==DIAMOND_VALUE_CLASS) {
+        if(type_argument_count!=0)return reject_type_arguments(vm,method_name);
+        return invoke_class_value(vm,chunk,registers,registers[recv],dest,
+            method_name,base,argc,depth);
+    }
     if(registers[recv].kind!=DIAMOND_VALUE_OBJECT) {
         /* Every native-type "no such method" site above (and
          * the DIAMOND_OBJECT_INSTANCE case further down) names

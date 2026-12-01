@@ -586,11 +586,10 @@ puts(1.is_a?(Sized))         # false
 puts("x".is_a?(Sized))       # true
 ```
 
-The `Type` in `is_a?(Type)` is a type name resolved at compile time, as in a
-`rescue` clause. A class is not an ordinary value: you can't store one in a
-variable, pass it as an argument, or compute `is_a?`'s argument. See
-[`self` inside `def self.x`](classes-and-modules.md#self-inside-def-selfx) for
-the two places a class value does appear.
+The `Type` in `is_a?(Type)` is usually a type name resolved at compile time, as in a
+`rescue` clause. It can also be a local variable holding a class: a class is a value
+of type `Class` that can be stored, passed and called on (see
+[Classes as values](api/object.md#classes-as-values)).
 
 ## Exceptions
 
