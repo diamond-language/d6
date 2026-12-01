@@ -1,16 +1,19 @@
-# __dir__ and __FILE__ are the absolute directory and path of the file they are written in,
-# including through a require and inside string interpolation.
+# __DIR__ and __FILE__ are the absolute directory and path of the file they are written in,
+# including through a require and inside string interpolation. __dir__, Ruby's spelling, is
+# the same as __DIR__.
 require "dir_constants_helper"
-# A comment mentioning __dir__ is left alone.
+# A comment mentioning __DIR__ is left alone.
 
-mentions = "the text __dir__ in a string is not substituted"
-my__dir__ = 7
+mentions = "the text __DIR__ in a string is not substituted"
+my__DIR__ = 7
 
 [File.basename(__FILE__, ".d6"),
  File.absolute?(__FILE__),
- File.exist?("#{__dir__}/dir_constants.d6"),
- File.dirname(__FILE__) == __dir__,
+ File.exist?("#{__DIR__}/dir_constants.d6"),
+ File.dirname(__FILE__) == __DIR__,
+ __dir__ == __DIR__,
+ "#{__dir__}" == __DIR__,
  File.basename(helper_file(), ".d6"),
- helper_dir() == __dir__,
+ helper_dir() == __DIR__,
  mentions,
- my__dir__]
+ my__DIR__]

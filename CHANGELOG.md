@@ -9,6 +9,8 @@ come only in minor releases, marked **Breaking** here.
 
 ### Changed
 
+- `__DIR__` is the directory of the file it is written in, matching `__FILE__`'s casing. The
+  docs use `__DIR__`; `__dir__`, Ruby's spelling, keeps working.
 - The docs site colours program output: the Run panel under each example and the new
   ```` ```output ```` blocks in the guide show strings, numbers, symbols, `true`/`false`/`nil` and
   class names in the code colours. Prose in the output stays plain, and an error stays red.
