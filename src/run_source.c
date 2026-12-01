@@ -223,8 +223,12 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
     }
 
     if (diamond_run_source_prints_result()) {
+        /* One locked line: a worker still printing as the program shuts down
+         * must not split the value from its newline. */
+        flockfile(stdout);
         diamond_value_print(result);
         putchar('\n');
+        funlockfile(stdout);
     }
     if (diamond_env_flag("DIAMOND_TRACE_IC")) {
         fprintf(stderr,"inline caches: %zu hits, %zu misses\n",

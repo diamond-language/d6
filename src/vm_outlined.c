@@ -3635,18 +3635,22 @@ DiamondVmStatus outlined_print(DiamondVm *vm,const DiamondChunk *chunk,DiamondVa
         registers[source],&converted);
     VM_PROPAGATE(status);
     const DiamondString *text=(const DiamondString *)converted.as.object;
+    /* The text, its newline and the flush go out under the stream's lock, so a
+     * line from another thread (or the CLI's printed result) can't land between
+     * a line and its newline. */
+    flockfile(out);
     errno=0;
-    const size_t written=fwrite(text->chars,1,text->length,out);
-    if(written!=text->length||ferror(out)) {
-        note_output_error(errno);snprintf(vm->error,sizeof vm->error,"write error: %s",strerror(errno));
+    bool failed=fwrite(text->chars,1,text->length,out)!=text->length||ferror(out);
+    if(!failed&&newline)failed=fputc('\n',out)==EOF||ferror(out);
+    if(!failed&&(newline||(flags&DIAMOND_PRINT_FLUSH)!=0))failed=fflush(out)==EOF;
+    const int write_errno=errno;
+    funlockfile(out);
+    if(failed) {
+        note_output_error(write_errno);
+        snprintf(vm->error,sizeof vm->error,"write error: %s",strerror(write_errno));
         VM_RETURN(DIAMOND_VM_IO_ERROR);
     }
     if(newline) {
-        errno=0;
-        if(fputc('\n',out)==EOF||ferror(out)) {
-            note_output_error(errno);snprintf(vm->error,sizeof vm->error,"write error: %s",strerror(errno));
-            VM_RETURN(DIAMOND_VM_IO_ERROR);
-        }
         /* stdout is fully buffered (not line-buffered) once
          * it isn't a terminal -- redirected to a file, a
          * pipe, whatever a test harness or `> log` capture
@@ -3664,18 +3668,8 @@ DiamondVmStatus outlined_print(DiamondVm *vm,const DiamondChunk *chunk,DiamondVa
          * stays fully buffered -- this only fires for the
          * puts-style, newline-terminated case, matching
          * ordinary line-buffered-on-a-terminal behavior
-         * unconditionally rather than only when isatty(). */
-        errno=0;
-        if(fflush(out)==EOF) {
-            note_output_error(errno);snprintf(vm->error,sizeof vm->error,"write error: %s",strerror(errno));
-            VM_RETURN(DIAMOND_VM_IO_ERROR);
-        }
-    } else if((flags&DIAMOND_PRINT_FLUSH)!=0) {
-        errno=0;
-        if(fflush(out)==EOF) {
-            note_output_error(errno);snprintf(vm->error,sizeof vm->error,"write error: %s",strerror(errno));
-            VM_RETURN(DIAMOND_VM_IO_ERROR);
-        }
+         * unconditionally rather than only when isatty(). The flush
+         * itself happens above, under the lock. */
     }
     registers[destination]=DIAMOND_NIL;HELPER_DONE;
 }
