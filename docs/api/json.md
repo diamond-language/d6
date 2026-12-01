@@ -22,9 +22,12 @@ block before `JSONError` is raised.
 
 ```ruby
 JSON.each("1 [2, 3]\n{\"a\": 4}") do |value| p(value) end
-# => 1
-# => [2, 3]
-# => {"a": 4}
+```
+
+```output
+1
+[2, 3]
+{"a": 4}
 ```
 
 ### `JSON.parse(source) -> Value`

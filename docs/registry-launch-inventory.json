@@ -4,9 +4,9 @@
       "archive": "arel.tar",
       "dependencies": {},
       "name": "arel",
-      "sha256": "27b7336baa2e5387ec7b41b4a093a9142e1e0e03acbef1a26eedc10280c53fbb",
+      "sha256": "9eafe1e61ccd35dbe75986b5412b5d108950abb743f670e974b13442b91c4991",
       "size": 213504,
-      "version": "0.35.9"
+      "version": "0.35.10"
     },
     {
       "archive": "active_record.tar",
@@ -30,9 +30,9 @@
       "archive": "cookies.tar",
       "dependencies": {},
       "name": "cookies",
-      "sha256": "ab1fc0aebf7be4d37ec4ee0ac444eab85ae27cfd618f1ee635f640fcb1181fcb",
+      "sha256": "bd6f6f2c9fa28e755e442831c3af2f29626aaed7756b7adfbe093c9580a71359",
       "size": 48640,
-      "version": "0.2.9"
+      "version": "0.2.10"
     },
     {
       "archive": "csv.tar",
@@ -62,9 +62,9 @@
       "archive": "graphql.tar",
       "dependencies": {},
       "name": "graphql",
-      "sha256": "85ca069f71e3ec54f2a5145e5e768b6bf8e519042e578963a7512dd274e64131",
+      "sha256": "3a6d311e37c09ba5fb4007ea581df18fe4fbfa5884270faa5bcb876089d54823",
       "size": 243200,
-      "version": "0.3.9"
+      "version": "0.3.10"
     },
     {
       "archive": "graphsql.tar",
@@ -187,9 +187,9 @@
         "http": "^0.2.0"
       },
       "name": "network_safety",
-      "sha256": "e013e75660956a9b5a970b25c3c727bebdf09479698e646d5d0e09ef00795524",
-      "size": 15872,
-      "version": "0.2.6"
+      "sha256": "0da296fbb84a3deaaa88076675fe664082d2752b2eb6ae23c61a9efb3d9235ec",
+      "size": 16384,
+      "version": "0.2.7"
     },
     {
       "archive": "rack.tar",

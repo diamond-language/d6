@@ -52,7 +52,10 @@ begin
 rescue e: NotFound
   puts("lookup failed: #{e.message()}")
 end
-# => lookup failed: no user 7
+```
+
+```output
+lookup failed: no user 7
 ```
 
 A union catches several classes at once, and a `begin` block is an
@@ -102,10 +105,15 @@ ensure
 end
 
 puts(with_cleanup())
-# => working
 ```
 
-That prints `working`, `cleaning up`, then `result`.
+```output
+working
+cleaning up
+result
+```
+
+`ensure` ran after the `return` had chosen `"result"` but before the caller printed it.
 
 `retry` inside a `rescue` runs the `begin` block again from the top, for
 operations worth another attempt.

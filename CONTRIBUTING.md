@@ -264,6 +264,23 @@ Three different places, three different jobs -- don't blend them:
   "Completion policy" section. A roadmap entry that stays stale after the
   work is done is worse than no entry.
 
+### Examples in the docs
+
+`make test-docs` runs the ```ruby examples (`tools/check_doc_examples.d6`), so what a page
+claims has to be what the code does:
+
+- **A value** goes in a `# =>` comment on the expression's line, or alone on the line below a
+  long one: `items.length()   # => 3`. It must have one value, so not on an `end` and not on a
+  line that runs in a loop.
+- **Printed output** goes in an ```output block right after the code, line for line as the
+  program prints it. Do not write `# => first line` under a loop that prints several.
+- **Guide pages** (`docs/guide/`) get a Run button per example, which runs that block alone.
+  Each must run on its own and succeed; one that is meant to fail shows its error in an
+  ```output block. CI also runs them through the browser build
+  (`tools/docsite/run_guide_wasm.mjs`), which has no file writes, sockets or subprocesses.
+  `<!-- docsite: no-run -->` before a block drops its Run button; `<!-- doc-check: skip -->`
+  also skips the check, for output that depends on the machine or a server.
+
 ## Scope discipline
 
 This repo's own history is unusually candid about cutting scope

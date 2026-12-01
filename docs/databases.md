@@ -175,6 +175,8 @@ See the [Database API reference](api/database.md#statement).
 
 ## PostgreSQL
 
+<!-- doc-check: skip -->
+
 ```ruby
 db = PostgreSQL.open("host=localhost dbname=myapp user=myuser password=secret")
 db.execute("CREATE TABLE people (id SERIAL PRIMARY KEY, name TEXT, age INT)")
@@ -245,6 +247,8 @@ connection rejects other calls, and the collector closes one left open. Arel's P
 visitor uses this driver and its statement cache.
 
 ## MySQL
+
+<!-- doc-check: skip -->
 
 ```ruby
 db = MySQL.open("localhost", "myuser", "secret", "myapp", 3306)

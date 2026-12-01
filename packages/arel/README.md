@@ -73,11 +73,11 @@ db.execute("INSERT INTO spending (category, cents) VALUES ('food', 450), ('food'
 
 spending = Arel.table("spending")
 total = Arel.sum(spending.column("cents"))
-Arel.from(spending)
+by_category = Arel.from(spending)
   .project([spending.column("category"), Arel.as(total, "total"), Arel.as(Arel.count(spending.column("id")), "rows")])
   .group([spending.column("category")])
   .order(Arel.desc(total))
-  .to_a(db)
+by_category.to_a(db)
 # => [{"category": "rent", "total": 90000, "rows": 1}, {"category": "food", "total": 1650, "rows": 2}]
 ```
 
