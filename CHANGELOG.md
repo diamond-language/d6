@@ -7,8 +7,20 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- `reduce() do |memo, x| ... end` and `inject() do ... end` with no initial value, as in
+  Ruby: the first element starts the running value, and an empty collection gives `nil`.
+  Works on Array, Hash, Range and classes that include `Enumerable`.
+- `Time#minute` and `Time#second`, beside `min` and `sec`, matching `Int#minute` and
+  `Int#second`; `Tensor#dup`, beside `clone`, matching every other value.
+
 ### Changed
 
+- **Breaking:** the kernel function `pow(base, exponent)` is `base ** exponent`, like
+  `Int#pow`: `pow(2, 3)` is `8`, not `8.0`. An `Int` base with a non-negative `Int`
+  exponent gives an exact `Int`; anything else still gives a `Float`. Code that needs a
+  Float writes `pow(2.0, 3)` or `pow(2, 3).to_f()`.
 - `__DIR__` is the directory of the file it is written in, matching `__FILE__`'s casing. The
   docs use `__DIR__`; `__dir__`, Ruby's spelling, keeps working.
 - The docs site colours program output: the Run panel under each example and the new
@@ -48,6 +60,8 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- `**` and `Int#pow`/`Float#pow` raise `TypeError` for a non-numeric exponent. They converted
+  it with `to_f`, so `2 ** "x"` was `1.0` and `2.pow("3")` was `8.0`.
 - A line printed by `puts` or `warn` (and the value `-e` prints at the end) is written
   with its newline as one unit, so a thread printing at the same moment can no longer land
   between a line and its newline.

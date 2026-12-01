@@ -11343,7 +11343,7 @@ class Parser
 
   def is_math_binary_target(name)
     return false if self.find_function(name) != nil
-    name == "pow"
+    name == "pow" || name == "diamond_float_pow"
   end
 
   def parse_math_unary_call(id)

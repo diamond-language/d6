@@ -22,6 +22,10 @@ def max(a: Int | Float, b: Int | Float) -> Int | Float
   end
 end
 
+# Kernel pow is `base ** exponent`, like Int#pow: an Int for an Int base and a
+# non-negative Int exponent, a Float otherwise.
+def pow(base: Int | Float, exponent: Int | Float) -> Int | Float = diamond_numeric_pow(base, exponent)
+
 def mod(a: Int | Float, b: Int | Float) -> Int | Float
   quotient = a / b
   if quotient is Int

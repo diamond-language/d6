@@ -178,15 +178,15 @@ static const char *const NATIVE_OBJECT_MEMBERS_POSTGRES[]={
 static const char *const NATIVE_OBJECT_MEMBERS_MYSQL[]={
     "close","execute","last_insert_row_id","prepare","query"};
 static const char *const NATIVE_OBJECT_MEMBERS_TENSOR[]={
-    "add!","add_bias!","add_columns!","clone","cols","column_sums","columns","gelu!",
+    "add!","add_bias!","add_columns!","clone","cols","column_sums","columns","dup","gelu!",
     "gelu_backward","get","layernorm_backward","layernorm_forward","matmul","row_softmax!",
     "rows","scale!","set","softmax_backward","to_a","transpose"};
 static const char *const NATIVE_OBJECT_MEMBERS_TIME[]={
     "beginning_of_day","beginning_of_month","beginning_of_quarter","beginning_of_week",
     "beginning_of_year","day","days_ago","days_from_now","end_of_day","end_of_month",
     "end_of_quarter","end_of_week","end_of_year","future?","hour","iso8601","localtime","min",
-    "month","months_ago","months_from_now","next_weekday","on_weekday?","on_weekend?","past?",
-    "previous_weekday","same_day?","sec","strftime","to_f","to_i","to_s","today?","tomorrow?",
+    "minute","month","months_ago","months_from_now","next_weekday","on_weekday?","on_weekend?","past?",
+    "previous_weekday","same_day?","sec","second","strftime","to_f","to_i","to_s","today?","tomorrow?",
     "utc","utc?","utc_offset","wday","weeks_ago","weeks_from_now","yday","year","years_ago",
     "years_from_now","yesterday?"};
 static const char *const NATIVE_OBJECT_MEMBERS_PROCESS_RESULT[]={

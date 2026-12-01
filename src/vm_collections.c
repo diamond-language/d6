@@ -782,7 +782,17 @@ DiamondVmStatus collection_invoke_helper(DiamondVm *vm,const DiamondChunk *chunk
          * reports the error below, and so does every later one, so a cached
          * nullptr always means "no bridge" and needs no table scan. */
         const char *target_name=nullptr;
-        if(!cached_extension_lookup(vm,extension_site,
+        /* `reduce() do ... end` (the block alone, no initial value) has its own
+         * prelude functions. It skips the lookup cache, which is keyed by the
+         * method name: a two-argument reduce in the same function must keep
+         * finding diamond_array_reduce, whose prologue the JIT's loop matches. */
+        const bool reduce_first=argc==1&&method_name->length==6&&
+            memcmp(method_name->chars,"reduce",6)==0;
+        if(reduce_first) {
+            target_name=receiver_kind==DIAMOND_OBJECT_ARRAY?
+                "diamond_reduce_first_array":"diamond_reduce_first_items";
+            target=find_top_level_function(chunk,target_name,strlen(target_name));
+        } else if(!cached_extension_lookup(vm,extension_site,
                 (uint8_t)receiver_kind,&target)) {
             target_name=collection_bridge_target(receiver_kind,method_name);
             target=target_name!=nullptr?

@@ -47,7 +47,9 @@ The values as nested Arrays.
 
 ### `clone() -> Tensor`
 
-A copy.
+### `dup() -> Tensor`
+
+A copy. `dup` is the name every other value copies with; `clone` does the same.
 
 ## Arithmetic
 

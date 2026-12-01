@@ -1,0 +1,9 @@
+# Kernel pow(base, exponent) is base ** exponent: an Int for Int operands with a
+# non-negative exponent, a Float otherwise.
+p(pow(2, 3))
+p(pow(2, 3) == 2.pow(3))
+p(pow(2, -1))
+p(pow(2.0, 3))
+p(pow(3, 0.5) == 3 ** 0.5)
+p(pow(2, 70))
+p(2 ** 0.5)

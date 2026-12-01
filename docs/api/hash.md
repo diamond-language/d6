@@ -403,10 +403,12 @@ is empty.
 
 ### `reduce(initial) do |memo, value| ... end -> Value`
 
-Folds the values, starting with `initial`.
+Folds the values, starting with `initial`. Without it, `reduce() do ... end`
+starts from the first value, and an empty Hash gives `nil`.
 
 ```ruby
 {"a": 1, "b": 2}.reduce(0) do |sum, v| sum + v end   # => 3
+{"a": 1, "b": 2}.reduce() do |sum, v| sum + v end    # => 3
 ```
 
 ### `reject() do |key, value| ... end -> Hash`

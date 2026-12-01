@@ -1,0 +1,31 @@
+# reduce/inject with no initial value start from the first item, as in Ruby; one
+# function mixing both forms checks the bridge cache keeps them apart.
+p([1, 2, 3].reduce() do |a, b| a + b end)
+p([1, 2, 3].reduce(10) do |a, b| a + b end)
+p([].reduce() do |a, b| a + b end)
+p([5].reduce() do |a, b| a + b end)
+p([1, 2, 3].inject() do |a, b| a * b end)
+p([1, 2, 3].inject(2) do |a, b| a * b end)
+p({"a" => 1, "b" => 2}.reduce() do |m, v| m + v end)
+p({"a" => 1, "b" => 2}.reduce(100) do |m, v| m + v end)
+p((1..4).reduce() do |a, b| a + b end)
+p(["x", "y"].reduce() do |a, b| a + b end)
+def both(xs)
+  [xs.reduce() do |a, b| a + b end, xs.reduce(0) do |a, b| a - b end, xs.reduce() do |a, b| a * b end]
+end
+p(both([2, 3]))
+p(both([2, 3]))
+class Bag
+  include Enumerable
+  def initialize(items: Array)
+    @items = items
+  end
+  def each(callback: Callable[1])
+    @items.each(callback)
+    self
+  end
+end
+p(Bag.new([1, 2, 3]).reduce() do |a, b| a + b end)
+p(Bag.new([1, 2, 3]).reduce(1) do |a, b| a + b end)
+p(Bag.new([]).reduce() do |a, b| a + b end)
+p((1..4).reduce(nil) do |a, b| [a, b] end)

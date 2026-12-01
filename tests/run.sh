@@ -3052,7 +3052,7 @@ if "$diamond" -e 'pow(2, "x")' >/dev/null 2>"$error_file"; then
     echo "pow with a non-numeric argument unexpectedly succeeded" >&2
     exit 1
 fi
-grep -q "math function argument must be an Int or Float" "$error_file"
+grep -q "expected Int | Float, got String" "$error_file"
 rm -f "$error_file"
 
 error_file="$(mktemp)"

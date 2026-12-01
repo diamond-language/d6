@@ -162,9 +162,12 @@ The element with the smallest block value.
 ### `reduce(initial) do |memo, x| ... end -> Value`
 
 Starts with `initial` and replaces it with the block's value for each element.
+Without it, `reduce() do ... end` starts from the first element, and nothing to
+reduce gives `nil`.
 
 ```ruby
 (1..4).reduce(1) do |product, i| product * i end   # => 24
+(1..4).reduce() do |product, i| product * i end    # => 24
 ```
 
 ### `reject() do |x| ... end -> Array`

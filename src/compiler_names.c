@@ -110,6 +110,8 @@ builtin_math_calls[]={
     {"sqrt",DIAMOND_MATH_SQRT,false},{"sin",DIAMOND_MATH_SIN,false},
     {"cos",DIAMOND_MATH_COS,false},{"tan",DIAMOND_MATH_TAN,false},
     {"pow",DIAMOND_MATH_POW,true},{"exp",DIAMOND_MATH_EXP,false},
+    /* The raw Float pow under the prelude: kernel `pow` is `**` (lib/core/numeric.d6). */
+    {"diamond_float_pow",DIAMOND_MATH_POW,true},
     {"log",DIAMOND_MATH_LOG,false},{"tanh",DIAMOND_MATH_TANH,false},
     {"log10",DIAMOND_MATH_LOG10,false},{"log2",DIAMOND_MATH_LOG2,false},
 };
