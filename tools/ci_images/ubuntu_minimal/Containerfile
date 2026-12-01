@@ -1,0 +1,8 @@
+# The image CI's test-minimal job run in, so they install nothing from distribution
+# mirrors. tools/ci_images.sh tags it with a hash of this directory's files
+# and builds and pushes it when that tag is missing.
+FROM docker.io/library/ubuntu:26.04
+LABEL org.opencontainers.image.source=https://github.com/diamond-language/d6
+LABEL org.opencontainers.image.description="d6 CI: test-minimal job"
+COPY . /setup/
+RUN sh /setup/setup.sh && rm -rf /setup

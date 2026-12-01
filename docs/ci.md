@@ -21,16 +21,24 @@ reports also stop it. The script rechecks the states and count immediately
 before merging, after verifying that the branch still contains current `main`.
 Its fake-command regression tests run as part of `make test`.
 
-The Ubuntu dependency steps in `ci.yml` use `tools/ci_apt.sh`. It requires a
-complete signed index refresh, bypasses HTTP caches, and retries a failed update
-or install up to three times, refreshing indexes before each install attempt.
-Signature and package hash verification remain enabled. The recovery checks in
-`tools/test_ci_apt.sh` run before the Ubuntu matrix dependency install.
+No CI run installs from a distribution mirror. Every container job runs a prebuilt image
+from ghcr.io, built from a recipe in `tools/ci_images/` (an image per job family: Ubuntu,
+minimal Ubuntu, Fedora, the Fedora cross build with its aarch64 sysroot, Debian 13 for
+GCC 14, the database dialects, musl and the portable builds). The `ci-images` and
+`ci-images-arm64` jobs run first and pass the image names on. An image's tag hashes its
+recipe, so changing a package list builds a new image once (`tools/ci_images.sh`), pushes
+it, and later runs pull it. A pull request from a fork can't push, so one that changes a
+recipe fails until a maintainer's run has pushed the image. `packaging/ci.sh` does the same
+for the package jobs.
 
-Package downloads can still be slow: a connection that keeps transferring data
-does not hit APT's connection timeout. During the November 10 runs, some installs
-took about 24 minutes before an index refresh recovered a package 404. Those
-delays count against the job's overall timeout.
+Mirrors matter only while an image is built. The apt recipes go through
+`tools/ci_images/apt_seed.sh`: `tools/ci_apt.sh` refreshes the signed indexes, bypasses HTTP
+caches and retries up to three times (its recovery checks are `tools/test_ci_apt.sh`, run
+in the Ubuntu test-all jobs), then the sources switch to mirrors.edge.kernel.org for one
+more try. dnf picks among Fedora's mirrors itself.
+
+`test-freebsd` (a FreeBSD VM) and `test-macos` (a macOS runner) can't run Linux images and
+still install from `pkg` and Homebrew.
 
 When any required job fails, inspect its log and cancel remaining work in that
 run instead of leaving runners occupied. For a confirmed setup or runner
@@ -84,7 +92,11 @@ A release is a `vX.Y.Z` tag, pushed once the PR run for that exact tree passed. 
 starts the `release` workflow. It builds the `.deb`, the Fedora 44 and 45 `.rpm`s and the
 tarball from the tagged tree on an x86-64 and an arm64 runner, installs each into a clean
 container of its distribution (the tarball into Ubuntu 26.04, Fedora 44 and Fedora 45, plus
-Arch on x86-64) and runs the smoke test (`packaging/ci.sh`). Once all eight jobs pass,
+Arch on x86-64) and runs the smoke test (`packaging/ci.sh`). Those containers are seeded
+images on ghcr.io, so neither the release nor CI's `test-packages` job installs from a
+distribution mirror. The install image carries the dependencies the package declares, and
+the package then installs without repositories. A changed dependency list gets a new image,
+built and pushed by the next CI run from this repository. Once all eight jobs pass,
 `packaging/publish_release.sh` creates the GitHub release with every package attached and
 that changelog section as its notes. Only that last job has `contents: write`, and the
 workflow doesn't rerun the test matrix. To retry a failed run, use the workflow's manual

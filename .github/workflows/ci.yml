@@ -26,6 +26,66 @@ env:
   ASAN_OPTIONS: detect_leaks=0
 
 jobs:
+  # Every container job runs a prebuilt image from ghcr.io (tools/ci_images/<recipe>/), so no
+  # run installs from a distribution mirror. A job's container starts before its steps, so
+  # these two jobs make sure each image is there first, building and pushing one whose recipe
+  # changed (tools/ci_images.sh), and hand the names on as outputs. Building every image at
+  # once on a slow mirror took over 30 minutes, hence the 60-minute limit. A pull request from a fork
+  # that changes a recipe can't push, so its jobs fail until a maintainer's run has pushed it.
+  ci-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ubuntu: ${{ steps.images.outputs.ubuntu }}
+      ubuntu_minimal: ${{ steps.images.outputs.ubuntu_minimal }}
+      fedora: ${{ steps.images.outputs.fedora }}
+      fedora_cross: ${{ steps.images.outputs.fedora_cross }}
+      debian_gcc14: ${{ steps.images.outputs.debian_gcc14 }}
+      dialects: ${{ steps.images.outputs.dialects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Make sure the images are on ghcr.io
+        id: images
+        env:
+          CI_IMAGE_PUSH: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'true' || 'false' }}
+        run: tools/ci_images.sh
+
+  ci-images-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ubuntu: ${{ steps.images.outputs.ubuntu }}
+      dialects: ${{ steps.images.outputs.dialects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Make sure the images are on ghcr.io
+        id: images
+        env:
+          CI_IMAGE_PUSH: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'true' || 'false' }}
+        run: tools/ci_images.sh
+
   # Full matrix across both distros this project is known to be deployed on
   # (Fedora dev machine, Ubuntu 26.04 production) and both supported
   # compilers (GCC, and Clang -- previously exercised only incidentally via
@@ -38,6 +98,11 @@ jobs:
   # Runs 305-308 peaked at 24m builds, 21.2m fuzz, and 11.1m integration.
   # Keep headroom for slower runners while bounding stalled jobs.
   test-all:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.suite == 'test-builds' && 40 || matrix.suite == 'test-fuzz' && 35 || 20 }}
     strategy:
@@ -45,11 +110,10 @@ jobs:
       matrix:
         cc: [gcc, clang]
         suite: [test-builds, test-integration, test-fuzz]
+        # The images: tools/ci_images/fedora (Fedora latest) and tools/ci_images/ubuntu (26.04).
         os:
           - name: fedora
-            container: fedora:latest
           - name: ubuntu
-            container: ubuntu:26.04
     # options: --init: without a real init process reaping them, orphaned
     # zombie children from other tests accumulate for the rest of the job
     # -- confirmed directly (Process.spawn's own zombie-reaping test false-
@@ -57,7 +121,10 @@ jobs:
     # "Process.spawn left zombie processes behind after GC sweep" against
     # zombies from an *earlier*, unrelated test, not its own).
     container:
-      image: ${{ matrix.os.container }}
+      image: ${{ matrix.os.name == 'fedora' && needs.ci-images.outputs.fedora || needs.ci-images.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       # TSan may need personality(ADDR_NO_RANDOMIZE) to retry its address layout.
       # Docker's default seccomp profile blocks that process-local ASLR change.
       options: ${{ matrix.suite == 'test-builds' && '--init --security-opt seccomp=unconfined' || '--init' }}
@@ -65,14 +132,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Fedora)
-        if: matrix.os.name == 'fedora'
-        run: dnf install -y gcc clang make git diffutils findutils ripgrep compiler-rt libasan libubsan libtsan openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel bc nmap-ncat openssl nodejs redis
-      - name: Install dependencies (Ubuntu)
+      - name: Test the apt bootstrap helper
         if: matrix.os.name == 'ubuntu'
-        run: |
-          sh tools/test_ci_apt.sh
-          sh tools/ci_apt.sh gcc libc6-dev clang make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc netcat-openbsd openssl curl nodejs redis-server
+        run: sh tools/test_ci_apt.sh
       - name: Run ${{ matrix.suite }}
         run: make CC=${{ matrix.cc }} ${{ matrix.suite }}
 
@@ -82,18 +144,23 @@ jobs:
   # Ubuntu 26.04 so its compiler and dependency versions match the x86-64 Ubuntu leg; the runner
   # is the genuinely different part (arm64 hardware).
   test-arm64:
+    needs: ci-images-arm64
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images-arm64.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Ubuntu arm64)
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev clang make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc netcat-openbsd openssl curl
       # The shipped JIT is intentionally x86-64-only. Its environment-driven
       # cases are kept in the main matrix; arm64 validates the portable
       # interpreter and does not pretend to exercise unavailable machine code.
@@ -116,18 +183,23 @@ jobs:
           make CC=gcc test-release
 
   test-arm64-integration:
+    needs: ci-images-arm64
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images-arm64.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Ubuntu arm64)
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev clang make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc netcat-openbsd openssl curl nodejs redis-server
       - name: make test-integration (Ubuntu arm64)
         run: make CC=gcc test-integration
 
@@ -135,18 +207,23 @@ jobs:
   # first native attempt passed that job's baseline/focused coverage and then
   # reached its 30-minute timeout while this target was still running.
   test-arm64-sanitize:
+    needs: ci-images-arm64
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images-arm64.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Ubuntu arm64)
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev clang make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc netcat-openbsd openssl curl
       - name: Exclude x86-64 JIT cases
         run: |
           mkdir -p /tmp/excluded-cases
@@ -162,18 +239,23 @@ jobs:
         run: make CC=gcc test-sanitize
 
   test-arm64-tsan:
+    needs: ci-images-arm64
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images-arm64.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init --security-opt seccomp=unconfined
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Ubuntu arm64)
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev clang make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc netcat-openbsd openssl curl
       - name: Exclude x86-64 JIT cases
         run: |
           mkdir -p /tmp/excluded-cases
@@ -195,18 +277,23 @@ jobs:
   # The WebAssembly module behind the browser REPL (docs/internal/wasm.md): builds with a
   # wasi-sdk and no other library, then drives it through the same JavaScript the site uses.
   test-wasm:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev make git diffutils findutils libcrypt-dev bc curl util-linux nodejs ca-certificates openssl
       - name: Install wasi-sdk
         env:
           GH_TOKEN: ${{ github.token }}
@@ -249,18 +336,23 @@ jobs:
   # their headers: proves MINIMAL=1 really drops them (SQLite, PostgreSQL, MySQL/MariaDB, zlib,
   # OpenSSL).
   test-minimal:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images.outputs.ubuntu_minimal }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Ubuntu, no database, zlib or OpenSSL development packages)
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev make git diffutils findutils libcrypt-dev bc curl util-linux
       - name: Build and check the minimal configuration
         run: make MINIMAL=1 test-minimal
 
@@ -268,18 +360,23 @@ jobs:
   # builds the byte-list fallback (build/embed/, docs/portability.md#toolchain-assumptions) and
   # links a `d6 build` binary through the same fallback.
   test-gcc14:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
-      image: debian:trixie
+      image: ${{ needs.ci-images.outputs.debian_gcc14 }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Debian 13, GCC 14)
-        run: |
-          sh tools/ci_apt.sh gcc-14 libc6-dev make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc openssl curl procps util-linux
       - name: Build and test with GCC 14
         run: make CC=gcc-14 test
       - name: Build a standalone binary with GCC 14
@@ -292,6 +389,10 @@ jobs:
   # runner has, and the servers are docker containers, so tools/ci_database_dialects.sh builds inside ubuntu:26.04 with the runner's docker.
   # The arm64 leg runs the same servers' arm64 images on arm64 hardware.
   test-database-dialects:
+    needs: [ci-images, ci-images-arm64]
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -302,43 +403,59 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Live database dialect tests
+        env:
+          DIALECTS_IMAGE: ${{ matrix.runner == 'ubuntu-latest' && needs.ci-images.outputs.dialects || needs.ci-images-arm64.outputs.dialects }}
         run: bash tools/ci_database_dialects.sh
 
   # The registry behind a real nginx with TLS: the proxy drill (preserved request IDs and base paths, size and rate limits, log
   # redaction) and the rehearsal that publishes and reinstalls the whole launch seed through it. Slow by design (the seed is
   # published at the registry's own write-rate limit), so it is its own job.
   test-registry-nginx:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 40
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc curl openssl util-linux nginx
       - name: Registry seed and nginx drill
         run: |
           make test-registry-seed
           make test-registry-nginx
 
   test-stress-threads:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 40
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Ubuntu)
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc netcat-openbsd openssl curl util-linux
       - name: Stress the threaded cases on two CPUs
         run: make test-stress-threads
 
@@ -346,34 +463,44 @@ jobs:
   # hardware (weaker memory ordering than x86 is where a missing barrier
   # shows). Separate jobs so a slow TSan build never delays the plain loop.
   test-stress-threads-tsan:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init --security-opt seccomp=unconfined
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Ubuntu)
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc netcat-openbsd openssl curl util-linux
       - name: Stress the threaded cases on two CPUs under TSan
         run: make test-stress-threads-tsan
 
   test-stress-threads-arm64:
+    needs: ci-images-arm64
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.ci-images-arm64.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install dependencies (Ubuntu)
-        run: |
-          sh tools/ci_apt.sh gcc libc6-dev make git diffutils findutils ripgrep libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc netcat-openbsd openssl curl util-linux
       - name: Stress the threaded cases on two CPUs
         run: make test-stress-threads
 
@@ -387,40 +514,27 @@ jobs:
   # against musl, so claiming that coverage here would be dishonest, not
   # just broader. See docs/portability.md for the full inventory of what
   # building and testing against musl actually required.
-  # `diamond build --target` for a real foreign architecture: an aarch64
-  # sysroot is assembled with dnf (--forcearch), the aarch64 kit is built with
+  # `diamond build --target` for a real foreign architecture: the image holds an
+  # aarch64 sysroot (tools/ci_images/fedora_cross), the aarch64 kit is built with
   # the host clang + lld, and the resulting binary runs under qemu-user.
   test-cross-aarch64:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 40
     container:
-      image: fedora:latest
+      image: ${{ needs.ci-images.outputs.fedora_cross }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
-      - name: Install host toolchain and emulator
-        run: |
-          dnf install -y gcc make git diffutils findutils file bc clang lld \
-            qemu-user-static openssl-devel sqlite-devel libpq-devel \
-            mariadb-connector-c-devel zlib-devel libxcrypt-devel
-      # Download the aarch64 rpms and unpack them; nothing is installed, so no
-      # foreign-architecture scriptlet ever runs.
-      - name: Assemble the aarch64 sysroot
-        run: |
-          dnf install -y dnf-plugins-core cpio
-          mkdir /dl /sysroot
-          dnf download --use-host-config --releasever="$(rpm -E %fedora)" \
-            --installroot=/dl --forcearch=aarch64 --resolve --alldeps \
-            --destdir=/dl/rpms \
-            glibc-devel gcc libgcc openssl-devel sqlite-devel libpq-devel \
-            mariadb-connector-c-devel zlib-devel libxcrypt-devel
-          cd /sysroot
-          for rpm in /dl/rpms/*.aarch64.rpm /dl/rpms/*.noarch.rpm; do
-            [ -e "$rpm" ] || continue
-            rpm2cpio "$rpm" | cpio -idmu --quiet
-          done
       - name: Build the host runtime
         run: make -j2 debug
       - name: Cross-build the kit and run the result
@@ -439,6 +553,13 @@ jobs:
   test-packages:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    # Every container runs a seeded image from ghcr.io (packaging/ci.sh), so a run installs
+    # nothing from distribution mirrors; a changed package list builds and pushes a new one.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      CI_IMAGE_PUSH: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'true' || 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -452,6 +573,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Build, install and smoke-test the ${{ matrix.package.name }}
         env:
           GH_TOKEN: ${{ github.token }}
