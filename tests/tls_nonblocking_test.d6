@@ -13,23 +13,30 @@ def check(ok: Bool, what: String)
   end
 end
 
-# Drives a handshake to the end, waiting on the direction OpenSSL asks for, while
-# also stepping `other` (the peer's handshake in this same thread).
+# Drives both handshakes (client and server, in this one thread) to the end,
+# waiting only in the direction OpenSSL asks for. Polling every socket for
+# writable too returned at once (a connected socket is almost always writable),
+# so a count of rounds could run out before the peer's bytes arrived on a busy
+# runner; the limit is a 30-second deadline instead.
 def handshake(sockets: Array)
   done = sockets.map() do false end
-  200.times() do
-    waiting = []
+  deadline = Time.monotonic() + 30
+  while Time.monotonic() < deadline
+    readers = []
+    writers = []
     sockets.each_with_index() do |socket, index|
       next if done[index]
       direction = socket.finish_handshake()
       if direction == nil
         done[index] = true
+      elsif direction == "read"
+        readers.push(socket)
       else
-        waiting.push(socket)
+        writers.push(socket)
       end
     end
     return if done.all?() do |flag| flag end
-    IO.poll(waiting, waiting, 50)
+    IO.poll(readers, writers, 50)
   end
   check(false, "handshakes did not finish")
 end
