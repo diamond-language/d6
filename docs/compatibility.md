@@ -97,3 +97,19 @@ working program does without an error. Each has a form that means the same in
   `File.touch` and `File.sync` return the path. Whatever they return in 2.0, a
   successful call stays truthy, so `if File.delete(path)` keeps working. Code that
   uses the returned path, or compares it with `true`, may need a change.
+- **`x.class()` returns the class** instead of its name as a String, now that
+  classes are values (1.9). Through 1.x a class equals its own name, so
+  `x.class() == Author` works in both, but code that treats the result as a
+  String (`x.class().downcase()`, interpolating it into a key, a Hash keyed by
+  it) changes. Write `x.class().to_s()` where you need the name: String#to_s
+  gives it now, and Class#to_s gives it in 2.0.
+- **`Int#chr` and `chr(code)` take a code point**, the inverse of `String#ord`:
+  `233.chr()` becomes `"é"`, two bytes. In 1.x they build a one-byte String
+  from `0..255`, so a code from 128 up gives a different String in 2.0. Write
+  `[code].pack("C")` for a byte and `[code].pack("U")` for a character; both
+  mean the same in 1.x and 2.0.
+- **`Hash#select` with a one-parameter block returns a Hash**, as it does with
+  a two-parameter block and as `reject` always does. In 1.x
+  `h.select() do |v| ... end` returns an Array of the chosen values. Write
+  `h.values().select() do |v| ... end` for the Array, or a two-parameter block
+  for the Hash.

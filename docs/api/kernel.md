@@ -99,7 +99,8 @@ otherwise. See [debugging](../debugging.md).
 
 ### `chr(code) -> String`
 
-The one-byte `String` for `code`, the same as `code.chr()`.
+The one-byte `String` for `code`, the same as `code.chr()`. In 2.0 it takes a code
+point instead; see [`Int#chr`](int.md).
 
 ```ruby
 chr(65)   # => "A"
