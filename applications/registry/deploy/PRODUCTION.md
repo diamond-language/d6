@@ -538,3 +538,12 @@ publications at least 10 seconds apart. No snapshot was taken beforehand; a veri
 taken afterwards (`~/diamond-registry-backups/cutbackup-2026-11-30-163105-post-api-docs-cuts`).
 Every published sha256 matches `docs/registry-launch-inventory.json`, and
 `tools/verify_registry_launch.d6` passed for all 29 public cuts.
+
+Four patch releases with examples that now run as written (#707: the doc checker checks
+every `# =>` claim and ```output block) were published on 2026-12-01 UTC from main
+`33a6c97a`: arel 0.35.10, cookies 0.2.10, graphql 0.3.10 and network_safety 0.2.7. One
+15-minute credential for `diamond-language` carried the four `publish:<name>` scopes (id 64,
+revoked afterwards); publications were 12 seconds apart. A verified snapshot was taken first
+(`~/diamond-registry-backups/cutbackup-2026-12-01-124737-pre-707-cuts`). Every published
+sha256 matches `docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6`
+passed for all 29 public cuts.
