@@ -408,6 +408,35 @@ def enumerable_map(values, callback: Callable[1]) -> Array
   result
 end
 
+# reduce with no initial value: the first item (a Hash's first value) starts the
+# running value; nothing to reduce gives nil.
+def diamond_reduce_first_items(values, callback: Callable[2])
+  started = false
+  accumulator = nil
+  if values is Hash
+    def combine_first_pair(key, value)
+      if started
+        accumulator = callback(accumulator, value)
+      else
+        accumulator = value
+        started = true
+      end
+    end
+    values.each(combine_first_pair)
+  else
+    def combine_first_item(item)
+      if started
+        accumulator = callback(accumulator, item)
+      else
+        accumulator = item
+        started = true
+      end
+    end
+    values.each(combine_first_item)
+  end
+  accumulator
+end
+
 def enumerable_reduce(values, initial, callback: Callable[2])
   accumulator = initial
   if values is Hash
@@ -1026,7 +1055,15 @@ module Enumerable
     self
   end
   def map(callback: Callable[1]) -> Array = enumerable_map(self, callback)
-  def reduce(initial, callback: Callable[2]) = enumerable_reduce(self, initial, callback)
+  # `reduce() do ... end` starts from the first item. The C compiler hands the lone
+  # block to `callback` by name, leaving `initial` at the sentinel; the self-hosted
+  # compiler passes it positionally, into `initial`, with `callback` nil. Both mean
+  # no initial value. `reduce(nil) do ... end` still starts from nil.
+  def reduce(initial = :diamond_no_initial_value, callback = nil)
+    return diamond_reduce_first_items(self, initial) if callback == nil
+    return diamond_reduce_first_items(self, callback) if initial == :diamond_no_initial_value
+    enumerable_reduce(self, initial, callback)
+  end
 
   # The methods above stay generic by driving self.each(...) directly, but
   # sort/min/take/etc. below are only implemented once, over Array, using
@@ -1544,7 +1581,26 @@ def diamond_array_one(values: Array, callback: Callable[1] | Nil = nil) -> Bool
   found == 1
 end
 
-def diamond_array_inject(values: Array, initial, callback: Callable[2]) = values.reduce(initial, callback)
+# inject is reduce: `inject(initial) do ... end`, or `inject() do ... end`, which starts
+# from the first element.
+def diamond_array_inject(values: Array, initial, callback = nil)
+  return values.reduce(initial) if callback == nil
+  values.reduce(initial, callback)
+end
+
+# `reduce() do |memo, x| ... end` with no initial value, as in Ruby: the first element
+# starts the running value, and an empty Array gives nil. A separate function, so
+# diamond_array_reduce keeps the prologue the JIT's native reduce loop matches.
+def diamond_reduce_first_array(values: Array, callback: Callable[2])
+  return nil if values.length() == 0
+  accumulator = values[0]
+  index = 1
+  while index < values.length()
+    accumulator = callback(accumulator, values[index])
+    index += 1
+  end
+  accumulator
+end
 
 def diamond_array_sum_by(values: Array, callback: Callable[1]) = array_sum(values, callback)
 
@@ -2239,7 +2295,7 @@ end
 
 # base ** exponent: exact for an Int base and a non-negative Int exponent
 # (growing past 64 bits as needed), a Float otherwise.
-def diamond_numeric_pow(base, exponent)
+def diamond_numeric_pow(base: Int | Float, exponent: Int | Float) -> Int | Float
   if base is Int && exponent is Int && exponent >= 0
     result = 1
     factor = base
@@ -2251,7 +2307,7 @@ def diamond_numeric_pow(base, exponent)
     end
     result
   else
-    pow(base.to_f(), exponent.to_f())
+    diamond_float_pow(base.to_f(), exponent.to_f())
   end
 end
 

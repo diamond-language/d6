@@ -855,7 +855,9 @@ DiamondVmStatus tensor_dispatch_helper(DiamondVm *vm,DiamondTensor *tensor,
     if(method_name->length==12&&memcmp(method_name->chars,"add_columns!",12)==0) {
         return tensor_add_columns_method(vm,tensor,registers,base,argc,dest);
     }
-    if(method_name->length==5&&memcmp(method_name->chars,"clone",5)==0) {
+    /* dup is the name every other value copies with; clone stays for older code. */
+    if((method_name->length==5&&memcmp(method_name->chars,"clone",5)==0)||
+       (method_name->length==3&&memcmp(method_name->chars,"dup",3)==0)) {
         if(argc!=0)return DIAMOND_VM_ARITY_ERROR;
         DiamondTensor *copy=allocate_tensor(vm,tensor->rows,tensor->cols);
         if(copy==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;

@@ -174,9 +174,19 @@ The date, with `month` from 1 to 12.
 
 ### `min() -> Int`
 
+### `minute() -> Int`
+
 ### `sec() -> Int`
 
-The time of day.
+### `second() -> Int`
+
+The time of day. `minute` and `second` are `min` and `sec` under the names
+`Int#minute` and `Int#second` use.
+
+```ruby
+t = Time.utc(2026, 1, 2, 3, 4, 5)
+[t.hour(), t.minute(), t.second()]   # => [3, 4, 5]
+```
 
 ### `wday() -> Int`
 

@@ -1,0 +1,2 @@
+# ** and Int#pow reject a non-numeric exponent instead of converting it with to_f.
+2 ** "x"

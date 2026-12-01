@@ -1,0 +1,8 @@
+# Time#minute/#second alongside min/sec, and Tensor#dup alongside clone.
+t = Time.utc(2026, 1, 2, 3, 4, 5)
+p([t.minute(), t.second(), t.min(), t.sec()])
+p([t.respond_to?(:minute), t.respond_to?(:second)])
+m = Tensor.zeros(1, 1)
+copy = m.dup()
+copy.set(0, 0, 5.0)
+p([m.get(0, 0), copy.get(0, 0), m.respond_to?(:dup)])

@@ -167,13 +167,16 @@ mod(-7, 3)   # => -1
 -7 % 3       # => 2
 ```
 
-### `pow(base, exponent) -> Float`
+### `pow(base, exponent) -> Int | Float`
 
-`base` raised to `exponent`, always as a `Float`. `Int#pow` and `**` keep an
-`Int` result.
+`base ** exponent`, the same as `base.pow(exponent)`: an `Int` for an `Int` base
+and a non-negative `Int` exponent (exact, past 64 bits as needed), a `Float`
+otherwise. Before 1.9 it always returned a `Float`.
 
 ```ruby
-pow(2, 3)   # => 8.0
+pow(2, 3)     # => 8
+pow(2, -1)    # => 0.5
+pow(2.0, 3)   # => 8.0
 ```
 
 ### `sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `exp(x)`, `log(x)`, `tanh(x)`

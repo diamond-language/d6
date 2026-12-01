@@ -574,7 +574,8 @@ static DiamondVmStatus time_boundary_helper(DiamondVm *vm,const DiamondTime *tar
     *out_result=DIAMOND_OBJECT(result);return DIAMOND_VM_OK;
 }
 
-/* year/month/day/hour/min/sec/wday/yday: one calendar component. */
+/* year/month/day/hour/min/sec/wday/yday: one calendar component. minute and
+ * second are min and sec under the names Int#minute and Int#second use. */
 static DiamondVmStatus time_component_method(DiamondVm *vm,DiamondTime *target,DiamondValue *registers,uint8_t argc,uint16_t dest,const DiamondStringConstant *method_name) {
     int component_value=0;
     struct tm parts={};
@@ -591,9 +592,11 @@ static DiamondVmStatus time_component_method(DiamondVm *vm,DiamondTime *target,D
         component_value=parts.tm_mday;
     else if(method_name->length==4&&memcmp(method_name->chars,"hour",4)==0)
         component_value=parts.tm_hour;
-    else if(method_name->length==3&&memcmp(method_name->chars,"min",3)==0)
+    else if((method_name->length==3&&memcmp(method_name->chars,"min",3)==0)||
+            (method_name->length==6&&memcmp(method_name->chars,"minute",6)==0))
         component_value=parts.tm_min;
-    else if(method_name->length==3&&memcmp(method_name->chars,"sec",3)==0)
+    else if((method_name->length==3&&memcmp(method_name->chars,"sec",3)==0)||
+            (method_name->length==6&&memcmp(method_name->chars,"second",6)==0))
         component_value=parts.tm_sec;
     else if(method_name->length==4&&memcmp(method_name->chars,"wday",4)==0)
         component_value=parts.tm_wday;
@@ -823,6 +826,8 @@ DiamondVmStatus time_dispatch_helper(DiamondVm *vm,DiamondTime *target,
         (method_name->length==4&&memcmp(method_name->chars,"hour",4)==0)||
         (method_name->length==3&&memcmp(method_name->chars,"min",3)==0)||
         (method_name->length==3&&memcmp(method_name->chars,"sec",3)==0)||
+        (method_name->length==6&&memcmp(method_name->chars,"minute",6)==0)||
+        (method_name->length==6&&memcmp(method_name->chars,"second",6)==0)||
         (method_name->length==4&&memcmp(method_name->chars,"wday",4)==0)||
         (method_name->length==4&&memcmp(method_name->chars,"yday",4)==0);
     if(needs_parts) {

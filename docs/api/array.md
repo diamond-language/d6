@@ -363,7 +363,11 @@ The index of the first element equal to `value`, or `nil`.
 
 ### `inject(initial) do |memo, x| ... end -> Value`
 
-The same as `reduce`.
+The same as `reduce`, with or without the initial value.
+
+```ruby
+[1, 2, 3].inject() do |product, x| product * x end   # => 6
+```
 
 ### `insert(index, value) -> Array`
 
@@ -576,6 +580,16 @@ and returns the last one.
 
 ```ruby
 [1, 2, 3].reduce(0) do |sum, x| sum + x end   # => 6
+```
+
+### `reduce() do |memo, x| ... end -> Value`
+
+With no initial value, the first element starts the running value and the block
+sees the rest, as in Ruby. An empty Array gives `nil`.
+
+```ruby
+[1, 2, 3].reduce() do |sum, x| sum + x end   # => 6
+[].reduce() do |sum, x| sum + x end          # => nil
 ```
 
 ### `reject() do |x| ... end -> Array`
