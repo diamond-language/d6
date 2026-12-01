@@ -91,3 +91,9 @@ working program does without an error. Each has a form that means the same in
   `HMAC.sha256(key, data)`; 1.x takes `(data, key, signature)`. A call with the
   old order returns `false` in 2.0 rather than raising, so verification quietly
   fails. Write `HMAC.verify(key: k, data: d, signature: s)`, available since 1.9.
+- **File and directory return values** may change so they agree. Today
+  `File.delete` and `Dir.delete_tree` return `true`, while `Dir.delete`,
+  `Dir.mkdir`, `Dir.mkdir_p`, `File.chmod`, `File.copy`, `File.rename`,
+  `File.touch` and `File.sync` return the path. Whatever they return in 2.0, a
+  successful call stays truthy, so `if File.delete(path)` keeps working. Code that
+  uses the returned path, or compares it with `true`, may need a change.
