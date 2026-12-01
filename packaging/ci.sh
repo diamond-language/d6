@@ -132,7 +132,7 @@ else
         grep -v "^diamond-lang$\|^d6-lang$\|^$" | sort -u'
 fi
 deps="$("$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$former:/former:ro" "$build_image" \
-    sh -c "$list_deps" | tr '\n' ' ')"
+    sh -c "$list_deps" | sed "s/.*/'&'/" | tr '\n' ' ')"
 if [[ "$format" == deb ]]; then
     install_deps="$apt_install $deps"
     install_from() { echo "DEBIAN_FRONTEND=noninteractive apt-get install -y --install-recommends $1"; }

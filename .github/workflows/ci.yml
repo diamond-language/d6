@@ -29,11 +29,12 @@ jobs:
   # Every container job runs a prebuilt image from ghcr.io (tools/ci_images/<recipe>/), so no
   # run installs from a distribution mirror. A job's container starts before its steps, so
   # these two jobs make sure each image is there first, building and pushing one whose recipe
-  # changed (tools/ci_images.sh), and hand the names on as outputs. A pull request from a fork
+  # changed (tools/ci_images.sh), and hand the names on as outputs. Building every image at
+  # once on a slow mirror took over 30 minutes, hence the 60-minute limit. A pull request from a fork
   # that changes a recipe can't push, so its jobs fail until a maintainer's run has pushed it.
   ci-images:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -62,7 +63,7 @@ jobs:
 
   ci-images-arm64:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
