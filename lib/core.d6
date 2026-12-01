@@ -2415,6 +2415,15 @@ def diamond_math_tan(x) = tan(x)
 def diamond_math_exp(x) = exp(x)
 def diamond_math_log(x) = log(x)
 def diamond_math_tanh(x) = tanh(x)
+# value.is_a?(kind) with a class held in a variable: an instance of that class
+# or one of its subclasses.
+def diamond_is_a(value, kind: Class) -> Bool
+  case value
+  when kind then true
+  else false
+  end
+end
+
 def diamond_math_pow(x, y) = pow(x, y)
 # Outside Math: inside it, a bare log10 would name Math.log10 itself.
 def diamond_math_log10(x) = log10(x)

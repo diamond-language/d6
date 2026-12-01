@@ -771,6 +771,22 @@ static uint16_t parse_class_member_call(Compiler *compiler, DiamondSpan name,
             return parse_invoke_named(compiler,receiver,receiver,
                 compiler->known_type_sets[receiver],method_name);
         }
+        /* name, superclass, to_s and inspect, which every class answers unless
+         * it defines its own: a call on the class value, as `kind.name()` is. */
+        if(method==nullptr&&
+           (name_equals(compiler,"name",compiler->current.span,false)||
+            name_equals(compiler,"superclass",compiler->current.span,false)||
+            name_equals(compiler,"to_s",compiler->current.span,false)||
+            name_equals(compiler,"inspect",compiler->current.span,false))) {
+            const DiamondSpan method_name=compiler->current.span;
+            advance_token(compiler);
+            const uint16_t receiver=allocate_register(compiler);
+            emit_opcode(compiler,DIAMOND_OP_LOAD_CLASS);
+            emit_register(compiler,receiver);
+            emit_register(compiler,(uint16_t)class_index);
+            return parse_invoke_named(compiler,receiver,receiver,
+                compiler->known_type_sets[receiver],method_name);
+        }
         if(method==nullptr) {
             fail(compiler,compiler->current.span,
                  "undefined class singleton method");return 0;
@@ -2715,6 +2731,18 @@ static uint16_t parse_is_a_call(Compiler *compiler,uint16_t receiver) {
     if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER) {
         fail(compiler,compiler->current.span,"expected a type name");
         return 0;
+    }
+    /* `x.is_a?(kind)` with a class held in a local: a runtime test. */
+    if(find_local(compiler,compiler->current.span)>=0) {
+        const uint16_t kind=parse_expression(compiler);
+        skip_newlines(compiler);
+        if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
+            fail(compiler,compiler->current.span,"expected ')' after is_a? argument");
+            return 0;
+        }
+        advance_token(compiler);
+        const uint16_t args[2]={receiver,kind};
+        return emit_prelude_function_call(compiler,"diamond_is_a",args,2);
     }
     const DiamondSpan type_span=compiler->current.span;
     char type_name[DIAMOND_MAX_FUNCTION_NAME];

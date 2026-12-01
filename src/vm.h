@@ -881,6 +881,11 @@ static inline bool diamond_type_operand_is_native(int operand) {
     return operand >= (int)DIAMOND_NATIVE_TYPE_OPERAND_BASE && operand < (int)DIAMOND_TYPE_NATIVE;
 }
 
+/* The `Class` annotation is a native type whose "kind" is no object kind: a class
+ * value (DIAMOND_VALUE_CLASS) carries no object. value_is_native_kind accepts a
+ * class value for it. */
+enum { DIAMOND_NATIVE_KIND_CLASS = 0xFE };
+
 /* The native types an annotation can name, and their object kinds. */
 bool diamond_native_type_kind(const char *name, uint8_t *kind);
 const char *diamond_native_type_name(uint8_t kind);

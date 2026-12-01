@@ -102,6 +102,23 @@ DiamondVmStatus diamond_jit_equal_general(DiamondVm *vm, const DiamondChunk *chu
             return DIAMOND_VM_OK;
         }
     }
+    /* Through 1.x `x.class()` is a String, so a class equals its own name and
+     * `x.class() == Author` reads as it should. 2.0 makes class() the class
+     * and drops this. Hash keys don't use it: Author and "Author" stay apart. */
+    const DiamondValue *class_side = left->kind == DIAMOND_VALUE_CLASS ? left :
+        right->kind == DIAMOND_VALUE_CLASS ? right : nullptr;
+    if (class_side != nullptr) {
+        const DiamondValue *other = class_side == left ? right : left;
+        if (value_is_native_kind(*other, DIAMOND_OBJECT_STRING) &&
+            (size_t)class_side->as.class_index < chunk->class_count) {
+            const DiamondString *text = (const DiamondString *)other->as.object;
+            const char *name = chunk->classes[class_side->as.class_index]->name;
+            const bool equal = strlen(name) == text->length &&
+                memcmp(name, text->chars, text->length) == 0;
+            *out = DIAMOND_BOOL(negate ? !equal : equal);
+            return DIAMOND_VM_OK;
+        }
+    }
     const bool equal = values_equal(*left, *right);
     *out = DIAMOND_BOOL(negate ? !equal : equal);
     return DIAMOND_VM_OK;

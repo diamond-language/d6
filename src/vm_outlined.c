@@ -3748,14 +3748,25 @@ DiamondVmStatus outlined_invoke_self_method(DiamondVm *vm,const DiamondChunk *ch
     uint16_t dest=0,base=0,name_index=0;uint8_t argc=0;
     READ_SHORT(dest);READ_SHORT(name_index);READ_SHORT(base);READ_BYTE(argc);
     *ip_ref=ip;
-    if(registers[0].kind!=DIAMOND_VALUE_CLASS)
-        VM_RETURN(DIAMOND_VM_INVALID_BYTECODE);
-    const uint16_t class_operand=registers[0].as.class_index;
-    if((size_t)class_operand>=chunk->class_count||
+    if(registers[0].kind!=DIAMOND_VALUE_CLASS||
        (size_t)name_index>=chunk->string_count)
         VM_RETURN(DIAMOND_VM_INVALID_BYTECODE);
+    const DiamondVmStatus status=invoke_class_value(vm,chunk,registers,registers[0],
+        dest,&chunk->strings[name_index],base,argc,depth);
+    VM_PROPAGATE(status);
+    HELPER_DONE;
+}
+
+/* A call on a class value: `self.foo(...)` in a class's def self. method, or
+ * `kind.foo(...)` where `kind` holds a class. Finds the class method by name
+ * from the receiver class up its superclasses; `new`, `name`, `to_s` and
+ * `superclass` work unless the class defines its own. */
+DiamondVmStatus invoke_class_value(DiamondVm *vm,const DiamondChunk *chunk,
+        DiamondValue *registers,DiamondValue receiver,uint16_t dest,
+        const DiamondStringConstant *method_name,uint16_t base,uint8_t argc,size_t depth) {
+    const uint16_t class_operand=receiver.as.class_index;
+    if((size_t)class_operand>=chunk->class_count)return DIAMOND_VM_INVALID_BYTECODE;
     const DiamondClass *class=chunk->classes[class_operand];
-    const DiamondStringConstant *method_name=&chunk->strings[name_index];
     const DiamondMethod *method=lookup_singleton_method(chunk,class,
         method_name->chars,method_name->length);
     /* self.new(...): an instance of whichever class self is, so
@@ -3772,7 +3783,7 @@ DiamondVmStatus outlined_invoke_self_method(DiamondVm *vm,const DiamondChunk *ch
         const DiamondVmStatus new_status=diamond_jit_new_instance(vm,chunk,
             registers,dest,class_operand,base,argc,depth);
         VM_PROPAGATE(new_status);
-        HELPER_DONE;
+        return DIAMOND_VM_OK;
     }
     /* self.name() / self.to_s(): the class's own name, unless
      * the class defines a singleton of that name itself. */
@@ -3781,7 +3792,37 @@ DiamondVmStatus outlined_invoke_self_method(DiamondVm *vm,const DiamondChunk *ch
         (method_name->length==4&&memcmp(method_name->chars,"to_s",4)==0))) {
         DiamondString *class_name=allocate_string(vm,class->name,strlen(class->name));
         if(class_name==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-        registers[dest]=DIAMOND_OBJECT(class_name);HELPER_DONE;
+        registers[dest]=DIAMOND_OBJECT(class_name);return DIAMOND_VM_OK;
+    }
+    /* respond_to?(name): a class method of that name, or one every class answers. */
+    if(method==nullptr&&argc==1&&method_name->length==11&&
+       memcmp(method_name->chars,"respond_to?",11)==0) {
+        const DiamondValue asked=registers[base];
+        const char *chars=nullptr;size_t length=0;
+        if(value_is_native_kind(asked,DIAMOND_OBJECT_STRING)) {
+            chars=((const DiamondString *)asked.as.object)->chars;
+            length=((const DiamondString *)asked.as.object)->length;
+        } else if(value_is_native_kind(asked,DIAMOND_OBJECT_SYMBOL)) {
+            chars=((const DiamondSymbol *)asked.as.object)->chars;
+            length=((const DiamondSymbol *)asked.as.object)->length;
+        } else {
+            snprintf(vm->error,sizeof vm->error,"respond_to? takes a String or a Symbol");
+            return DIAMOND_VM_TYPE_ERROR;
+        }
+        static const char *const answered[]={"name","new","superclass","to_s","inspect",
+            "respond_to?","class"};
+        bool found=lookup_singleton_method(chunk,class,chars,length)!=nullptr;
+        for(size_t index=0;!found&&index<sizeof answered/sizeof answered[0];index++)
+            found=strlen(answered[index])==length&&memcmp(answered[index],chars,length)==0;
+        registers[dest]=DIAMOND_BOOL(found);
+        return DIAMOND_VM_OK;
+    }
+    /* superclass(): the class this one extends, or nil. */
+    if(method==nullptr&&argc==0&&method_name->length==10&&
+       memcmp(method_name->chars,"superclass",10)==0) {
+        registers[dest]=class->superclass==DIAMOND_NO_CLASS?DIAMOND_NIL:
+            DIAMOND_CLASS((uint16_t)class->superclass);
+        return DIAMOND_VM_OK;
     }
     if(method==nullptr) {
         snprintf(vm->error,sizeof vm->error,
@@ -3798,10 +3839,10 @@ DiamondVmStatus outlined_invoke_self_method(DiamondVm *vm,const DiamondChunk *ch
         VM_RETURN(DIAMOND_VM_INVALID_BYTECODE);
     DiamondValue call_result=DIAMOND_NIL;
     const DiamondVmStatus self_call_status=invoke_resolved_method_helper(
-        vm,chunk,method,registers[0],registers,base,argc,false,0,
+        vm,chunk,method,receiver,registers,base,argc,false,0,
         nullptr,chunk,depth,&call_result);
     VM_PROPAGATE(self_call_status);
-    registers[dest]=call_result;HELPER_DONE;
+    registers[dest]=call_result;return DIAMOND_VM_OK;
 }
 
 /* DIAMOND_OP_NEGATE, moved out of run_chunk's switch so compiled code runs the same body (diamond_jit_outlined); run_chunk keeps its Float and Int fast paths inline and comes here for the rest. The case body is unchanged

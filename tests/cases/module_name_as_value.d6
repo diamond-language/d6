@@ -1,0 +1,9 @@
+# A class written as a value is the class (class_values.d6); a module is not a value.
+module Tools
+  def self.x() = 1
+end
+
+def f(k)
+end
+
+f(Tools)

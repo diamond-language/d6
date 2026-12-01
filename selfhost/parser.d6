@@ -492,6 +492,12 @@ def block_expression_start?(kind)
   kind == :if || kind == :unless || kind == :while || kind == :until || kind == :case || kind == :begin
 end
 
+# What every class answers as a value unless it defines its own singleton of
+# the name; compiler.c's parse_class_member_call has the same list.
+def class_value_method?(name)
+  name == "name" || name == "superclass" || name == "to_s" || name == "inspect"
+end
+
 def undefined_name_message(name)
   return "undefined namespaced class" if name.include?("::")
   "undefined constant '" + name + "'"
@@ -4273,9 +4279,10 @@ class Parser
       entry = @forward_constants[index]
       # A `when` pattern (entry[5]) names a class before a constant, and
       # loads it with LOAD_CLASS -- the same size as the constant read.
-      class_entry = if entry[5] then self.find_forward_class(entry[2], entry[6]) else nil end
       constant_index = self.find_constant_from(entry[3], entry[2])
       constant_index = self.find_qualified_member_constant(entry[2], entry[6]) if constant_index == nil
+      # A class declared later and written as a value is the class, too.
+      class_entry = if entry[5] || constant_index == nil then self.find_forward_class(entry[2], entry[6]) else nil end
       if class_entry != nil
         @builder.patch_byte(entry[0], entry[1] - 3, Opcode::LOAD_CLASS)
         self.patch_index(entry[0], entry[1], class_entry[1])
@@ -7835,6 +7842,17 @@ class Parser
         self.fail("expected a type name")
         return 0
       end
+      # `x.is_a?(kind)` with a class held in a local: a runtime test.
+      if self.find_local(self.token_text(@current)) != nil
+        kind = self.parse_expression()
+        self.skip_newlines()
+        if @current.kind() != :right_paren
+          self.fail("expected ')' after is_a? argument")
+          return 0
+        end
+        self.advance_token()
+        return self.emit_prelude_function_call("diamond_is_a", [receiver, kind])
+      end
       type_token = @current
       type_name = self.consume_qualified_module_name()
       type_id = self.find_type_name(type_name)
@@ -10055,6 +10073,13 @@ class Parser
           return self.compile_forward_constant(name)
         end
       end
+      # A class written as a value is the class itself, like compiler.c's parse_identifier.
+      if class_entry != nil && @current.kind() != :left_paren && @current.kind() != :left_bracket &&
+         self.find_function(name) == nil
+        destination = self.allocate_register()
+        self.emit_instruction2(Opcode::LOAD_CLASS, destination, class_entry[1])
+        return destination
+      end
     end
     return self.parse_name_call(name, local) if @current.kind() == :left_paren
     return self.compile_call(name) if @current.kind() == :left_bracket && local == nil && self.callable_name?(name)
@@ -10590,6 +10615,13 @@ class Parser
       end
       return self.compile_singleton_respond_to(names)
     end
+    # name, superclass, to_s and inspect, which every class answers unless it
+    # defines its own: a call on the class value, like compiler.c's parse_class_member_call.
+    if descriptor == nil && class_value_method?(name)
+      receiver = self.allocate_register()
+      self.emit_instruction2(Opcode::LOAD_CLASS, receiver, class_entry[1])
+      return self.compile_invoke_arguments(receiver, name)
+    end
     if descriptor == nil
       self.fail("undefined class singleton method")
       return 0
@@ -10658,7 +10690,8 @@ class Parser
       end
       lookup_name = if after.kind() == :equal then writer_name else candidate_name end
       overridable = class_entry[1] == @current_class_index && find_descriptor(class_entry[3], lookup_name) == nil
-      if (found != nil && !overridable) || (found == nil && candidate_name == "respond_to?")
+      if (found != nil && !overridable) || (found == nil && candidate_name == "respond_to?") ||
+         (found == nil && after.kind() == :left_paren && class_value_method?(candidate_name))
         self.advance_token()
         return self.compile_class_singleton_call(class_entry)
       end

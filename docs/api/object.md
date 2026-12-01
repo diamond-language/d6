@@ -76,7 +76,8 @@ Symbols with their colon, instances with their fields.
 ### `is_a?(Type) -> Bool`
 
 Whether the value is an instance of `Type` or a subclass of it. `Type` is
-written as a type name.
+a type name, or a local variable holding a class (see
+[Classes as values](#classes-as-values)).
 
 ```ruby
 1.is_a?(Int)     # => true
@@ -116,6 +117,41 @@ its own `to_s` shows as `#<Name>`.
 :ok.to_s()    # => "ok"
 nil.to_s()    # => "nil"
 ```
+
+## Classes as values
+
+A class written where a value goes is the class itself: it can be stored,
+passed to a function and kept in an Array or a Hash. Its type is `Class`.
+Calls on it work as calls on the class name do: `new`, its class methods
+(inherited ones too), and `name`, `superclass`, `to_s`, `inspect` and
+`respond_to?`, which every class answers unless it defines its own.
+
+```ruby
+class Shape
+  def self.sides() -> Int = 0
+end
+
+class Square < Shape
+  def self.sides() -> Int = 4
+end
+
+def describe(kind: Class) -> String = "#{kind.name()}: #{kind.sides()} sides"
+
+describe(Square)                 # => "Square: 4 sides"
+kinds = [Shape, Square]
+kinds.map() do |kind| kind.sides() end   # => [0, 4]
+Square.superclass()              # => Shape
+Square.new().is_a?(kinds[0])     # => true
+```
+
+Two class values are equal when they are the same class, so a class works as
+a Hash key and as a `when` pattern held in a variable.
+
+Through d6 1.x, `class()` returns the class's name as a String, so a class
+also equals its own name: `Square.new().class() == Square` is `true`. Hash
+keys keep the two apart (`Square` and `"Square"` are different keys). d6 2.0
+makes `class()` return the class itself; code that needs the name as a String
+should call `x.class().to_s()`, which gives it in both.
 
 ## Nil, Bool and Symbol
 

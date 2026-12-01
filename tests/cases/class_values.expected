@@ -1,0 +1,27 @@
+Animal
+Class
+true
+false
+animal
+rex
+Dog
+Dog
+[animal, dog]
+[Animal, Dog]
+Animal
+nil
+Dog
+Dog
+2
+nil
+true
+false
+false
+matched
+Dog (dog)
+true
+false
+true
+false
+false
+nil

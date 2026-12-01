@@ -628,6 +628,7 @@ bool value_matches_type(const DiamondChunk *chunk, DiamondValue value,
     /* A bare id can't say which native kind; any native object will do.
      * (Members check the kind -- see value_matches_member.) */
     if(type==DIAMOND_TYPE_NATIVE) {
+        if(value.kind==DIAMOND_VALUE_CLASS)return true;
         if(value.kind!=DIAMOND_VALUE_OBJECT)return false;
         const char *name=diamond_native_type_name((uint8_t)value.as.object->kind);
         return strcmp(name,"<native>")!=0;

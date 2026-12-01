@@ -323,15 +323,11 @@ Model.describe()    # => "model_default"
 works anywhere a value does. `self.name()` and `self.to_s()` return the name as a
 String unless the class defines its own singleton of that name.
 
-A class value appears in only two places:
-
-- `self` inside a class-owned singleton method
-- a bare class name as a `case`/`when` pattern (`when Dog`, see
-  [core syntax](core-syntax.md))
-
-You can't store a class in a variable elsewhere, pass one as an argument, or look
-one up by a computed name. Runtime class synthesis is out of scope; see the
-roadmap's "Explicitly deferred" section.
+`self` is one class value; a class name written anywhere a value goes is
+another. Both can be stored, passed (to a `kind: Class` parameter, for one) and
+called on; see [Classes as values](api/object.md#classes-as-values). Looking a
+class up by a computed name and synthesizing classes at run time are out of
+scope; see the roadmap's "Explicitly deferred" section.
 
 Inside a class-owned singleton method, `self.foo(...)` and a bare `foo(...)` mean
 the same thing. Both dispatch on `self`'s class at run time, so a subclass's

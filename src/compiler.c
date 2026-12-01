@@ -2459,10 +2459,9 @@ uint16_t parse_literal(Compiler *compiler) {
     return destination;
 }
 
-/* A bare name that is no local, capture or function. A capitalized one is
- * most likely a class or module written as a value, as in Ruby's
- * `assert_raises(RuntimeError)`; Diamond's classes are not values, so say
- * that rather than calling it a local variable. */
+/* A bare name that is no local, capture, function or class. A capitalized
+ * one is most likely a module written as a value; say that rather than
+ * calling it a local variable. */
 static void fail_undefined_name(Compiler *compiler,DiamondSpan name) {
     const char first=compiler->source[name.start];
     if(first<'A'||first>'Z') {
@@ -2472,11 +2471,7 @@ static void fail_undefined_name(Compiler *compiler,DiamondSpan name) {
     char message[DIAMOND_MAX_FUNCTION_NAME*2+200];
     const int length=name.length>DIAMOND_MAX_FUNCTION_NAME?DIAMOND_MAX_FUNCTION_NAME:(int)name.length;
     const char *text=compiler->source+name.start;
-    if(find_class(compiler,name)>=0)
-        snprintf(message,sizeof message,"'%.*s' is a class, and a class is not a value: "
-            "call %.*s.new(...) or a class method, or pass it as a type argument, as in "
-            "f[%.*s](...)",length,text,length,text,length,text);
-    else if(find_module(compiler,name)>=0)
+    if(find_module(compiler,name)>=0)
         snprintf(message,sizeof message,"'%.*s' is a module, and a module is not a value: "
             "call its methods, as in %.*s.name(...)",length,text,length,text);
     else
@@ -2578,6 +2573,17 @@ uint16_t parse_identifier(Compiler *compiler) {
          * prelude's own top-level constants do not reach the program). */
         const uint16_t standard_stream=compile_standard_stream_name(compiler,compiler->previous.span);
         if(standard_stream!=0||compiler->failed)return standard_stream;
+        /* A class written as a value (`kind = Author`, `make(Author)`) is the class
+         * itself, as `self` already is in a class's def self. methods: calls on it
+         * dispatch at runtime (`kind.new(...)`, `kind.find(...)`). */
+        const int class_index=find_class(compiler,compiler->previous.span);
+        if(class_index>=0) {
+            const uint16_t destination=allocate_register(compiler);
+            emit_opcode(compiler,DIAMOND_OP_LOAD_CLASS);
+            emit_register(compiler,destination);
+            emit_register(compiler,(uint16_t)class_index);
+            return destination;
+        }
         if(compiler->discovery_pass) {
             note_self_reference(compiler,compiler->previous.span);
             const uint16_t destination=allocate_register(compiler);
