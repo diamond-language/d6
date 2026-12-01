@@ -39,11 +39,20 @@ jobs:
           - {format: tar, image: '', name: tar}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    # packaging/ci.sh pulls its seeded images from ghcr.io (CI pushes them); a missing one is
+    # built here and not pushed.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 1
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Build, install and smoke-test the ${{ matrix.package.name }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,22 +63,53 @@ jobs:
           path: build/packages/${{ matrix.package.format }}/*.${{ matrix.package.format == 'tar' && 'tar.gz' || matrix.package.format }}
           if-no-files-found: error
 
-  site:
-    needs: package
+  # The site job runs in CI's prebuilt Ubuntu image (tools/ci_images/ubuntu), so it installs
+  # nothing from a distribution mirror; this job makes sure the image is on ghcr.io.
+  # It checks out the default branch, not the tag: a tag from before the images has no
+  # tools/ci_images.sh, and the image only has to hold what the site build needs.
+  site-image:
     if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ubuntu: ${{ steps.images.outputs.ubuntu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Make sure the image is on ghcr.io
+        id: images
+        env:
+          CI_IMAGE_PUSH: 'true'
+        run: tools/ci_images.sh ubuntu
+
+  site:
+    needs: [package, site-image]
+    if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
     container:
-      image: ubuntu:26.04
+      image: ${{ needs.site-image.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
       options: --init --memory=4g --memory-swap=4g
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       WASI_SDK: /opt/wasi-sdk
     steps:
-      - name: Install dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev make nodejs openssl libcrypt-dev libmariadb3 libpq5 libsqlite3-0 zlib1g
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}

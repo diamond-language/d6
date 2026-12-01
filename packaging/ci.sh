@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
 # Builds a package in one container and installs it into a fresh container of
-# the same image, then runs packaging/smoke_test.sh there. The second container
-# starts with none of the build dependencies, so the package's own Depends or
-# Requires, plus its Recommends (which container images skip unless asked;
-# desktop and server installs take them by default), must bring in everything. The
-# image is upgraded first: neither apt nor dnf upgrades an installed package
-# (glibc for gcc, libssl3t64 for libssl-dev) just to satisfy a Recommends, and
-# an image lags behind its updates.
+# the same distribution, then runs packaging/smoke_test.sh there. The second
+# container starts with none of the build dependencies.
 #
 #   bash packaging/ci.sh deb|rpm [IMAGE]
 #   bash packaging/ci.sh tar
@@ -16,11 +11,22 @@
 # the runtime libraries and what `d6 build` needs, and runs packaging/tarball_smoke.sh there.
 # None of them has OpenSSL's development package: the tarball and its kit carry OpenSSL.
 #
+# No step installs from a distribution mirror. Every container runs a seeded
+# image from ghcr.io (tools/ci_image.sh): pulled when it exists, else built
+# once and pushed when CI_IMAGE_PUSH=true. The image key hashes the base image
+# and the setup script, so a changed list of packages gets a new image.
+# - Build images hold the build dependencies.
+# - Install images are the distribution plus every Depends/Requires
+#   and Recommends the built package declares, read from the package itself.
+#   The install step then runs with no package lists (apt) or repositories
+#   (dnf), so the package must install from what it declares: a dependency it
+#   leaves out is missing from the image too, and the install fails.
+#
 # Defaults: ubuntu:26.04 for deb, fedora:44 for rpm (the release also builds one in
-# fedora:45). CONTAINER selects the
-# runtime (default docker; podman works). Packages land in build/packages/FORMAT
-# (one directory each: on a CI runner the container writes them as root, so a
-# later run in the same job could not clear the other format's files).
+# fedora:45). CONTAINER selects the runtime (default podman, else docker).
+# Packages land in build/packages/FORMAT (one directory each: on a CI runner
+# the container may write them as root, so a later run in the same job could
+# not clear the other format's files).
 set -euo pipefail
 
 format="${1:-}"
@@ -30,25 +36,51 @@ case "$format" in
     tar) image=ubuntu:26.04 ;;
     *) echo "usage: packaging/ci.sh deb|rpm [IMAGE] | tar" >&2; exit 64 ;;
 esac
-runtime="${CONTAINER:-docker}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+runtime="${CONTAINER:-$(command -v podman || command -v docker || true)}"
+if [[ -z "$runtime" ]]; then
+    echo "packaging/ci.sh: needs podman or docker" >&2
+    exit 1
+fi
+# tools/ci_image.sh builds and pulls with the same runtime the containers run on.
+export CI_IMAGE_ENGINE="$runtime"
+source "$repo/tools/ci_image.sh"
 version="$(sed -n 's/.*DIAMOND_VERSION\[\] = "\(.*\)";/\1/p' "$repo/src/main.c")"
 
+# seed NAME BASE SCRIPT: sets CI_IMAGE to BASE with SCRIPT run once at build time.
+seed() {
+    seed_base=$2
+    seed_script=$3
+    local key
+    key="$(basename "$seed_base" | tr ':' '-')-$(printf '%s\n%s\n' "$seed_base" "$seed_script" |
+        cat - "$repo/tools/ci_apt.sh" "$repo/tools/ci_images/apt_seed.sh" | sha256sum | cut -c1-16)"
+    ci_image "$1" "$key" prepare_seed
+}
+# The context also carries the apt helpers, which fall back to another mirror (tools/ci_images/apt_seed.sh).
+prepare_seed() {
+    cp "$repo/tools/ci_apt.sh" "$repo/tools/ci_images/apt_seed.sh" "$1/"
+    printf 'set -e\n%s\n' "$seed_script" > "$1/setup.sh"
+    printf '%s\n' "FROM $seed_base" \
+        "LABEL org.opencontainers.image.source=https://github.com/diamond-language/d6" \
+        "COPY . /setup/" "RUN sh /setup/setup.sh && rm -rf /setup" > "$1/Containerfile"
+}
+
+apt_install='sh /setup/apt_seed.sh'
 if [[ "$format" == deb || "$format" == tar ]]; then
-    build_deps='apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make git dpkg-dev libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev libzstd-dev libjitterentropy3-dev'
-    install_package='apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --install-recommends /packages/d6-lang_*.deb'
+    build_deps="$apt_install gcc make git dpkg-dev libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev libzstd-dev libjitterentropy3-dev"
 else
-    build_deps='dnf install -y gcc make git rpm-build openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel'
-    install_package='dnf upgrade -y && dnf install -y --setopt=install_weak_deps=True /packages/d6-lang-*.rpm'
+    build_deps='dnf install -y gcc make git rpm-build openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel && dnf clean all'
 fi
+seed d6-package-build "$image" "$build_deps"
+build_image="$CI_IMAGE"
 
 out="$repo/build/packages/$format"
 rm -rf "$out"
 mkdir -p "$out"
 # Build from a copy so the clean build cannot touch the checkout's own build
 # outputs (build/, reginold's objects).
-"$runtime" run --rm --security-opt label=disable -v "$repo:/src:ro" -v "$out:/out" "$image" \
-    bash -c "set -e; $build_deps >/dev/null; mkdir /work
+"$runtime" run --rm --security-opt label=disable -v "$repo:/src:ro" -v "$out:/out" "$build_image" \
+    bash -c "set -e; mkdir /work
         tar -C /src --exclude=./build --exclude='./reginold/*.o' --exclude='./reginold/*.a' -cf - . | tar -C /work -xf -
         bash /work/packaging/build.sh $format /out"
 
@@ -58,19 +90,18 @@ if [[ "$format" == tar ]]; then
     [[ "$(uname -m)" == x86_64 ]] && images="$images archlinux:latest"
     for smoke_image in $images; do
         case "$smoke_image" in
-            ubuntu:*) setup='apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git gcc libc6-dev libsqlite3-dev libpq-dev libmariadb-dev libcrypt-dev zlib1g-dev' ;;
-            fedora:*) setup='dnf install -y curl git gcc glibc-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel' ;;
-            archlinux:*) setup='pacman -Syu --noconfirm curl git gcc sqlite postgresql-libs mariadb-libs libxcrypt zlib' ;;
+            ubuntu:*) setup="$apt_install ca-certificates curl git gcc libc6-dev libsqlite3-dev libpq-dev libmariadb-dev libcrypt-dev zlib1g-dev" ;;
+            fedora:*) setup='dnf install -y curl git gcc glibc-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel && dnf clean all' ;;
+            archlinux:*) setup='pacman -Syu --noconfirm curl git gcc sqlite postgresql-libs mariadb-libs libxcrypt zlib && pacman -Scc --noconfirm' ;;
         esac
+        seed d6-tarball-smoke "$smoke_image" "$setup"
         "$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$repo/packaging:/packaging:ro" \
-            -v "$repo/packaging/portable_smoke.d6:/smoke.d6:ro" "$smoke_image" \
-            bash -c "set -e; $setup >/dev/null; sh /packaging/tarball_smoke.sh $version"
+            -v "$repo/packaging/portable_smoke.d6:/smoke.d6:ro" "$CI_IMAGE" \
+            bash -c "set -e; sh /packaging/tarball_smoke.sh $version"
         echo "tarball smoke passed on $smoke_image"
     done
     exit 0
 fi
-"$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$repo/packaging:/packaging:ro" "$image" \
-    bash -c "set -e; $install_package >/dev/null; bash /packaging/smoke_test.sh $version"
 
 # Until 0.22.0 the package was called diamond-lang. Installing d6-lang over the
 # last release under that name must replace it, not sit beside it. Only the
@@ -78,21 +109,47 @@ fi
 # The release file is fetched here, with retries and an API fallback
 # (tools/fetch_release_asset.sh), and mounted read-only at /former.
 former="$repo/build/packages/former"
-if [[ "$(uname -m)" != x86_64 ]]; then
-    exit 0
-elif [[ "$format" == deb && "$image" == ubuntu:26.04 ]]; then
+former_file=""
+if [[ "$(uname -m)" == x86_64 && "$format" == deb && "$image" == ubuntu:26.04 ]]; then
     former_file=diamond-lang_0.22.0-1_amd64.deb
-    install_former="apt-get update && cp /former/$former_file /tmp/former.deb && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --install-recommends /tmp/former.deb"
-    former_gone='! dpkg-query -W -f="\${Status}" diamond-lang 2>/dev/null | grep -q "ok installed"'
-elif [[ "$format" == rpm && "$image" == fedora:44 ]]; then
+elif [[ "$(uname -m)" == x86_64 && "$format" == rpm && "$image" == fedora:44 ]]; then
     former_file=diamond-lang-0.22.0-1.fc44.x86_64.rpm
-    install_former="dnf upgrade -y && dnf install -y --setopt=install_weak_deps=True /former/$former_file"
-    former_gone='! rpm -q diamond-lang'
-else
-    exit 0
 fi
+rm -rf "$former"
 mkdir -p "$former"
-sh "$repo/tools/fetch_release_asset.sh" diamond-language/d6 v0.22.0 "$former_file" "$former/$former_file"
-"$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$repo/packaging:/packaging:ro" -v "$former:/former:ro" "$image" \
-    bash -c "set -e; $install_former >/dev/null; $install_package >/dev/null; $former_gone
+[[ -z "$former_file" ]] || sh "$repo/tools/fetch_release_asset.sh" diamond-language/d6 v0.22.0 "$former_file" "$former/$former_file"
+
+# The dependencies the packages declare, one installable name per line, read in the build image
+# (it has dpkg-deb or rpm). For a .deb: the first of each `a | b` choice, without version bounds.
+# For an .rpm: its requirements as dnf takes them (sonames and paths included), less rpmlib().
+if [[ "$format" == deb ]]; then
+    list_deps='for f in /packages/*.deb /former/*.deb; do [ -e "$f" ] || continue
+        dpkg-deb -f "$f" Depends Recommends; done | sed "s/^[A-Za-z-]*: //" | tr "," "\n" |
+        sed "s/|.*//; s/(.*)//; s/[[:space:]]//g" | grep -v "^diamond-lang$\|^d6-lang$\|^$" | sort -u'
+else
+    list_deps='for f in /packages/*.rpm /former/*.rpm; do [ -e "$f" ] || continue
+        rpm -qp --requires --recommends "$f"; done | grep -v "^rpmlib(" | sed "s/ [<>=].*//" |
+        grep -v "^diamond-lang$\|^d6-lang$\|^$" | sort -u'
+fi
+deps="$("$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$former:/former:ro" "$build_image" \
+    sh -c "$list_deps" | tr '\n' ' ')"
+if [[ "$format" == deb ]]; then
+    install_deps="$apt_install $deps"
+    install_from() { echo "DEBIAN_FRONTEND=noninteractive apt-get install -y --install-recommends $1"; }
+    former_gone='! dpkg-query -W -f="\${Status}" diamond-lang 2>/dev/null | grep -q "ok installed"'
+else
+    install_deps="dnf upgrade -y && dnf install -y $deps && dnf clean all"
+    install_from() { echo "dnf install -y --disablerepo='*' --setopt=install_weak_deps=True $1"; }
+    former_gone='! rpm -q diamond-lang'
+fi
+seed d6-package-install "$image" "$install_deps"
+install_image="$CI_IMAGE"
+package_glob=$([[ "$format" == deb ]] && echo '/packages/d6-lang_*.deb' || echo '/packages/d6-lang-*.rpm')
+
+"$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$repo/packaging:/packaging:ro" "$install_image" \
+    bash -c "set -e; $(install_from "$package_glob") >/dev/null; bash /packaging/smoke_test.sh $version"
+
+[[ -n "$former_file" ]] || exit 0
+"$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$repo/packaging:/packaging:ro" -v "$former:/former:ro" "$install_image" \
+    bash -c "set -e; $(install_from "/former/$former_file") >/dev/null; $(install_from "$package_glob") >/dev/null; $former_gone
         bash /packaging/smoke_test.sh $version; echo 'replaced diamond-lang 0.22.0'"

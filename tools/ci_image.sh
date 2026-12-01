@@ -14,7 +14,8 @@
 # CI_IMAGE_PUSH=true pushes an image after building it (CI does this, except
 # for pull requests from forks). CI_IMAGE_CHECK_ONLY=true only checks that the
 # registry has the image, without pulling it, and builds and pushes it when
-# the registry lacks it.
+# the registry lacks it. CI_IMAGE_ENGINE names the container runtime (default
+# podman, else docker), so a caller that runs the image uses the same one.
 
 # A short hash of the files given, for a KEY.
 ci_image_hash() {
@@ -23,7 +24,7 @@ ci_image_hash() {
 
 ci_image() {
     local name=$1 key=$2 prepare=$3 engine context attempt
-    engine="$(command -v podman || command -v docker || true)"
+    engine="${CI_IMAGE_ENGINE:-$(command -v podman || command -v docker || true)}"
     if [[ -z "$engine" ]]; then
         echo "ci_image: needs podman or docker" >&2
         return 1
