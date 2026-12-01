@@ -58,7 +58,11 @@ to run it and what to pass in. `each` runs it once per element:
 ["ada", "grace"].each() do |name|
   puts(name.upcase())
 end
-# => ADA
+```
+
+```output
+ADA
+GRACE
 ```
 
 Many methods use the block's value to build a result. These are the ones you
@@ -93,7 +97,11 @@ Some blocks take two parameters, like `each_with_index`:
 ["a", "b"].each_with_index() do |letter, index|
   puts("#{index}: #{letter}")
 end
-# => 0: a
+```
+
+```output
+0: a
+1: b
 ```
 
 `sort_by` and `group_by` take a block that picks out what to sort or group
@@ -144,11 +152,18 @@ stock = {"apples": 3, "pears": 0, "plums": 7}
 stock.each() do |fruit, count|
   puts("#{fruit}: #{count}")
 end
-# => apples: 3
 
 in_stock = stock.select() do |fruit, count| count > 0 end
 p(in_stock.keys())      # => ["apples", "plums"]
 p(stock.include_key?("pears"))   # => true
+```
+
+```output
+apples: 3
+pears: 0
+plums: 7
+["apples", "plums"]
+true
 ```
 
 Keys can be any value, including numbers and arrays. Write a variable or

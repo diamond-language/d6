@@ -224,6 +224,9 @@ jobs:
         run: WASI_SDK=/opt/wasi-sdk JOBS=4 bash wasm/build.sh
       - name: Test the module
         run: node tests/wasm_repl_test.mjs
+      # Each guide example's Run button result must match its page.
+      - name: Run the guide examples as the docs site does
+        run: node tools/docsite/run_guide_wasm.mjs wasm/web/diamond-wasm.js build/wasm/diamond.wasm
 
   # The VS Code extension packages without warnings (vsce refuses a broken manifest), as the
   # release job will package it.

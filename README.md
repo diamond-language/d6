@@ -21,12 +21,8 @@ class Counter
 end
 
 values = [Counter.new(3), Counter.new(1), Counter.new(2)]
-values.sort_by() do |counter|
-  counter.value()
-end.map() do |counter|
-  counter.value()
-end
-# => [1, 2, 3]
+sorted = values.sort_by() do |counter| counter.value() end
+sorted.map() do |counter| counter.value() end   # => [1, 2, 3]
 ```
 
 ## Familiar syntax

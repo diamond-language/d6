@@ -6,8 +6,14 @@
 # such line and produce that value: its inspect() or to_s(), optionally
 # followed by commentary after a `,` `;` or space (`# => 0, nums == []`), or
 # matching up to a `...` (`# => "$2b$12$..."`). `puts(x)  # => v` checks x.
+# A claim too long for its line may sit alone on the next one; it checks the
+# line above. A claim must have one value: on an `end`, or reached twice with
+# different values (in a loop), it fails. Printed output goes in an ```output
+# block right after the code instead, which must match what the code prints.
 # A block that fails on its own is retried after the earlier blocks of the
-# same file, since docs build on previous examples.
+# same file, since docs build on previous examples, except under docs/guide/:
+# the site's Run button runs each guide block alone, so each must run alone
+# and succeed, unless a `<!-- docsite: no-run -->` comment precedes it.
 #
 # A block with no `# =>` lines is only compiled, not run, and only has to
 # parse: a fragment may use names the surrounding prose defines, but a syntax
@@ -23,7 +29,13 @@
 
 TIMEOUT_SECONDS = "10"
 SKIP_MARKER = "<!-- doc-check: skip -->"
+NO_RUN_MARKER = "<!-- docsite: no-run -->"
+# Printed between the earlier blocks and the block itself, so its output can be told apart.
+BODY_MARKER = "@@DOC-BODY"
+ERROR_POSITION = Regexp.new("^\\S*\\.d6:[0-9]+:[0-9]+: ")
 CLAIM = Regexp.new("^(.*?\\S)\\s+#\\s*=>\\s*(.+?)\\s*$")
+LONE_CLAIM = Regexp.new("^\\s*#\\s*=>\\s*(.+?)\\s*$")
+LONE_CONTINUATION = Regexp.new("^\\s*#\\s{2,}(.+?)\\s*$")
 ASSIGNMENT = Regexp.new("^(\\s*)([a-z_][A-Za-z0-9_]*)\\s*([-+*/]|\\|\\||&&)?=[^=]")
 PRINTED = Regexp.new("^(\\s*)(puts|print)\\((.*)\\)$")
 OPEN_LINE = Regexp.new("(\\bdo(\\s*\\|[^|]*\\|)?|[(,{\\[]|\\bthen|\\belse)\\s*$")
@@ -38,7 +50,54 @@ HELPER = [
   "end",
   ""].join("\n")
 
-struct Block(path: String, line: Int, code: Array, skip: Bool)
+struct Block(path: String, line: Int, code: Array, skip: Bool, no_run: Bool, output: Array | Nil)
+end
+
+# Moves a claim that sits alone on a line (`# => value`, with any `#   more`
+# lines continuing it) onto the code line above, leaving blank lines so line
+# numbers hold. One that has no code line above it stays, and fails the check.
+def join_lone_claims(code: Array) -> Array
+  out = code.dup()
+  index = 0
+  while index < out.length()
+    lone = LONE_CLAIM.match(out[index])
+    above = index - 1
+    if lone != nil && above >= 0 && out[above].strip() != "" && !out[above].strip().start_with?("#") &&
+       CLAIM.match(out[above]) == nil
+      claim = lone[1]
+      last = index
+      while last + 1 < out.length() && LONE_CONTINUATION.match(out[last + 1]) != nil
+        last += 1
+        claim = claim + " " + LONE_CONTINUATION.match(out[last])[1]
+      end
+      out[above] = out[above] + "  # => " + claim
+      (index..last).each() do |blank| out[blank] = "" end
+      index = last
+    end
+    index += 1
+  end
+  out
+end
+
+# The lines of an ```output block that follows the fence closing at `close`, past blank lines, or nil.
+def output_after(lines: Array, close: Int) -> Array | Nil
+  index = close + 1
+  index += 1 while index < lines.length() && lines[index].strip() == ""
+  return nil unless index < lines.length() && lines[index].strip() == "```output"
+  indent = lines[index].length() - lines[index].lstrip().length()
+  start = index + 1
+  index = start
+  index += 1 while index < lines.length() && lines[index].strip() != "```"
+  lines.slice(start, index - start).map() do |line|
+    line.length() <= indent ? line.strip() : line.slice(indent, line.length())
+  end
+end
+
+# Program output, compared line by line with trailing spaces and blank lines dropped.
+def output_lines(text: String) -> Array
+  shown = text.split("\n").map() do |line| line.rstrip() end
+  shown.pop() while shown.length() > 0 && shown[shown.length() - 1] == ""
+  shown
 end
 
 struct Claim(line: Int, code: String, expected: String)
@@ -54,6 +113,7 @@ def fences(path)
       previous = index - 1
       previous -= 1 while previous >= 0 && lines[previous].strip() == ""
       skip = previous >= 0 && lines[previous].strip() == SKIP_MARKER
+      no_run = skip || (previous >= 0 && lines[previous].strip() == NO_RUN_MARKER)
       # A fence inside a list item is indented; so are its code and closing fence.
       indent = lines[index].length() - lines[index].lstrip().length()
       start = index + 1
@@ -66,7 +126,7 @@ def fences(path)
           line.slice(0, indent).strip() == "" ? line.slice(indent, line.length()) : line
         end
       end
-      blocks.push(Block.new(path, start + 1, code, skip))
+      blocks.push(Block.new(path, start + 1, join_lone_claims(code), skip, no_run, output_after(lines, index)))
     end
     index += 1
   end
@@ -75,9 +135,14 @@ end
 
 # Rewrites each checkable claim line to report its value; claims whose code
 # is not a whole expression (an opening `do`, a `return`, ...) are left as code.
-def instrument(block, claims)
+def instrument(block, claims, problems)
   out = []
   block.code().each_with_index() do |line, offset|
+    lone = LONE_CLAIM.match(line)
+    if lone != nil
+      problems.push("#{block.path()}:#{block.line() + offset}: `# => #{lone[1]}` has no expression above it to check; " +
+        "claim an expression's value, or show printed output in an ```output block")
+    end
     match = CLAIM.match(line)
     if match == nil || line.strip().start_with?("#")
       out.push(line)
@@ -86,6 +151,8 @@ def instrument(block, claims)
     code = match[1]
     lead = code.strip()
     if OPEN_LINE.match?(code) || STATEMENT.match?(lead)
+      problems.push("#{block.path()}:#{block.line() + offset}: `# => #{match[2]}` follows `#{lead}`, which has " +
+        "no value to check; claim an expression's value, or show printed output in an ```output block")
       out.push(code)
       next
     end
@@ -132,7 +199,13 @@ def reported(stdout)
     next unless line.start_with?("@@DOC ")
     parts = line.slice(6, line.length() - 6).split("\t")
     id = parts[0].to_i()
-    values[id] = [parts[1], parts.slice(2, parts.length() - 2).join("\t")] unless values.include_key?(id)
+    shown = [parts[1], parts.slice(2, parts.length() - 2).join("\t")]
+    if !values.include_key?(id)
+      values[id] = shown
+    elsif !values[id].include?(shown[0])
+      # Reached again with another value: kept after the first pair, so the check can report it.
+      values[id] = values[id] + [shown[0]]
+    end
   end
   values
 end
@@ -161,22 +234,56 @@ end
 # The failures for one block, given the blocks before it in the same file.
 def check(diamond, cuts, block, earlier)
   claims = []
-  body = instrument(block, claims).join("\n") + "\n"
-  compile_only = claims.length() == 0
+  problems = []
+  body = instrument(block, claims, problems).join("\n") + "\n"
+  # The site runs guide blocks one at a time, so they get no earlier blocks and must succeed.
+  alone = block.path().include?("docs/guide/") && !block.no_run()
+  compile_only = claims.length() == 0 && block.output() == nil && !alone
   result = run(diamond, cuts, HELPER + body, compile_only)
   values = reported(result.stdout())
-  with_earlier = result.exit_code() != 0 && result.exit_code() != 124 && earlier.length() > 0 &&
-    (claims.length() > 0 ? values.length() < claims.length() : SYNTAX_ERROR.match?(result.stderr()))
+  failed = result.exit_code() != 0 && result.exit_code() != 124
+  with_earlier = failed && !alone && earlier.length() > 0 &&
+    (claims.length() > 0 || block.output() != nil ? true : SYNTAX_ERROR.match?(result.stderr()))
   if with_earlier
     prefix = earlier.map() do |previous| strip_claims(previous).join("\n") end.join("\n")
-    again = run(diamond, cuts, HELPER + prefix + "\n" + body, compile_only)
+    again = run(diamond, cuts, HELPER + prefix + "\nputs(\"#{BODY_MARKER}\")\n" + body, compile_only)
     again_values = reported(again.stdout())
-    if again_values.length() > values.length() || (claims.length() == 0 && !SYNTAX_ERROR.match?(again.stderr()))
+    better = again_values.length() > values.length() || (again.exit_code() == 0 && block.output() != nil) ||
+      (claims.length() == 0 && block.output() == nil && !SYNTAX_ERROR.match?(again.stderr()))
+    if better
       result = again
       values = again_values
     end
   end
-  failures = []
+  failures = problems
+  where = "#{block.path()}:#{block.line()}"
+  output_matches = false
+  if block.output() != nil
+    printed = output_lines(result.stdout())
+    marker = printed.find_index() do |line| line == BODY_MARKER end
+    printed = printed.slice(marker + 1, printed.length() - marker - 1) if marker != nil
+    printed = printed.reject() do |line| line.start_with?("@@DOC ") end
+    if result.exit_code() != 0
+      # The diagnostics only, as the site's Run panel shows them: the native interpreter also
+      # quotes the source line under a caret. An error's file:line:col names a temporary file
+      # and counts the checker's own lines, so it is dropped too.
+      diagnostics = output_lines(result.stderr()).select() do |line|
+        ERROR_POSITION.match?(line) || line.include?("error:")
+      end
+      errors = diagnostics.map() do |line| line.sub(ERROR_POSITION, "") end
+      printed = printed + errors
+    end
+    expected = output_lines(block.output().join("\n"))
+    output_matches = printed == expected
+    if !output_matches
+      failures.push("#{where}: prints #{printed.join("\\n").inspect()}, its ```output block says #{expected.join("\\n").inspect()}")
+    end
+  end
+  # A block that is meant to fail says so with its error in an ```output block.
+  if alone && result.exit_code() != 0 && !output_matches
+    reason = result.exit_code() == 124 ? "timed out" : result.stderr().strip().split("\n").first_or("exited #{result.exit_code()}")
+    failures.push("#{where}: fails when run alone, as the site's Run button runs it: #{reason}")
+  end
   if claims.length() == 0
     if SYNTAX_ERROR.match?(result.stderr())
       message = result.stderr().strip().split("\n")[0]
@@ -190,6 +297,9 @@ def check(diamond, cuts, block, earlier)
     if !values.include_key?(id)
       reason = result.exit_code() == 124 ? "timed out" : result.stderr().strip().split("\n").first_or("exited #{result.exit_code()}")
       failures.push("#{where}: `#{claim.code()}` was not reached: #{reason}")
+    elsif values[id].length() > 2
+      seen = [values[id][0]] + values[id].slice(2, values[id].length() - 2)
+      failures.push("#{where}: `#{claim.code()}` runs more than once, as #{seen.join(", ")}; docs say #{claim.expected()}")
     elsif !claim_matches?(claim.expected(), values[id])
       failures.push("#{where}: `#{claim.code()}` is #{values[id][0]}, docs say #{claim.expected()}")
     end

@@ -54,7 +54,7 @@ puts("starting")
 puts(double("x"))
 ```
 
-```text
+```output
 error: argument 'n' of double: expected Int, got String
 ```
 

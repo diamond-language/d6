@@ -22,8 +22,9 @@ Parsing and writing cookie headers:
 ```ruby
 require_cut "cookies"
 
-cookie_parse(request["headers"]["cookie"])
-# => {"session_id": "abc123", "theme": "dark"}
+# The Cookie header a browser sent, as request["headers"]["cookie"] holds it.
+header = "session_id=abc123; theme=dark"
+cookie_parse(header)   # => {"session_id": "abc123", "theme": "dark"}
 
 cookie_serialize("session_id", "abc123", {"path": "/", "max_age": 3600})
 # => "session_id=abc123; Path=/; Max-Age=3600; HttpOnly; SameSite=Lax"

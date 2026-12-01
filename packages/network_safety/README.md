@@ -17,15 +17,28 @@ This installs the cut into `cuts/network_safety/`; load it with `require_cut "ne
 
 ## Usage
 
+A public host resolves, and you get the URL's parts back. This needs DNS, so the result
+depends on the network:
+
+<!-- doc-check: skip -->
 ```ruby
 require_cut "network_safety"
 
 parsed = resolve_public_hostname("https://api.example.com/data")
 # => {"scheme": "https", "host": "api.example.com", "port": 443,
 #     "path": "/data", "default_port": 443}
+```
 
-resolve_public_hostname("http://127.0.0.1/x")
-# => raises ArgumentError: "URL host is a private/reserved IPv4 address: 127.0.0.1"
+A private or reserved address raises `ArgumentError` before anything connects:
+
+```ruby
+require_cut "network_safety"
+
+begin
+  resolve_public_hostname("http://127.0.0.1/x")
+rescue e: ArgumentError
+  e.message()   # => "URL host is a private/reserved IPv4 address: 127.0.0.1"
+end
 ```
 
 ## In a project

@@ -193,7 +193,12 @@ Pass a Hash as the second argument to attach `extensions` to the error, the spec
 
 ```ruby
 raise GraphQL::ExecutionError.new("invalid email or password", {"code": "UNAUTHENTICATED"})
-# => {"message": "invalid email or password", "path": ["signIn"], "extensions": {"code": "UNAUTHENTICATED"}}
+```
+
+The response's `errors` list then carries:
+
+```json
+{"message": "invalid email or password", "path": ["signIn"], "extensions": {"code": "UNAUTHENTICATED"}}
 ```
 
 An error without extensions has no `"extensions"` key.

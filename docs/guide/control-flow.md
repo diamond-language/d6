@@ -16,7 +16,10 @@ elsif temperature > 15
 else
   puts("cold")
 end
-# => hot
+```
+
+```output
+hot
 ```
 
 Because `if` is an expression, you can assign its result. The value is the
@@ -119,7 +122,12 @@ method that takes a block, which the [next chapter](collections.md) covers:
 3.times() do |i|
   puts("round #{i}")
 end
-# => round 0
+```
+
+```output
+round 0
+round 1
+round 2
 ```
 
 `loop do ... end` repeats until a `break`. `break` can carry a value, which

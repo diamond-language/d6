@@ -515,9 +515,10 @@ p1.respond_to?(:x)     # => true
 p1.respond_to?(:zoom)  # => false
 p1.public_send(:x)     # => 1
 
-[1, 2, 3].tap() do |arr|
+chained = [1, 2, 3].tap() do |arr|
   puts(arr.length())   # side effect, doesn't change the chain
-end.push(4)             # => [1, 2, 3, 4]
+end.push(4)
+chained                 # => [1, 2, 3, 4]
 
 point = Point.new(3, 4)
 point.freeze()

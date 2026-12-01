@@ -188,7 +188,11 @@ end
 repeat(2) do |i|
   puts("call #{i}")
 end
-# => call 0
+```
+
+```output
+call 0
+call 1
 ```
 
 In a function with a `&` parameter, `yield(x)` calls the block too, and
@@ -205,8 +209,11 @@ def show(items, &visit)
 end
 
 show(["a", "b"]) do |pair| p(pair) end
-# => [1, "a"]
-# => [2, "b"]
+```
+
+```output
+[1, "a"]
+[2, "b"]
 ```
 
 `return` inside a block returns from the *function the block was written
