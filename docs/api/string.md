@@ -24,9 +24,9 @@ negative one counts from the end.
 | `s % values` | `format(values)` |
 | `a == b`, `a != b` | byte-for-byte equality |
 | `a < b`, `<=`, `>`, `>=` | byte-wise ordering |
-| `s[i]` | the one-byte `String` at `i`; `IndexError` outside the string |
+| `s[i]` | the one-character `String` at `i`; `IndexError` outside the string |
 | `s[start, length]` | `slice(start, length)` |
-| `s[a..b]`, `s[a...b]` | the bytes in the Range; a negative bound counts from the end |
+| `s[a..b]`, `s[a...b]` | the characters in the Range; a negative bound counts from the end |
 
 `s[i] = x` is a `TypeError`: strings cannot be changed in place.
 
@@ -36,6 +36,7 @@ negative one counts from the end.
 "%.2f" % 3.14159     # => "3.14"
 "abc"[-1]            # => "c"
 "hello"[1..-1]       # => "ello"
+"héllo"[1]           # => "é"
 "apple" < "banana"   # => true
 ```
 
