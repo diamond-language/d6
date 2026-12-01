@@ -434,8 +434,8 @@ are a small fixed set:
 | `"HUP"` | a terminal or controlling process hanging up |
 | `"WINCH"` | a terminal window resize |
 
-The first three cover "someone asked this process to stop": a server closing its listener
-and finishing in-flight work rather than dying mid-request. `SIGKILL` and `SIGSTOP` can't
+`INT`, `TERM` and `HUP` mean "someone asked this process to stop". Trap them to close a
+server's listener and finish in-flight work rather than die mid-request. `SIGKILL` and `SIGSTOP` can't
 be caught by anything, and no other signal can be trapped. A `name` that isn't a String, a
 `handler` that isn't a `Callable` (a nested `def`), or an unknown name raises `TypeError`.
 

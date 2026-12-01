@@ -214,18 +214,54 @@ work over the values and ignore the keys.
 
 ### Enumerable in your own classes
 
-A class that defines `each(callback)` and `include`s `Enumerable` gets the six
-methods above plus `to_a`, `sort`, `sort_by`, `min`, `max`, `min_by`, `max_by`,
-`reject`, `find`, `each_with_index`, `sum`, `take`, `drop`, `flat_map`,
-`partition`, `group_by`, `zip`, `each_slice`, `each_cons`, and `tally`.
+Give a class an `each(callback)` method that calls `callback` once per item,
+add `include Enumerable`, and its objects take the same blocks an Array does:
 
-The first six call `self.each(...)` directly. The rest collect the values with
-`to_a` first, then use Array's implementation.
+```ruby
+class Playlist
+  include Enumerable
 
-Blockless `collection.sum()` adds the values `each` yields, starting at integer
-zero. An empty collection returns `0`, and mixed Int and Float values give a
-Float. Each call walks the collection again. This included `sum` takes no
-arguments or block; Array and Hash have their own `sum` that takes a block.
+  def initialize(songs: Array)
+    @songs = songs
+  end
+
+  # Hands each song to the callback, which is all Enumerable needs.
+  def each(callback)
+    @songs.each() do |song| callback(song) end
+  end
+end
+
+playlist = Playlist.new([
+  {"title": "Intro", "seconds": 95},
+  {"title": "Long Road", "seconds": 412},
+  {"title": "Encore", "seconds": 230}
+])
+
+titles = playlist.map() do |song| song["title"] end
+titles                                   # => ["Intro", "Long Road", "Encore"]
+long = playlist.select() do |song| song["seconds"] > 200 end
+long.length()                            # => 2
+longest = playlist.max_by() do |song| song["seconds"] end
+longest["title"]                         # => "Long Road"
+```
+
+The methods it gets fall into two groups, by how they read your `each`:
+
+- **Read the items as `each` hands them over:** `map`, `select`, `count`,
+  `any?`, `all?`, `reduce`, `each_until`, and `lazy`. These are the ones that
+  also take a function value in place of a block (see above).
+- **Copy every item into an Array, then use Array's version:** `to_a`, `sort`,
+  `sort_by`, `min`, `max`, `min_by`, `max_by`, `reject`, `find`,
+  `each_with_index`, `sum`, `take`, `drop`, `flat_map`, `partition`,
+  `group_by`, `zip`, `each_slice`, `each_cons`, and `tally`. Each runs your
+  `each` to the end first, so `find` and `take` read the whole collection even
+  when the answer is near the front. For a large or endless source, start
+  with `lazy()`, whose `take` and `find` stop early.
+
+Enumerable's `sum` takes no block. It adds the items themselves, so it suits a
+class whose `each` hands over numbers. An empty collection sums to `0`, and
+Int and Float items mixed give a Float. Array's and Hash's own `sum` take a
+block that picks the number from each item.
 
 ## Strings
 
