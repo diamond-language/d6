@@ -80,3 +80,14 @@ These may change in any release:
 Supported platforms are listed in [portability](portability.md). A release
 may add platforms. It drops one only when its toolchain or vendor support ends,
 and the changelog announces the change a release ahead.
+
+## Planned for 2.0
+
+These changes are decided but wait for 2.0, because they would change what a
+working program does without an error. Each has a form that means the same in
+1.x and 2.0; use it now and the upgrade needs no edits.
+
+- **`HMAC.verify` positional order** becomes `(key, data, signature)`, matching
+  `HMAC.sha256(key, data)`; 1.x takes `(data, key, signature)`. A call with the
+  old order returns `false` in 2.0 rather than raising, so verification quietly
+  fails. Write `HMAC.verify(key: k, data: d, signature: s)`, available since 1.9.

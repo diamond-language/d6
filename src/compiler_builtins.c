@@ -3118,9 +3118,58 @@ static uint16_t parse_digest_call(Compiler *compiler,bool keyed,bool use_sha1) {
     return dest;
 }
 
+/* HMAC.verify(key: k, data: d, signature: s): the three keywords in any order,
+ * each exactly once. They are evaluated in the order written. */
+static uint16_t parse_hmac_verify_keywords(Compiler *compiler) {
+    static const char *const names[3]={"key","data","signature"};
+    uint16_t registers[3]={0,0,0};
+    bool seen[3]={false,false,false};
+    for(int parsed=0;;parsed++) {
+        int which=-1;
+        if(compiler->current.kind==DIAMOND_TOKEN_IDENTIFIER) {
+            for(int i=0;i<3;i++)
+                if(name_equals(compiler,names[i],compiler->current.span,false))which=i;
+        }
+        DiamondLexer lookahead=compiler->lexer;
+        if(which<0||diamond_lexer_next(&lookahead).kind!=DIAMOND_TOKEN_COLON) {
+            fail(compiler,compiler->current.span,
+                "HMAC.verify takes key:, data: and signature:, or three positional arguments");
+            return 0;
+        }
+        if(seen[which]) {
+            fail(compiler,compiler->current.span,"HMAC.verify keyword given twice");
+            return 0;
+        }
+        advance_token(compiler);advance_token(compiler); /* the name and its ':' */
+        skip_newlines(compiler);
+        seen[which]=true;
+        registers[which]=parse_expression(compiler);
+        if(compiler->failed)return 0;
+        skip_newlines(compiler);
+        if(compiler->current.kind==DIAMOND_TOKEN_RIGHT_PAREN&&parsed==2)break;
+        if(compiler->current.kind!=DIAMOND_TOKEN_COMMA||parsed==2) {
+            fail(compiler,compiler->current.span,parsed==2?
+                "expected ')' after HMAC.verify arguments":
+                "HMAC.verify needs all of key:, data: and signature:");
+            return 0;
+        }
+        advance_token(compiler);skip_newlines(compiler);
+    }
+    advance_token(compiler);
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_HMAC_VERIFY);
+    emit_register(compiler,dest);
+    emit_register(compiler,registers[1]);
+    emit_register(compiler,registers[0]);
+    emit_register(compiler,registers[2]);
+    return dest;
+}
+
 /* HMAC.verify(data, key, signature) -- three fixed arguments, mirrors
  * parse_bcrypt_verify_call's own two-argument comma chain with one more
- * link. Only reachable when `keyed` (i.e. only under 'HMAC.', not
+ * link. The positional order differs from HMAC.sha256(key, data) and
+ * becomes (key, data, signature) in 2.0; the keyword form above reads the
+ * same in both. Only reachable when `keyed` (i.e. only under 'HMAC.', not
  * 'Digest.') -- see parse_crypto_call below. */
 static uint16_t parse_hmac_verify_call(Compiler *compiler) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
@@ -3128,6 +3177,11 @@ static uint16_t parse_hmac_verify_call(Compiler *compiler) {
         return 0;
     }
     advance_token(compiler);skip_newlines(compiler);
+    if(compiler->current.kind==DIAMOND_TOKEN_IDENTIFIER) {
+        DiamondLexer lookahead=compiler->lexer;
+        if(diamond_lexer_next(&lookahead).kind==DIAMOND_TOKEN_COLON)
+            return parse_hmac_verify_keywords(compiler);
+    }
     const uint16_t data_register=parse_expression(compiler);
     skip_newlines(compiler);
     if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
