@@ -1,0 +1,52 @@
+# Built-in types written as values: Int, String, Time and the rest print, compare,
+# work as Hash keys and `when` patterns, and answer name, superclass, to_s, inspect
+# and respond_to?, like a class of the program's own.
+kind = Int
+puts(kind)
+puts(kind.inspect())
+puts([Int, String, Symbol, Time, Channel, Class, Nil, Bool])
+
+# Through 1.x x.class() is a String, so a type equals its own name.
+puts(5.class() == Int)
+puts(5.class() == String)
+puts(Time.now().class() == Time)
+
+# Counting values by type, with the types as Hash keys and is_a? arguments.
+counts = {Int => 0, String => 0}
+[1, "a", 2].each() do |value|
+  counts.each() do |type, count|
+    counts[type] = count + 1 if value.is_a?(type)
+  end
+end
+puts(counts)
+
+# A `when` pattern held in a variable; a bignum is an Int too.
+def describe(value) -> String
+  [Int, Float, String].each() do |type|
+    case value
+    when type then return type.name()
+    end
+  end
+  "other"
+end
+
+puts([describe(1), describe(2.5), describe("s"), describe(:x), describe(2 ** 80)])
+
+# What every type answers, called on the name or on a value holding it.
+puts(Int.class())
+puts(Int.superclass().inspect())
+puts([Int == Int, Int == Float])
+puts([Int.respond_to?(:name), Int.respond_to?(:zzz)])
+puts([Time.name(), Channel.inspect(), Time.class()])
+
+# A Class parameter takes a built-in type as well as a class.
+def label(type: Class) -> String = type.to_s()
+puts(label(Time))
+
+# A built-in type's own class methods are called by name, not through a value.
+holder = Channel
+begin
+  holder.new(1)
+rescue error: StandardError
+  puts(error.message())
+end

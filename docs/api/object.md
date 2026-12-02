@@ -147,6 +147,26 @@ Square.new().is_a?(kinds[0])     # => true
 Two class values are equal when they are the same class, so a class works as
 a Hash key and as a `when` pattern held in a variable.
 
+Built-in types are values too: `Int`, `Float`, `String`, `Bool`, `Nil`,
+`Array`, `Hash`, `Symbol`, `Class` and the native types (`Time`, `File`,
+`Channel`, `Regexp`, ...). They compare, print, work as Hash keys and `when`
+patterns, go to a `Class` parameter, and answer `name`, `superclass` (`nil`),
+`to_s`, `inspect` and `respond_to?`. Their own class methods (`Time.now`,
+`Channel.new`) are called by name, not through a value.
+
+```ruby
+def type_name(value) -> String
+  [Int, Float, String].each() do |type|
+    return type.name() if value.is_a?(type)
+  end
+  "other"
+end
+
+type_name(2.5)        # => "Float"
+5.class() == Int      # => true
+{Int => 1}[Int]       # => 1
+```
+
 Through d6 1.x, `class()` returns the class's name as a String, so a class
 also equals its own name: `Square.new().class() == Square` is `true`. Hash
 keys keep the two apart (`Square` and `"Square"` are different keys). d6 2.0

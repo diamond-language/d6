@@ -824,6 +824,12 @@ DIAMOND_INTERNAL uint16_t parse_string(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_heredoc(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_literal(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_identifier(Compiler *compiler);
+/* Whether span `name` is a built-in type usable as a value (Int, String, Time, ...),
+ * and its class index (DIAMOND_BUILTIN_CLASS_NATIVE_BASE, vm.h). */
+DIAMOND_INTERNAL bool builtin_class_index_for_span(const Compiler *compiler,DiamondSpan name,uint16_t *index);
+/* Whether `name` is one of the methods every class answers as a value unless it
+ * defines its own: name, superclass, to_s, inspect. */
+DIAMOND_INTERNAL bool class_value_method_name(Compiler *compiler,DiamondSpan name);
 DIAMOND_INTERNAL int find_function(const Compiler *compiler, DiamondSpan name);
 DIAMOND_INTERNAL bool name_equals(const Compiler *compiler, const char *candidate,
                         DiamondSpan name, bool skip_at);

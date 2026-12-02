@@ -1282,6 +1282,7 @@ static inline bool is_int_value(DiamondValue value) {
 }
 
 DIAMOND_INTERNAL bool values_equal(DiamondValue left, DiamondValue right);
+DIAMOND_INTERNAL const char *class_value_name(const DiamondChunk *chunk, DiamondValue value);
 
 DIAMOND_INTERNAL ptrdiff_t hash_find(const DiamondHash *hash,DiamondValue key);
 

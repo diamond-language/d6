@@ -2630,7 +2630,8 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
             case DIAMOND_OP_LOAD_CLASS: op_LOAD_CLASS: {
                 uint16_t dest=0;uint16_t class_operand=0;
                 READ_SHORT(dest);READ_SHORT(class_operand);
-                if((size_t)class_operand>=chunk->class_count)
+                if((size_t)class_operand>=chunk->class_count&&
+                   diamond_builtin_class_name(class_operand)==nullptr)
                     VM_RETURN(DIAMOND_VM_INVALID_BYTECODE);
                 registers[dest]=DIAMOND_CLASS(class_operand);break;
             }

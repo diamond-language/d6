@@ -145,6 +145,47 @@ const char *diamond_native_type_name(uint8_t kind) {
     return "<native>";
 }
 
+
+/* Built-in types as class values: see DIAMOND_BUILTIN_CLASS_NATIVE_BASE (vm.h). */
+static const struct {const char *name;uint16_t type;} builtin_plain_classes[]={
+    {"Int",DIAMOND_TYPE_INT},{"Float",DIAMOND_TYPE_FLOAT},{"String",DIAMOND_TYPE_STRING},
+    {"Bool",DIAMOND_TYPE_BOOL},{"Nil",DIAMOND_TYPE_NIL},{"Array",DIAMOND_TYPE_ARRAY},
+    {"Hash",DIAMOND_TYPE_HASH},{"Symbol",DIAMOND_TYPE_SYMBOL},
+};
+
+bool diamond_builtin_class_index(const char *name, uint16_t *index) {
+    for(size_t i=0;i<sizeof builtin_plain_classes/sizeof builtin_plain_classes[0];i++)
+        if(strcmp(name,builtin_plain_classes[i].name)==0) {
+            *index=(uint16_t)(DIAMOND_BUILTIN_CLASS_PLAIN_BASE+builtin_plain_classes[i].type);
+            return true;
+        }
+    uint8_t kind=0;
+    if(!diamond_native_type_kind(name,&kind))return false;
+    *index=(uint16_t)(DIAMOND_BUILTIN_CLASS_NATIVE_BASE+kind);
+    return true;
+}
+
+const char *diamond_builtin_class_name(uint16_t index) {
+    if(index>=DIAMOND_BUILTIN_CLASS_PLAIN_BASE) {
+        for(size_t i=0;i<sizeof builtin_plain_classes/sizeof builtin_plain_classes[0];i++)
+            if(DIAMOND_BUILTIN_CLASS_PLAIN_BASE+builtin_plain_classes[i].type==index)
+                return builtin_plain_classes[i].name;
+        return nullptr;
+    }
+    if(index<DIAMOND_BUILTIN_CLASS_NATIVE_BASE||index>DIAMOND_BUILTIN_CLASS_NATIVE_BASE+0xFF)
+        return nullptr;
+    const char *name=diamond_native_type_name((uint8_t)(index-DIAMOND_BUILTIN_CLASS_NATIVE_BASE));
+    return strcmp(name,"<native>")==0?nullptr:name;
+}
+
+bool diamond_builtin_class_matches(DiamondValue value, uint16_t index) {
+    if(diamond_builtin_class_name(index)==nullptr)return false;
+    if(index>=DIAMOND_BUILTIN_CLASS_PLAIN_BASE)
+        return diamond_plain_type_match(value,(uint16_t)(index-DIAMOND_BUILTIN_CLASS_PLAIN_BASE))==1;
+    const uint8_t kind=(uint8_t)(index-DIAMOND_BUILTIN_CLASS_NATIVE_BASE);
+    if(kind==DIAMOND_NATIVE_KIND_CLASS)return value.kind==DIAMOND_VALUE_CLASS;
+    return value.kind==DIAMOND_VALUE_OBJECT&&(uint8_t)value.as.object->kind==kind;
+}
 void diamond_format_value_type(char *buffer, size_t capacity,
                               DiamondValue value) {
     const char *name="<unknown>";
@@ -502,6 +543,10 @@ bool builder_format_value(StringBuilder *builder,DiamondValue value) {
         /* With a chunk to look it up in, a class prints as its name. */
         const char *class_name=
             builder->format_context->chunk->classes[value.as.class_index]->name;
+        return builder_append(builder,class_name,strlen(class_name));
+    }
+    if(value.kind==DIAMOND_VALUE_CLASS&&diamond_builtin_class_name(value.as.class_index)!=nullptr) {
+        const char *class_name=diamond_builtin_class_name(value.as.class_index);
         return builder_append(builder,class_name,strlen(class_name));
     }
     if(value.kind==DIAMOND_VALUE_CLASS) {

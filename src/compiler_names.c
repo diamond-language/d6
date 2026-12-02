@@ -727,6 +727,11 @@ static uint16_t parse_constructor_arguments(Compiler *compiler,int class_index,
     return result;
 }
 
+bool class_value_method_name(Compiler *compiler,DiamondSpan name) {
+    return name_equals(compiler,"name",name,false)||name_equals(compiler,"superclass",name,false)||
+        name_equals(compiler,"to_s",name,false)||name_equals(compiler,"inspect",name,false);
+}
+
 /* `Class.method(...)`, including `Class.new(...)`: the current token is the '.'. */
 static uint16_t parse_class_member_call(Compiler *compiler, DiamondSpan name,
         int class_index) {
@@ -773,11 +778,7 @@ static uint16_t parse_class_member_call(Compiler *compiler, DiamondSpan name,
         }
         /* name, superclass, to_s and inspect, which every class answers unless
          * it defines its own: a call on the class value, as `kind.name()` is. */
-        if(method==nullptr&&
-           (name_equals(compiler,"name",compiler->current.span,false)||
-            name_equals(compiler,"superclass",compiler->current.span,false)||
-            name_equals(compiler,"to_s",compiler->current.span,false)||
-            name_equals(compiler,"inspect",compiler->current.span,false))) {
+        if(method==nullptr&&class_value_method_name(compiler,compiler->current.span)) {
             const DiamondSpan method_name=compiler->current.span;
             advance_token(compiler);
             const uint16_t receiver=allocate_register(compiler);
@@ -889,6 +890,22 @@ uint16_t parse_name(Compiler *compiler) {
     }
     if(class_index<0&&find_local(compiler,name)<0&&find_function(compiler,name)<0&&
        compiler->current.kind==DIAMOND_TOKEN_DOT) {
+        /* `Time.name()`, `Channel.inspect()`: what every class answers, on the
+         * built-in type as a value, ahead of the type's own static calls. */
+        Compiler peek=*compiler;
+        advance_token(&peek);
+        uint16_t builtin_index=0;
+        const bool answered=peek.current.kind==DIAMOND_TOKEN_CLASS||
+            (peek.current.kind==DIAMOND_TOKEN_IDENTIFIER&&
+             (class_value_method_name(compiler,peek.current.span)||
+              name_equals(compiler,"respond_to?",peek.current.span,false)));
+        if(answered&&builtin_class_index_for_span(compiler,name,&builtin_index)) {
+            const uint16_t destination=allocate_register(compiler);
+            emit_opcode(compiler,DIAMOND_OP_LOAD_CLASS);
+            emit_register(compiler,destination);
+            emit_register(compiler,builtin_index);
+            return destination;
+        }
         const BuiltinCallParser parse=builtin_namespace_parser(compiler,name);
         if(parse!=nullptr) {
             /* Built-in functions compile to fixed instructions, so `*args` cannot reach

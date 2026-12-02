@@ -2139,3 +2139,12 @@ void infer_from_value(const DiamondChunk *chunk,DiamondValue value,
         }
     }
 }
+
+/* The name of a class value: a class of this chunk or a built-in type (`Int`,
+ * `Time`). nullptr for an index that is neither. */
+const char *class_value_name(const DiamondChunk *chunk, DiamondValue value) {
+    if(value.kind!=DIAMOND_VALUE_CLASS)return nullptr;
+    if((size_t)value.as.class_index<chunk->class_count)
+        return chunk->classes[value.as.class_index]->name;
+    return diamond_builtin_class_name(value.as.class_index);
+}

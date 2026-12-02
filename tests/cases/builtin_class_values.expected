@@ -1,0 +1,16 @@
+Int
+Int
+[Int, String, Symbol, Time, Channel, Class, Nil, Bool]
+true
+false
+true
+{Int: 2, String: 1}
+[Int, Float, String, other, Int]
+Class
+nil
+[true, false]
+[true, false]
+[Time, Channel, Class]
+Time
+undefined method 'new' for the class Channel held in a value: call Channel.new(...) by name
+nil
