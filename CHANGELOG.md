@@ -76,6 +76,10 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- The self-hosted compiler runs every test program again (1,685 of 1,685, with 53
+  skipped for resource limits): `puts`/`print` with several arguments, and a block
+  (`&block` or `do`) that skips the callee's defaulted parameters, now compile as
+  they do natively.
 - `**` and `Int#pow`/`Float#pow` raise `TypeError` for a non-numeric exponent. They converted
   it with `to_f`, so `2 ** "x"` was `1.0` and `2.pow("3")` was `8.0`.
 - A line printed by `puts` or `warn` (and the value `-e` prints at the end) is written

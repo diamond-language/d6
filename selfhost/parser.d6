@@ -950,6 +950,9 @@ class Parser
     @offset_correction = value
   end
 
+  # Whether the compiled source (the prelude included) declares a class named `name`.
+  def declares_class?(name) -> Bool = self.find_class(name) != nil
+
   private
 
   def fail(message) = self.fail_at(@current.start(), @current.line(), @current.column(), message)
@@ -4313,8 +4316,19 @@ class Parser
       end
       if paths != nil
         # An implicit self call: the function if one exists, else self's method.
+        # With a trailing block (paths[4..6]), a function whose &block parameter
+        # (entry[8]) sits past the arguments takes it by slot instead.
+        by_slot = paths.length() > 4 && function_entry != nil && function_entry.length() > 8 &&
+          function_entry[8] && !self.variadic_function?(function_entry[1]) &&
+          entry[3] < function_entry[2]
+        if paths.length() > 4 && function_entry != nil
+          self.patch_index(entry[0], paths[5], function_entry[1])
+          @builder.patch_byte(entry[0], paths[6], if function_entry[2] > 0 then function_entry[2] - 1 else 0 end)
+        end
         target = if function_entry == nil
           paths[2]
+        elsif by_slot
+          paths[4]
         else
           paths[1]
         end
@@ -4755,8 +4769,10 @@ class Parser
   # Positional arguments through ')' plus an optional trailing do block,
   # moved into contiguous registers: [base, count], or nil. Keyword
   # arguments need the callee's parameter names, so they are rejected.
+  # [first register, count, whether the last argument is a block (`&block` or do)].
   def parse_forward_call_arguments()
     arguments = []
+    trailing_block = false
     if @current.kind() != :right_paren
       more = true
       while more && !@failed
@@ -4764,6 +4780,7 @@ class Parser
           self.fail("keyword arguments need the function defined before the call")
           return nil
         end
+        trailing_block = @current.kind() == :ampersand
         arguments.push(self.parse_positional_argument())
         self.skip_newlines()
         if @current.kind() == :comma
@@ -4780,8 +4797,11 @@ class Parser
       return nil
     end
     self.advance_token()
-    arguments.push(self.compile_block()) if @current.kind() == :do
-    [self.move_contiguous(arguments), arguments.length()]
+    if @current.kind() == :do
+      arguments.push(self.compile_block())
+      trailing_block = true
+    end
+    [self.move_contiguous(arguments), arguments.length(), trailing_block]
   end
 
   # Does the argument list after the current '(' contain a splat?
@@ -4821,7 +4841,18 @@ class Parser
       self.parse_forward_call_arguments()
     end
     return 0 if parsed == nil
-    # Which of the two calls a breaking block lands in is known only once
+    # A trailing block (`&block` or do) binds the callee's last parameter, so the
+    # defaulted parameters before it keep their defaults, as in compiler.c. The
+    # positional Array leaves the block out.
+    trailing_block = !spread && !@in_singleton_method && parsed[2] == true
+    positional = nil
+    block_register = nil
+    if trailing_block
+      block_register = parsed[0] + parsed[1] - 1
+      positional = self.allocate_register()
+      self.emit_instruction3(Opcode::ARRAY, positional, parsed[0], parsed[1] - 1)
+    end
+    # Which of the calls a breaking block lands in is known only once
     # resolve_forward_references picks one.
     block = @pending_block_call
     @pending_block_call = nil
@@ -4835,7 +4866,38 @@ class Parser
     self.emit_register(parsed[0])
     self.emit_byte(parsed[1]) unless spread
     skip = self.emit_jump(Opcode::JUMP, 0)
+    keyword_paths = nil
+    if trailing_block
+      # A function whose &block parameter comes after defaulted ones: the block
+      # fills that slot by index (CALL_KEYWORD_SPREAD). The resolver patches in
+      # the function and its slot, arity - 1.
+      keyword_start = @code_count
+      self.emit_byte(148) # CALL_KEYWORD_SPREAD
+      self.emit_register(destination)
+      keyword_function = @code_count
+      self.emit_function_index(0)
+      self.emit_register(positional)
+      self.emit_byte(1)
+      keyword_slot = @code_count
+      self.emit_byte(0)
+      self.emit_register(block_register)
+      keyword_skip = self.emit_jump(Opcode::JUMP, 0)
+      keyword_paths = [keyword_start, keyword_function, keyword_slot]
+    end
     invoke_start = @code_count
+    if trailing_block
+      # Self's method takes the block by INVOKE_KEYWORDS' block flag.
+      self.emit_byte(Opcode::INVOKE_KEYWORDS)
+      self.emit_register(destination)
+      self.emit_register(0)
+      self.emit_register(self.add_string(self.token_text(name_token)))
+      self.emit_keyword_trailer([positional, [], block_register])
+      self.patch_jump(skip, @code_count)
+      self.patch_jump(keyword_skip, @code_count)
+      @forward_calls.push([@current_function_index, offset, self.token_text(name_token), parsed[1], name_token,
+                           [selector, call_start, invoke_start, block] + keyword_paths, 0, sibling_module])
+      return destination
+    end
     if @in_singleton_method
       # On self's class: INVOKE_SELF_METHOD, as compile_self_class_call.
       self.emit_byte(Opcode::INVOKE_SELF_METHOD)
@@ -6051,13 +6113,16 @@ class Parser
     value
   end
 
+  # [first register, count, the argument registers, whether the last is a forwarded `&block`].
   def parse_call_arguments(expectation = nil)
     self.skip_newlines()
     arguments = []
+    forwarded_block = false
     if @current.kind() != :right_paren
       more = true
       while more && !@failed
         self.expect_annotation(self.expected_slot_annotation(expectation, arguments, arguments.length())) if expectation != nil
+        forwarded_block = @current.kind() == :ampersand
         arguments.push(self.parse_positional_argument())
         self.skip_newlines()
         if @current.kind() == :comma
@@ -6075,7 +6140,7 @@ class Parser
     end
     self.advance_token()
     argument_base = self.move_contiguous(arguments)
-    [argument_base, arguments.length(), arguments]
+    [argument_base, arguments.length(), arguments, forwarded_block]
   end
 
   # Direct calls to a top-level function support keyword arguments
@@ -6352,8 +6417,15 @@ class Parser
             self.fail("too many call arguments")
             return nil
           end
-          slot = next_positional_slot
-          next_positional_slot = next_positional_slot + 1
+          # `f(x, &block)` binds the callee's &block parameter (entry[8]), not the next
+          # positional one: defaulted parameters in between keep their defaults.
+          if @current.kind() == :ampersand && function_entry.length() > 8 && function_entry[8] &&
+             !self.variadic_function?(function_entry[1]) && next_positional_slot < arity
+            slot = arity - 1
+          else
+            slot = next_positional_slot
+            next_positional_slot = next_positional_slot + 1
+          end
         end
         if slot_filled[slot]
           self.fail_at(name_token.start(), name_token.line(), name_token.column(),
@@ -6591,19 +6663,29 @@ class Parser
   end
 
 # `newline` is true (puts), false (print) or the PRINT flag bits themselves (warn is 3).
+# One PRINT per argument, in order, as compiler_builtins.c's parse_print_call: puts and
+# warn put each on its own line and print runs them together.
   def parse_print_call(newline)
+    flags = if newline == true then 1 elsif newline == false then 0 else newline end
     self.advance_token()
-    source = self.parse_expression()
+    destination = 0
+    loop do
+      self.skip_newlines()
+      source = self.parse_expression()
+      self.skip_newlines()
+      destination = self.allocate_register()
+      self.emit_byte(Opcode::PRINT)
+      self.emit_register(destination)
+      self.emit_register(source)
+      self.emit_byte(flags)
+      break if @current.kind() != :comma || @failed
+      self.advance_token()
+    end
     if @current.kind() != :right_paren
       self.fail("expected ')' after arguments")
       return 0
     end
     self.advance_token()
-    destination = self.allocate_register()
-    self.emit_byte(Opcode::PRINT)
-    self.emit_register(destination)
-    self.emit_register(source)
-    self.emit_byte(if newline == true then 1 elsif newline == false then 0 else newline end)
     destination
   end
 
@@ -7987,12 +8069,32 @@ class Parser
     # to encode), so when argument_count is 0 that slot already exists at
     # @next_register - 1, not @next_register -- allocating again would
     # leave a silent one-register gap between it and the block.
+    # No signature to place a block by: the receiver's type is unknown, or it is
+    # an instance whose method is defined later (compiler.c's untyped_receiver).
+    untyped_receiver = entry == nil && (fact == nil || (fact >= Type::CLASS_BASE && fact < 57344))
+    if parsed[3] == true && type_arguments.length() == 0
+      # `recv.method(args, &block)` forwards the block the same way as a do block below.
+      argument_count = argument_count - 1
+      if untyped_receiver || (entry != nil && argument_count < entry[5] - 1)
+        positional = self.allocate_register()
+        self.emit_instruction3(Opcode::ARRAY, positional, argument_base, argument_count)
+        destination = self.allocate_register()
+        self.emit_call_opcode(Opcode::INVOKE_KEYWORDS)
+        self.emit_register(destination)
+        self.emit_register(receiver)
+        self.emit_register(method_name_index)
+        self.emit_keyword_trailer([positional, [], argument_base + argument_count])
+        return destination
+      end
+      argument_count = argument_count + 1
+    end
     if @current.kind() == :do
       # Fewer arguments than a statically known method's block slot leave
-      # its defaulted parameters out: the block goes by INVOKE_KEYWORDS'
-      # block flag instead, as in compiler.c's parse_invoke.
+      # its defaulted parameters out, and so does a receiver with no known
+      # signature: the block goes by INVOKE_KEYWORDS' block flag instead, as
+      # in compiler.c's parse_invoke.
       @block_context = block_context
-      if entry != nil && argument_count < entry[5] - 1 && type_arguments.length() == 0
+      if (untyped_receiver || (entry != nil && argument_count < entry[5] - 1)) && type_arguments.length() == 0
         positional = self.allocate_register()
         self.emit_instruction3(Opcode::ARRAY, positional, argument_base, argument_count)
         block_result = self.compile_block()
@@ -10561,6 +10663,15 @@ class Parser
   # compiler_calls.c. Returns the call's register, or nil to make an
   # ordinary call with the block appended to `parsed`.
   def compile_singleton_block_call(descriptor, needs_receiver, type_arguments, parsed)
+    if parsed.length() > 3 && parsed[3] == true && descriptor.length() >= 5
+      # `Owner.method(args, &block)`: the forwarded block goes the same way.
+      count = parsed[1] - 1
+      return nil if count >= descriptor[2] - 1
+      positional = self.allocate_register()
+      self.emit_instruction3(Opcode::ARRAY, positional, parsed[0], count)
+      return self.compile_singleton_keyword_call(descriptor[1], needs_receiver, type_arguments,
+        [positional, [], parsed[0] + count])
+    end
     return nil if @current.kind() != :do || descriptor.length() < 5
     @block_context = singleton_block_context(descriptor)
     return nil if parsed[1] >= descriptor[2] - 1
@@ -13313,7 +13424,10 @@ end
 # the unprefixed `expanded` string, so the prelude+reset prefix length
 # is threaded into the parser via set_offset_correction rather than by
 # re-deriving segments against the now-shifted combined string.
-def parse_and_run_with_core(path)
+# With harness_text: true, an instance of a class from the program or the prelude
+# comes back as the String `#<Name>`, as the test harness prints a final value
+# (diamond_value_print), without calling the class's own to_s.
+def parse_and_run_with_core(path, harness_text: Bool = false)
   core_source = core_prelude_source()
   source = File.open(path, "r").read()
   builder = ProgramBuilder.new()
@@ -13323,7 +13437,10 @@ def parse_and_run_with_core(path)
   parser = Parser.new(combined, builder)
   parser.set_offset_correction(core_source.bytesize() + reset.bytesize())
   if parser.compile()
-    builder.run()
+    result = builder.run()
+    return result unless harness_text
+    name = result.class()
+    parser.declares_class?(name) ? "#<#{name}>" : result
   else
     raise RuntimeError.new(parser.error_message())
   end
