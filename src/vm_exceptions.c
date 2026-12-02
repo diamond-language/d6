@@ -180,7 +180,7 @@ size_t describe_invoke_arity_error(DiamondVm *vm,const DiamondChunk *chunk,
     if(offset+10>chunk->code_count)return 0;
     const DiamondOpCode opcode=(DiamondOpCode)chunk->code[offset];
     if(opcode!=DIAMOND_OP_INVOKE&&opcode!=DIAMOND_OP_INVOKE_MONO&&
-       opcode!=DIAMOND_OP_INVOKE_TYPED)return 0;
+       opcode!=DIAMOND_OP_INVOKE_TYPED&&opcode!=DIAMOND_OP_INVOKE_BLOCK)return 0;
     const uint16_t recv=(uint16_t)((chunk->code[offset+3]<<8)|chunk->code[offset+4]);
     const uint16_t name=(uint16_t)((chunk->code[offset+5]<<8)|chunk->code[offset+6]);
     const uint16_t base=(uint16_t)((chunk->code[offset+7]<<8)|chunk->code[offset+8]);
@@ -211,6 +211,7 @@ static bool nonlocal_break_can_land(uint8_t opcode) {
     switch((DiamondOpCode)opcode) {
         case DIAMOND_OP_CALL: case DIAMOND_OP_CALL_TYPED: case DIAMOND_OP_CALL_CLOSURE:
         case DIAMOND_OP_NEW: case DIAMOND_OP_INVOKE: case DIAMOND_OP_INVOKE_MONO:
+        case DIAMOND_OP_INVOKE_BLOCK:
         case DIAMOND_OP_INVOKE_TYPED: case DIAMOND_OP_SUPER:
         case DIAMOND_OP_INVOKE_SELF_METHOD: case DIAMOND_OP_CALL_SPREAD:
         case DIAMOND_OP_INVOKE_SPREAD: case DIAMOND_OP_CALL_CLOSURE_SPREAD:

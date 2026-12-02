@@ -688,6 +688,14 @@ typedef enum DiamondOpCode : uint8_t {
     /* dest base, first source, second source: two sequential MOVEs into
      * adjacent registers, used to stage a contiguous call argument block. */
     DIAMOND_OP_MOVE_PAIR,
+    /* dest recv name base argc: DIAMOND_OP_INVOKE whose last argument is a
+     * `do` block or forwarded &block, for a receiver whose type the compiler
+     * doesn't know. Every receiver but an Instance runs exactly as INVOKE.
+     * An Instance whose method has defaulted parameters between the given
+     * arguments and its &block parameter gets the block in that slot, so the
+     * defaults stay (INVOKE_KEYWORDS' block flag, without its argument Array
+     * and synthetic frame on the common path). */
+    DIAMOND_OP_INVOKE_BLOCK,
     DIAMOND_OP_COUNT,
 } DiamondOpCode;
 

@@ -2879,6 +2879,29 @@ DiamondVmStatus diamond_jit_invoke_any(DiamondVm *vm,const DiamondChunk *chunk,
     return status;
 }
 
+/* Compiled code's DIAMOND_OP_INVOKE_BLOCK: diamond_invoke_block_instance
+ * for an Instance, which may move the block past omitted defaults, and
+ * diamond_invoke_general, exactly as for INVOKE, for every other receiver. */
+DiamondVmStatus diamond_jit_invoke_block(DiamondVm *vm,const DiamondChunk *chunk,
+        DiamondValue *registers,const uint8_t *site,size_t depth) {
+    const uint16_t dest=(uint16_t)(((unsigned)site[1]<<8)|site[2]);
+    const uint16_t recv=(uint16_t)(((unsigned)site[3]<<8)|site[4]);
+    if(registers[recv].kind==DIAMOND_VALUE_OBJECT&&
+       registers[recv].as.object->kind==DIAMOND_OBJECT_INSTANCE) {
+        DiamondValue call_result=DIAMOND_NIL;
+        const DiamondVmStatus status=diamond_invoke_block_instance(vm,chunk,
+            registers,site,depth,&call_result);
+        if(status!=DIAMOND_VM_OK) return status;
+        registers[dest]=call_result;
+        return DIAMOND_VM_OK;
+    }
+    const bool thread=registers[recv].kind==DIAMOND_VALUE_OBJECT&&
+        registers[recv].as.object->kind==DIAMOND_OBJECT_THREAD;
+    const DiamondVmStatus status=diamond_invoke_general(vm,chunk,registers,site,depth);
+    if(status==DIAMOND_VM_EXCEPTION&&thread) set_uncaught_exception_error(vm);
+    return status;
+}
+
 /* Compiled code's DIAMOND_OP_INVOKE_TYPED (`recv.method[Type]()`), read from
  * the instruction at `site`: run_chunk's dispatch for it, with the explicit
  * type arguments that follow the operands passed to an Instance's method.

@@ -1405,11 +1405,13 @@ static bool disassemble_invokes_and_variables(DisassemblyWalk *walk) {
     switch (opcode) {
         case DIAMOND_OP_INVOKE:
         case DIAMOND_OP_INVOKE_MONO:
+        case DIAMOND_OP_INVOKE_BLOCK:
             if(!require_bytes(stream,chunk,offset,10)){valid=false;offset=chunk->code_count;break;}
             if((size_t)read_operand(chunk,offset+5)>=chunk->string_count)
                 valid=false;
             out_printf(stream,"%-18s r%u, r%u, s%u, r%u, %u args\n",
-                (DiamondOpCode)opcode==DIAMOND_OP_INVOKE?"INVOKE":"INVOKE_MONO",
+                (DiamondOpCode)opcode==DIAMOND_OP_INVOKE?"INVOKE":
+                (DiamondOpCode)opcode==DIAMOND_OP_INVOKE_MONO?"INVOKE_MONO":"INVOKE_BLOCK",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
                 checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
                 read_operand(chunk,offset+5),
