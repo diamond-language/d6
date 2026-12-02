@@ -1,0 +1,116 @@
+require "../../packages/mjolnir/lib/mjolnir"
+require "../../lib/minitest"
+
+def users_migration() = ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"]]
+
+def add_ada(db)
+  db.execute("INSERT INTO users (name) VALUES ('Ada')")
+end
+
+def names(db) = db.query("SELECT name FROM users ORDER BY id").map() do |row| row["name"] end
+
+# A file database (WAL needs one); removed with its -wal and -shm files.
+def scratch_path() = "mjolnir_migrations_test.sqlite3"
+
+def remove_scratch()
+  ["", "-wal", "-shm"].each() do |suffix|
+    path = scratch_path() + suffix
+    if File.exist?(path) then File.delete(path) end
+  end
+end
+
+def run_tests()
+  suite = Minitest.new()
+
+  suite.test("pending migrations run in order, once") do
+    db = Mjolnir.open_sqlite(":memory:")
+    migrations = [users_migration(), ["002_ada", [add_ada]]]
+    Minitest.assert_equal(["001_users", "002_ada"], Mjolnir::Migrations.run(db, migrations))
+    Minitest.assert_equal([], Mjolnir::Migrations.run(db, migrations))
+    Minitest.assert_equal(["Ada"], names(db))
+    Minitest.assert_equal(["001_users", "002_ada"], Mjolnir::Migrations.applied(db))
+  end
+
+  suite.test("a later release adds only its new migrations") do
+    db = Mjolnir.open_sqlite(":memory:")
+    Mjolnir::Migrations.run(db, [users_migration()])
+    ran = Mjolnir::Migrations.run(db, [users_migration(), ["002_ada", [add_ada]]])
+    Minitest.assert_equal(["002_ada"], ran)
+  end
+
+  suite.test("a failing step rolls its migration back and keeps the earlier ones") do
+    db = Mjolnir.open_sqlite(":memory:")
+    broken = ["002_broken", ["INSERT INTO users (name) VALUES ('Bob')", "INSERT INTO nowhere VALUES (1)"]]
+    raised = false
+    begin
+      Mjolnir::Migrations.run(db, [users_migration(), broken])
+    rescue error: StandardError
+      raised = true
+    end
+    Minitest.assert(raised)
+    Minitest.assert_equal(["001_users"], Mjolnir::Migrations.applied(db))
+    Minitest.assert_equal([], names(db))
+  end
+
+  suite.test("a version already recorded inside the lock is skipped") do
+    db = Mjolnir.open_sqlite(":memory:")
+    Mjolnir::Migrations.run(db, [users_migration()])
+    # As if another worker applied it after this one read the applied list.
+    applied = Mjolnir::Migrations.apply(db, users_migration(), "BEGIN IMMEDIATE", "schema_migrations", "version")
+    Minitest.assert(!applied)
+  end
+
+  suite.test("malformed and duplicate migrations are refused before anything runs") do
+    db = Mjolnir.open_sqlite(":memory:")
+    [[users_migration(), users_migration()], [["003", "not an array"]], [[3, []]]].each() do |list|
+      raised = false
+      begin
+        Mjolnir::Migrations.run(db, list)
+      rescue error: ArgumentError
+        raised = true
+      end
+      Minitest.assert(raised)
+    end
+    Minitest.assert_equal([], Mjolnir::Migrations.applied(db))
+  end
+
+  suite.test("the bookkeeping table and column can be named") do
+    db = Mjolnir.open_sqlite(":memory:")
+    Mjolnir::Migrations.run(db, [users_migration()], table: "versions", column: "id")
+    Minitest.assert_equal([{"id": "001_users"}], db.query("SELECT id FROM versions"))
+    Minitest.assert_equal(["001_users"], Mjolnir::Migrations.applied(db, table: "versions", column: "id"))
+  end
+
+  suite.test("open_sqlite enforces foreign keys, uses WAL and waits on locks") do
+    remove_scratch()
+    db = Mjolnir.open_sqlite(scratch_path())
+    Minitest.assert_equal(1, db.query("PRAGMA foreign_keys")[0]["foreign_keys"])
+    Minitest.assert_equal("wal", db.query("PRAGMA journal_mode")[0]["journal_mode"])
+    Minitest.assert_equal(5000, db.query("PRAGMA busy_timeout")[0]["timeout"])
+    # NORMAL is 1, FULL is 2.
+    Minitest.assert_equal(1, db.query("PRAGMA synchronous")[0]["synchronous"])
+    full = Mjolnir.open_sqlite(scratch_path(), synchronous: "full", busy_timeout_ms: 250)
+    Minitest.assert_equal(2, full.query("PRAGMA synchronous")[0]["synchronous"])
+    Minitest.assert_equal(250, full.query("PRAGMA busy_timeout")[0]["timeout"])
+    # A second connection sees the first one's migrations and has nothing to do.
+    Mjolnir::Migrations.run(db, [users_migration()])
+    Minitest.assert_equal([], Mjolnir::Migrations.run(full, [users_migration()]))
+    db.close()
+    full.close()
+    remove_scratch()
+  end
+
+  suite.test("open_sqlite refuses an unknown synchronous mode") do
+    raised = false
+    begin
+      Mjolnir.open_sqlite(":memory:", synchronous: "sometimes")
+    rescue error: ArgumentError
+      raised = true
+    end
+    Minitest.assert(raised)
+  end
+
+  suite.run!()
+end
+
+run_tests()

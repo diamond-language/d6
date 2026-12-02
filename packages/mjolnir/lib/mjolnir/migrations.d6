@@ -1,0 +1,135 @@
+module Mjolnir
+
+  ## Opens a SQLite database the way a server wants it: foreign keys enforced, WAL
+  ## journaling (readers don't wait for the writer, and the writer doesn't wait for
+  ## readers), and a busy timeout, so a competing write waits up to `busy_timeout_ms`
+  ## instead of failing at once with "database is locked".
+  ##
+  ## `synchronous` is SQLite's `PRAGMA synchronous`. The default, `"NORMAL"`, lets a
+  ## commit return before the disk confirms it: in WAL mode a power loss can drop the
+  ## last few commits but cannot corrupt the database, and a write costs about what a
+  ## read does. Pass `"FULL"` when every acknowledged commit must survive a power loss.
+  ##
+  ## ```ruby
+  ## require_cut "mjolnir"
+  ##
+  ## db = Mjolnir.open_sqlite(":memory:")
+  ## db.query("PRAGMA foreign_keys")[0]["foreign_keys"]   # => 1
+  ## ```
+  def self.open_sqlite(path: String, synchronous: String = "NORMAL", busy_timeout_ms: Int = 5000)
+    unless ["OFF", "NORMAL", "FULL", "EXTRA"].include?(synchronous.upcase())
+      raise ArgumentError.new("synchronous must be OFF, NORMAL, FULL or EXTRA, not #{synchronous}")
+    end
+    db = SQLite3.open(path)
+    db.execute("PRAGMA foreign_keys = ON")
+    db.execute("PRAGMA busy_timeout = #{busy_timeout_ms}")
+    # journal_mode answers with a row, so it goes through query.
+    db.query("PRAGMA journal_mode = WAL")
+    db.execute("PRAGMA synchronous = #{synchronous.upcase()}")
+    db
+  end
+
+  ## Named schema migrations, applied in order and recorded in a table, so each runs
+  ## once per database.
+  ##
+  ## A migration is `[version, steps]`. `version` is a String that never changes once
+  ## released (`"001_users"`). Each step is either a SQL String or a function that takes
+  ## the connection, for work SQL can't express (backfilling rows from code, say).
+  ##
+  ## Every server worker can call `run` as it starts. Each pending migration runs in its
+  ## own transaction, which on SQLite begins with `BEGIN IMMEDIATE`, and the check runs
+  ## again inside it, so two workers starting together never apply one migration twice.
+  ## A failing step rolls its migration back and raises; the migrations before it stay
+  ## applied.
+  ##
+  ## On MySQL and MariaDB, DDL commits implicitly, so a migration that fails halfway can
+  ## leave its first statements applied. Write those migrations so they can run again
+  ## (`CREATE TABLE IF NOT EXISTS`).
+  ##
+  ## ```ruby
+  ## require_cut "mjolnir"
+  ##
+  ## def add_admin(db)
+  ##   db.execute("INSERT INTO users (name) VALUES ('admin')")
+  ## end
+  ##
+  ## migrations = [
+  ##   ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"]],
+  ##   ["002_admin", [add_admin]]
+  ## ]
+  ## db = Mjolnir.open_sqlite(":memory:")
+  ## Mjolnir::Migrations.run(db, migrations)   # => ["001_users", "002_admin"]
+  ## Mjolnir::Migrations.run(db, migrations)   # => []
+  ## Mjolnir::Migrations.applied(db)           # => ["001_users", "002_admin"]
+  ## ```
+  class Migrations
+    def self.check!(migrations: Array)
+      seen = {}
+      migrations.each() do |migration|
+        unless migration is Array && migration.length() == 2 && migration[0] is String && migration[1] is Array
+          raise ArgumentError.new("a migration is [version String, steps Array]")
+        end
+        if seen.has_key?(migration[0])
+          raise ArgumentError.new("migration #{migration[0]} is listed twice")
+        end
+        seen[migration[0]] = true
+      end
+    end
+
+    def self.ensure_table(db, table: String, column: String)
+      db.execute("CREATE TABLE IF NOT EXISTS #{table} (#{column} VARCHAR(255) PRIMARY KEY)")
+    end
+
+    ## The versions recorded so far, in the order they were applied.
+    def self.applied(db, table: String = "schema_migrations", column: String = "version") -> Array
+      Migrations.ensure_table(db, table, column)
+      db.query("SELECT #{column} FROM #{table}").map() do |row| row[column] end
+    end
+
+    def self.recorded?(db, version: String, table: String, column: String) -> Bool
+      db.query("SELECT #{column} FROM #{table} WHERE #{column} = ?", [version]).length() > 0
+    end
+
+    def self.apply(db, migration: Array, begin_sql: String, table: String, column: String) -> Bool
+      db.execute(begin_sql)
+      begin
+        # Another worker may have applied it while this one waited for the lock.
+        if Migrations.recorded?(db, migration[0], table, column)
+          db.execute("COMMIT")
+          return false
+        end
+        migration[1].each() do |step|
+          if step is String
+            db.execute(step)
+          else
+            step(db)
+          end
+        end
+        db.execute("INSERT INTO #{table} (#{column}) VALUES (?)", [migration[0]])
+        db.execute("COMMIT")
+        true
+      rescue error: StandardError
+        db.execute("ROLLBACK")
+        raise error
+      end
+    end
+
+    ## Applies every migration not yet recorded, in list order, and returns the versions
+    ## this call applied. Pass the Arel visitor for a database other than SQLite, as for
+    ## `Repo.new`. `table` and `column` name the bookkeeping table for an app that already
+    ## keeps one under other names.
+    def self.run(db, migrations: Array, visitor = nil, table: String = "schema_migrations", column: String = "version") -> Array
+      Migrations.check!(migrations)
+      sqlite = visitor == nil || visitor.is_a?(Arel::SQLiteVisitor)
+      begin_sql = if sqlite then "BEGIN IMMEDIATE" else "BEGIN" end
+      done = Migrations.applied(db, table, column)
+      ran = []
+      migrations.each() do |migration|
+        unless done.include?(migration[0])
+          if Migrations.apply(db, migration, begin_sql, table, column) then ran.push(migration[0]) end
+        end
+      end
+      ran
+    end
+  end
+end
