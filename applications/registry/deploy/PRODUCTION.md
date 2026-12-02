@@ -719,3 +719,13 @@ revoked afterwards); publications were 12 seconds apart. A verified snapshot was
 (`~/diamond-registry-backups/cutbackup-2026-12-01-124737-pre-707-cuts`). Every published
 sha256 matches `docs/registry-launch-inventory.json`, and `tools/verify_registry_launch.d6`
 passed for all 29 public cuts.
+
+Seven releases from #721 (shared app pieces extracted from Goblin, Pheint and Summit) were
+published on 2026-12-02 UTC from main `35c91bf6`: mjolnir 0.5.0 (`Migrations.run`,
+`open_sqlite`), graphql 0.4.0 (`Endpoint`, `QueryCost`, `max_query_levels`), heimdall 0.1.4,
+graphsql 0.2.8 and registry 0.3.7 (widened version ranges), and two new cuts, live 0.1.0 and
+blobs 0.1.0. One 30-minute credential for `diamond-language` carried the seven
+`publish:<name>` scopes (id 65, revoked afterwards). Publishing without a pause hit the write
+limit (429) after five cuts; live and blobs were published a minute later. No snapshot was
+taken beforehand. Every published sha256 matches `docs/registry-launch-inventory.json`, and
+`tools/verify_registry_launch.d6` passed for all 31 public cuts.
