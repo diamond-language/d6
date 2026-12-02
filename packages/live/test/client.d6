@@ -1,0 +1,67 @@
+# Talks to test/server.d6 the way a browser would. Prints one line per check.
+require_cut "websocket"
+require_cut "http"
+
+def base() = "127.0.0.1:#{ENV["LIVE_PORT"]}"
+def origin() = {"Origin": "http://#{base()}"}
+
+def check(label, ok)
+  puts(if ok then "ok #{label}" else "FAIL #{label}" end)
+end
+
+def subscribe(token, scope)
+  ws = websocket_connect("ws://#{base()}/live", origin())
+  ws.send_text(JSON.stringify({"token": token, "scope": scope}))
+  ws
+end
+
+def message(ws)
+  frame = ws.receive()
+  if frame == nil then nil else JSON.parse(frame["data"]) end
+end
+
+def get(path) = http_get("http://#{base()}#{path}")
+
+def main()
+  # Subscribe, then hear about a change made through either worker.
+  ws = subscribe("good", "room:a")
+  check("ready", message(ws) == {"type": "ready", "scope": "room:a"})
+  get("/bump?scope=room:a")
+  check("changed", message(ws) == {"type": "changed", "scope": "room:a"})
+  get("/bump?scope=room:other")
+  get("/bump?scope=room:a")
+  check("only its own scope", message(ws) == {"type": "changed", "scope": "room:a"})
+
+  # Quiet for a second: a heartbeat.
+  check("heartbeat", message(ws) == {"type": "heartbeat"})
+  ws.close()
+
+  # Refusals close the socket (receive answers nil on a Close frame).
+  check("bad token refused", message(subscribe("bad", "room:a")) == nil)
+  check("forbidden scope refused", message(subscribe("good", "secret:x")) == nil)
+  junk = websocket_connect("ws://#{base()}/live", origin())
+  junk.send_text("not json")
+  check("invalid subscription refused", message(junk) == nil)
+
+  # A socket that never subscribes is closed after subscribe_seconds.
+  silent = websocket_connect("ws://#{base()}/live", origin())
+  check("silent socket closed", message(silent) == nil)
+
+  # Access re-checked before each message: revoked, the next change closes the socket.
+  watcher = subscribe("good", "room:b")
+  check("second ready", message(watcher)["type"] == "ready")
+  get("/revoke?scope=room:b")
+  get("/bump?scope=room:b")
+  check("revoked socket closed", message(watcher) == nil)
+
+  # Another site's page can't open the socket, and a plain GET is told to upgrade.
+  refused = false
+  begin
+    websocket_connect("ws://#{base()}/live", {"Origin": "https://evil.example"})
+  rescue error: IOError
+    refused = true
+  end
+  check("cross-origin refused", refused)
+  check("plain GET is 426", get("/live")["status"] == 426)
+end
+main()

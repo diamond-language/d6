@@ -1,0 +1,62 @@
+# A gremlin server with a live hub, for test.sh. Two workers share one SQLite file, so a
+# change made through one worker must reach sockets held by the other.
+require_cut "gremlin"
+require_cut "live"
+
+# Token "good" may watch any scope not starting with "secret", until the scope is revoked.
+class TestAccess
+  def initialize(db)
+    @db = db
+  end
+
+  def authorize(token, scope)
+    if token != "good" || scope.start_with?("secret") then return nil end
+    revoked = @db.query("SELECT scope FROM revoked WHERE scope = ?", [scope]).length() > 0
+    if revoked then nil else scope end
+  end
+
+  def revisions(scopes) = Live::Revisions.read(@db, scopes)
+end
+
+def open_db()
+  db = SQLite3.open(ENV["LIVE_DB"])
+  db.execute("PRAGMA busy_timeout = 5000")
+  db
+end
+
+def worker_state(context)
+  if context["db"] == nil
+    context["db"] = open_db()
+    context["hub"] = Live::Hub.new(TestAccess.new(context["db"]), heartbeat_seconds: 1, subscribe_seconds: 1)
+  end
+  context
+end
+
+def param(path) = path.split("=")[1]
+
+def handler(request, context)
+  state = worker_state(context)
+  path = request["path"]
+  if path == "/live" then return state["hub"].upgrade(request) end
+  if path.start_with?("/bump?")
+    Live::Revisions.bump(state["db"], param(path))
+    return [200, {"Content-Type": "text/plain"}, "bumped"]
+  end
+  if path.start_with?("/revoke?")
+    state["db"].execute("INSERT INTO revoked (scope) VALUES (?)", [param(path)])
+    return [200, {"Content-Type": "text/plain"}, "revoked"]
+  end
+  [404, {"Content-Type": "text/plain"}, "not found"]
+end
+
+def tick(context) = worker_state(context)["hub"].tick()
+
+def main()
+  db = open_db()
+  db.query("PRAGMA journal_mode = WAL")
+  Live::Revisions.statements().each() do |sql| db.execute(sql) end
+  db.execute("CREATE TABLE IF NOT EXISTS revoked (scope TEXT PRIMARY KEY)")
+  db.close()
+  gremlin_serve(ENV["LIVE_PORT"].to_i(), handler, threads: 2, tick_interval: 0.1, on_tick: tick)
+end
+main()

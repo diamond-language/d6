@@ -1,1 +1,1 @@
-{"name": "graphql", "version": "0.4.0", "summary": "GraphQL schema and query execution", "license": "MIT", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}
+{"name": "graphql", "version": "0.4.0", "summary": "GraphQL schema, query execution, and a POST /graphql endpoint", "license": "MIT", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}
