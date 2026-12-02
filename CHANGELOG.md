@@ -26,7 +26,10 @@ come only in minor releases, marked **Breaking** here.
   held in a local variable. Class values compare by identity and work as Hash keys and
   `when` patterns. Through 1.x `x.class()` stays a String, and a class equals its own
   name, so `x.class() == Author` is true; 2.0 makes `class()` return the class. Writing a
-  class as a value used to be a compile error.
+  class as a value used to be a compile error. Built-in types are values the same way
+  (`Int`, `String`, `Time`, `Channel`, ...): `5.class() == Int`, `value.is_a?(type)` and
+  `when type` work with the type in a variable; their own class methods (`Time.now`) are
+  still called by name.
 
 ### Changed
 

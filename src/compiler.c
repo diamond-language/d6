@@ -2520,6 +2520,14 @@ static uint16_t compile_standard_stream_name(Compiler *compiler,DiamondSpan name
     return 0;
 }
 
+bool builtin_class_index_for_span(const Compiler *compiler,DiamondSpan name,uint16_t *index) {
+    char text[32];
+    if(name.length==0||name.length>=sizeof text)return false;
+    memcpy(text,compiler->source+name.start,name.length);
+    text[name.length]='\0';
+    return diamond_builtin_class_index(text,index);
+}
+
 uint16_t parse_identifier(Compiler *compiler) {
     const int local = find_local(compiler, compiler->previous.span);
     if (local < 0) {
@@ -2582,6 +2590,15 @@ uint16_t parse_identifier(Compiler *compiler) {
             emit_opcode(compiler,DIAMOND_OP_LOAD_CLASS);
             emit_register(compiler,destination);
             emit_register(compiler,(uint16_t)class_index);
+            return destination;
+        }
+        /* A built-in type as a value (`kind = Int`, `[String, Symbol]`). */
+        uint16_t builtin_index=0;
+        if(builtin_class_index_for_span(compiler,compiler->previous.span,&builtin_index)) {
+            const uint16_t destination=allocate_register(compiler);
+            emit_opcode(compiler,DIAMOND_OP_LOAD_CLASS);
+            emit_register(compiler,destination);
+            emit_register(compiler,builtin_index);
             return destination;
         }
         if(compiler->discovery_pass) {

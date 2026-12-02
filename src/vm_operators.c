@@ -109,10 +109,9 @@ DiamondVmStatus diamond_jit_equal_general(DiamondVm *vm, const DiamondChunk *chu
         right->kind == DIAMOND_VALUE_CLASS ? right : nullptr;
     if (class_side != nullptr) {
         const DiamondValue *other = class_side == left ? right : left;
-        if (value_is_native_kind(*other, DIAMOND_OBJECT_STRING) &&
-            (size_t)class_side->as.class_index < chunk->class_count) {
+        const char *name = class_value_name(chunk, *class_side);
+        if (value_is_native_kind(*other, DIAMOND_OBJECT_STRING) && name != nullptr) {
             const DiamondString *text = (const DiamondString *)other->as.object;
-            const char *name = chunk->classes[class_side->as.class_index]->name;
             const bool equal = strlen(name) == text->length &&
                 memcmp(name, text->chars, text->length) == 0;
             *out = DIAMOND_BOOL(negate ? !equal : equal);
@@ -138,6 +137,11 @@ DiamondVmStatus case_match_value(DiamondVm *vm,const DiamondChunk *chunk,
         bool *matched) {
     *matched=false;
     if(pattern.kind==DIAMOND_VALUE_CLASS) {
+        /* `when Int` with Int held in a variable: the value is an Int. */
+        if(diamond_builtin_class_name(pattern.as.class_index)!=nullptr) {
+            *matched=diamond_builtin_class_matches(subject,pattern.as.class_index);
+            return DIAMOND_VM_OK;
+        }
         if(pattern.as.class_index>=chunk->class_count||
            subject.kind!=DIAMOND_VALUE_OBJECT||
            subject.as.object->kind!=DIAMOND_OBJECT_INSTANCE)return DIAMOND_VM_OK;

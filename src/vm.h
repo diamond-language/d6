@@ -886,6 +886,19 @@ static inline bool diamond_type_operand_is_native(int operand) {
  * class value for it. */
 enum { DIAMOND_NATIVE_KIND_CLASS = 0xFE };
 
+/* A built-in type written as a value (`Int`, `String`, `Time`) is a class value whose
+ * class_index sits above every user class: 0xF000 + the type id for Int, Float,
+ * String, Bool, Nil, Array, Hash and Symbol, and 0xE000 + the object kind for a
+ * native type (the same offset DIAMOND_OP_IS_TYPE uses), `Class` included. */
+enum { DIAMOND_BUILTIN_CLASS_NATIVE_BASE = 0xE000, DIAMOND_BUILTIN_CLASS_PLAIN_BASE = 0xF000 };
+
+/* The class index for built-in type `name`, or false when it names none. */
+bool diamond_builtin_class_index(const char *name, uint16_t *index);
+/* The name of built-in class `index`, or nullptr when it is not a valid one. */
+const char *diamond_builtin_class_name(uint16_t index);
+/* Whether `value` belongs to built-in class `index`. */
+bool diamond_builtin_class_matches(DiamondValue value, uint16_t index);
+
 /* The native types an annotation can name, and their object kinds. */
 bool diamond_native_type_kind(const char *name, uint8_t *kind);
 const char *diamond_native_type_name(uint8_t kind);

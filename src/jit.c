@@ -4296,13 +4296,17 @@ static bool compile_value_instruction(JitCompiler *jc, DiamondOpCode opcode, siz
                 jc->bailed = true; return true;
             }
             JitBuffer *buf = &jc->buf;
-            emit_load_r64(buf, REG_RAX, JIT_CHUNK, (int32_t)offsetof(DiamondChunk, class_count));
-            emit_cmp_imm32_64(buf, REG_RAX, class_index);
-            const size_t in_range = emit_jcc_placeholder(buf, JCC_A);
-            emit_store_instruction_offset(jc);
-            emit_mov_al_imm8(buf, (uint8_t)DIAMOND_VM_INVALID_BYTECODE);
-            record_global_patch(jc, emit_jmp_placeholder(buf), bailout_target(jc));
-            patch_rel32_to_here(buf, in_range);
+            /* A built-in type (`Int`, `Time`) needs no chunk: its index is
+             * valid or not whatever chunk runs it. */
+            if (diamond_builtin_class_name(class_index) == nullptr) {
+                emit_load_r64(buf, REG_RAX, JIT_CHUNK, (int32_t)offsetof(DiamondChunk, class_count));
+                emit_cmp_imm32_64(buf, REG_RAX, class_index);
+                const size_t in_range = emit_jcc_placeholder(buf, JCC_A);
+                emit_store_instruction_offset(jc);
+                emit_mov_al_imm8(buf, (uint8_t)DIAMOND_VM_INVALID_BYTECODE);
+                record_global_patch(jc, emit_jmp_placeholder(buf), bailout_target(jc));
+                patch_rel32_to_here(buf, in_range);
+            }
             emit_store_kind_imm(buf, JIT_REGISTERS_BASE, reg_disp(dest, KIND_OFF), DIAMOND_VALUE_CLASS);
             emit_mov_imm64(buf, REG_RAX, class_index);
             emit_store_r64(buf, JIT_REGISTERS_BASE, reg_disp(dest, AS_OFF), REG_RAX);

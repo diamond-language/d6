@@ -3757,6 +3757,60 @@ DiamondVmStatus outlined_invoke_self_method(DiamondVm *vm,const DiamondChunk *ch
     HELPER_DONE;
 }
 
+/* The method name respond_to?(name) asks about: a String or a Symbol. */
+static bool respond_to_argument(DiamondVm *vm,DiamondValue asked,const char **chars,size_t *length) {
+    if(value_is_native_kind(asked,DIAMOND_OBJECT_STRING)) {
+        *chars=((const DiamondString *)asked.as.object)->chars;
+        *length=((const DiamondString *)asked.as.object)->length;
+        return true;
+    }
+    if(value_is_native_kind(asked,DIAMOND_OBJECT_SYMBOL)) {
+        *chars=((const DiamondSymbol *)asked.as.object)->chars;
+        *length=((const DiamondSymbol *)asked.as.object)->length;
+        return true;
+    }
+    snprintf(vm->error,sizeof vm->error,"respond_to? takes a String or a Symbol");
+    return false;
+}
+
+static bool method_name_is(const DiamondStringConstant *method_name,const char *name) {
+    return method_name->length==strlen(name)&&memcmp(method_name->chars,name,method_name->length)==0;
+}
+
+/* A call on a built-in type held in a value (`kind = Int`): it answers name, to_s,
+ * inspect, superclass (nil) and respond_to?. Its class methods (`Channel.new`,
+ * `Time.now`) are called by name, not through a value. */
+static DiamondVmStatus invoke_builtin_class_value(DiamondVm *vm,DiamondValue *registers,
+        const char *class_name,uint16_t dest,const DiamondStringConstant *method_name,
+        uint16_t base,uint8_t argc) {
+    static const char *const answered[]={"name","to_s","inspect","superclass","respond_to?","class"};
+    if(argc==0&&(method_name_is(method_name,"name")||method_name_is(method_name,"to_s")||
+                 method_name_is(method_name,"inspect"))) {
+        DiamondString *text=allocate_string(vm,class_name,strlen(class_name));
+        if(text==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+        registers[dest]=DIAMOND_OBJECT(text);
+        return DIAMOND_VM_OK;
+    }
+    if(argc==0&&method_name_is(method_name,"superclass")) {
+        registers[dest]=DIAMOND_NIL;
+        return DIAMOND_VM_OK;
+    }
+    if(argc==1&&method_name_is(method_name,"respond_to?")) {
+        const char *chars=nullptr;size_t length=0;
+        if(!respond_to_argument(vm,registers[base],&chars,&length))return DIAMOND_VM_TYPE_ERROR;
+        bool found=false;
+        for(size_t index=0;!found&&index<sizeof answered/sizeof answered[0];index++)
+            found=strlen(answered[index])==length&&memcmp(answered[index],chars,length)==0;
+        registers[dest]=DIAMOND_BOOL(found);
+        return DIAMOND_VM_OK;
+    }
+    snprintf(vm->error,sizeof vm->error,
+        "undefined method '%.*s' for the class %s held in a value: call %s.%.*s(...) by name",
+        (int)method_name->length,method_name->chars,class_name,class_name,
+        (int)method_name->length,method_name->chars);
+    return DIAMOND_VM_TYPE_ERROR;
+}
+
 /* A call on a class value: `self.foo(...)` in a class's def self. method, or
  * `kind.foo(...)` where `kind` holds a class. Finds the class method by name
  * from the receiver class up its superclasses; `new`, `name`, `to_s` and
@@ -3765,6 +3819,9 @@ DiamondVmStatus invoke_class_value(DiamondVm *vm,const DiamondChunk *chunk,
         DiamondValue *registers,DiamondValue receiver,uint16_t dest,
         const DiamondStringConstant *method_name,uint16_t base,uint8_t argc,size_t depth) {
     const uint16_t class_operand=receiver.as.class_index;
+    const char *builtin_name=diamond_builtin_class_name(class_operand);
+    if(builtin_name!=nullptr)
+        return invoke_builtin_class_value(vm,registers,builtin_name,dest,method_name,base,argc);
     if((size_t)class_operand>=chunk->class_count)return DIAMOND_VM_INVALID_BYTECODE;
     const DiamondClass *class=chunk->classes[class_operand];
     const DiamondMethod *method=lookup_singleton_method(chunk,class,
@@ -3797,18 +3854,8 @@ DiamondVmStatus invoke_class_value(DiamondVm *vm,const DiamondChunk *chunk,
     /* respond_to?(name): a class method of that name, or one every class answers. */
     if(method==nullptr&&argc==1&&method_name->length==11&&
        memcmp(method_name->chars,"respond_to?",11)==0) {
-        const DiamondValue asked=registers[base];
         const char *chars=nullptr;size_t length=0;
-        if(value_is_native_kind(asked,DIAMOND_OBJECT_STRING)) {
-            chars=((const DiamondString *)asked.as.object)->chars;
-            length=((const DiamondString *)asked.as.object)->length;
-        } else if(value_is_native_kind(asked,DIAMOND_OBJECT_SYMBOL)) {
-            chars=((const DiamondSymbol *)asked.as.object)->chars;
-            length=((const DiamondSymbol *)asked.as.object)->length;
-        } else {
-            snprintf(vm->error,sizeof vm->error,"respond_to? takes a String or a Symbol");
-            return DIAMOND_VM_TYPE_ERROR;
-        }
+        if(!respond_to_argument(vm,registers[base],&chars,&length))return DIAMOND_VM_TYPE_ERROR;
         static const char *const answered[]={"name","new","superclass","to_s","inspect",
             "respond_to?","class"};
         bool found=lookup_singleton_method(chunk,class,chars,length)!=nullptr;

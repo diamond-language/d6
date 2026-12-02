@@ -2070,15 +2070,20 @@ class Parser
 
   # Whether `name = ...` appears later in the source (compiler.c's discovery pass
   # knows every constant before it compiles a reference).
+  # Whether `Name = value` assigns `name` later in the file. Only at the start of
+  # a statement: `def f() -> String = x` names String as a return type.
   def constant_assigned_ahead?(name)
     lookahead = @lexer.clone()
+    previous = :newline
     token = lookahead.next_token()
     while token.kind() != :eof && token.kind() != :error
-      if token.kind() == :identifier && self.token_text(token) == name
+      if token.kind() == :identifier && self.token_text(token) == name && previous == :newline
         following = lookahead.next_token()
         return true if following.kind() == :equal
+        previous = token.kind()
         token = following
       else
+        previous = token.kind()
         token = lookahead.next_token()
       end
     end
@@ -10038,6 +10043,22 @@ class Parser
     return self.compile_class_dot_call(class_entry) if class_entry != nil && @current.kind() == :dot
     return self.compile_specialized_new(class_entry) if self.specialized_new_ahead?(class_entry)
     local = self.find_local(name)
+    # A built-in type as a value (`kind = Int`), and `Time.name()` on one, like
+    # compiler.c's parse_identifier and parse_name.
+    # Cheapest checks first: the look ahead for a later `Name = ...` scans the rest of
+    # the file, so it runs only once the type is about to be loaded as a value.
+    builtin = local == nil && class_entry == nil && module_entry == nil ? self.builtin_class_index(name) : nil
+    if builtin != nil && @current.kind() != :left_paren && @current.kind() != :left_bracket
+      after = @lexer.clone().next_token()
+      if (@current.kind() != :dot || after.kind() == :class ||
+         (after.kind() == :identifier &&
+          (class_value_method?(self.token_text(after)) || self.token_text(after) == "respond_to?"))) &&
+         self.find_lexical_constant(name) == nil && !self.constant_assigned_ahead?(name)
+        destination = self.allocate_register()
+        self.emit_instruction2(Opcode::LOAD_CLASS, destination, builtin)
+        return destination
+      end
+    end
     return self.parse_array_new_call() if name == "Array" && class_entry == nil && local == nil && @current.kind() == :dot
     return self.parse_hash_new_call() if name == "Hash" && class_entry == nil && local == nil && @current.kind() == :dot
     return self.parse_file_open_call(name) if self.is_file_open_target(name, class_entry, local)
@@ -10588,6 +10609,16 @@ class Parser
       end
     end
     destination
+  end
+
+  # The class index of a built-in type written as a value (Int, String, Time, ...),
+  # or nil: 0xF000 + the type id for the plain types, 0xE000 + the object kind for
+  # a native one, as DIAMOND_BUILTIN_CLASS_NATIVE_BASE in vm.h lays them out.
+  def builtin_class_index(name)
+    plain = ["Int", "Float", "String", "Bool", "Nil", "Array", "Hash"].index(name)
+    return 61440 + plain if plain != nil
+    return 61440 + Type::SYMBOL if name == "Symbol"
+    @builder.native_type_id(name)
   end
 
   # class_entry[3] holds def self.foo-declared descriptors ([name,
