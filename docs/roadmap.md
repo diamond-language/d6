@@ -121,10 +121,10 @@ Collections are stop-the-world within each isolated VM.
 ### Close the benchmark gaps to Ruby
 
 The local `fistfight` suite pairs d6 and Ruby programs (21 pairs). The d6 interpreter beats
-the Ruby interpreter on all 21. d6 with its JIT (opt-in) is at least even with YJIT on 19 of
-them and within laptop noise on the other two (main 4f298afc, best d6 over best Ruby). Those
-two are the call-heavy ones: fib at 1.03x (62 ms against 60) and trees at 1.05x (81 against
-77). Next closest are loop at 0.85x and poly at 0.82x.
+the Ruby interpreter on all 21. d6 with its JIT (opt-in) is faster than YJIT on 19 of them and
+level on the other two (main 33999e34, best d6 over best Ruby). Those two are the call-heavy
+ones: fib at 1.00x (60 ms against 60) and trees at 1.05x (82 against 78, within laptop noise).
+Next closest are loop at 0.89x and poly at 0.87x.
 
 - **JIT coverage** -- calls between compiled functions and methods are native now, with a
   four-way class cache per method call site. Traced on 0.29.0:
