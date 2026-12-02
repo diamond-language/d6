@@ -495,8 +495,138 @@ static bool only_keys(const DiamondManifestValue *hash, const char *const keys[]
     return true;
 }
 
+/* Registry requests made ahead, in batches. Each request used to be its own curl process
+ * with a fresh TLS connection, run one after another: a five-cut install spent 6 of its
+ * 6.2 s that way. prefetch_urls hands curl a batch of URLs at once (--parallel, one
+ * connection reused), writing each response to a file named for its URL under the scratch
+ * root; fetch_registry_hash and prepare_registry_package read those files first and
+ * request anything missing one at a time, exactly as before, so a prefetch that fails
+ * changes nothing but speed. The files live only as long as the scratch root. */
+static char prefetch_root[FACET_MAX_PATH];
+/* URLs already handed to a batch, so a response that failed is not asked for again in
+ * the next batch; the single request after it reports the error. */
+enum { FACET_MAX_PREFETCHED = 4 * FACET_MAX_DEPENDENCIES };
+static char (*prefetched_urls)[FACET_MAX_PATH];
+static size_t prefetched_count;
+
+static bool prefetch_path(const char *url, char *out, size_t out_size) {
+    if (prefetch_root[0] == '\0') return false;
+    unsigned char digest[32];
+    unsigned length = 0;
+    if (EVP_Digest(url, strlen(url), digest, &length, EVP_sha256(), NULL) != 1 ||
+        length != 32) return false;
+    char hex[33];
+    for (size_t index = 0; index < 16; index++)
+        (void)snprintf(hex + 2 * index, 3, "%02x", digest[index]);
+    return snprintf(out, out_size, "%s/.fetched-%s", prefetch_root, hex) < (int)out_size;
+}
+
+/* The prefetched response for `url`, if the batch got one. */
+static bool prefetched_file(const char *url, char *out, size_t out_size) {
+    struct stat info;
+    return prefetch_path(url, out, out_size) && stat(out, &info) == 0 &&
+           S_ISREG(info.st_mode) && info.st_size > 0;
+}
+
+static bool already_prefetched(const char *url) {
+    for (size_t index = 0; index < prefetched_count; index++)
+        if (strcmp(prefetched_urls[index], url) == 0) return true;
+    return false;
+}
+
+/* A curl config string: quoted, with backslash and quote escaped. */
+static void write_config_string(FILE *config, const char *text) {
+    fputc('"', config);
+    for (const char *at = text; *at != '\0'; at++) {
+        if (*at == '"' || *at == '\\') fputc('\\', config);
+        fputc(*at, config);
+    }
+    fputc('"', config);
+}
+
+/* Downloads every URL in `urls` not fetched before, all in one curl, each to its
+ * prefetch_path. Failures are silent: curl removes a failed response (--remove-on-error)
+ * and the caller's single request then reports it. */
+static void prefetch_urls(const char *scratch_root, const char *const *urls, size_t count,
+                          uint64_t max_size) {
+    if (count == 0) return;
+    if (strcmp(prefetch_root, scratch_root) != 0) {
+        (void)snprintf(prefetch_root, sizeof prefetch_root, "%s", scratch_root);
+        prefetched_count = 0;
+    }
+    if (prefetched_urls == NULL) {
+        prefetched_urls = calloc(FACET_MAX_PREFETCHED, sizeof *prefetched_urls);
+        if (prefetched_urls == NULL) return;
+    }
+    char config_path[FACET_MAX_PATH];
+    if (snprintf(config_path, sizeof config_path, "%s/.prefetch.curlrc", scratch_root) >=
+        (int)sizeof config_path) return;
+    FILE *config = fopen(config_path, "w");
+    if (config == NULL) return;
+    size_t batch = 0;
+    for (size_t index = 0; index < count; index++) {
+        char output[FACET_MAX_PATH];
+        if (urls[index] == NULL || already_prefetched(urls[index]) ||
+            prefetched_count == FACET_MAX_PREFETCHED || strlen(urls[index]) >= FACET_MAX_PATH ||
+            !prefetch_path(urls[index], output, sizeof output)) continue;
+        (void)snprintf(prefetched_urls[prefetched_count++], FACET_MAX_PATH, "%s", urls[index]);
+        fputs("url = ", config);
+        write_config_string(config, urls[index]);
+        fputs("\noutput = ", config);
+        write_config_string(config, output);
+        fputc('\n', config);
+        batch++;
+    }
+    if (fclose(config) != 0 || batch == 0) {
+        (void)remove(config_path);
+        return;
+    }
+    char size_text[32];
+    (void)snprintf(size_text, sizeof size_text, "%llu", (unsigned long long)max_size);
+    char *const argv[] = {(char *)"curl", (char *)"--fail", (char *)"--silent",
+        (char *)"--proto", (char *)"=https", (char *)"--connect-timeout", (char *)"10",
+        (char *)"--max-time", (char *)"60", (char *)"--retry", (char *)"2",
+        (char *)"--retry-delay", (char *)"1", (char *)"--max-filesize", size_text,
+        (char *)"--remove-on-error", (char *)"--parallel", (char *)"--parallel-max",
+        (char *)"8", (char *)"--config", config_path, nullptr};
+    const pid_t pid = fork();
+    if (pid == 0) {
+        execvp("curl", argv);
+        _exit(127);
+    }
+    if (pid > 0) {
+        int status = 0;
+        (void)waitpid(pid, &status, 0);
+    }
+    (void)remove(config_path);
+}
+
+/* ?d6= says which d6 this is, so the registry lists only versions that work with it. A
+ * request without it is from a facet that predates the `d6` field and cannot read archives
+ * that have one, so the registry hides those. */
+static bool versions_url(const FacetPendingSemver *entry, char *out, size_t out_size) {
+    return snprintf(out, out_size, "%s/v1/cuts/%s/versions?d6=%s", entry->registry,
+                    entry->name, facet_d6_version()) < (int)out_size;
+}
+
+static bool release_url(const FacetPendingSemver *entry, const char *version, char *out,
+                        size_t out_size) {
+    return snprintf(out, out_size, "%s/v1/cuts/%s/versions/%s?d6=%s", entry->registry,
+                    entry->name, version, facet_d6_version()) < (int)out_size;
+}
+
 static DiamondManifestValue *fetch_registry_hash(const char *url, const char *path,
         char *error, size_t error_size) {
+    char fetched[FACET_MAX_PATH];
+    if (prefetched_file(url, fetched, sizeof fetched)) {
+        /* Kept for the run: a backtracking attempt may read it again. */
+        struct stat info;
+        if (stat(fetched, &info) != 0 || info.st_size > 1024 * 1024) {
+            (void)snprintf(error, error_size, "registry metadata has an invalid size");
+            return NULL;
+        }
+        return facet_read_hash(fetched, error, error_size);
+    }
     (void)remove(path);
     if (!run_curl_download(url, path, 1024 * 1024, false, error, error_size)) {
         /* Registries older than the `d6` field answer any query with an HTTP error.
@@ -525,11 +655,7 @@ static bool registry_best_version(const FacetPendingSemver *entry,
         const char *scratch_root, char *out, size_t out_size,
         char *error, size_t error_size) {
     char url[FACET_MAX_PATH], path[FACET_MAX_PATH];
-    /* ?d6= says which d6 this is, so the registry lists only versions that work with
-     * it. A request without it is from a facet that predates the `d6` field and
-     * cannot read archives that have one, so the registry hides those. */
-    if (snprintf(url, sizeof url, "%s/v1/cuts/%s/versions?d6=%s", entry->registry,
-                 entry->name, facet_d6_version()) >= (int)sizeof url ||
+    if (!versions_url(entry, url, sizeof url) ||
         snprintf(path, sizeof path, "%s/.index-%s.json", scratch_root,
                  entry->name) >= (int)sizeof path) {
         (void)snprintf(error, error_size, "registry metadata path is too long");
@@ -621,8 +747,7 @@ static bool registry_release(const FacetPendingSemver *entry, const char *versio
         const char *scratch_root, FacetResolved *resolved, FacetManifest *nested,
         char *error, size_t error_size) {
     char url[FACET_MAX_PATH], path[FACET_MAX_PATH];
-    if (snprintf(url, sizeof url, "%s/v1/cuts/%s/versions/%s?d6=%s", entry->registry,
-                 entry->name, version, facet_d6_version()) >= (int)sizeof url ||
+    if (!release_url(entry, version, url, sizeof url) ||
         snprintf(path, sizeof path, "%s/.release-%s.json", scratch_root,
                  entry->name) >= (int)sizeof path) {
         (void)snprintf(error, error_size, "registry release path is too long");
@@ -727,6 +852,43 @@ static bool registry_release(const FacetPendingSemver *entry, const char *versio
  * more published semver tags than that has its oldest-discovered ones
  * silently dropped from consideration) -- generous enough that this is
  * not a realistic concern for any real package. */
+/* Before the resolver takes pending registry cuts one at a time: fetch all their version
+ * lists in one batch, then the release record of the version each would pick now, so
+ * resolve_one_pending finds both already here. A pick that changes later (a constraint
+ * found further down the graph) just makes its own request. */
+static void prefetch_pending(const FacetPendingTable *pending, const char *scratch_root) {
+    char (*urls)[FACET_MAX_PATH] = malloc(FACET_MAX_DEPENDENCIES * sizeof *urls);
+    if (urls == NULL) return;
+    const char *list[FACET_MAX_DEPENDENCIES];
+    size_t count = 0;
+    char fetched[FACET_MAX_PATH];
+    for (size_t index = 0; index < pending->count; index++) {
+        const FacetPendingSemver *entry = &pending->entries[index];
+        if (entry->source == FACET_SOURCE_REGISTRY &&
+            versions_url(entry, urls[count], FACET_MAX_PATH) &&
+            !prefetched_file(urls[count], fetched, sizeof fetched)) {
+            list[count] = urls[count];
+            count++;
+        }
+    }
+    prefetch_urls(scratch_root, list, count, 1024 * 1024);
+    count = 0;
+    for (size_t index = 0; index < pending->count; index++) {
+        const FacetPendingSemver *entry = &pending->entries[index];
+        char url[FACET_MAX_PATH], best[FACET_MAX_REF], ignored[256];
+        if (entry->source != FACET_SOURCE_REGISTRY || !versions_url(entry, url, sizeof url) ||
+            !prefetched_file(url, fetched, sizeof fetched) ||
+            !registry_best_version(entry, scratch_root, best, sizeof best,
+                                   ignored, sizeof ignored) ||
+            !release_url(entry, best, urls[count], FACET_MAX_PATH) ||
+            prefetched_file(urls[count], fetched, sizeof fetched)) continue;
+        list[count] = urls[count];
+        count++;
+    }
+    prefetch_urls(scratch_root, list, count, 1024 * 1024);
+    free(urls);
+}
+
 static bool resolve_one_pending(FacetPendingTable *pending, FacetResolution *resolution,
         FacetWorkQueue *queue, const char *scratch_root, FacetConstraintHistory *history,
         bool *needs_restart, char *error, size_t error_size) {
@@ -829,6 +991,7 @@ static bool attempt_resolve_graph(const FacetManifest *manifest, FacetResolution
         return false;
     }
     while (pending.count > 0) {
+        prefetch_pending(&pending, scratch_root);
         if (!resolve_one_pending(&pending, resolution, &queue, scratch_root, history,
                                  needs_restart, error, error_size)) {
             return false;
@@ -1049,11 +1212,35 @@ static bool extract_verified_archive(const char *archive_path, const char *desti
     return ok;
 }
 
+static bool blob_url(const FacetResolved *resolved, char *out, size_t out_size) {
+    return snprintf(out, out_size, "%s/v1/blobs/sha256/%s", resolved->registry,
+                    resolved->sha256) < (int)out_size;
+}
+
+/* Every registry archive under 1 MB in one batch; a larger one is fetched on its own,
+ * with a progress bar on a terminal. */
+static void prefetch_archives(const FacetResolution *resolution, const char *scratch_root) {
+    char (*urls)[FACET_MAX_PATH] = malloc(FACET_MAX_DEPENDENCIES * sizeof *urls);
+    if (urls == NULL) return;
+    const char *list[FACET_MAX_DEPENDENCIES];
+    size_t count = 0;
+    uint64_t largest = 0;
+    for (size_t index = 0; index < resolution->count; index++) {
+        const FacetResolved *resolved = &resolution->packages[index];
+        if (resolved->source != FACET_SOURCE_REGISTRY || resolved->size >= 1024 * 1024 ||
+            !blob_url(resolved, urls[count], FACET_MAX_PATH)) continue;
+        if (resolved->size > largest) largest = resolved->size;
+        list[count] = urls[count];
+        count++;
+    }
+    if (count > 1) prefetch_urls(scratch_root, list, count, largest);
+    free(urls);
+}
+
 static bool prepare_registry_package(const FacetResolved *resolved,
         const char *scratch_root, char *error, size_t error_size) {
     char url[FACET_MAX_PATH], archive[FACET_MAX_PATH], destination[FACET_MAX_PATH];
-    if (snprintf(url, sizeof url, "%s/v1/blobs/sha256/%s", resolved->registry,
-                 resolved->sha256) >= (int)sizeof url ||
+    if (!blob_url(resolved, url, sizeof url) ||
         snprintf(archive, sizeof archive, "%s/.%s.tar", scratch_root,
                  resolved->name) >= (int)sizeof archive ||
         snprintf(destination, sizeof destination, "%s/%s", scratch_root,
@@ -1068,7 +1255,10 @@ static bool prepare_registry_package(const FacetResolved *resolved,
     /* A small archive arrives before a bar would be worth drawing. */
     const bool show_bar = resolved->size >= 1024 * 1024 && isatty(STDERR_FILENO);
     (void)remove(archive);
-    if (!run_curl_download(url, archive, resolved->size, show_bar, error, error_size)) {
+    char fetched[FACET_MAX_PATH];
+    if (prefetched_file(url, fetched, sizeof fetched) && rename(fetched, archive) == 0) {
+        /* The batch already brought it; checked below like any download. */
+    } else if (!run_curl_download(url, archive, resolved->size, show_bar, error, error_size)) {
         (void)remove(archive);
         return false;
     }
@@ -1305,6 +1495,7 @@ int run_install_or_update(bool force_resolve, char *const *release, size_t relea
         /* The new lock replaces one under the former name. */
         if (ok && strcmp(lock_path, FACET_LOCK) != 0) (void)remove(lock_path);
     }
+    if (ok) prefetch_archives(&resolution, scratch_root);
     for (size_t index = 0; ok && index < resolution.count; index++) {
         if (resolution.packages[index].source == FACET_SOURCE_REGISTRY)
             ok = prepare_registry_package(&resolution.packages[index], scratch_root,
