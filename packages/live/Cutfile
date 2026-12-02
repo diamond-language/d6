@@ -1,0 +1,1 @@
+{"name": "live", "version": "0.1.0", "summary": "Change notices over WebSocket: a page subscribes to a scope with its token and hears when it changes, across gremlin workers", "license": "MIT", "d6": ">=1.4.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}], "dependencies": {"websocket": "^0.2.8"}}

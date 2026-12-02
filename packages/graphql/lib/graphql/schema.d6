@@ -28,6 +28,7 @@ module GraphQL
       @mask_errors = true
       @max_query_depth = 20
       @max_query_nodes = 10000
+      @max_query_levels = 30
       @directives = []
     end
 
@@ -168,6 +169,32 @@ module GraphQL
     def max_query_nodes(limit = nil)
       @max_query_nodes = limit unless limit == nil
       if limit == nil then @max_query_nodes else self end
+    end
+
+    ## Sets how deeply fields, fragment spreads and inline fragments may nest together
+    ## (default 30), and returns the schema; without an argument, returns the current limit.
+    ## Each level is a recursive call while the query is checked and run, and a server
+    ## worker thread has a much smaller call stack than the main thread: a chain of about 80
+    ## fragments that spread each other would overflow one. The check stops at the first
+    ## selection past the limit, so a hostile document costs no more than the limit to refuse.
+    ## Raise it with care.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class LevelResolvers
+    ##   def ping(_, args, ctx) = "pong"
+    ## end
+    ##
+    ## schema = GraphQL::App.new("type Query { ping: String! }").resolvers("Query", LevelResolvers.new()).build()
+    ## schema.max_query_levels()   # => 30
+    ## schema.max_query_levels(2)
+    ## schema.execute("query { ...A } fragment A on Query { ...B } fragment B on Query { ping }")   # => {"errors": [{"message": "query is too large: selections and fragments nest more than 2 levels deep"}]}
+    ## schema.execute("query { ...B } fragment B on Query { ping }")   # => {"data": {"ping": "pong"}}
+    ## ```
+    def max_query_levels(limit = nil)
+      @max_query_levels = limit unless limit == nil
+      if limit == nil then @max_query_levels else self end
     end
 
     def query_type() = @query_type

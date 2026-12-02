@@ -1,0 +1,179 @@
+module Live
+
+  ## One gremlin worker's live sockets. A browser opens the socket, sends
+  ## `{"token": ..., "scope": ...}` as its first message, and from then on hears
+  ## `{"type": "changed", "scope": ...}` whenever that scope's revision moves, so it can
+  ## fetch what changed the usual way (a GraphQL query, say). Nothing else travels over
+  ## the socket, so it carries no data a client couldn't already read.
+  ##
+  ## The hub asks a `source` object two things:
+  ##
+  ## - `source.authorize(token, scope)`: the scope this token may watch (the same String,
+  ##   or a normalized one), or nil to refuse. It is asked again before every message
+  ##   the hub sends, so a socket closes soon after its session ends or its access goes.
+  ## - `source.revisions(scopes)`: `{scope => revision}` for those scopes, usually
+  ##   `Live::Revisions.read(db, scopes)`.
+  ##
+  ## Each worker keeps its own hub in its context, and calls `tick` from gremlin's
+  ## `on_tick`:
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## def self.hub(context) = context["live"] ||= Live::Hub.new(LiveAccess.new(App.state(context)))
+  ##
+  ## # in the router
+  ## if request["path"] == "/live" then return App.hub(context).upgrade(request) end
+  ##
+  ## gremlin_serve(port, App.call, tick_interval: 0.5, on_tick: App.tick)   # App.tick calls hub.tick()
+  ## ```
+  ##
+  ## Messages from the server: `{"type": "ready", "scope": ...}` once subscribed,
+  ## `{"type": "changed", "scope": ...}`, and `{"type": "heartbeat"}` after
+  ## `heartbeat_seconds` without anything else. A refused or invalid subscription is
+  ## closed with code 1008 and a reason, and so is a socket that sends nothing within
+  ## `subscribe_seconds`.
+  ##
+  ## `allowed_origins` lists the browser origins that may connect (`["https://example.com"]`).
+  ## Left nil, an origin must match the request's Host header, which is right when the page
+  ## and the socket share a host (behind one nginx, say).
+  class Hub
+    def initialize(source, max_connections: Int = 256, heartbeat_seconds: Int = 20, subscribe_seconds: Int = 5, allowed_origins = nil)
+      @source = source
+      @max_connections = max_connections
+      @heartbeat_seconds = heartbeat_seconds
+      @subscribe_seconds = subscribe_seconds
+      @allowed_origins = allowed_origins
+      @connections = {}
+    end
+
+    ## How many sockets this worker holds, subscribed or not.
+    def size() -> Int = @connections.length()
+
+    def plain(status: Int, text: String, headers: Hash = {}) -> Array
+      [status, headers.merge({"Content-Type": "text/plain; charset=utf-8"}), text + "\n"]
+    end
+
+    ## `{"token", "scope"}` from the first frame, or nil.
+    def subscription(frame: Hash)
+      if frame["opcode"] != websocket_opcode_text() || frame["data"].bytesize() > 1024 then return nil end
+      input = nil
+      begin
+        input = JSON.parse(frame["data"])
+      rescue error: StandardError
+        return nil
+      end
+      if !(input is Hash) || !(input["token"] is String) || !(input["scope"] is String) then return nil end
+      if input["scope"].bytesize() > 255 then return nil end
+      input
+    end
+
+    ## A policy-violation close frame (1008) with a reason.
+    def refuse(ws, reason: String)
+      begin
+        ws.send_frame(websocket_opcode_close(), "#{chr(3)}#{chr(240)}#{reason}")
+      rescue error: StandardError
+        nil
+      end
+    end
+
+    def allowed?(entry: Hash) -> Bool
+      begin
+        @source.authorize(entry["token"], entry["scope"]) != nil
+      rescue error: StandardError
+        false
+      end
+    end
+
+    ## Upgrades a `GET` request to a live socket and holds it until it closes; returns nil
+    ## then, as gremlin expects of a WebSocket handler. A request that can't be upgraded
+    ## gets a plain response instead: 426 if it isn't a WebSocket upgrade, 403 for another
+    ## site's origin (a browser sends cookies with an upgrade, but this hub never reads
+    ## them), and 503 when the worker already holds `max_connections` sockets.
+    def upgrade(request: Hash)
+      if request["method"] != "GET" || !websocket_upgrade_request?(request)
+        return self.plain(426, "WebSocket upgrade required", {"Upgrade": "websocket"})
+      end
+      if !websocket_origin_allowed?(request, @allowed_origins) then return self.plain(403, "Cross-origin WebSocket refused") end
+      if @connections.length() >= @max_connections then return self.plain(503, "Too many live connections") end
+
+      ws = websocket_accept(request["gremlin_connection"], request)
+      id = SecureRandom.hex(16)
+      entry = {"ws": ws, "deadline": Time.monotonic() + @subscribe_seconds, "scope": nil}
+      @connections[id] = entry
+      begin
+        frame = ws.receive()
+        if frame == nil then return nil end
+        input = self.subscription(frame)
+        scope = nil
+        if input != nil
+          begin
+            scope = @source.authorize(input["token"], input["scope"])
+          rescue error: StandardError
+            scope = nil
+          end
+        end
+        if scope == nil
+          self.refuse(ws, if input == nil then "Invalid subscription" else "Not allowed" end)
+          return nil
+        end
+        entry["token"] = input["token"]
+        entry["revision"] = @source.revisions([scope])[scope]
+        entry["heartbeat"] = Time.monotonic() + @heartbeat_seconds
+        entry["scope"] = scope
+        if !websocket_try_send_text(ws, JSON.stringify({"type": "ready", "scope": scope})) then return nil end
+        # The client sends nothing more; reading holds the connection until it closes.
+        while ws.receive() != nil
+          nil
+        end
+      rescue error: IOError
+        nil
+      ensure
+        @connections.delete(id)
+        ws.force_close()
+      end
+      nil
+    end
+
+    def drop(id: String)
+      entry = @connections[id]
+      if entry != nil then entry["ws"].force_close() end
+      @connections.delete(id)
+    end
+
+    ## Sends what is due: a `changed` notice to each socket whose scope's revision moved, a
+    ## heartbeat to each that has been quiet for `heartbeat_seconds`, and closes sockets
+    ## that never subscribed in time or may no longer watch their scope. One
+    ## `source.revisions` call covers every socket on the worker.
+    def tick()
+      if @connections.length() == 0 then return nil end
+      now = Time.monotonic()
+      scopes = @connections.values().filter_map() do |entry| entry["scope"] end.uniq()
+      revisions = if scopes.length() == 0 then {} else @source.revisions(scopes) end
+      @connections.keys().each() do |id|
+        entry = @connections[id]
+        if entry == nil
+          nil
+        elsif entry["scope"] == nil
+          if entry["deadline"] <= now
+            self.refuse(entry["ws"], "Subscribe within #{@subscribe_seconds} seconds")
+            self.drop(id)
+          end
+        else
+          revision = revisions[entry["scope"]]
+          changed = revision != entry["revision"]
+          if changed || now >= entry["heartbeat"]
+            message = if changed then {"type": "changed", "scope": entry["scope"]} else {"type": "heartbeat"} end
+            if self.allowed?(entry) && websocket_try_send_text(entry["ws"], JSON.stringify(message))
+              entry["revision"] = revision
+              entry["heartbeat"] = now + @heartbeat_seconds
+            else
+              self.refuse(entry["ws"], "Not allowed")
+              self.drop(id)
+            end
+          end
+        end
+      end
+      nil
+    end
+  end
+end

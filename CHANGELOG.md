@@ -30,6 +30,18 @@ come only in minor releases, marked **Breaking** here.
   (`Int`, `String`, `Time`, `Channel`, ...): `5.class() == Int`, `value.is_a?(type)` and
   `when type` work with the type in a variable; their own class methods (`Time.now`) are
   still called by name.
+- Cuts for the server pieces every GraphQL app was writing by hand:
+  - mjolnir 0.5.0: `Mjolnir::Migrations.run(db, migrations)` applies named migrations once
+    each, safely from every worker at start, and `Mjolnir.open_sqlite(path)` opens SQLite
+    with foreign keys, WAL, a busy timeout and `synchronous = NORMAL`.
+  - graphql 0.4.0: `GraphQL::Endpoint.call(schema, request, context)` serves
+    `POST /graphql` (body checks, size limits as `QUERY_TOO_COMPLEX`, a `before` hook,
+    codes on every error, log info in `context["graphql"]`), and
+    `GraphQL::QueryCost.measure` reads a query's size without running it.
+  - live 0.1.0 (new): a WebSocket hub that tells a page when a scope it watches changes,
+    across gremlin workers, re-checking access before every message.
+  - blobs 0.1.0 (new): content-addressed file storage for uploads, with type sniffing and a
+    sweep that needs no bookkeeping table.
 
 ### Changed
 
@@ -79,6 +91,10 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- graphql 0.4.0: a chain of about 80 fragments that spread each other overflowed a gremlin
+  worker's call stack while the query was measured, so the app answered with a 500. Queries
+  whose fields and fragments nest more than `schema.max_query_levels()` (default 30) deep
+  are now refused with "query is too large" before anything recurses through them.
 - Block calls on a value of unknown type are fast again. Since 1.5.0, `items.each() do`,
   `n.times() do`, `reduce`, `map` and the rest on an untyped parameter built an argument
   Array per call, and the JIT stopped running those loops natively: JIT `each`/`times` loops

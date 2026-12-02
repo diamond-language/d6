@@ -34,7 +34,7 @@ reverse proxy.
   minitest, which `Cutfile.dev` lists because only the tests need it.
 
 Notes live in memory and are lost on restart; swap `NoteStore` for a database when they matter.
-Errors carry a code in `extensions.code` (`BAD_USER_INPUT`, `BAD_REQUEST`, `INTERNAL`), so a
+Errors carry a code in `extensions.code` (`BAD_USER_INPUT`, `BAD_REQUEST`, `QUERY_TOO_COMPLEX`, `INTERNAL`), so a
 client can branch on the code rather than the message.
 
 `facet install` writes `Cutfile.lock`; commit it so every checkout gets the same versions.

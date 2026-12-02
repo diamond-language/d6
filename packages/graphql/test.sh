@@ -1182,7 +1182,8 @@ small.query(t)
 small.max_query_nodes(3)
 puts(too_large(small.execute(fan_out(3))))
 ")"
-expected=$'query is too large: fields are nested more than 20 levels deep, fragments included | query is too large: it selects more than 10000 fields, fragments included\nquery is too large: fields are nested more than 20 levels deep, fragments included\nok\nquery is too large: fields are nested more than 5 levels deep, fragments included\nok\nquery is too large: it selects more than 3 fields, fragments included\nnil'
+# fan_out(40) and chain(30) nest a fragment and a field per step (80 and 60 levels), so max_query_levels (30) refuses them first.
+expected=$'query is too large: selections and fragments nest more than 30 levels deep\nquery is too large: selections and fragments nest more than 30 levels deep\nok\nquery is too large: fields are nested more than 5 levels deep, fragments included\nok\nquery is too large: it selects more than 3 fields, fragments included\nnil'
 [[ "$actual" == "$expected" ]] || { echo "limits: got" >&2; echo "$actual" >&2; exit 1; }
 count=$((count + 1))
 
@@ -1265,6 +1266,12 @@ count=$((count + 1))
 # and build() reporting directives without functions (test/app_directives.d6) ---
 actual="$(run_file "$(cat test/app_directives.d6)")"
 [[ "$actual" == "$(cat test/app_directives.expected)" ]] || { echo "app_directives: got"; echo "$actual"; exit 1; }
+count=$((count + 1))
+
+# --- GraphQL::Endpoint and GraphQL::QueryCost: body checks, limits as QUERY_TOO_COMPLEX, the before
+# hook, the log info, and a 3,000-fragment chain refused on a worker thread (test/endpoint.d6) ---
+actual="$(run_file "$(cat test/endpoint.d6)")"
+[[ "$actual" == "$(cat test/endpoint.expected)" ]] || { echo "endpoint: got"; echo "$actual"; exit 1; }
 count=$((count + 1))
 
 echo "$count graphql tests passed"

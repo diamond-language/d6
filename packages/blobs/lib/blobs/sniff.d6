@@ -1,0 +1,61 @@
+module Blobs
+
+  ## The media type the first bytes of `bytes` announce, or nil when they match none of
+  ## PNG, JPEG, GIF, WebP, BMP, PDF, ZIP or gzip. Uploads should be judged by this, never by
+  ## the file name or the type the client claims. ZIP covers the formats built on it (a
+  ## Winamp `.wsz` skin, `.docx`, `.jar`), so check those further if it matters.
+  ##
+  ## ```ruby
+  ## require_cut "blobs"
+  ##
+  ## Blobs.sniff("GIF89a" + "rest of the image")   # => "image/gif"
+  ## Blobs.sniff("PK" + chr(3) + chr(4) + "...")    # => "application/zip"
+  ## Blobs.sniff("just some text")                  # => nil
+  ## ```
+  def self.sniff(bytes: String)
+    if bytes.start_with?(chr(137) + "PNG\r\n" + chr(26) + "\n") then return "image/png" end
+    if bytes.start_with?(chr(255) + chr(216) + chr(255)) then return "image/jpeg" end
+    if bytes.start_with?("GIF87a") || bytes.start_with?("GIF89a") then return "image/gif" end
+    if bytes.bytesize() >= 12 && bytes.start_with?("RIFF") && bytes.byteslice(8, 4) == "WEBP" then return "image/webp" end
+    if bytes.bytesize() >= 14 && bytes.start_with?("BM") then return "image/bmp" end
+    if bytes.start_with?("%PDF-") then return "application/pdf" end
+    # A local file header, or the end record of an empty archive.
+    if bytes.start_with?("PK" + chr(3) + chr(4)) || bytes.start_with?("PK" + chr(5) + chr(6)) then return "application/zip" end
+    if bytes.start_with?(chr(31) + chr(139)) then return "application/gzip" end
+    nil
+  end
+
+  ## A short name for a media type, for messages: `"image/png"` is `"PNG"`.
+  def self.type_name(type: String) -> String
+    case type
+    when "image/png" then "PNG"
+    when "image/jpeg" then "JPEG"
+    when "image/gif" then "GIF"
+    when "image/webp" then "WebP"
+    when "image/bmp" then "BMP"
+    when "application/pdf" then "PDF"
+    when "application/zip" then "ZIP"
+    when "application/gzip" then "gzip"
+    else type
+    end
+  end
+
+  ## Why an upload should be refused, or nil when it is acceptable: empty, larger than
+  ## `max_bytes`, or not one of the media `types` (as `Blobs.sniff` names them).
+  ##
+  ## ```ruby
+  ## require_cut "blobs"
+  ##
+  ## png = chr(137) + "PNG\r\n" + chr(26) + "\n" + "pixels"
+  ## Blobs.refusal(png, 1024, ["image/png", "image/jpeg"])   # => nil
+  ## Blobs.refusal(png, 4, ["image/png"])                    # => "the file is larger than 4 bytes"
+  ## Blobs.refusal("hello", 1024, ["image/png"])             # => "the file must be PNG"
+  ## ```
+  def self.refusal(bytes: String, max_bytes: Int, types: Array)
+    if bytes.bytesize() == 0 then return "the file is empty" end
+    if bytes.bytesize() > max_bytes then return "the file is larger than #{max_bytes} bytes" end
+    if types.include?(Blobs.sniff(bytes)) then return nil end
+    names = types.map() do |type| Blobs.type_name(type) end
+    "the file must be #{names.join(" or ")}"
+  end
+end

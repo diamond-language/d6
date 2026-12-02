@@ -387,24 +387,26 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `active_social` | Follower relationships backed by ActiveRecord (not published) |
 | `active_tagging` | Normalized tags and tagging relationships (not published) |
 | `arel` | Immutable SQL builder with dialect visitors and a [prepared statement cache](databases.md#reusable-postgresql-and-mysql-statements) |
+| `blobs` | Content-addressed file storage for uploads: atomic writes, deduplication, type sniffing and a grace-period sweep |
 | `cancellation` | Cooperative cancellation tokens, deadlines, and task scopes |
 | `cookies` | Cookie parsing, signing, encryption, and session helpers |
 | `csv` | Read and write CSV, including files too large to load at once |
 | `database_config` | Load JSON database configuration and open a connection |
 | `dials` | HTTP routing and controller responses (not published) |
 | `div` | Compile view templates into d6 source |
-| `graphql` | GraphQL schema and query execution |
+| `graphql` | GraphQL schema, query execution, and a `POST /graphql` endpoint |
 | `graphsql` | GraphQL-aware SQL selection and association preloading |
 | `gremlin` | Concurrent fiber-based HTTP server with [keep-alive and timing events](networking.md#gremlin-http-and-timing) |
 | `http` | HTTP server and client with reusable sessions and [custom transports](networking.md#http-and-websocket-client-transports) |
 | `heimdall` | Accounts for GraphQL apps on mjolnir: passwords, sessions, reset and verify tokens, rate limits, a mail outbox and `@auth` |
 | `html` | Parse HTML into a tree and query it with CSS selectors |
 | `jobs` | Durable database-backed background jobs |
+| `live` | Change notices over WebSocket: a page subscribes to a scope with its token and hears when it changes, across gremlin workers |
 | `log_viewer` | Format structured JSON log streams |
 | `logger` | Leveled text and structured JSON logging |
 | `markdown` | Render Markdown to HTML, with heading ids and a table of contents |
 | `minitest` | Assertions, skips, setup/teardown hooks and a test runner (a copy of `lib/minitest.d6`); `facet new` projects list it in `Cutfile.dev` |
-| `mjolnir` | Stateless data mapper on Arel: schemas, immutable queries, changesets, and a Repo |
+| `mjolnir` | Stateless data mapper on Arel: schemas, immutable queries, changesets, a Repo, and migrations |
 | `multipart` | Parse multipart form data and file uploads |
 | `mustache` | Mustache templates rendered at run time |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |

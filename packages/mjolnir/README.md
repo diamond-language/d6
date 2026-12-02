@@ -154,6 +154,30 @@ end
 
 The block's value is returned. A returned `Err` or a raised exception rolls back; anything else commits. On SQLite a transaction starts with `BEGIN IMMEDIATE`, taking the write lock up front: a read followed by a write cannot fail partway through because another connection wrote in between, and a competing writer waits for the connection's busy timeout (`PRAGMA busy_timeout`) instead.
 
+### Opening SQLite and migrating
+
+`Mjolnir.open_sqlite(path)` opens a database set up for a server: foreign keys enforced, WAL journaling, a five-second busy timeout, and `synchronous = NORMAL` (a power loss can drop the last few commits but cannot corrupt the database; pass `synchronous: "FULL"` when it must not).
+
+`Mjolnir::Migrations.run(db, migrations)` applies each `[version, steps]` pair not yet recorded in `schema_migrations`, in order, and returns the versions it applied. A step is a SQL String or a function that takes the connection. Each migration runs in its own transaction (`BEGIN IMMEDIATE` on SQLite) and checks again inside it, so every server worker can migrate as it starts without two of them applying one migration twice.
+
+```ruby
+require_cut "mjolnir"
+
+def migrations() = [
+  ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"]],
+  ["002_notes", [
+    "CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL)",
+    "CREATE INDEX notes_user_idx ON notes(user_id)"
+  ]]
+]
+
+db = Mjolnir.open_sqlite(":memory:")
+Mjolnir::Migrations.run(db, migrations())   # => ["001_users", "002_notes"]
+Mjolnir::Migrations.run(db, migrations())   # => []
+```
+
+Never edit or reorder a released migration; add a new one. On MySQL and MariaDB, DDL commits implicitly, so make those migrations safe to run again (`CREATE TABLE IF NOT EXISTS`). Pass the Arel visitor as the third argument for a database other than SQLite, and `table:` / `column:` to keep an existing bookkeeping table.
+
 ## Notes
 
 The default visitor targets SQLite; pass `Mjolnir::Repo.new(db, Arel::PostgreSQLVisitor.new())` for another dialect. Mjolnir keeps no identity map and no change tracking, and makes database access explicit. Query counts depend on the operation and

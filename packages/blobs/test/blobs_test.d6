@@ -1,0 +1,135 @@
+require "../lib/blobs"
+require "../../../lib/minitest"
+
+def png() = chr(137) + "PNG\r\n" + chr(26) + "\n" + "pixels"
+def zip() = "PK" + chr(3) + chr(4) + "archive"
+
+def fresh_store() = Blobs::Store.new(Dir.mktmpdir("blobs-test-"))
+
+# Ages a stored file by `seconds`, as if it had been written that long ago.
+def age(store, name, seconds)
+  File.touch(store.path(name), Time.now().to_f() - seconds)
+end
+
+# Each thread opens its own store on the shared directory, as each gremlin worker would.
+# (Thread callables may not capture locals, so this lives at the top level.)
+def put_many(dir)
+  own = Blobs::Store.new(dir)
+  i = 0
+  while i < 50
+    own.put(png())
+    i += 1
+  end
+  true
+end
+
+def raises?(callable)
+  begin
+    callable()
+    false
+  rescue error: ArgumentError
+    true
+  end
+end
+
+def run_tests()
+  suite = Minitest.new()
+
+  suite.test("sniffing names each supported format by its first bytes") do
+    Minitest.assert_equal("image/png", Blobs.sniff(png()))
+    Minitest.assert_equal("image/jpeg", Blobs.sniff(chr(255) + chr(216) + chr(255) + chr(224)))
+    Minitest.assert_equal("image/gif", Blobs.sniff("GIF87a..."))
+    Minitest.assert_equal("image/webp", Blobs.sniff("RIFF" + chr(0) * 4 + "WEBPVP8 "))
+    Minitest.assert_equal("image/bmp", Blobs.sniff("BM" + chr(0) * 12))
+    Minitest.assert_equal("application/pdf", Blobs.sniff("%PDF-1.7"))
+    Minitest.assert_equal("application/zip", Blobs.sniff(zip()))
+    Minitest.assert_equal("application/zip", Blobs.sniff("PK" + chr(5) + chr(6) + chr(0) * 18))
+    Minitest.assert_equal("application/gzip", Blobs.sniff(chr(31) + chr(139) + chr(8)))
+    Minitest.assert_nil(Blobs.sniff(""))
+    Minitest.assert_nil(Blobs.sniff("RIFF" + chr(0) * 4 + "WAVE"))
+    Minitest.assert_nil(Blobs.sniff("BM"))
+  end
+
+  suite.test("refusal explains an empty, oversized or wrong-type upload") do
+    Minitest.assert_equal("the file is empty", Blobs.refusal("", 10, ["image/png"]))
+    Minitest.assert_equal("the file is larger than 3 bytes", Blobs.refusal(png(), 3, ["image/png"]))
+    Minitest.assert_equal("the file must be ZIP or PNG", Blobs.refusal("text", 100, ["application/zip", "image/png"]))
+    Minitest.assert_nil(Blobs.refusal(zip(), 100, ["application/zip"]))
+  end
+
+  suite.test("put stores bytes under their SHA-256 and get reads them back") do
+    store = fresh_store()
+    stored = store.put(png())
+    Minitest.assert_equal(Digest.sha256(png()), stored["sha256"])
+    Minitest.assert_equal(png().bytesize(), stored["size"])
+    Minitest.assert_equal("image/png", stored["type"])
+    Minitest.assert_equal(png(), store.get(stored["sha256"]))
+    Minitest.assert_equal(png(), File.read(store.path(stored["sha256"])))
+    Minitest.assert_equal([stored["sha256"]], store.names())
+    Minitest.assert_nil(store.put("plain text")["type"])
+    Minitest.assert_nil(store.get("0" * 64))
+  end
+
+  suite.test("storing the same bytes again keeps one file") do
+    store = fresh_store()
+    first = store.put(zip())
+    second = store.put(zip())
+    Minitest.assert_equal(first["sha256"], second["sha256"])
+    Minitest.assert_equal(1, store.names().length())
+  end
+
+  suite.test("names from outside are checked before they touch the disk") do
+    store = fresh_store()
+    ["../../etc/passwd", "ABC", "a" * 63, nil, "g" * 64].each() do |bad|
+      Minitest.assert(!Blobs::Store.valid?(bad))
+      def reach() = store.path(bad)
+      Minitest.assert(raises?(reach))
+    end
+    Minitest.assert(Blobs::Store.valid?("a" * 64))
+  end
+
+  suite.test("stray files in the directory are not blob names") do
+    store = fresh_store()
+    stored = store.put(png())
+    File.write("#{store.dir()}/notes.txt", "x")
+    Dir.mkdir_p("#{store.dir()}/zz")
+    File.write("#{store.dir()}/zz/#{stored["sha256"]}", "misplaced")
+    Minitest.assert_equal([stored["sha256"]], store.names())
+  end
+
+  suite.test("sweep deletes only old, unreferenced files") do
+    store = fresh_store()
+    kept = store.put(png())["sha256"]
+    young = store.put(zip())["sha256"]
+    old = store.put("GIF89a old")["sha256"]
+    age(store, kept, 7200)
+    age(store, old, 7200)
+    Minitest.assert_equal(1, store.sweep([kept], grace_seconds: 3600))
+    Minitest.assert(store.exist?(kept))
+    Minitest.assert(store.exist?(young))
+    Minitest.assert(!store.exist?(old))
+    # A Hash of names works too.
+    Minitest.assert_equal(0, store.sweep({kept: true, young: true}, grace_seconds: 3600))
+  end
+
+  suite.test("storing an old file again protects it from the next sweep") do
+    store = fresh_store()
+    name = store.put(png())["sha256"]
+    age(store, name, 7200)
+    store.put(png())
+    Minitest.assert_equal(0, store.sweep([], grace_seconds: 3600))
+    Minitest.assert(store.exist?(name))
+  end
+
+  suite.test("workers storing the same bytes at once all succeed") do
+    store = fresh_store()
+    threads = [Thread.new(put_many, store.dir()), Thread.new(put_many, store.dir()), Thread.new(put_many, store.dir())]
+    threads.each() do |thread| Minitest.assert(thread.join()) end
+    Minitest.assert_equal(1, store.names().length())
+    Minitest.assert_equal(png(), store.get(Digest.sha256(png())))
+  end
+
+  suite.run!()
+end
+
+run_tests()

@@ -1,0 +1,58 @@
+module Live
+
+  ## A revision counter per scope, kept in a database table. gremlin workers share no
+  ## memory, so a change made on one worker reaches the sockets held by another through
+  ## this table: the writer bumps the scope's revision, and every worker's `Hub#tick`
+  ## reads the revisions its sockets watch.
+  ##
+  ## Scopes are Strings the app chooses, such as `"project:12"` or `"room:lobby"`. The SQL
+  ## uses `?` placeholders and `INSERT ... ON CONFLICT`, which SQLite and PostgreSQL accept.
+  ##
+  ## ```ruby
+  ## require_cut "live"
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## Live::Revisions.statements().each() do |sql| db.execute(sql) end
+  ## Live::Revisions.bump(db, "room:lobby")
+  ## Live::Revisions.bump(db, "room:lobby")
+  ## Live::Revisions.read(db, ["room:lobby", "room:quiet"])   # => {"room:lobby": 2, "room:quiet": 0}
+  ## ```
+  class Revisions
+    def self.default_table() = "live_revisions"
+
+    def self.check_table!(table: String)
+      unless table.match?("^[A-Za-z_][A-Za-z0-9_]*$")
+        raise ArgumentError.new("a table name is letters, digits and underscores, not #{table}")
+      end
+    end
+
+    ## The SQL that creates the table, for a migration (`Mjolnir::Migrations.run` takes it
+    ## as a migration's steps).
+    def self.statements(table: String = "live_revisions") -> Array
+      Revisions.check_table!(table)
+      ["CREATE TABLE IF NOT EXISTS #{table} (scope VARCHAR(255) PRIMARY KEY, revision BIGINT NOT NULL)"]
+    end
+
+    ## Records a change to `scope`. Call it in the same transaction as the change, so a
+    ## socket never hears of a change it can't yet read.
+    def self.bump(db, scope: String, table: String = "live_revisions")
+      Revisions.check_table!(table)
+      db.execute("INSERT INTO #{table} (scope, revision) VALUES (?, 1) " +
+        "ON CONFLICT (scope) DO UPDATE SET revision = #{table}.revision + 1", [scope])
+      nil
+    end
+
+    ## `{scope => revision}` for every scope given; a scope that never changed is 0.
+    def self.read(db, scopes: Array, table: String = "live_revisions") -> Hash
+      Revisions.check_table!(table)
+      result = {}
+      scopes.each() do |scope| result[scope] = 0 end
+      if scopes.length() == 0 then return result end
+      marks = scopes.map() do |_| "?" end.join(", ")
+      db.query("SELECT scope, revision FROM #{table} WHERE scope IN (#{marks})", scopes).each() do |row|
+        result[row["scope"]] = row["revision"]
+      end
+      result
+    end
+  end
+end

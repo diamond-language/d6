@@ -1,0 +1,160 @@
+module GraphQL
+
+  ## The size of the operation a GraphQL document would run, read from its syntax tree
+  ## alone: for a request log, or to refuse a query before it executes.
+  class QueryCost
+    def self.pick(operations: Array, operation_name)
+      if operation_name == nil
+        return if operations.length() == 1 then operations[0] else nil end
+      end
+      operations.find() do |operation| operation.name() == operation_name end
+    end
+
+    ## Measures the operation `operation_name` picks (the only one when it is nil), with
+    ## fragments expanded, against `schema`'s limits (`max_query_depth`, `max_query_nodes`,
+    ## `max_query_levels`) or the defaults when `schema` is nil. Returns
+    ## `{"operation", "operation_type", "depth", "fields", "too_large"}`, where `too_large` is
+    ## nil or the reason the schema would refuse it; or nil when the document doesn't parse
+    ## or names no such operation (executing it reports that error). Fragments are measured
+    ## once each, and the walk stops at the nesting limit, so measuring costs about as much
+    ## as reading the document, whatever it would expand to.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## cost = GraphQL::QueryCost.measure("query Shelf { books { title author { name } } }")
+    ## cost["operation"]        # => "Shelf"
+    ## cost["operation_type"]   # => "query"
+    ## cost["fields"]           # => 4
+    ## cost["depth"]            # => 3
+    ## cost["too_large"]        # => nil
+    ## GraphQL::QueryCost.measure("query {")   # => nil
+    ## ```
+    def self.measure(query_text: String, operation_name = nil, schema = nil)
+      document = nil
+      begin
+        document = GraphQL::Language::Parser.parse(query_text)
+      rescue error: StandardError
+        return nil
+      end
+      operations = GraphQL::Validation::Validator.find_operations(document)
+      operation = QueryCost.pick(operations, operation_name)
+      if operation == nil then return nil end
+      max_depth = if schema == nil then 20 else schema.max_query_depth() end
+      max_fields = if schema == nil then 10000 else schema.max_query_nodes() end
+      max_levels = if schema == nil then 30 else schema.max_query_levels() end
+      fragments = GraphQL::Validation::Validator.index_fragments(document)
+      measured = GraphQL::Validation::Validator.measure_operation(operation, fragments, {}, max_levels)
+      cost = {"operation": operation.name(), "operation_type": operation.operation(), "depth": 0, "fields": 0, "too_large": nil}
+      if measured == nil
+        cost["too_large"] = "selections and fragments nest more than #{max_levels} levels deep"
+        return cost
+      end
+      cost["depth"] = measured["depth"]
+      cost["fields"] = measured["fields"]
+      if measured["depth"] > max_depth
+        cost["too_large"] = "fields are nested more than #{max_depth} levels deep, fragments included"
+      elsif measured["fields"] > max_fields
+        cost["too_large"] = "it selects more than #{max_fields} fields, fragments included"
+      end
+      cost
+    end
+  end
+
+  ## The HTTP side of a GraphQL server: one call turns a `POST /graphql` request into a
+  ## response, so an app routes the path to it and builds the context.
+  class Endpoint
+    def self.json(status: Int, value, headers: Hash = {}) -> Array
+      [status, headers.merge({"Content-Type": "application/json"}), JSON.stringify(value)]
+    end
+
+    ## A request-level error response in the GraphQL shape, with a code.
+    def self.error(status: Int, code: String, message: String) -> Array
+      Endpoint.json(status, {"errors": [{"message": message, "extensions": {"code": code}}]})
+    end
+
+    ## Runs the JSON body of `request` (`{"query", "variables", "operationName"}`) against
+    ## `schema` with `context` as the resolvers' context, and returns
+    ## `[status, headers, body]`:
+    ##
+    ## - 413 `BAD_REQUEST` for a body over `max_body_bytes` (default 1 MiB), and 400
+    ##   `BAD_REQUEST` for a body that isn't a JSON object with a `"query"` String.
+    ## - 400 `QUERY_TOO_COMPLEX` for a query past the schema's size limits, refused before
+    ##   it is validated or run.
+    ## - Otherwise 200, with every error given a code (`GraphQL::Fail.annotate`), so a
+    ##   client can branch on `extensions.code` and never on the message.
+    ##
+    ## `context["graphql"]` is set to the operation's name (cut to 100 characters, since the
+    ## client chooses it), type, field count and depth, plus `"errors"`, the number of errors
+    ## in the result: what a request log wants, without the query text or variables.
+    ##
+    ## `before`, when given, is called as `before(cost, context)` once the query has passed
+    ## the limits and before it runs; a response it returns is sent instead. Use it for
+    ## limits that depend on the operation, such as a tighter rate limit on mutations.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class EndpointResolvers
+    ##   def hello(_, args, ctx) = "Hello, #{args["name"]}"
+    ## end
+    ##
+    ## schema = GraphQL::App.new("type Query { hello(name: String!): String! }").resolvers("Query", EndpointResolvers.new()).build()
+    ## request = {"method": "POST", "path": "/graphql", "headers": {},
+    ##   "body": JSON.stringify({"query": "query Greet($n: String!) { hello(name: $n) }", "variables": {"n": "Ada"}})}
+    ## context = {}
+    ## response = GraphQL::Endpoint.call(schema, request, context)
+    ## response[0]                             # => 200
+    ## JSON.parse(response[2])                 # => {"data": {"hello": "Hello, Ada"}}
+    ## context["graphql"]["operation"]         # => "Greet"
+    ## context["graphql"]["errors"]            # => 0
+    ##
+    ## bad = GraphQL::Endpoint.call(schema, {"body": "not json"}, {})
+    ## bad[0]                                  # => 400
+    ## JSON.parse(bad[2])["errors"][0]["extensions"]["code"]   # => "BAD_REQUEST"
+    ## ```
+    def self.call(schema, request: Hash, context: Hash, max_body_bytes: Int = 1048576, before = nil) -> Array
+      body = request["body"] || ""
+      if body.bytesize() > max_body_bytes
+        return Endpoint.error(413, "BAD_REQUEST", "the request body is larger than #{max_body_bytes} bytes")
+      end
+      payload = nil
+      begin
+        payload = JSON.parse(body)
+      rescue error: StandardError
+        return Endpoint.error(400, "BAD_REQUEST", "the body must be JSON")
+      end
+      if !(payload is Hash) || !(payload["query"] is String)
+        return Endpoint.error(400, "BAD_REQUEST", "the body needs a \"query\" string")
+      end
+      variables = payload["variables"]
+      if variables == nil then variables = {} end
+      if !(variables is Hash) then return Endpoint.error(400, "BAD_REQUEST", "\"variables\" must be an object") end
+      name = payload["operationName"]
+      if !(name is String) then name = nil end
+      query = payload["query"]
+
+      cost = QueryCost.measure(query, name, schema)
+      info = {"operation": name, "operation_type": nil, "fields": 0, "depth": 0, "errors": 0}
+      if cost != nil
+        info = {"operation": cost["operation"], "operation_type": cost["operation_type"],
+          "fields": cost["fields"], "depth": cost["depth"], "errors": 0}
+      end
+      if info["operation"] != nil && info["operation"].length() > 100 then info["operation"] = info["operation"][0, 100] end
+      context["graphql"] = info
+      if cost != nil && cost["too_large"] != nil
+        info["errors"] = 1
+        return Endpoint.error(400, "QUERY_TOO_COMPLEX", "query is too large: #{cost["too_large"]}")
+      end
+      if before != nil
+        refusal = before(cost, context)
+        if refusal != nil then return refusal end
+      end
+
+      result = schema.execute(query, variables, context, nil, name)
+      errors = result["errors"]
+      info["errors"] = if errors is Array then errors.length() else 0 end
+      Endpoint.json(200, GraphQL::Fail.annotate(result))
+    end
+  end
+end
