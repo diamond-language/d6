@@ -1,0 +1,19 @@
+# Character counts across the header cache's limits: ASCII, short non-ASCII,
+# non-ASCII just under and over 65,535 characters, and reversed copies.
+short = "héllo wörld"
+puts(short.length())
+puts(short.reverse().length())
+puts(short.reverse())
+
+under = "é" * 65533
+over = "é" * 70000
+puts(under.length())
+puts(over.length())
+puts(over.length())
+puts(over.reverse().length())
+puts(over.slice(69998, 5).length())
+
+ascii = "a" * 70000
+puts(ascii.length())
+puts(("x" + over).length())
+puts("日本語".chars().length())

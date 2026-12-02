@@ -6,9 +6,11 @@
  * byte that does not start a well-formed sequence counts as one character on its own,
  * so every byte belongs to exactly one character and any byte string has a length.
  *
- * The character count is cached on the String (char_count_plus_one, src/object.h).
- * A String whose count equals its byte length is ASCII, and every function here takes
- * that as a fast path: positions are then byte positions, as they always were. */
+ * What the count says is cached in the String's object header (text_shape and
+ * text_count, src/object.h), which keeps a String no larger than before it had
+ * characters. A String whose count equals its byte length is ASCII, and every function
+ * here takes that as a fast path: positions are then byte positions, as they always
+ * were. */
 
 /* The number of bytes in the character starting at `at` (1 to 4). */
 size_t utf8_char_size(const char *chars,size_t length,size_t at) {
@@ -48,14 +50,45 @@ size_t utf8_count(const char *chars,size_t length) {
     return count;
 }
 
+/* Bumped by every sweep: a String address remembered per thread (the count below,
+ * the cursor further down) is only trusted within the epoch it was stored in. */
+static uint64_t sweep_epoch;
+
+/* The count of the last String too long for text_count, per thread, so a loop
+ * over a long non-ASCII String (`while i < text.length()`) counts it once. */
+typedef struct {
+    const DiamondString *string;
+    uint64_t epoch;
+    size_t count;
+} StringCount;
+
+static _Thread_local StringCount long_string_count;
+
 size_t string_char_count(const DiamondString *string) {
-    /* Relaxed: a String can be read by several threads, and each would store the
-     * same count, so all a racing reader can see is 0 (and compute it again). */
-    size_t cached=__atomic_load_n(&string->char_count_plus_one,__ATOMIC_RELAXED);
-    if(cached!=0)return cached-1;
+    /* The cache lives in the object header (src/object.h). Relaxed: a String can be
+     * read by several threads, each of which would store the same values, so a
+     * racing reader sees 0 at worst, and counts again. */
+    const DiamondObject *header=&string->object;
+    const uint8_t shape=__atomic_load_n(&header->text_shape,__ATOMIC_RELAXED);
+    if(shape==DIAMOND_TEXT_BYTES)return string->length;
+    const uint64_t epoch=__atomic_load_n(&sweep_epoch,__ATOMIC_RELAXED);
+    if(shape==DIAMOND_TEXT_CHARACTERS) {
+        const uint16_t cached=__atomic_load_n(&header->text_count,__ATOMIC_RELAXED);
+        if(cached!=0)return (size_t)cached-1;
+        if(long_string_count.string==string&&long_string_count.epoch==epoch)
+            return long_string_count.count;
+    }
     const size_t count=utf8_count(string->chars,string->length);
-    __atomic_store_n(&((DiamondString *)string)->char_count_plus_one,count+1,
-        __ATOMIC_RELAXED);
+    DiamondObject *writable=(DiamondObject *)header;
+    if(count==string->length) {
+        __atomic_store_n(&writable->text_shape,(uint8_t)DIAMOND_TEXT_BYTES,__ATOMIC_RELAXED);
+        return count;
+    }
+    if(count<UINT16_MAX-1)
+        __atomic_store_n(&writable->text_count,(uint16_t)(count+1),__ATOMIC_RELAXED);
+    else
+        long_string_count=(StringCount){.string=string,.epoch=epoch,.count=count};
+    __atomic_store_n(&writable->text_shape,(uint8_t)DIAMOND_TEXT_CHARACTERS,__ATOMIC_RELAXED);
     return count;
 }
 
@@ -74,7 +107,6 @@ typedef struct {
     size_t offset;
 } StringCursor;
 
-static uint64_t sweep_epoch;
 static _Thread_local StringCursor string_cursor;
 
 void string_cursors_invalidate(void) {

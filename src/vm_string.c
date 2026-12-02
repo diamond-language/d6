@@ -580,7 +580,12 @@ static DiamondVmStatus string_reverse_method(DiamondVm *vm,DiamondValue *registe
             memcpy(reversed->chars+source->length-at-size,source->chars+at,size);
             at+=size;
         }
-        reversed->char_count_plus_one=source->char_count_plus_one;
+        /* The same characters, so the same shape and count (relaxed, as in
+         * string_char_count: the source may be read by another thread). */
+        reversed->object.text_shape=
+            __atomic_load_n(&source->object.text_shape,__ATOMIC_RELAXED);
+        reversed->object.text_count=
+            __atomic_load_n(&source->object.text_count,__ATOMIC_RELAXED);
     }
     registers[dest]=DIAMOND_OBJECT(reversed);return DIAMOND_VM_OK;
 }
