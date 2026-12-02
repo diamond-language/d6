@@ -644,14 +644,20 @@ set -euo pipefail
 output=
 url=
 config=
+retry=
 while (($#)); do
     case "$1" in
         --output) output="$2"; shift 2 ;;
         --config) config="$2"; shift 2 ;;
+        --retry) retry=1; shift ;;
         --) url="$2"; break ;;
         *) shift ;;
     esac
 done
+# curl 8.18 never exits when a --parallel transfer needs a retry, so a batch must not ask for one.
+if [[ -n "$config" && -n "$retry" ]]; then
+    echo "batched curl given --retry" >&2; exit 2
+fi
 # One request: the URL and where its response goes. Returns curl's exit status.
 serve() {
     local url="$1" output="$2"

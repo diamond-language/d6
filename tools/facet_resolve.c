@@ -546,7 +546,9 @@ static void write_config_string(FILE *config, const char *text) {
 
 /* Downloads every URL in `urls` not fetched before, all in one curl, each to its
  * prefetch_path. Failures are silent: curl removes a failed response (--remove-on-error)
- * and the caller's single request then reports it. */
+ * and the caller's single request then reports it. No --retry: curl 8.18 never exits
+ * when a --parallel transfer needs one (a 429 from the registry's rate limit), and the
+ * single request after it retries anyway. */
 static void prefetch_urls(const char *scratch_root, const char *const *urls, size_t count,
                           uint64_t max_size) {
     if (count == 0) return;
@@ -585,8 +587,7 @@ static void prefetch_urls(const char *scratch_root, const char *const *urls, siz
     (void)snprintf(size_text, sizeof size_text, "%llu", (unsigned long long)max_size);
     char *const argv[] = {(char *)"curl", (char *)"--fail", (char *)"--silent",
         (char *)"--proto", (char *)"=https", (char *)"--connect-timeout", (char *)"10",
-        (char *)"--max-time", (char *)"60", (char *)"--retry", (char *)"2",
-        (char *)"--retry-delay", (char *)"1", (char *)"--max-filesize", size_text,
+        (char *)"--max-time", (char *)"60", (char *)"--max-filesize", size_text,
         (char *)"--remove-on-error", (char *)"--parallel", (char *)"--parallel-max",
         (char *)"8", (char *)"--config", config_path, nullptr};
     const pid_t pid = fork();
