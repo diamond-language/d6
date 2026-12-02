@@ -643,22 +643,37 @@ cat > fake_bin/curl <<'EOF'
 set -euo pipefail
 output=
 url=
+config=
+retry=
 while (($#)); do
     case "$1" in
         --output) output="$2"; shift 2 ;;
+        --config) config="$2"; shift 2 ;;
+        --retry) retry=1; shift ;;
         --) url="$2"; break ;;
         *) shift ;;
     esac
 done
-# Metadata requests say which d6 is asking, so the registry can leave out versions it can't use.
-route="${url%%\?*}"
-if [[ -n "${FACET_TEST_OLD_REGISTRY:-}" ]]; then
-    # A registry from before the d6 field 404s any query.
-    [[ "$url" == "$route" ]] || exit 22
-elif [[ "$route" == */v1/cuts/* && "$url" != *"?d6="* ]]; then
-    echo "registry metadata request without ?d6=: $url" >&2; exit 22
+# curl 8.18 never exits when a --parallel transfer needs a retry, so a batch must not ask for one.
+if [[ -n "$config" && -n "$retry" ]]; then
+    echo "batched curl given --retry" >&2; exit 2
 fi
-case "$route" in
+# One request: the URL and where its response goes. Returns curl's exit status.
+serve() {
+    local url="$1" output="$2"
+    # Metadata requests say which d6 is asking, so the registry can leave out versions it can't use.
+    local route="${url%%\?*}"
+    if [[ -n "${FACET_TEST_OLD_REGISTRY:-}" ]]; then
+        # A registry from before the d6 field 404s any query.
+        [[ "$url" == "$route" ]] || return 22
+    elif [[ "$route" == */v1/cuts/* && "$url" != *"?d6="* ]]; then
+        echo "registry metadata request without ?d6=: $url" >&2; return 22
+    fi
+    route_response "$route" "$output"
+}
+route_response() {
+    local route="$1" output="$2"
+    case "$route" in
     */v1/cuts/greeter/versions) cp "$FACET_TEST_METADATA/greeter-index" "$output" ;;
     */v1/cuts/greeter/versions/1.2.3) cp "$FACET_TEST_METADATA/greeter-release" "$output" ;;
     */v1/cuts/greeter/versions/1.3.0) cp "$FACET_TEST_METADATA/greeter-release-new" "$output" ;;
@@ -667,8 +682,31 @@ case "$route" in
     */v1/blobs/sha256/"$FACET_TEST_GREETER_DIGEST") cp "$FACET_TEST_GREETER_ARCHIVE" "$output" ;;
     */v1/blobs/sha256/"$FACET_TEST_LOGGER_DIGEST") cp "$FACET_TEST_LOGGER_ARCHIVE" "$output" ;;
     */v1/blobs/sha256/"$FACET_TEST_GREETER13_DIGEST") cp "$FACET_TEST_GREETER13_ARCHIVE" "$output" ;;
-    *) echo "unexpected registry URL: $url" >&2; exit 22 ;;
-esac
+    *) echo "unexpected registry URL: $route" >&2; return 22 ;;
+    esac
+}
+if [[ -n "${FACET_TEST_CURL_LOG:-}" ]]; then
+    if [[ -n "$config" ]]; then echo batch; else echo single; fi >> "$FACET_TEST_CURL_LOG"
+fi
+if [[ -z "$config" ]]; then
+    serve "$url" "$output"
+    exit
+fi
+# A batch (facet's prefetch): url/output pairs in a curl config file. Like
+# --remove-on-error, a failed response leaves no file; the exit status is the last failure's.
+status=0
+batch_url=
+while IFS= read -r line; do
+    value="${line#*= \"}"; value="${value%\"}"
+    case "$line" in
+        "url = "*) batch_url="$value" ;;
+        "output = "*)
+            if ! serve "$batch_url" "$value" 2>/dev/null; then
+                rm -f "$value"; status=22
+            fi ;;
+    esac
+done < "$config"
+exit "$status"
 EOF
 chmod +x fake_bin/curl
 saved_path="$PATH"
@@ -693,6 +731,19 @@ grep -q '}, }$' project21_registry/Cutfile.lock
 (cd project21_registry && "$facet" install >/dev/null)
 [[ -f project21_registry/cuts/greeter/lib/greeter.d6 ]]
 [[ -f project21_registry/cuts/logger/lib/logger.d6 ]]
+# Installing from the lock fetches both archives in one batched curl.
+rm -rf project21_registry/cuts
+(cd project21_registry && FACET_TEST_CURL_LOG="$work/curl.log" "$facet" install >/dev/null)
+[[ "$(cat "$work/curl.log")" == batch ]]
+[[ -f project21_registry/cuts/greeter/lib/greeter.d6 ]]
+[[ -f project21_registry/cuts/logger/lib/logger.d6 ]]
+# Resolving asks for version lists and release records in batches, not one cut at a time.
+rm -f "$work/curl.log"
+(cd project21_registry && FACET_TEST_CURL_LOG="$work/curl.log" "$facet" update >/dev/null)
+if grep -q single "$work/curl.log"; then
+    echo "facet update made a single request: $(cat "$work/curl.log")" >&2; exit 1
+fi
+rm -f "$work/curl.log"
 
 # facet add without --version depends on the newest non-yanked release; without
 # --registry it uses the public registry.
