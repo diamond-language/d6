@@ -73,6 +73,9 @@ come only in minor releases, marked **Breaking** here.
   `resend` 0.1.3, `terminal` 0.1.3, `toml` 0.1.4 and `websocket` 0.2.8.
 - The guide's collections, classes-and-modules and callables pages, and the Channel and
   Supervisor API pages, gain runnable examples where they had only prose.
+- The JIT trusts a typed `Int` parameter the function never reassigns. A BigInt or wrongly
+  typed argument runs that call in the interpreter, so compiled arithmetic and comparisons
+  skip the parameter's type check. Recursive `fib` runs about 5% faster.
 
 ### Fixed
 

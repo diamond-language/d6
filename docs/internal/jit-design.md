@@ -2110,6 +2110,23 @@ In particular, a generic member before a plain collection member may attach
 constraints; skipping that member would change later mutation behavior.
 The interpreter and bytecode format remain unchanged.
 
+### Int parameters
+
+`entry_int_parameters` finds the parameters, among the first 64 registers, whose leading
+`CHECK_TYPE` is exactly `Int` and that no instruction writes (`decode_instruction_operands`,
+the same scan as `parameter_never_reassigned`). The native entry check for each one is a tag
+compare: a small Int continues, and anything else (a BigInt, or a value the check would
+reject) jumps to the retry stub, so the interpreter runs that call. Nothing has run yet, so
+the retry is safe even when the dry run set `has_called`. In the body,
+`emit_check_kind_int_or_jump` emits nothing for such a register and returns `JIT_NO_JUMP`,
+which the patch helpers skip, so `_INT` and `_INT_K` arithmetic and comparisons go straight
+to the payload.
+
+A function with a `TAIL_CALL`, or with a jump that lands inside the leading checks, gets no
+Int parameters, since either could reach a check after the body has run and a retry would
+replay it. fib's compiled code runs 718M instructions instead of 756M (callgrind; about 6
+per call) and is about 5% faster by wall clock.
+
 ### Compile on the first call for a function with a loop
 
 There is no on-stack replacement, so the call-count threshold (50) never fires for a

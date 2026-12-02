@@ -1,0 +1,51 @@
+# Compiled functions treat a checked, never-reassigned Int parameter as a
+# small Int; a BigInt or wrongly typed argument runs that call interpreted.
+
+def fib(n: Int) -> Int = n < 2 ? n : fib(n - 1) + fib(n - 2)
+
+def bump(n: Int) -> Int = n + 1
+
+def scaled(n: Int, by: Int) -> Int = n * by - n
+
+def compare(n: Int) -> Bool = n > 100
+
+def forward(value) -> Int = bump(value)
+
+def guarded(n: Int) -> String
+  begin
+    return (n * 2).to_s()
+  rescue error: StandardError
+    return "rescued"
+  end
+end
+
+def counted(n: Int) -> Int
+  n = n + 10
+  n * 2
+end
+
+def captured(n: Int) -> Array
+  [1, 2, 3].map() do |x| x + n end
+end
+
+big = 2 ** 70
+i = 0
+while i < 3
+  puts(fib(15))
+  puts(bump(41))
+  puts(bump(9223372036854775807))
+  puts(bump(big))
+  puts(scaled(big, 3))
+  puts(scaled(5, 9223372036854775807))
+  puts(compare(big))
+  puts(compare(7))
+  puts(guarded(4611686018427387904))
+  puts(counted(9223372036854775800))
+  puts(captured(big))
+  begin
+    forward("text")
+  rescue error: StandardError
+    puts("type error: #{error.message()}")
+  end
+  i += 1
+end

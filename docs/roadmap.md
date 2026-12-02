@@ -121,9 +121,10 @@ Collections are stop-the-world within each isolated VM.
 ### Close the benchmark gaps to Ruby
 
 The local `fistfight` suite pairs d6 and Ruby programs (21 pairs). The d6 interpreter beats
-the Ruby interpreter on all 21, and d6 with its JIT (opt-in) is at least even with YJIT on all
-21 (main b9d43998, best d6 over best Ruby). The closest are the call-heavy ones: fib and trees
-at 1.00x (61 and 78 ms, same as YJIT), then loop and poly at 0.85x.
+the Ruby interpreter on all 21. d6 with its JIT (opt-in) is at least even with YJIT on 19 of
+them and within laptop noise on the other two (main 4f298afc, best d6 over best Ruby). Those
+two are the call-heavy ones: fib at 1.03x (62 ms against 60) and trees at 1.05x (81 against
+77). Next closest are loop at 0.85x and poly at 0.82x.
 
 - **JIT coverage** -- calls between compiled functions and methods are native now, with a
   four-way class cache per method call site. Traced on 0.29.0:
@@ -133,10 +134,10 @@ at 1.00x (61 and 78 ms, same as YJIT), then loop and poly at 0.85x.
     Setting up a native loop is still a C call per loop (`diamond_jit_loop_begin`: extension
     lookup, block prepare), 2% of nbody, which runs `each` over five bodies.
 
-  - Compiled bodies keep every value in memory and re-check types the caller already proved
-    (fib's `n < 2` reloads and re-tests the tag of a parameter the entry check just
-    confirmed; an `Int` parameter can also be a BigInt object, so dropping the check needs
-    a second copy of the body).
+  - Compiled bodies keep every value in memory and re-check types an earlier instruction
+    already proved. Typed `Int` parameters that are never reassigned are the exception:
+    their entry check sends a BigInt to the interpreter, so the body skips their tag checks.
+    Locals and call results are still re-checked at every use.
 
     Reloads are cheap on Zen 3 as long as each load matches the
     width of the store it reads: values are written as whole 8-byte kind and payload words
@@ -146,8 +147,10 @@ at 1.00x (61 and 78 ms, same as YJIT), then loop and poly at 0.85x.
     Handing one op's result to the
     next in RAX instead of through the register file made loop 6% slower, so the remaining
     gain has to come from dropping tag checks and stores.
-- **Call machinery** -- about 300 of a fib call's ~450 instructions are call setup (prologue,
-  register zeroing, CALL and RETURN), spread thinly, and frame size is not the cost. A
+- **Call machinery** -- a compiled fib call averages about 113 instructions (callgrind,
+  December 2026). Most of them are call setup, spread thinly: the prologue and frame link
+  (about 33), the caller zeroing the callee's registers (about 11 per call site), the call
+  site's guards (about 14) and the epilogue (about 14). Frame size is not the cost. A
   VM-stack frame design is the remaining large lever; inline frames were tried and lost cycles
   to register pressure and store-forwarding stalls, so a new design has to avoid both.
 - **Code layout** -- even with profile-guided builds, `run_chunk` performance moves with code
