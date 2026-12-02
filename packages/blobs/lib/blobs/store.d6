@@ -1,0 +1,116 @@
+module Blobs
+
+  ## Files kept under a directory and named by the SHA-256 of their bytes
+  ## (`DIR/ab/abcdef...`), so identical uploads share one file and a name can never point
+  ## at different bytes. Rows in the app's database hold the SHA-256; the store holds the
+  ## bytes.
+  ##
+  ## Writes are atomic (a reader never sees half a file) and durable. Nothing is deleted
+  ## while rows still point at it: `sweep` removes only files that no row names and that
+  ## nobody has stored again within a grace period.
+  ##
+  ## ```ruby
+  ## require_cut "blobs"
+  ##
+  ## store = Blobs::Store.new(Dir.mktmpdir("blobs-"))
+  ## stored = store.put("GIF89a" + "pixels")
+  ## stored["type"]                   # => "image/gif"
+  ## stored["size"]                   # => 12
+  ## store.get(stored["sha256"])      # => "GIF89apixels"
+  ## store.put("GIF89a" + "pixels")["sha256"] == stored["sha256"]   # => true
+  ## store.relative_path(stored["sha256"]).start_with?(stored["sha256"].slice(0, 2) + "/")   # => true
+  ## ```
+  class Store
+    ## A store under `dir`, which is created if it is missing.
+    def initialize(dir: String)
+      @dir = dir
+      Dir.mkdir_p(dir)
+    end
+
+    def dir() -> String = @dir
+
+    ## Whether `sha256` is a well-formed name: 64 lowercase hex digits. Every method that
+    ## takes a name checks it, so a name from a request can't reach outside the store.
+    def self.valid?(sha256) -> Bool = sha256 is String && sha256.match?("^[0-9a-f]{64}$")
+
+    def check!(sha256)
+      unless Store.valid?(sha256) then raise ArgumentError.new("not a SHA-256 name: #{sha256}") end
+    end
+
+    ## The file's path below the store's directory (`ab/abcdef...`), for a web server that
+    ## sends files itself, such as nginx's `X-Accel-Redirect`.
+    def relative_path(sha256) -> String
+      self.check!(sha256)
+      "#{sha256.slice(0, 2)}/#{sha256}"
+    end
+
+    ## The file's full path.
+    def path(sha256) -> String = "#{@dir}/#{self.relative_path(sha256)}"
+
+    def exist?(sha256) -> Bool = File.exist?(self.path(sha256))
+
+    ## Stores `bytes` and returns `{"sha256", "size", "type"}` (`type` from `Blobs.sniff`,
+    ## possibly nil). Storing bytes the store already holds writes nothing, but marks the
+    ## file as fresh, so a sweep leaves it alone for its grace period.
+    def put(bytes: String) -> Hash
+      sha256 = Digest.sha256(bytes)
+      path = self.path(sha256)
+      if File.exist?(path)
+        File.touch(path)
+      else
+        Dir.mkdir_p(File.dirname(path))
+        begin
+          File.publish(path, bytes)
+        rescue error: IOError
+          # Another worker stored the same bytes first; theirs are identical.
+          unless File.exist?(path) then raise error end
+        end
+      end
+      {"sha256": sha256, "size": bytes.bytesize(), "type": Blobs.sniff(bytes)}
+    end
+
+    ## The bytes stored under `sha256`, or nil when there are none.
+    def get(sha256)
+      path = self.path(sha256)
+      if File.exist?(path) then File.read(path) else nil end
+    end
+
+    ## Deletes the file now, whether or not anything still names it; prefer `sweep`.
+    ## Returns false when it was already gone.
+    def delete(sha256) -> Bool = File.delete(self.path(sha256))
+
+    ## Every name the store holds.
+    def names() -> Array
+      Dir.glob("*/*", base: @dir).filter_map() do |relative|
+        name = File.basename(relative)
+        if Store.valid?(name) && relative == "#{name.slice(0, 2)}/#{name}" then name else nil end
+      end
+    end
+
+    ## Deletes each file whose name is not in `referenced` (an Array of names, or a Hash
+    ## keyed by them) and that hasn't been stored or touched for `grace_seconds`, and
+    ## returns how many it deleted. The grace period covers an upload stored but not yet
+    ## saved in a row: give it longer than an upload can take to be claimed.
+    ##
+    ## Read `referenced` before calling, from the same database the rows live in.
+    def sweep(referenced, grace_seconds: Int = 86400) -> Int
+      keep = referenced
+      if referenced is Array
+        keep = {}
+        referenced.each() do |name| keep[name] = true end
+      end
+      cutoff = Time.now().to_f() - grace_seconds
+      deleted = 0
+      self.names().each() do |name|
+        if !keep.has_key?(name)
+          path = self.path(name)
+          # Checked last, so a file stored again while the sweep ran is kept.
+          if File.exist?(path) && File.mtime(path).to_f() < cutoff
+            if File.delete(path) then deleted += 1 end
+          end
+        end
+      end
+      deleted
+    end
+  end
+end
