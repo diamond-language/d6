@@ -47,8 +47,8 @@ come only in minor releases, marked **Breaking** here.
 
 - `facet install` and `facet update` fetch registry metadata and archives in batches:
   one `curl` per batch over a reused connection, instead of one `curl` per request. A
-  five-cut `facet new web` project now resolves and installs in about 2.3 s instead of
-  6.2 s, and installs from its lock in about 0.9 s instead of 2.8 s. If a batch fails,
+  five-cut `facet new web` project now resolves and installs in about 2.5 s instead of
+  6.2 s, and installs from its lock in about 1 s instead of 2.8 s. If a batch fails,
   facet falls back to one request at a time.
 - **Breaking:** the kernel function `pow(base, exponent)` is `base ** exponent`, like
   `Int#pow`: `pow(2, 3)` is `8`, not `8.0`. An `Int` base with a non-negative `Int`
