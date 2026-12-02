@@ -115,18 +115,23 @@ typedef struct DiamondObject {
      * kind -- native resources and already-immutable String/Symbol have
      * no mutating operations this would ever need to guard. */
     bool frozen;
+    /* Strings and Symbols only, in what would otherwise be padding (src/vm_utf8.c):
+     * whether character positions are byte positions (DIAMOND_TEXT_BYTES: every byte
+     * is ASCII or counts as one character on its own), and a count that isn't,
+     * plus one, when it is below UINT16_MAX. 0 is unknown in both. The text never
+     * changes, so each is worked out at most once; a new object starts at 0. */
+    uint8_t text_shape;
+    uint16_t text_count;
 } DiamondObject;
+
+static_assert(sizeof(DiamondObject) <= sizeof(void *) + 8, "the text cache must stay in padding");
+
+enum { DIAMOND_TEXT_BYTES = 1, DIAMOND_TEXT_CHARACTERS = 2 };
 
 typedef struct DiamondString {
     DiamondObject object;
     /* Bytes, not counting the terminating NUL. */
     size_t length;
-    /* Characters (UTF-8 code points, a malformed byte counting as one) plus one, or 0
-     * until string_char_count first needs it (src/vm_utf8.c). A String never changes
-     * once built, so the count is computed at most once; allocate_string resets it.
-     * Equal to length + 1 means every byte is ASCII, which keeps character positions
-     * byte positions. */
-    size_t char_count_plus_one;
     char chars[];
 } DiamondString;
 
@@ -138,8 +143,6 @@ typedef struct DiamondString {
 typedef struct DiamondSymbol {
     DiamondObject object;
     size_t length;
-    /* Kept so the layout matches DiamondString's, which code relies on. */
-    size_t char_count_plus_one;
     char chars[];
 } DiamondSymbol;
 

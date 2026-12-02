@@ -2807,6 +2807,13 @@ DiamondVmStatus new_instance_from_array(DiamondVm *vm,const DiamondChunk *chunk,
     return DIAMOND_VM_OK;
 }
 
+static DiamondVmStatus keyword_invoke_instance(DiamondVm *vm,const DiamondChunk *chunk,
+        DiamondValue *registers,size_t depth,uint16_t recv,const DiamondChunk *owner,
+        DiamondInstance *instance,const DiamondMethod *method,uint16_t method_name_index,
+        const DiamondArray *positional,const uint16_t *keyword_names,
+        const uint16_t *keyword_registers,uint8_t keyword_count,const DiamondValue *block,
+        uint8_t type_count,const uint16_t *type_arguments,DiamondValue *out);
+
 /* DIAMOND_OP_INVOKE_KEYWORDS, DIAMOND_OP_INVOKE_TYPED_KEYWORDS, moved out of run_chunk's switch
  * (see HELPER_DONE below): the case body is unchanged apart from its macros, so it keeps the
  * operand decoding, sandbox check and error returns it had. The caller applies VM_PROPAGATE to the
@@ -2926,6 +2933,30 @@ DiamondVmStatus outlined_invoke_keywords(DiamondVm *vm,const DiamondChunk *chunk
             instance->class,method_name->chars,method_name->length);
         VM_RETURN(DIAMOND_VM_NO_METHOD_ERROR);
     }
+    DiamondValue call_result=DIAMOND_NIL;
+    const DiamondVmStatus status=keyword_invoke_instance(vm,chunk,registers,depth,
+        recv,owner,instance,method,method_name_index,
+        (const DiamondArray *)registers[positional_register].as.object,
+        keyword_names,keyword_registers,keyword_count,
+        has_block?&registers[block_register]:nullptr,type_count,type_arguments,
+        &call_result);
+    VM_PROPAGATE(status);
+    registers[dest]=call_result;HELPER_DONE;
+}
+
+/* The method call half of INVOKE_KEYWORDS on an Instance, once `method` is
+ * resolved: positional arguments from an Array, keyword name/register pairs,
+ * and an optional block for the &block parameter, merged against the
+ * method's own signature and called through a synthetic one-call frame.
+ * INVOKE_BLOCK uses it too, when the block must skip defaulted parameters.
+ * Writes *out. */
+static DiamondVmStatus keyword_invoke_instance(DiamondVm *vm,const DiamondChunk *chunk,
+        DiamondValue *registers,size_t depth,uint16_t recv,const DiamondChunk *owner,
+        DiamondInstance *instance,const DiamondMethod *method,uint16_t method_name_index,
+        const DiamondArray *positional,const uint16_t *keyword_names,
+        const uint16_t *keyword_registers,uint8_t keyword_count,const DiamondValue *block,
+        uint8_t type_count,const uint16_t *type_arguments,DiamondValue *out) {
+    const DiamondStringConstant *method_name=&chunk->strings[method_name_index];
     /* Checked here, against this call's own receiver register: the
      * synthetic call below holds the receiver in register 0, which inside a
      * method reads as an implicit self and would let a private method
@@ -2939,10 +2970,8 @@ DiamondVmStatus outlined_invoke_keywords(DiamondVm *vm,const DiamondChunk *chunk
         function_chunk->functions[method->function_index];
     DiamondValue *merged=nullptr;size_t merged_count=0;
     const DiamondVmStatus merge_status=merge_keyword_arguments(vm,chunk,
-        fn,(const DiamondArray *)registers[positional_register].as.object,
-        keyword_names,keyword_registers,keyword_count,registers,
-        method->arity,has_block?&registers[block_register]:nullptr,
-        &merged,&merged_count);
+        fn,positional,keyword_names,keyword_registers,keyword_count,registers,
+        method->arity,block,&merged,&merged_count);
     VM_PROPAGATE(merge_status);
     DiamondArray *merged_array=allocate_array(vm,merged,merged_count);
     free(merged);if(merged_array==nullptr)
@@ -2972,11 +3001,52 @@ DiamondVmStatus outlined_invoke_keywords(DiamondVm *vm,const DiamondChunk *chunk
     synthetic.columns=locations;synthetic.code_count=code_count;
     synthetic.register_count=3;
     DiamondValue synthetic_arguments[2]={registers[recv],
-        DIAMOND_OBJECT(merged_array)};DiamondValue call_result=DIAMOND_NIL;
+        DIAMOND_OBJECT(merged_array)};
     const DiamondVmStatus status=run_chunk(&synthetic,vm,
-        synthetic_arguments,2,depth+1,nullptr,&call_result);
-    gc_unprotect(vm,protected_count);VM_PROPAGATE(status);
-    registers[dest]=call_result;HELPER_DONE;
+        synthetic_arguments,2,depth+1,nullptr,out);
+    gc_unprotect(vm,protected_count);
+    return status;
+}
+
+/* INVOKE_BLOCK on an Instance: when the method has a &block parameter past
+ * the arguments given, the block goes there and the defaulted parameters in
+ * between keep their defaults, as INVOKE_KEYWORDS' block flag does.
+ * Otherwise the call is an ordinary INVOKE. `site` is the instruction,
+ * bounds-checked by the caller. Writes *out. */
+DiamondVmStatus diamond_invoke_block_instance(DiamondVm *vm,const DiamondChunk *chunk,
+        DiamondValue *registers,const uint8_t *site,size_t depth,DiamondValue *out) {
+    const uint16_t recv=(uint16_t)(((unsigned)site[3]<<8)|site[4]);
+    const uint16_t name=(uint16_t)(((unsigned)site[5]<<8)|site[6]);
+    const uint16_t base=(uint16_t)(((unsigned)site[7]<<8)|site[8]);
+    const uint8_t argc=site[9];
+    if((size_t)name>=chunk->string_count)return DIAMOND_VM_TYPE_ERROR;
+    DiamondInstance *instance=(DiamondInstance *)registers[recv].as.object;
+    const DiamondChunk *owner=instance->owner!=nullptr?
+        instance->owner:vm->root_chunk;
+    const DiamondStringConstant *method_name=&chunk->strings[name];
+    const DiamondMethod *method=argc==0?nullptr:lookup_method(owner,
+        instance->class,method_name->chars,method_name->length);
+    if(method!=nullptr) {
+        const DiamondChunk *function_chunk=method->source_chunk!=nullptr?
+            method->source_chunk:owner;
+        const DiamondFunction *fn=function_chunk->functions[method->function_index];
+        /* argc counts the block, so argc < arity means fewer positional
+         * arguments than the parameters before the block slot. */
+        if(fn->has_block_parameter&&(size_t)argc<fn->arity) {
+            DiamondArray *positional=allocate_array(vm,&registers[base],argc-1u);
+            if(positional==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+            const size_t protected_count=vm->gc_protected_count;
+            if(!gc_protect(vm,DIAMOND_OBJECT(positional)))
+                return DIAMOND_VM_OUT_OF_MEMORY;
+            const DiamondVmStatus status=keyword_invoke_instance(vm,chunk,registers,
+                depth,recv,owner,instance,method,name,positional,nullptr,nullptr,0,
+                &registers[base+argc-1],0,nullptr,out);
+            gc_unprotect(vm,protected_count);
+            return status;
+        }
+    }
+    return diamond_jit_invoke_instance(vm,chunk,site,DIAMOND_OP_INVOKE_BLOCK,
+        registers,recv,name,base,argc,0,nullptr,depth,out);
 }
 
 /* A spread call on a native receiver: re-enters the INVOKE dispatch through a synthetic one-call

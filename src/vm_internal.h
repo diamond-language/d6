@@ -2358,6 +2358,12 @@ DIAMOND_INTERNAL DiamondVmStatus outlined_new_spread(DiamondVm *vm,const Diamond
         size_t depth,size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_invoke_keywords(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,uint8_t instruction,size_t *ip_ref);
+/* DIAMOND_OP_INVOKE_BLOCK on an Instance receiver (run_chunk and
+ * diamond_jit_invoke_block): binds the block to the method's &block
+ * parameter past omitted defaults, or calls it as INVOKE would. */
+DIAMOND_INTERNAL DiamondVmStatus diamond_invoke_block_instance(DiamondVm *vm,
+        const DiamondChunk *chunk,DiamondValue *registers,const uint8_t *site,
+        size_t depth,DiamondValue *out);
 DIAMOND_INTERNAL DiamondVmStatus outlined_invoke_spread(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,uint8_t instruction,size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_invoke_tap(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,

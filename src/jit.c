@@ -2872,6 +2872,7 @@ static bool opcode_dest_is_first_u16(DiamondOpCode opcode) {
         case DIAMOND_OP_INVOKE:
         case DIAMOND_OP_INVOKE_MONO:
         case DIAMOND_OP_INVOKE_TYPED:
+        case DIAMOND_OP_INVOKE_BLOCK:
         case DIAMOND_OP_NEW:
         case DIAMOND_OP_CALL:
         case DIAMOND_OP_TAIL_CALL:
@@ -3062,7 +3063,8 @@ static bool decode_instruction_operands(const DiamondFunction *fn, size_t *pc,
             return decode_u16(fn, pc, &c) && decode_u16(fn, pc, &a) &&
                 decode_u16(fn, pc, &b) && decode_u8(fn, pc, &d);
         }
-        case DIAMOND_OP_INVOKE: case DIAMOND_OP_INVOKE_MONO: {
+        case DIAMOND_OP_INVOKE: case DIAMOND_OP_INVOKE_MONO:
+        case DIAMOND_OP_INVOKE_BLOCK: {
             uint16_t a = 0, b = 0, c = 0; uint8_t d = 0;
             return decode_u16(fn, pc, &a) && decode_u16(fn, pc, &b) &&
                 decode_u16(fn, pc, &c) && decode_u8(fn, pc, &d);
@@ -4022,7 +4024,11 @@ static void compile_block_loop(JitCompiler *jc, size_t instruction_start, uint16
     patch_rel32_to_here(buf, declined);
     buf->rsp_delta += DIAMOND_JIT_LOOP_BYTES;
     emit_add_rsp_imm32(buf, DIAMOND_JIT_LOOP_BYTES);
-    compile_invoke_any_native(jc, instruction_start, dest, recv, base, argc, site_type);
+    /* INVOKE_BLOCK's own dispatch: an Instance may need its block moved. */
+    if ((DiamondOpCode)jc->function->code[instruction_start] == DIAMOND_OP_INVOKE_BLOCK)
+        compile_invoke_helper(jc, instruction_start, (void *)(uintptr_t)diamond_jit_invoke_block);
+    else
+        compile_invoke_any_native(jc, instruction_start, dest, recv, base, argc, site_type);
     patch_rel32_to_here(buf, done);
 }
 
@@ -5151,6 +5157,27 @@ static bool compile_control_instruction(JitCompiler *jc, DiamondOpCode opcode, s
             }
             compile_invoke_helper(jc, instruction_start,
                 (void *)(uintptr_t)diamond_jit_invoke_typed);
+            break;
+        }
+        /* An untyped receiver's call with a block last: an Array or Int
+         * block loop (each, times, ...) runs natively as for INVOKE; any
+         * other call is the interpreter's dispatch, which only differs from
+         * INVOKE for an Instance. None of compile_invoke's Instance
+         * shortcuts apply: they would skip moving the block. */
+        case DIAMOND_OP_INVOKE_BLOCK: {
+            uint16_t dest = 0, recv = 0, name = 0, base = 0;
+            uint8_t argc = 0;
+            if (!decode_u16(fn, &pc, &dest) || !decode_u16(fn, &pc, &recv) ||
+                !decode_u16(fn, &pc, &name) || !decode_u16(fn, &pc, &base) ||
+                !decode_u8(fn, &pc, &argc)) { jc->bailed = true; return true; }
+            const int loop_kind = site_block_loop_kind(fn, DIAMOND_OP_INVOKE, name, argc,
+                DIAMOND_TYPE_NONE);
+            if (loop_kind >= 0)
+                compile_block_loop(jc, instruction_start, dest, recv, base, argc,
+                    DIAMOND_TYPE_NONE, (DiamondJitLoopKind)loop_kind);
+            else
+                compile_invoke_helper(jc, instruction_start,
+                    (void *)(uintptr_t)diamond_jit_invoke_block);
             break;
         }
         default:

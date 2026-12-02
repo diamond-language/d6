@@ -73,6 +73,18 @@ function_body dot | grep -q 'ADD_INT'
 function_body value | grep -q 'CHECK_TYPE'
 function_body peek | grep -q 'CHECK_TYPE'
 
+# A block call on an untyped receiver is one INVOKE_BLOCK, not an argument
+# Array plus INVOKE_KEYWORDS: the JIT runs Array/Int block loops natively only
+# from INVOKE-shaped sites (1.5.0 lost iterate's loops this way). An explicit
+# type argument still takes INVOKE_TYPED_KEYWORDS.
+"$diamond" --dump-bytecode=user -e 'def f(items, n)
+  items.each() do |x| x end
+  n.times() do |i| i end
+  items.reduce(0) do |sum, x| sum + x end
+end' > "$work/block"
+[[ "$(grep -c 'INVOKE_BLOCK' "$work/block")" == 3 ]]
+! grep -q 'INVOKE_KEYWORDS\|ARRAY ' "$work/block"
+
 status=0
 "$diamond" --dump-bytecode=bogus -e 1 >/dev/null 2>&1 || status=$?
 [[ "$status" == 64 ]]

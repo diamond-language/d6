@@ -76,6 +76,16 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- Block calls on a value of unknown type are fast again. Since 1.5.0, `items.each() do`,
+  `n.times() do`, `reduce`, `map` and the rest on an untyped parameter built an argument
+  Array per call, and the JIT stopped running those loops natively: JIT `each`/`times` loops
+  ran about 30% more instructions per element, and the iterate and nbody benchmarks took
+  20-30% longer. A block still binds `&block` past defaulted parameters.
+- Strings are 8 bytes smaller again. 1.4.0 added a cached character count to every String,
+  which moved short Strings up an allocation size and made collections more frequent: a
+  benchmark building and splitting 200,000 small Strings spent twice as long in garbage
+  collection and ran about 15% slower. The count now lives in spare bytes of the object
+  header.
 - The self-hosted compiler runs every test program again (1,685 of 1,685, with 53
   skipped for resource limits): `puts`/`print` with several arguments, and a block
   (`&block` or `do`) that skips the callee's defaulted parameters, now compile as

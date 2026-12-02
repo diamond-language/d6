@@ -517,6 +517,11 @@ DiamondVmStatus diamond_jit_invoke_instance(DiamondVm *vm, const DiamondChunk *c
  * jc->needs_frame and jc->has_called. */
 DiamondVmStatus diamond_jit_invoke_any(DiamondVm *vm, const DiamondChunk *chunk,
         DiamondValue *registers, const uint8_t *site, size_t depth);
+/* DIAMOND_OP_INVOKE_BLOCK (an untyped receiver's call with a block last):
+ * diamond_jit_invoke_any's dispatch, except that an Instance's method may
+ * take the block past omitted defaulted parameters. Same frame rules. */
+DiamondVmStatus diamond_jit_invoke_block(DiamondVm *vm, const DiamondChunk *chunk,
+        DiamondValue *registers, const uint8_t *site, size_t depth);
 /* DIAMOND_OP_INVOKE_TYPED, the same dispatch with the instruction's explicit
  * type arguments passed to an Instance's method. Same contract. */
 DiamondVmStatus diamond_jit_invoke_typed(DiamondVm *vm, const DiamondChunk *chunk,

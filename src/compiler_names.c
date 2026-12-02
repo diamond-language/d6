@@ -56,7 +56,7 @@ static void record_copying_call(Compiler *compiler,uint16_t dest,uint16_t method
 
 static uint16_t emit_invoke_with_name(Compiler *compiler, uint16_t receiver,
         uint16_t method, const uint16_t *type_arguments, size_t type_argument_count,
-        const uint16_t *args, size_t count);
+        const uint16_t *args, size_t count, DiamondOpCode untyped_opcode);
 
 typedef uint16_t (*BuiltinCallParser)(Compiler *compiler);
 
@@ -1026,7 +1026,7 @@ uint16_t emit_invoke_call(Compiler *compiler, uint16_t receiver,
         }
     }
     return emit_invoke_with_name(compiler,receiver,method,type_arguments,
-                                 type_argument_count,args,count);
+                                 type_argument_count,args,count,DIAMOND_OP_INVOKE);
 }
 
 /* A method call whose name the compiler supplies (desugaring, such as
@@ -1049,12 +1049,13 @@ uint16_t emit_invoke_named(Compiler *compiler, uint16_t receiver,
         fail(compiler,compiler->previous.span,"out of memory storing string");return 0;
     }
     const uint16_t method=(uint16_t)compiler->function->string_count++;
-    return emit_invoke_with_name(compiler,receiver,method,nullptr,0,args,count);
+    return emit_invoke_with_name(compiler,receiver,method,nullptr,0,args,count,
+        DIAMOND_OP_INVOKE);
 }
 
 static uint16_t emit_invoke_with_name(Compiler *compiler, uint16_t receiver,
         uint16_t method, const uint16_t *type_arguments, size_t type_argument_count,
-        const uint16_t *args, size_t count) {
+        const uint16_t *args, size_t count, DiamondOpCode untyped_opcode) {
     const uint16_t base = stage_call_arguments(compiler, args, count);
     const uint16_t dest=allocate_register(compiler);
     /* Phases 15 and 17 (docs/internal/jit-design.md): record this specific
@@ -1077,7 +1078,7 @@ static uint16_t emit_invoke_with_name(Compiler *compiler, uint16_t receiver,
             &compiler->function->type_sets[(size_t)receiver_set];
         if(set->count==1)receiver_type=set->members[0].id;
     }
-    if(type_argument_count==0&&
+    if(type_argument_count==0&&untyped_opcode==DIAMOND_OP_INVOKE&&
        ((receiver_type>=DIAMOND_TYPE_CLASS_BASE&&
          receiver_type<DIAMOND_TYPE_INTERFACE_BASE)||
         receiver_type==DIAMOND_TYPE_STRING||receiver_type==DIAMOND_TYPE_ARRAY||
@@ -1089,7 +1090,7 @@ static uint16_t emit_invoke_with_name(Compiler *compiler, uint16_t receiver,
                 .known_type=receiver_type};
     }
     emit_opcode(compiler,type_argument_count==0?
-        DIAMOND_OP_INVOKE:DIAMOND_OP_INVOKE_TYPED);emit_register(compiler,dest);
+        untyped_opcode:DIAMOND_OP_INVOKE_TYPED);emit_register(compiler,dest);
     emit_register(compiler,receiver);emit_register(compiler,method);emit_register(compiler,base);
     emit_byte(compiler,(uint8_t)count);
     emit_type_argument_trailer(compiler,type_arguments,type_argument_count);
@@ -2981,6 +2982,26 @@ static void publish_invoke_result_types(Compiler *compiler,uint16_t result,
         arguments,count);
 }
 
+/* A call whose last argument is a block that must bind the callee's &block
+ * parameter. With no signature to check (`untyped`) and no explicit type
+ * arguments, INVOKE_BLOCK: a plain INVOKE for every receiver but an Instance
+ * whose method needs the block moved past defaulted parameters, so
+ * `items.each() do ... end` on an untyped Array keeps the native loop.
+ * Otherwise INVOKE_KEYWORDS' block flag, with the other arguments in an
+ * Array. `args` has room for one more register. */
+static uint16_t emit_block_call(Compiler *compiler,uint16_t receiver,DiamondSpan name,
+        bool untyped,const uint16_t *type_arguments,size_t type_argument_count,
+        uint16_t *args,size_t count,uint16_t block) {
+    if(untyped&&type_argument_count==0) {
+        args[count]=block;
+        return emit_invoke_with_name(compiler,receiver,add_name_string(compiler,name),
+            nullptr,0,args,count+1,DIAMOND_OP_INVOKE_BLOCK);
+    }
+    const uint16_t positional=emit_argument_array(compiler,args,count);
+    return emit_invoke_keywords(compiler,receiver,name,positional,
+        nullptr,nullptr,0,type_arguments,type_argument_count,true,block);
+}
+
 static uint16_t parse_invoke_named_impl(Compiler *compiler, uint16_t receiver,
         uint16_t mutation_receiver, int32_t receiver_set_index, DiamondSpan name) {
     const DiamondFunction *contextual_target=
@@ -3152,7 +3173,7 @@ static uint16_t parse_invoke_named_impl(Compiler *compiler, uint16_t receiver,
      * block's own comment for the full design. When fewer arguments come
      * before it than the method's block slot, or the receiver's type is
      * unknown, the call says which argument is the block instead
-     * (INVOKE_KEYWORDS' block flag), so defaulted parameters in between
+     * (emit_block_call), so defaulted parameters in between
      * keep their defaults rather than receiving it. `recv.method(args,
      * &block)` forwards a block the same way. */
     /* No signature yet: the receiver's type is unknown, or it is an instance
@@ -3168,9 +3189,9 @@ static uint16_t parse_invoke_named_impl(Compiler *compiler, uint16_t receiver,
             contextual_target==nullptr||contextual_target->arity<=1?0:
                 (size_t)contextual_target->arity-2;
         if(untyped_receiver||(contextual_target!=nullptr&&count<block_slot)) {
-            const uint16_t positional=emit_argument_array(compiler,args,count);
-            const uint16_t result=emit_invoke_keywords(compiler,receiver,name,positional,
-                nullptr,nullptr,0,type_arguments,type_argument_count,true,block);
+            const uint16_t result=emit_block_call(compiler,receiver,name,
+                untyped_receiver&&!writer_name,type_arguments,type_argument_count,
+                args,count,block);
             /* The same facts as a positional call with the block last. */
             args[count++]=block;
             publish_invoke_result_types(compiler,result,receiver,mutation_receiver,
@@ -3211,9 +3232,9 @@ static uint16_t parse_invoke_named_impl(Compiler *compiler, uint16_t receiver,
             contextual_target==nullptr||contextual_target->arity<=1?0:
                 (size_t)contextual_target->arity-2;
         if(untyped_receiver||(contextual_target!=nullptr&&count<block_slot)) {
-            const uint16_t positional=emit_argument_array(compiler,args,count);
-            const uint16_t result=emit_invoke_keywords(compiler,receiver,name,positional,
-                nullptr,nullptr,0,type_arguments,type_argument_count,true,block);
+            const uint16_t result=emit_block_call(compiler,receiver,name,
+                untyped_receiver&&!writer_name,type_arguments,type_argument_count,
+                args,count,block);
             /* The same facts as a positional call with the block last. */
             args[count++]=block;
             publish_invoke_result_types(compiler,result,receiver,mutation_receiver,

@@ -636,6 +636,7 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
         [DIAMOND_OP_INVOKE] = &&op_INVOKE,
         [DIAMOND_OP_INVOKE_MONO] = &&op_INVOKE_MONO,
         [DIAMOND_OP_INVOKE_TYPED] = &&op_INVOKE_TYPED,
+        [DIAMOND_OP_INVOKE_BLOCK] = &&op_INVOKE_BLOCK,
         [DIAMOND_OP_SUPER] = &&op_SUPER,
         [DIAMOND_OP_GET_IVAR] = &&op_GET_IVAR,
         [DIAMOND_OP_SET_IVAR] = &&op_SET_IVAR,
@@ -1886,7 +1887,8 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
             }
             case DIAMOND_OP_INVOKE: op_INVOKE:
             case DIAMOND_OP_INVOKE_MONO: op_INVOKE_MONO:
-            case DIAMOND_OP_INVOKE_TYPED: op_INVOKE_TYPED: {
+            case DIAMOND_OP_INVOKE_TYPED: op_INVOKE_TYPED:
+            case DIAMOND_OP_INVOKE_BLOCK: op_INVOKE_BLOCK: {
                 READ_OPERANDS(9);
                 const uint16_t dest=OPERAND_SHORT(0);
                 const uint16_t recv=OPERAND_SHORT(2);
@@ -1938,7 +1940,12 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
                 if(registers[recv].kind==DIAMOND_VALUE_OBJECT&&
                    registers[recv].as.object->kind==DIAMOND_OBJECT_INSTANCE) {
                     DiamondValue call_result=DIAMOND_NIL;
-                    const DiamondVmStatus instance_status=diamond_jit_invoke_instance(vm,
+                    /* INVOKE_BLOCK may move its block past omitted defaults. */
+                    const DiamondVmStatus instance_status=
+                        (DiamondOpCode)instruction==DIAMOND_OP_INVOKE_BLOCK?
+                        diamond_invoke_block_instance(vm,chunk,
+                            registers,bytecode+instruction_offset,depth,&call_result):
+                        diamond_jit_invoke_instance(vm,
                         chunk,bytecode+instruction_offset,(DiamondOpCode)instruction,
                         registers,recv,name,base,argc,type_argument_count,
                         type_arguments,depth,&call_result);

@@ -2817,9 +2817,13 @@ main with the JIT; closures −31% and nbody −12% without it.
 `values.each() do |x| ... end` and `values.map() do |x| ... end` used to leave compiled code for
 the whole loop: `diamond_jit_invoke_any` found the prelude bridge (`array_each`, `array_map`),
 `native_array_map_select` ran the loop in C, and every element went through `block_call_run`
-and a register copy before reaching the block's compiled body. Now an INVOKE named `each` or
-`map` with one argument, at a site not typed as some other builtin (`site_may_be_block_loop`),
-emits `compile_block_loop` in front of the usual call:
+and a register copy before reaching the block's compiled body. Now a call named `each`, `map`,
+`select`, `each_with_index`, `times` (one argument, the block) or `reduce` (two), at a site not
+typed as some other builtin (`site_block_loop_kind`), emits `compile_block_loop` in front of the
+usual call. That covers INVOKE and INVOKE_BLOCK, the form a block call on an untyped receiver
+compiles to; when begin declines, an INVOKE_BLOCK site falls back to `diamond_jit_invoke_block`
+rather than the Instance shortcuts, since an Instance's method may need the block moved past
+its defaulted parameters:
 
 - **`diamond_jit_loop_begin`** decides once per call and fills a `DiamondJitLoop` (jit.h) on the
   stack. It says yes only when the C path would run the same loop: an Array receiver, the
@@ -2840,6 +2844,7 @@ emits `compile_block_loop` in front of the usual call:
   **`diamond_jit_loop_end`** writes the array (each) or the collected one (map).
 
 The loop state is 96 bytes reserved for the whole loop, so `rsp_delta` is adjusted by hand
-on the two exits that leave early. Other iterators (`select`, `each_with_index`, `reduce`,
-`times`) still go through the C loop. nbody does 4% fewer instructions than with C-driven block
-calls; blocks (map) −8% and iterate (each) −10% against main, with the JIT.
+on the two exits that leave early. nbody does 4% fewer instructions than with C-driven block
+calls; blocks (map) −8% and iterate (each) −10% against main, with the JIT. From 1.5.0 until
+INVOKE_BLOCK, untyped block calls compiled to INVOKE_KEYWORDS, which never reaches this path:
+iterate ran 41% more instructions (1,176M against 833M) and nbody 16% more.

@@ -106,6 +106,7 @@ static bool is_call_opcode(DiamondOpCode opcode) {
     switch(opcode) {
         case DIAMOND_OP_CALL: case DIAMOND_OP_CALL_TYPED: case DIAMOND_OP_CALL_CLOSURE:
         case DIAMOND_OP_NEW: case DIAMOND_OP_INVOKE: case DIAMOND_OP_INVOKE_MONO:
+        case DIAMOND_OP_INVOKE_BLOCK:
         case DIAMOND_OP_INVOKE_TYPED: case DIAMOND_OP_SUPER:
         case DIAMOND_OP_INVOKE_SELF_METHOD: case DIAMOND_OP_CALL_SPREAD:
         case DIAMOND_OP_INVOKE_SPREAD: case DIAMOND_OP_CALL_CLOSURE_SPREAD:
