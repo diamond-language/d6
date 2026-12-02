@@ -424,7 +424,10 @@ The entries for which the block is false.
 ### `select() do |value| ... end -> Array`
 
 With a two-parameter block, the entries for which it is true, as a `Hash`.
-With a one-parameter block, the matching values, as an `Array`.
+With a one-parameter block, the matching values, as an `Array`. **In 2.0
+`select` always returns a `Hash`**, as `reject` already does: a one-parameter
+block gets the value and keeps its entry. Code that wants the values as an
+`Array` can write `hash.values().select(...)`, which means the same in 1.x and 2.0.
 
 ```ruby
 {"a": 1, "b": 2}.select() do |k, v| v > 1 end   # => {"b": 2}
