@@ -372,6 +372,12 @@ static void mark_roots(DiamondVm *vm, bool minor) {
  * a non-moving collector). */
 static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
         DiamondObject **promote_to) {
+    /* Freed blocks kept for reuse, across all pools: four minor-collection
+     * windows. One window (the old cap) sent most of a large sweep back to
+     * malloc, only for the next round of allocation to ask for it again:
+     * strings ran 15% more instructions, trees 1.4%. Peak RSS grows by under
+     * 1 MB on those benchmarks. */
+    const size_t pool_cap = DIAMOND_POOL_CAP_WINDOWS * vm->minor_gc_threshold_bytes;
     /* Freed Strings' addresses can be reused: forget the String cursors (vm_utf8.c). */
     string_cursors_invalidate();
     DiamondObject **object = list_head;
@@ -399,7 +405,7 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
              * allocate_string gave it a whole block of its class. */
             const int pool=string_pool_index(string->length);
             const size_t block=(size_t)(pool+1)*16;
-            if(pool>=0&&vm->pool_bytes+block<=vm->minor_gc_threshold_bytes) {
+            if(pool>=0&&vm->pool_bytes+block<=pool_cap) {
                 vm->bytes_allocated-=size;
                 vm->pool_bytes+=block;
                 unreached->next=vm->string_pool[pool];
@@ -413,7 +419,7 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
             /* Kept for allocate_instance to reuse (DiamondVm.instance_pool). */
             const int pool=instance_pool_index(instance->field_count,
                 instance->class->type_parameter[0]!='\0');
-            if(pool>=0&&vm->pool_bytes+size<=vm->minor_gc_threshold_bytes) {
+            if(pool>=0&&vm->pool_bytes+size<=pool_cap) {
                 vm->bytes_allocated-=size;
                 vm->pool_bytes+=size;
                 unreached->next=vm->instance_pool[pool];
@@ -429,7 +435,7 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
             /* The header is kept for allocate_array_uninitialized to reuse
              * (DiamondVm.array_pool). */
             if(array_pool_enabled()&&
-               vm->pool_bytes+sizeof(DiamondArray)<=vm->minor_gc_threshold_bytes) {
+               vm->pool_bytes+sizeof(DiamondArray)<=pool_cap) {
                 vm->bytes_allocated-=size;
                 vm->pool_bytes+=sizeof(DiamondArray);
                 unreached->next=vm->array_pool;
@@ -446,7 +452,7 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
         } else if(unreached->kind==DIAMOND_OBJECT_CELL) {
             size=sizeof(DiamondCell);
             /* Kept for allocate_cell to reuse (DiamondVm.cell_pool). */
-            if(array_pool_enabled()&&vm->pool_bytes+size<=vm->minor_gc_threshold_bytes) {
+            if(array_pool_enabled()&&vm->pool_bytes+size<=pool_cap) {
                 vm->bytes_allocated-=size;
                 vm->pool_bytes+=size;
                 unreached->next=vm->cell_pool;
@@ -460,7 +466,7 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
                 closure->type_binding_count*sizeof(DiamondTypeBinding);
             /* Kept for allocate_closure to reuse (DiamondVm.closure_pool). */
             const int pool=closure_pool_index(closure->capture_count,closure->type_binding_count);
-            if(pool>=0&&vm->pool_bytes+size<=vm->minor_gc_threshold_bytes) {
+            if(pool>=0&&vm->pool_bytes+size<=pool_cap) {
                 vm->bytes_allocated-=size;
                 vm->pool_bytes+=size;
                 unreached->next=vm->closure_pool[pool];

@@ -97,6 +97,9 @@ enum {
     /* Closures with at most this many captures are pooled the same way, one
      * list per capture count (DiamondVm.closure_pool). */
     DIAMOND_CLOSURE_POOL_CAPTURES = 16,
+    /* All the pools together hold at most this many minor-collection
+     * thresholds of freed blocks (DiamondVm.pool_bytes). */
+    DIAMOND_POOL_CAP_WINDOWS = 4,
     /* The real ceiling: every wire-format argument/parameter count
      * (DIAMOND_OP_CALL's call_argument_count, INVOKE/NEW/SUPER's argc,
      * DiamondFunction/DiamondMethod's arity/required_arity, DiamondMethod's
@@ -2474,9 +2477,9 @@ struct DiamondVm {
      * field count (see instance_pool_index, vm_internal.h), linked through
      * DiamondObject.next and freed by diamond_vm_free. A burst of small,
      * short-lived objects otherwise overflows malloc's per-thread cache and
-     * pays its slow path on every allocation and free. instance_pool_bytes
-     * stays within minor_gc_threshold_bytes, about one nursery's worth, and
-     * is not counted in bytes_allocated. */
+     * pays its slow path on every allocation and free. The pools
+     * together stay within DIAMOND_POOL_CAP_WINDOWS nurseries (pool_bytes),
+     * which is not counted in bytes_allocated. */
     DiamondObject *instance_pool[DIAMOND_INSTANCE_POOL_FIELDS+1];
     /* The same for Strings, one list per 16-byte block size (see
      * string_pool_index, vm_internal.h: allocate_string rounds a small
@@ -2489,7 +2492,7 @@ struct DiamondVm {
     DiamondObject *cell_pool;
     DiamondObject *closure_pool[DIAMOND_CLOSURE_POOL_CAPTURES+1];
     /* Bytes held by all the pools together, kept within
-     * minor_gc_threshold_bytes. */
+     * DIAMOND_POOL_CAP_WINDOWS * minor_gc_threshold_bytes. */
     size_t pool_bytes;
     /* Keep the site tables after VM control state, so their size does not
      * spread the dispatch counters, quickening/JIT flags and instruction

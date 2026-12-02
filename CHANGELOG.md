@@ -88,6 +88,10 @@ come only in minor releases, marked **Breaking** here.
 - The JIT trusts a typed `Int` parameter the function never reassigns. A BigInt or wrongly
   typed argument runs that call in the interpreter, so compiled arithmetic and comparisons
   skip the parameter's type check. Recursive `fib` runs about 5% faster.
+- The pools of freed objects keep up to 4 MB per VM instead of 1 MB, so a large sweep no
+  longer hands most of its memory back to malloc just before the program asks for it again.
+  The strings benchmark runs 15% fewer instructions and about 8% faster; peak memory grows by
+  under 1 MB.
 
 ### Fixed
 
