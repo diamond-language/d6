@@ -41,6 +41,9 @@
 # requirement.
 module GraphQL
   module Validation
+    # Raised inside the query measurement when a selection nests past the schema's max_query_levels.
+    class NestingLimit < StandardError
+    end
 
     class Validator
       def self.validate(document, schema)
@@ -244,64 +247,91 @@ module GraphQL
         found
       end
 
-      # [deepest field nesting, number of fields] of a selection set, with fragment spreads expanded. Memoized per fragment, so a document that
-      # nests fragments 40 deep is measured in 40 steps although it would expand to 2**40 fields. A fragment already being measured (a cycle,
-      # reported separately) counts as empty.
-      def self.measure_selection_set(selection_set, fragments, memo, active)
+      # [deepest field nesting, number of fields, deepest nesting of fields and fragments together] of a selection
+      # set whose selections sit `level` levels down, with fragment spreads expanded. Memoized per fragment, so a
+      # document that nests fragments 40 deep is measured in 40 steps although it would expand to 2**40 fields. A
+      # fragment already being measured (a cycle, reported separately) counts as empty.
+      #
+      # Every level is a recursive call here, and in validation and execution after it, and a server worker's call
+      # stack is much shallower than the main thread's. So the walk raises NestingLimit as soon as a selection would
+      # sit deeper than `max_levels`, before it recurses any further.
+      def self.measure_selection_set(selection_set, fragments, memo, active, level = 0, max_levels = 1000000)
+        if level + 1 > max_levels then raise GraphQL::Validation::NestingLimit.new("nesting") end
         depth = 0
         nodes = 0
+        levels = 0
         index = 0
         while index < selection_set.length()
           selection = selection_set[index]
-          part_depth = 0
-          part_nodes = 0
+          part = [0, 0, 0]
           if selection is GraphQL::Language::Field
             if selection.selection_set() == nil
-              part_depth = 1
-              part_nodes = 1
+              part = [1, 1, 1]
             else
-              inner = self.measure_selection_set(selection.selection_set(), fragments, memo, active)
-              part_depth = 1 + inner[0]
-              part_nodes = 1 + inner[1]
+              inner = self.measure_selection_set(selection.selection_set(), fragments, memo, active, level + 1, max_levels)
+              part = [1 + inner[0], 1 + inner[1], 1 + inner[2]]
             end
           elsif selection is GraphQL::Language::FragmentSpread
-            inner = self.measure_fragment(selection.name(), fragments, memo, active)
-            part_depth = inner[0]
-            part_nodes = inner[1]
+            inner = self.measure_fragment(selection.name(), fragments, memo, active, level + 1, max_levels)
+            part = [inner[0], inner[1], 1 + inner[2]]
           elsif selection is GraphQL::Language::InlineFragment
-            inner = self.measure_selection_set(selection.selection_set(), fragments, memo, active)
-            part_depth = inner[0]
-            part_nodes = inner[1]
+            inner = self.measure_selection_set(selection.selection_set(), fragments, memo, active, level + 1, max_levels)
+            part = [inner[0], inner[1], 1 + inner[2]]
           end
-          depth = part_depth if part_depth > depth
-          nodes += part_nodes
+          depth = part[0] if part[0] > depth
+          levels = part[2] if part[2] > levels
+          nodes += part[1]
           nodes = 1000000000000 if nodes > 1000000000000
           index += 1
         end
-        [depth, nodes]
+        [depth, nodes, levels]
       end
 
-      def self.measure_fragment(name, fragments, memo, active)
-        return memo[name] if memo.has_key?(name)
+      # A fragment measured once is reused wherever it is spread; spread `level` levels down, it reaches
+      # `level` plus its own nesting.
+      def self.measure_fragment(name, fragments, memo, active, level = 0, max_levels = 1000000)
+        if memo.has_key?(name)
+          measured = memo[name]
+          if level + measured[2] > max_levels then raise GraphQL::Validation::NestingLimit.new("nesting") end
+          return measured
+        end
         fragment = fragments[name]
-        return [0, 0] if fragment == nil || active.include?(name)
+        return [0, 0, 0] if fragment == nil || active.include?(name)
         active.push(name)
-        measured = self.measure_selection_set(fragment.selection_set(), fragments, memo, active)
+        measured = self.measure_selection_set(fragment.selection_set(), fragments, memo, active, level, max_levels)
         active.pop()
         memo[name] = measured
         measured
+      end
+
+      # {"depth", "fields", "levels"} of one operation, or nil once it nests past `max_levels`.
+      def self.measure_operation(operation, fragments, memo, max_levels)
+        begin
+          measured = self.measure_selection_set(operation.selection_set(), fragments, memo, [], 0, max_levels)
+          {"depth": measured[0], "fields": measured[1], "levels": measured[2]}
+        rescue limit: GraphQL::Validation::NestingLimit
+          nil
+        end
       end
 
       def self.check_query_limits(operations, fragments, schema, errors)
         memo = {}
         too_deep = false
         too_many = false
+        too_nested = false
         index = 0
         while index < operations.length()
-          measured = self.measure_selection_set(operations[index].selection_set(), fragments, memo, [])
-          too_deep = true if measured[0] > schema.max_query_depth()
-          too_many = true if measured[1] > schema.max_query_nodes()
+          measured = self.measure_operation(operations[index], fragments, memo, schema.max_query_levels())
+          if measured == nil
+            too_nested = true
+          else
+            too_deep = true if measured["depth"] > schema.max_query_depth()
+            too_many = true if measured["fields"] > schema.max_query_nodes()
+          end
           index += 1
+        end
+        if too_nested
+          errors.push("query is too large: selections and fragments nest more than #{schema.max_query_levels()} levels deep")
         end
         if too_deep
           errors.push("query is too large: fields are nested more than #{schema.max_query_depth()} levels deep, fragments included")

@@ -178,6 +178,32 @@ The `context` Hash is yours. Whatever you pass is handed to every resolver, whic
 
 Fragments let a small document expand into an enormous one: `fragment F0 on Query { a { ...F1 } b { ...F1 } }` chained 40 deep selects 2^40 fields. The parser caps how deeply a document nests syntactically, but not what its fragments expand to. Before a document is validated or executed, the schema measures it with its fragments expanded (in time proportional to the document, not the expansion) and rejects it when the deepest field nesting exceeds `schema.max_query_depth()` (default 20) or it selects more than `schema.max_query_nodes()` fields (default 10,000). Set them with `schema.max_query_depth(30)` and `schema.max_query_nodes(50000)`.
 
+It also rejects a document whose fields, fragment spreads and inline fragments nest more than `schema.max_query_levels()` deep together (default 30). Each level is a recursive call while a query is checked and run, and a server's worker threads have much smaller call stacks than the main thread: without this limit, a chain of about 80 fragments that spread each other overflows one. The measurement stops at the first selection past the limit, so refusing a hostile document costs no more than the limit.
+
+`GraphQL::QueryCost.measure(query_text, operation_name, schema)` gives the same measurement without running anything: the operation's name and type, its field count and depth, and `"too_large"`, the reason the schema would refuse it (or nil).
+
+## Serving over HTTP
+
+`GraphQL::Endpoint.call(schema, request, context)` turns a `POST /graphql` request (a gremlin or rack request Hash) into a `[status, headers, body]` response. Route the path to it and build the resolvers' context:
+
+<!-- doc-check: skip -->
+```ruby
+def self.route(request, context)
+  if request["path"] == "/graphql" && request["method"] == "POST"
+    request_context = {"db": App.db(context), "principal": App.principal(request)}
+    GraphQL::Endpoint.call(App.schema(context), request, request_context)
+  else
+    [404, {"Content-Type": "text/plain"}, "Not found\n"]
+  end
+end
+```
+
+- A body over `max_body_bytes:` (default 1 MiB) is answered 413, and one that isn't a JSON object with a `"query"` String 400, both with the code `BAD_REQUEST`.
+- A query past the schema's limits is answered 400 `QUERY_TOO_COMPLEX` before it is validated or run.
+- Otherwise the answer is 200, with every error given a code (`GraphQL::Fail.annotate`).
+- `context["graphql"]` then holds the operation's name (cut to 100 characters), type, field count, depth and number of errors: what a request log needs, without the query text or variables.
+- `before: fn` is called as `fn(cost, context)` once the query passes the limits; a response it returns is sent instead. Use it for checks that depend on the operation, such as a tighter rate limit on mutations.
+
 ### Errors
 
 Raise `GraphQL::ExecutionError.new("message")` from a resolver to return a specific, client-visible message for that field. Any other `StandardError` is reported as a generic internal error, so an implementation detail doesn't leak to the client. The real message is written to stderr; `schema.mask_errors(false)` sends it to the client instead, for development.

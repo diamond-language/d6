@@ -1,0 +1,109 @@
+# GraphQL::Endpoint and GraphQL::QueryCost: the HTTP pipeline (body checks, limits, the
+# before hook, codes on every error, the log info) and the measurement it uses.
+def check(label, expected, actual)
+  if expected != actual
+    puts("FAIL #{label}: expected #{JSON.stringify(expected)}, got #{JSON.stringify(actual)}")
+  end
+end
+
+class EndpointTestQuery
+  def hello(_, args, ctx) = "Hello, #{args["name"]}"
+  def boom(_, args, ctx) = GraphQL::Fail.signal("NOT_FOUND", "nothing here")
+end
+
+class EndpointTestMutation
+  def poke(_, args, ctx) = true
+end
+
+def endpoint_schema()
+  sdl = "type Query { hello(name: String!): String! boom: String }\ntype Mutation { poke: Boolean! }"
+  GraphQL::App.new(sdl).resolvers("Query", EndpointTestQuery.new()).resolvers("Mutation", EndpointTestMutation.new()).build()
+end
+
+def post(schema, body, context = {}, before = nil)
+  request = {"method": "POST", "path": "/graphql", "headers": {}, "body": body}
+  response = GraphQL::Endpoint.call(schema, request, context, before: before)
+  [response[0], JSON.parse(response[2])]
+end
+
+def code(parsed) = parsed["errors"][0]["extensions"]["code"]
+
+def run_endpoint_tests()
+  schema = endpoint_schema()
+
+  # A query runs, and the context records what ran.
+  context = {}
+  ok = post(schema, JSON.stringify({"query": "query Greet { hello(name: \"Ada\") }"}), context)
+  check("status", 200, ok[0])
+  check("data", {"hello": "Hello, Ada"}, ok[1]["data"])
+  check("info", {"operation": "Greet", "operation_type": "query", "fields": 1, "depth": 1, "errors": 0}, context["graphql"])
+
+  # Field errors keep their codes and are counted.
+  context = {}
+  failed = post(schema, JSON.stringify({"query": "{ boom }"}), context)
+  check("field error status", 200, failed[0])
+  check("field error code", "NOT_FOUND", code(failed[1]))
+  check("field error count", 1, context["graphql"]["errors"])
+
+  # Bodies that aren't a GraphQL request.
+  check("not json", [400, "BAD_REQUEST"], [post(schema, "{")[0], code(post(schema, "{")[1])])
+  check("no query", 400, post(schema, "{\"q\": 1}")[0])
+  check("bad variables", 400, post(schema, JSON.stringify({"query": "{ boom }", "variables": [1]}))[0])
+  big = GraphQL::Endpoint.call(schema, {"body": " " * 20}, {}, max_body_bytes: 10)
+  check("too big", 413, big[0])
+
+  # A request-level failure (an unknown field) is BAD_REQUEST with no data.
+  unknown = post(schema, JSON.stringify({"query": "{ nope }"}))
+  check("unknown field", "BAD_REQUEST", code(unknown[1]))
+
+  # Limits answer 400 QUERY_TOO_COMPLEX before anything runs.
+  schema.max_query_levels(3)
+  deep = post(schema, JSON.stringify({"query": "query { ...A } fragment A on Query { ...B } fragment B on Query { ...C } fragment C on Query { boom }"}))
+  check("levels status", 400, deep[0])
+  check("levels code", "QUERY_TOO_COMPLEX", code(deep[1]))
+  schema.max_query_levels(30)
+  schema.max_query_nodes(1)
+  wide = post(schema, JSON.stringify({"query": "{ a: boom b: boom }"}))
+  check("fields code", "QUERY_TOO_COMPLEX", code(wide[1]))
+  schema.max_query_nodes(10000)
+
+  # The before hook sees the cost and can refuse.
+  def no_mutations(cost, context)
+    if cost != nil && cost["operation_type"] == "mutation"
+      return GraphQL::Endpoint.error(429, "RATE_LIMITED", "slow down")
+    end
+    nil
+  end
+  refused = post(schema, JSON.stringify({"query": "mutation { poke }"}), {}, no_mutations)
+  check("before refuses", [429, "RATE_LIMITED"], [refused[0], code(refused[1])])
+  allowed = post(schema, JSON.stringify({"query": "{ hello(name: \"Bo\") }"}), {}, no_mutations)
+  check("before allows", 200, allowed[0])
+
+  # Measuring picks the named operation, and long names are cut for the log.
+  two = "query A { boom } query B { hello(name: \"x\") boom }"
+  check("pick B", 2, GraphQL::QueryCost.measure(two, "B")["fields"])
+  check("ambiguous", nil, GraphQL::QueryCost.measure(two))
+  check("missing op", nil, GraphQL::QueryCost.measure(two, "C"))
+  long = "Q" * 150
+  context = {}
+  post(schema, JSON.stringify({"query": "query #{long} { boom }"}), context)
+  check("name cut", 100, context["graphql"]["operation"].length())
+
+  # A chain of fragments far past the limit is refused without recursing through it.
+  parts = ["query { ...F0 }"]
+  i = 0
+  while i < 3000
+    parts.push("fragment F#{i} on Query { boom ...F#{i + 1} }")
+    i += 1
+  end
+  parts.push("fragment F3000 on Query { boom }")
+  chain = post(schema, JSON.stringify({"query": parts.join("\n")}))
+  check("chain", [400, "QUERY_TOO_COMPLEX"], [chain[0], code(chain[1])])
+
+  puts("endpoint ok")
+end
+
+# Gremlin serves from worker threads, whose call stacks are small: run it there too.
+run_endpoint_tests()
+worker = Thread.new(run_endpoint_tests)
+worker.join()
