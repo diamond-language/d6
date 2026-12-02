@@ -56,37 +56,20 @@ class {{Name}}
       .build()
   end
 
-  def self.json(status, value) = [status, {"Content-Type": "application/json"}, JSON.stringify(value)]
-
-  def self.bad_request(message)
-    {{Name}}.json(400, {"errors": [{"message": message, "extensions": {"code": "BAD_REQUEST"}}]})
-  end
-
-  # Runs one request body, {"query": ..., "variables": ..., "operationName": ...}.
-  # Every error in the result carries a code, so a client can branch on
-  # extensions.code and never on the message text.
-  def self.execute(body, context)
-    payload = nil
-    begin
-      payload = JSON.parse(body)
-    rescue JSONError
-      return {{Name}}.bad_request("the body must be JSON")
-    end
-    if !(payload.is_a?(Hash)) || !(payload["query"].is_a?(String))
-      return {{Name}}.bad_request("the body needs a \"query\" string")
-    end
-    variables = payload["variables"].is_a?(Hash) ? payload["variables"] : {}
+  # Runs one POST /graphql request. GraphQL::Endpoint checks the body, refuses
+  # oversized queries with QUERY_TOO_COMPLEX, and gives every error a code, so a
+  # client can branch on extensions.code and never on the message text.
+  def self.execute(request, context)
     context["schema"] ||= {{Name}}.schema()
     context["notes"] ||= NoteStore.new()
-    result = context["schema"].execute(payload["query"], variables, context, nil, payload["operationName"])
-    {{Name}}.json(200, GraphQL::Fail.annotate(result))
+    GraphQL::Endpoint.call(context["schema"], request, context)
   end
 
   def self.route(request, context)
     method = request["method"]
     path = request["path"]
     if path == "/graphql" && method == "POST"
-      {{Name}}.execute(request["body"], context)
+      {{Name}}.execute(request, context)
     elsif path == "/graphql"
       [405, {"Allow": "POST", "Content-Type": "text/plain; charset=utf-8"}, "POST a JSON query to /graphql\n"]
     elsif method == "GET" && path == "/schema.graphql"
