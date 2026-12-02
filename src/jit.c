@@ -173,6 +173,13 @@ typedef struct JitCompiler {
     /* Where the comparison being compiled ends (set by its case just before
      * compiling it), for fused_branch_after. */
     size_t instruction_end;
+    /* Parameters known to hold a small Int for the whole activation (bit i
+     * = register i, the first 64 only), from entry_int_parameters: their
+     * entry CHECK_TYPE retries anything else in the interpreter, so the
+     * Int fast paths skip their kind checks. `entry_checks_end` is where
+     * the leading CHECK_TYPE run ends. */
+    uint64_t int_parameters;
+    size_t entry_checks_end;
 } JitCompiler;
 
 static void jit_buf_ensure(JitBuffer *buf, size_t extra) {
@@ -859,8 +866,12 @@ static size_t emit_jmp_placeholder(JitBuffer *buf) {
 /* Patches a rel32 field (at buffer offset `field_offset`) so it jumps to
  * the current end of the buffer -- valid only when that target is already
  * known, i.e. always for a local, same-stencil fallthrough. */
+/* A jump placeholder that was never emitted (a check the compiler proved
+ * unnecessary); patching it does nothing. */
+#define JIT_NO_JUMP SIZE_MAX
+
 static void patch_rel32_to_here(JitBuffer *buf, size_t field_offset) {
-    if (buf->dry_run || buf->failed) return;
+    if (buf->dry_run || buf->failed || field_offset == JIT_NO_JUMP) return;
     int32_t rel = (int32_t)(buf->length - (field_offset + 4));
     buf->code[field_offset] = (uint8_t)(rel & 0xFF);
     buf->code[field_offset + 1] = (uint8_t)((rel >> 8) & 0xFF);
@@ -993,7 +1004,14 @@ static const int32_t AS_OFF = offsetof(DiamondValue, as);
  * patched via patch_rel32_to_here once that target's address is known --
  * the same local-jump convention compile_equal_op's own kind checks
  * already use, not the deferred cross-function patch list. */
+static bool register_is_known_int(const JitCompiler *jc, uint16_t reg_index) {
+    return reg_index < 64 && ((jc->int_parameters >> reg_index) & 1u) != 0;
+}
+
+/* Returns JIT_NO_JUMP, emitting nothing, for a register known to hold an
+ * Int (JitCompiler.int_parameters). */
 static size_t emit_check_kind_int_or_jump(JitCompiler *jc, uint16_t reg_index, int scratch) {
+    if (register_is_known_int(jc, reg_index)) return JIT_NO_JUMP;
     emit_load_byte_zx(&jc->buf, scratch, JIT_REGISTERS_BASE, reg_disp(reg_index, KIND_OFF));
     emit_cmp_imm32_32(&jc->buf, scratch, DIAMOND_VALUE_INT);
     return emit_jcc_placeholder(&jc->buf, JCC_NE);
@@ -1943,6 +1961,17 @@ static bool class_guard_member(DiamondTypeMember member) {
 
 static void compile_check_type(JitCompiler *jc, uint16_t source, uint16_t set_index) {
     JitBuffer *buf = &jc->buf;
+    if (register_is_known_int(jc, source) && jc->current_instruction_start < jc->entry_checks_end) {
+        /* An Int parameter's entry check: a BigInt (or a value the check
+         * rejects) runs the whole call in the interpreter, so the body can
+         * treat the register as a small Int. Nothing has run yet, so this
+         * retries even when has_called (set by the dry run for the whole
+         * function) sends later failures to propagate. */
+        emit_load_byte_zx(buf, REG_RAX, JIT_REGISTERS_BASE, reg_disp(source, KIND_OFF));
+        emit_cmp_imm32_32(buf, REG_RAX, DIAMOND_VALUE_INT);
+        record_global_patch(jc, emit_jcc_placeholder(buf, JCC_NE), BAILOUT_RETRY_SENTINEL);
+        return;
+    }
     size_t accepted[DIAMOND_MAX_UNION_TYPES * 3];
     size_t accepted_count = 0;
     const DiamondTypeSet *set = set_index < jc->function->type_set_count
@@ -3245,6 +3274,46 @@ static bool variadic_arguments_untouched(const DiamondFunction *fn, size_t colle
         if (dest >= (int32_t)fixed_count || second_dest >= (int32_t)fixed_count) return false;
     }
     return pc == collect_start;
+}
+
+/* The parameters among the first 64 registers whose leading CHECK_TYPE is
+ * exactly `Int` and which nothing in the body writes, as a bit set; with
+ * `*checks_end`, where the leading CHECK_TYPE run ends. compile_check_type
+ * turns those checks into "a small Int, or retry the call in the
+ * interpreter", so the body may skip their kind checks: an Int parameter
+ * can also hold a BigInt, which only the interpreter's paths then see.
+ * Refused (0) when a jump lands inside the checks or the function has a
+ * TAIL_CALL, either of which could reach a check after the body has run. */
+static uint64_t entry_int_parameters(const DiamondFunction *fn, size_t *checks_end) {
+    uint64_t found = 0;
+    size_t pc = 0;
+    while (pc < fn->code_count && fn->code[pc] == DIAMOND_OP_CHECK_TYPE) {
+        pc++;
+        uint16_t source = 0, set_index = 0;
+        if (!decode_u16(fn, &pc, &source) || !decode_u16(fn, &pc, &set_index)) return 0;
+        if (source >= 64 || source >= fn->arity || set_index >= fn->type_set_count) continue;
+        const DiamondTypeSet *set = &fn->type_sets[set_index];
+        if (set->inferred || set->count != 1) continue;
+        const DiamondTypeMember member = set->members[0];
+        if (member.id == DIAMOND_TYPE_INT && member.argument_set == DIAMOND_NO_TYPE_SET &&
+            member.second_argument_set == DIAMOND_NO_TYPE_SET)
+            found |= UINT64_C(1) << source;
+    }
+    *checks_end = pc;
+    if (found == 0) return 0;
+    pc = 0;
+    while (pc < fn->code_count) {
+        uint8_t raw_opcode = 0;
+        if (!decode_u8(fn, &pc, &raw_opcode)) return 0;
+        if (raw_opcode == DIAMOND_OP_TAIL_CALL) return 0;
+        int32_t dest = -1, jump_target = -1, second_dest = -1;
+        if (!decode_instruction_operands(fn, &pc, (DiamondOpCode)raw_opcode,
+                &dest, &jump_target, &second_dest)) return 0;
+        if (jump_target >= 0 && (size_t)jump_target < *checks_end) return 0;
+        if (dest >= 0 && dest < 64) found &= ~(UINT64_C(1) << dest);
+        if (second_dest >= 0 && second_dest < 64) found &= ~(UINT64_C(1) << second_dest);
+    }
+    return found;
 }
 
 static bool parameter_never_reassigned(const DiamondFunction *fn, uint16_t target_register) {
@@ -5252,7 +5321,7 @@ static void compile_body(JitCompiler *jc) {
 /* Points the rel32 field at `field_offset` at an already-emitted
  * `target_offset` (a backward jump to a stub). */
 static void patch_rel32_to(JitBuffer *buf, size_t field_offset, size_t target_offset) {
-    if (buf->dry_run || buf->failed) return;
+    if (buf->dry_run || buf->failed || field_offset == JIT_NO_JUMP) return;
     const int32_t rel = (int32_t)(target_offset - (field_offset + 4));
     buf->code[field_offset] = (uint8_t)(rel & 0xFF);
     buf->code[field_offset + 1] = (uint8_t)((rel >> 8) & 0xFF);
@@ -5369,6 +5438,7 @@ void *diamond_jit_try_compile(const DiamondFunction *function,
     jc.function = function;
     jc.functions = functions;
     jc.function_count = function_count;
+    jc.int_parameters = entry_int_parameters(function, &jc.entry_checks_end);
     /* A block's break or return landing here goes through the catch stub
      * (diamond_jit_catch), so the function keeps handler state, and a frame
      * whose serial the block's targets name. */
