@@ -550,7 +550,7 @@ static uint16_t parse_class_new_keywords(Compiler *compiler, int class_index,
     if(initializer!=nullptr)
         for(size_t keyword=0;keyword<keyword_count;keyword++)
             for(size_t parameter=0;parameter<initializer->arity&&parameter<DIAMOND_MAX_DECLARED_PARAMETERS;parameter++)
-                if(name_equals(compiler,initializer->parameter_names[parameter],keyword_names[keyword],false))
+                if(name_equals(compiler,diamond_function_parameter_name(initializer,parameter),keyword_names[keyword],false))
                     infer_constructor_input(compiler,initializer,&inference,parameter,keyword_values[keyword]);
     bool has_block=false;uint16_t block=0;
     if(compiler->current.kind==DIAMOND_TOKEN_DO) {
@@ -1298,8 +1298,8 @@ static bool contextual_signatures_equal(const DiamondFunction *left,
        left->class_type_variable!=right->class_type_variable||
        left->type_variable_count!=right->type_variable_count)return false;
     for(size_t parameter=0;parameter<left->arity&&parameter<DIAMOND_MAX_DECLARED_PARAMETERS;parameter++) {
-        if(strcmp(left->parameter_names[parameter],
-                  right->parameter_names[parameter])!=0)return false;
+        if(strcmp(diamond_function_parameter_name(left,parameter),
+                  diamond_function_parameter_name(right,parameter))!=0)return false;
         const uint16_t left_set=left->parameter_type_sets[parameter];
         const uint16_t right_set=right->parameter_type_sets[parameter];
         if((left_set==DIAMOND_NO_TYPE_SET)!=(right_set==DIAMOND_NO_TYPE_SET))
@@ -2537,14 +2537,15 @@ static uint16_t parse_bound_method_reference(Compiler *compiler,uint16_t receive
 
     for(size_t index=0;index<DIAMOND_MAX_DECLARED_PARAMETERS;index++) {
         wrapper->parameter_type_sets[index]=parameter_sets[index];
-        if(typed_wrapper&&index<wrapper->arity)
-            (void)snprintf(wrapper->parameter_names[index],
-                DIAMOND_MAX_FUNCTION_NAME,"%s",
-                target->parameter_names[index]);
+        const char *parameter_name=typed_wrapper?diamond_function_parameter_name(target,index):"";
+        if(index<wrapper->arity&&parameter_name[0]!='\0'&&
+           !diamond_function_set_parameter_name(wrapper,index,parameter_name,strlen(parameter_name))) {
+            fail(compiler,method_name,"out of memory");return 0;
+        }
     }
-    if(!typed_wrapper)
-        (void)snprintf(wrapper->parameter_names[0],DIAMOND_MAX_FUNCTION_NAME,
-            "arguments");
+    if(!typed_wrapper&&!diamond_function_set_parameter_name(wrapper,0,"arguments",9)) {
+        fail(compiler,method_name,"out of memory");return 0;
+    }
 
     const uint16_t captured=allocate_register(compiler);
     emit_instruction(compiler,DIAMOND_OP_MOVE,captured,receiver,0,2);

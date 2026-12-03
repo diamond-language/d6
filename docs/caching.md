@@ -67,7 +67,7 @@ version 4 added the body checksum; older files are ignored and rebuilt.
 A `.d6c` holds the program's own bytecode, not the prelude: the binary already embeds a
 compiled copy, and a cache file leaves out the prelude's functions and rebuilds them from
 that copy on load. A three-line script's cache is about 20 KB. Each function is stored as
-its used bytes, not its full in-memory record (about 11 KB).
+its used bytes, not its full in-memory record (about 2 KB plus its bytecode and tables).
 
 A program that mentions `JSON` is compiled against the same embedded prelude (it already
 includes JSON), so its cache is just as small. Only a program that declares names of its own

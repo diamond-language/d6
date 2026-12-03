@@ -922,13 +922,9 @@ void compile_delegate(Compiler *compiler) {
             .name=parameter_names[index],.reg=parameter_registers[index]};
         record_scope_type_fact(compiler,parameter_registers[index],
                                parameter_names[index].start);
-        size_t name_length=parameter_names[index].length;
-        if(name_length>=DIAMOND_MAX_FUNCTION_NAME)
-            name_length=DIAMOND_MAX_FUNCTION_NAME-1;
-        for(size_t char_index=0;char_index<name_length;char_index++)
-            function->parameter_names[index][char_index]=
-                compiler->source[parameter_names[index].start+char_index];
-        function->parameter_names[index][name_length]='\0';
+        if(!diamond_function_set_parameter_name(function,index,
+               compiler->source+parameter_names[index].start,parameter_names[index].length))
+            fail(compiler,parameter_names[index],"out of memory");
     }
     function->arity=(uint8_t)(function->arity+parameter_count);
     function->required_arity=variadic?
@@ -1932,8 +1928,9 @@ static void emit_struct_initialize(Compiler *compiler, DiamondClass *class,
         for(size_t p=0;p<DIAMOND_MAX_DECLARED_PARAMETERS;p++)
             init->parameter_type_sets[p]=DIAMOND_NO_TYPE_SET;
         for(size_t field=0;field<total_count;field++)
-            (void)snprintf(init->parameter_names[field],
-                DIAMOND_MAX_FUNCTION_NAME,"%s",class->fields[field]);
+            if(!diamond_function_set_parameter_name(init,field,class->fields[field],
+                   strlen(class->fields[field])))
+                fail(compiler,name,"out of memory");
         /* Decoded *before* begin_struct_method below retargets
          * compiler->function to `init` (a fresh function with its own,
          * still-empty type_sets table) -- field_type_sets[] indexes into
@@ -2019,7 +2016,8 @@ static void emit_struct_equals(Compiler *compiler, DiamondClass *class,
         eq->inferred_return_type_set=DIAMOND_NO_TYPE_SET;
         for(size_t p=0;p<DIAMOND_MAX_DECLARED_PARAMETERS;p++)
             eq->parameter_type_sets[p]=DIAMOND_NO_TYPE_SET;
-        (void)snprintf(eq->parameter_names[0],DIAMOND_MAX_FUNCTION_NAME,"other");
+        if(!diamond_function_set_parameter_name(eq,0,"other",5))
+            fail(compiler,name,"out of memory compiling ==");
         StructMethodState state;
         if(!begin_struct_method(compiler,eq,&state)) {
             fail(compiler,name,"out of memory compiling ==");

@@ -962,7 +962,7 @@ void check_call_argument_types(Compiler *compiler,const DiamondFunction *callee,
                 compiler_type_name(compiler,compiler->known_types[reg]));
         char message[sizeof compiler->diagnostic->message];
         snprintf(message,sizeof message,"argument '%s' of %s: expected %s, got %s",
-            callee->parameter_names[parameter],callee->name,expected_text,actual);
+            diamond_function_parameter_name(callee,parameter),callee->name,expected_text,actual);
         fail(compiler,span,message);
         return;
     }

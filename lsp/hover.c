@@ -146,7 +146,7 @@ static char *format_function_signature(const DiamondChunk *chunk,
             index+(function->has_block_parameter?2u:1u)==arity;
         if(is_variadic_slot)fputc('*',stream);
         if(is_block_slot)fputc('&',stream);
-        fputs(function->parameter_names[index],stream);
+        fputs(diamond_function_parameter_name(function,index),stream);
         if(!is_variadic_slot&&
            function->parameter_type_sets[index]!=DIAMOND_NO_TYPE_SET) {
             fputs(": ",stream);

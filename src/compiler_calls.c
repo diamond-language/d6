@@ -133,7 +133,7 @@ uint16_t parse_dynamic_keyword_arguments(Compiler *compiler,
             size_t parameter=SIZE_MAX;
             if(target!=nullptr)
                 for(size_t index=0;index<target->arity&&index<DIAMOND_MAX_DECLARED_PARAMETERS;index++)
-                    if(name_equals(compiler,target->parameter_names[index],
+                    if(name_equals(compiler,diamond_function_parameter_name(target,index),
                             name,false)) {parameter=index;break;}
             keyword_values[*keyword_count]=parameter==SIZE_MAX?
                 parse_expression(compiler):
@@ -268,7 +268,7 @@ uint16_t parse_spread_argument_array(Compiler *compiler,
             seen_keyword=true;advance_token(compiler);advance_token(compiler);
             size_t slot=SIZE_MAX;
             for(size_t index=0;index<keyword_function->arity&&index<DIAMOND_MAX_DECLARED_PARAMETERS;index++)
-                if(name_equals(compiler,keyword_function->parameter_names[index],
+                if(name_equals(compiler,diamond_function_parameter_name(keyword_function,index),
                                keyword_name,false)) {slot=index;break;}
             if(slot==SIZE_MAX) {
                 fail(compiler,keyword_name,"no parameter with this name");return 0;
@@ -688,7 +688,7 @@ uint16_t compile_contextual_typed_block(Compiler *compiler,
         snprintf(message,sizeof message,
             "a do block fills the last parameter of '%s', '%s', which does not take a "
             "Callable; pass the callable as an argument or give '%s' a &block parameter",
-            target->name,target->parameter_names[parameter_index],target->name);
+            target->name,diamond_function_parameter_name(target,parameter_index),target->name);
         fail(compiler,compiler->current.span,message);
         return 0;
     }
@@ -1038,7 +1038,7 @@ void infer_contextual_keyword_arguments(Compiler *compiler,
     for(size_t keyword=0;keyword<count;keyword++)
         for(size_t parameter=0;parameter<target->arity&&parameter<DIAMOND_MAX_DECLARED_PARAMETERS;
             parameter++)
-            if(name_equals(compiler,target->parameter_names[parameter],
+            if(name_equals(compiler,diamond_function_parameter_name(target,parameter),
                     names[keyword],false)) {
                 infer_contextual_argument(compiler,target,parameter,
                     values[keyword],bindings);
@@ -1462,7 +1462,7 @@ static bool parse_call_slot_arguments(Compiler *compiler, const DiamondFunction 
                 advance_token(compiler); /* consume ':' */
                 slot=SIZE_MAX;
                 for(size_t index=0;index<function->arity&&index<DIAMOND_MAX_DECLARED_PARAMETERS;index++)
-                    if(name_equals(compiler,function->parameter_names[index],
+                    if(name_equals(compiler,diamond_function_parameter_name(function,index),
                                   keyword_name,false)) {slot=index;break;}
                 if(slot==SIZE_MAX) {
                     fail(compiler,keyword_name,"no parameter with this name");
@@ -1536,8 +1536,8 @@ static uint16_t emit_sparse_keyword_call(Compiler *compiler,const DiamondFunctio
     size_t keyword_count=0;
     for(size_t slot=first_gap;slot<argument_count;slot++)
         if(slot_filled[slot])
-            names[keyword_count++]=add_name_text(compiler,function->parameter_names[slot],
-                strlen(function->parameter_names[slot]),name);
+            names[keyword_count++]=add_name_text(compiler,diamond_function_parameter_name(function,slot),
+                strlen(diamond_function_parameter_name(function,slot)),name);
     const uint16_t destination=allocate_register(compiler);
     emit_opcode(compiler,DIAMOND_OP_CALL_CLOSURE_KEYWORDS);
     emit_register(compiler,destination);emit_register(compiler,callable);
@@ -2052,8 +2052,14 @@ static uint16_t parse_singleton_reference(Compiler *compiler,
     function->declaration_start=compiler->previous.span.start;
     for(size_t index=0;index<DIAMOND_MAX_DECLARED_PARAMETERS;index++) {
         function->parameter_type_sets[index]=parameter_sets[index];
-        (void)snprintf(function->parameter_names[index],
-            DIAMOND_MAX_FUNCTION_NAME,"%s",target!=nullptr?target->parameter_names[index]:"");
+    }
+    for(size_t index=0;target!=nullptr&&index<target->parameter_name_count;index++) {
+        const char *parameter_name=diamond_function_parameter_name(target,index);
+        if(parameter_name[0]!='\0'&&!diamond_function_set_parameter_name(function,index,
+               parameter_name,strlen(parameter_name))) {
+            fail(compiler,namespace_name,"out of memory");
+            return 0;
+        }
     }
 
     DiamondFunction *outer_function=compiler->function;

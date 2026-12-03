@@ -79,6 +79,11 @@ static bool write_function_image(FILE *file, const DiamondFunction *function) {
     image.strings = nullptr;
     image.type_sets = nullptr;
     image.metadata = nullptr;
+    image.parameter_names = nullptr;
+    image.scope_locals = nullptr;
+    image.scope_local_capacity = 0;
+    image.scope_type_facts = nullptr;
+    image.scope_type_fact_capacity = 0;
     image.jit_code = nullptr;
     image.jit_code_size = 0;
     image.jit_call_count = 0;
@@ -157,6 +162,13 @@ static bool write_function(FILE *file, const DiamondFunction *function) {
         for (uint8_t member = 0; member < set->count; member++)
             if (!write_type_member(file, &set->members[member])) return false;
     }
+    if (!write_all(file, function->parameter_names,
+            function->parameter_name_count * sizeof *function->parameter_names)) return false;
+    /* Scope tables are fixed-size records with no pointers, zeroed when grown. */
+    if (!write_all(file, function->scope_locals,
+            function->scope_local_count * sizeof *function->scope_locals)) return false;
+    if (!write_all(file, function->scope_type_facts,
+            function->scope_type_fact_count * sizeof *function->scope_type_facts)) return false;
     return true;
 }
 
@@ -443,6 +455,25 @@ static bool read_function(const uint8_t **cursor, const uint8_t *end,
             if(!read_type_member(cursor,end,&set->members[member]))goto invalid_metadata;
         }
     }
+    /* The image's pointer fields were zeroed on write; only the counts are real. */
+    view.parameter_names=nullptr;
+    view.scope_locals=nullptr;view.scope_local_capacity=0;
+    view.scope_type_facts=nullptr;view.scope_type_fact_capacity=0;
+    if(view.parameter_name_count>DIAMOND_MAX_DECLARED_PARAMETERS)goto invalid_metadata;
+    const uint8_t *parameter_names_bytes=take(cursor,end,
+        view.parameter_name_count*sizeof *view.parameter_names);
+    if(view.parameter_name_count>0&&parameter_names_bytes==nullptr)goto invalid_metadata;
+    view.parameter_names=(char (*)[DIAMOND_MAX_FUNCTION_NAME])(const void *)parameter_names_bytes;
+    if(view.scope_local_count>DIAMOND_MAX_SCOPE_LOCALS||
+       view.scope_type_fact_count>DIAMOND_MAX_SCOPE_TYPE_FACTS)goto invalid_metadata;
+    const uint8_t *scope_locals_bytes=take(cursor,end,
+        view.scope_local_count*sizeof *view.scope_locals);
+    const uint8_t *scope_type_facts_bytes=take(cursor,end,
+        view.scope_type_fact_count*sizeof *view.scope_type_facts);
+    if((view.scope_local_count>0&&scope_locals_bytes==nullptr)||
+       (view.scope_type_fact_count>0&&scope_type_facts_bytes==nullptr))goto invalid_metadata;
+    view.scope_locals=(DiamondScopeLocal *)(const void *)scope_locals_bytes;
+    view.scope_type_facts=(DiamondScopeTypeFact *)(const void *)scope_type_facts_bytes;
     view.code=(uint8_t *)code;
     view.lines=(uint32_t *)(const void *)lines_bytes;
     view.columns=(uint32_t *)(const void *)columns_bytes;
@@ -908,7 +939,7 @@ enum { DIAMOND_CACHE_MAGIC_LENGTH = 8 };
  * 11: generic class methods bind method variables after the receiver slot.
  * 21: type sets are stored as their count, inferred flag and used members only.
  * 22: function images include the owner of variable-size in-memory metadata. */
-enum { DIAMOND_CACHE_FORMAT_VERSION = 22 };
+enum { DIAMOND_CACHE_FORMAT_VERSION = 23 };
 
 /* A checksum of the compiler's own sources and prelude (every .c and .h
  * file under src/, plus lib/core.d6 and lib/core/), passed in by the
@@ -1084,6 +1115,11 @@ static bool functions_identical(const DiamondFunction *a, const DiamondFunction 
     left.strings = right.strings = nullptr;
     left.type_sets = right.type_sets = nullptr;
     left.metadata = right.metadata = nullptr;
+    left.parameter_names = right.parameter_names = nullptr;
+    left.scope_locals = right.scope_locals = nullptr;
+    left.scope_type_facts = right.scope_type_facts = nullptr;
+    left.scope_local_capacity = right.scope_local_capacity = 0;
+    left.scope_type_fact_capacity = right.scope_type_fact_capacity = 0;
     left.jit_code = right.jit_code = nullptr;
     left.code_capacity = right.code_capacity = 0;
     left.constant_capacity = right.constant_capacity = 0;
@@ -1113,6 +1149,18 @@ static bool functions_identical(const DiamondFunction *a, const DiamondFunction 
             if(!type_members_identical(&left_set->members[member],&right_set->members[member]))
                 return false;
     }
+    if (a->parameter_name_count > 0 &&
+        memcmp(a->parameter_names, b->parameter_names,
+            a->parameter_name_count * sizeof *a->parameter_names) != 0)
+        return false;
+    if (a->scope_local_count > 0 &&
+        memcmp(a->scope_locals, b->scope_locals,
+            a->scope_local_count * sizeof *a->scope_locals) != 0)
+        return false;
+    if (a->scope_type_fact_count > 0 &&
+        memcmp(a->scope_type_facts, b->scope_type_facts,
+            a->scope_type_fact_count * sizeof *a->scope_type_facts) != 0)
+        return false;
     return true;
 }
 

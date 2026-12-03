@@ -393,13 +393,9 @@ static void parse_block_parameters(Compiler *compiler,DiamondFunction *function,
                     .name=compiler->current.span,.reg=parameter};
                 record_scope_type_fact(compiler,parameter,compiler->current.span.start);
                 const DiamondSpan parameter_name_span=compiler->current.span;
-                size_t parameter_name_length=parameter_name_span.length;
-                if(parameter_name_length>=DIAMOND_MAX_FUNCTION_NAME)
-                    parameter_name_length=DIAMOND_MAX_FUNCTION_NAME-1;
-                for(size_t index=0;index<parameter_name_length;index++)
-                    function->parameter_names[parameter_count][index]=
-                        compiler->source[parameter_name_span.start+index];
-                function->parameter_names[parameter_count][parameter_name_length]='\0';
+                if(!diamond_function_set_parameter_name(function,parameter_count,
+                       compiler->source+parameter_name_span.start,parameter_name_span.length))
+                    fail(compiler,parameter_name_span,"out of memory");
                 function->arity++;
                 function->required_arity++;
                 parameter_count++;
@@ -971,15 +967,11 @@ static size_t count_definition_parameters(const Compiler *compiler) {
 
 /* Records the current token as declared parameter `index`'s name, truncated to fit. Part of
  * parse_definition_parameters. */
-static void record_parameter_name(const Compiler *compiler,DiamondFunction *function,size_t index) {
+static void record_parameter_name(Compiler *compiler,DiamondFunction *function,size_t index) {
     const DiamondSpan parameter_name_span=compiler->current.span;
-    size_t parameter_name_length=parameter_name_span.length;
-    if(parameter_name_length>=DIAMOND_MAX_FUNCTION_NAME)
-        parameter_name_length=DIAMOND_MAX_FUNCTION_NAME-1;
-    for(size_t offset=0;offset<parameter_name_length;offset++)
-        function->parameter_names[index][offset]=
-            compiler->source[parameter_name_span.start+offset];
-    function->parameter_names[index][parameter_name_length]='\0';
+    if(!diamond_function_set_parameter_name(function,index,
+           compiler->source+parameter_name_span.start,parameter_name_span.length))
+        fail(compiler,parameter_name_span,"out of memory");
 }
 
 /* A typed block parameter is checked only when a block was passed. Part of

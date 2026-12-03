@@ -166,6 +166,60 @@ bool diamond_function_reserve_type_sets(DiamondFunction *function,size_t capacit
     return true;
 }
 
+/* Grows one scope table to hold `count` entries: doubling from 4, capped at
+ * `limit`, new entries zeroed so serialized records carry no stray bytes. */
+static bool reserve_scope_table(void **table,size_t *capacity,size_t count,
+        size_t limit,size_t entry_size) {
+    if(count<=*capacity)return true;
+    if(count>limit)return false;
+    size_t grown=*capacity==0?4:*capacity*2;
+    if(grown<count)grown=count;
+    if(grown>limit)grown=limit;
+    void *entries=realloc(*table,grown*entry_size);
+    if(entries==nullptr)return false;
+    memset((uint8_t *)entries+*capacity*entry_size,0,(grown-*capacity)*entry_size);
+    *table=entries;*capacity=grown;
+    return true;
+}
+
+bool diamond_function_set_parameter_name(DiamondFunction *function,size_t index,
+        const char *chars,size_t length) {
+    assert(!function->owns_combined_buffer);
+    if(index>=DIAMOND_MAX_DECLARED_PARAMETERS)return false;
+    if(index>=function->parameter_name_count) {
+        char (*names)[DIAMOND_MAX_FUNCTION_NAME]=realloc(function->parameter_names,
+            (index+1)*sizeof *names);
+        if(names==nullptr)return false;
+        memset(names+function->parameter_name_count,0,
+            (index+1-function->parameter_name_count)*sizeof *names);
+        function->parameter_names=names;
+        function->parameter_name_count=(uint8_t)(index+1);
+    }
+    if(length>=DIAMOND_MAX_FUNCTION_NAME)length=DIAMOND_MAX_FUNCTION_NAME-1;
+    /* Zero the whole entry so the record never carries a longer old name's tail. */
+    memset(function->parameter_names[index],0,sizeof function->parameter_names[index]);
+    if(length>0)memcpy(function->parameter_names[index],chars,length);
+    return true;
+}
+
+bool diamond_function_reserve_scope_locals(DiamondFunction *function,size_t count) {
+    assert(!function->owns_combined_buffer);
+    void *table=function->scope_locals;
+    const bool reserved=reserve_scope_table(&table,&function->scope_local_capacity,count,
+        DIAMOND_MAX_SCOPE_LOCALS,sizeof *function->scope_locals);
+    function->scope_locals=table;
+    return reserved;
+}
+
+bool diamond_function_reserve_scope_type_facts(DiamondFunction *function,size_t count) {
+    assert(!function->owns_combined_buffer);
+    void *table=function->scope_type_facts;
+    const bool reserved=reserve_scope_table(&table,&function->scope_type_fact_capacity,count,
+        DIAMOND_MAX_SCOPE_TYPE_FACTS,sizeof *function->scope_type_facts);
+    function->scope_type_facts=table;
+    return reserved;
+}
+
 /* Rounds `offset` up to `alignof(max_align_t)` -- diamond_function_copy's
  * own combined-buffer sub-arrays (code/lines/columns/constants/strings/
  * type_sets, each a different element type/alignment) each start at
@@ -202,6 +256,9 @@ bool diamond_function_copy(DiamondFunction *destination,
     destination->strings=nullptr;destination->string_capacity=0;
     destination->type_sets=nullptr;destination->type_set_capacity=0;
     destination->metadata=nullptr;
+    destination->parameter_names=nullptr;destination->parameter_name_count=0;
+    destination->scope_locals=nullptr;destination->scope_local_capacity=0;
+    destination->scope_type_facts=nullptr;destination->scope_type_fact_capacity=0;
     destination->owns_combined_buffer=false;
     /* jit_code is executable memory tied to the SOURCE's own lifetime/
      * process, never shared across a Thread.new/gremlin_serve clone --
@@ -236,7 +293,16 @@ bool diamond_function_copy(DiamondFunction *destination,
     if(source->type_set_count>0) {
         type_sets_offset=size;
         size+=source->type_set_count*sizeof *destination->type_sets;
+        size=align_up_max(size);
     }
+    const size_t parameter_names_offset=size;
+    size+=source->parameter_name_count*sizeof *destination->parameter_names;
+    size=align_up_max(size);
+    const size_t scope_locals_offset=size;
+    size+=source->scope_local_count*sizeof *destination->scope_locals;
+    size=align_up_max(size);
+    const size_t scope_type_facts_offset=size;
+    size+=source->scope_type_fact_count*sizeof *destination->scope_type_facts;
     size=align_up_max(size);
     const size_t members_offset=size;
     for(size_t i=0;i<source->type_set_count;i++)
@@ -298,6 +364,26 @@ bool diamond_function_copy(DiamondFunction *destination,
         }
         destination->type_set_capacity=source->type_set_count;
     }
+    if(source->parameter_name_count>0) {
+        destination->parameter_names=
+            (char (*)[DIAMOND_MAX_FUNCTION_NAME])(void *)(block+parameter_names_offset);
+        memcpy((void *)destination->parameter_names,(const void *)source->parameter_names,
+            source->parameter_name_count*sizeof *destination->parameter_names);
+        destination->parameter_name_count=source->parameter_name_count;
+    }
+    if(source->scope_local_count>0) {
+        destination->scope_locals=(DiamondScopeLocal *)(void *)(block+scope_locals_offset);
+        memcpy((void *)destination->scope_locals,(const void *)source->scope_locals,
+            source->scope_local_count*sizeof *destination->scope_locals);
+        destination->scope_local_capacity=source->scope_local_count;
+    }
+    if(source->scope_type_fact_count>0) {
+        destination->scope_type_facts=
+            (DiamondScopeTypeFact *)(void *)(block+scope_type_facts_offset);
+        memcpy((void *)destination->scope_type_facts,(const void *)source->scope_type_facts,
+            source->scope_type_fact_count*sizeof *destination->scope_type_facts);
+        destination->scope_type_fact_capacity=source->scope_type_fact_count;
+    }
     destination->owns_combined_buffer=true;
     return true;
 }
@@ -321,7 +407,15 @@ void diamond_function_free_arrays(DiamondFunction *function) {
         free(function->constants);
         free(function->strings);
         free(function->type_sets);
+        free(function->parameter_names);
+        free(function->scope_locals);
+        free(function->scope_type_facts);
     }
+    function->parameter_names=nullptr;function->parameter_name_count=0;
+    function->scope_locals=nullptr;function->scope_local_count=0;
+    function->scope_local_capacity=0;
+    function->scope_type_facts=nullptr;function->scope_type_fact_count=0;
+    function->scope_type_fact_capacity=0;
     function->code=nullptr;function->lines=nullptr;
     function->columns=nullptr;function->code_count=0;
     function->code_capacity=0;

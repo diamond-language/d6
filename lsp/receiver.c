@@ -1033,8 +1033,8 @@ static size_t infer_class_bindings_impl(const DiamondProgram *program,
             const DiamondToken keyword=tokens[argument_start];
             parameter=DIAMOND_MAX_DECLARED_PARAMETERS;
             for(size_t slot=0;slot<function->arity&&slot<DIAMOND_MAX_DECLARED_PARAMETERS;slot++)
-                if(strlen(function->parameter_names[slot])==keyword.span.length&&
-                   memcmp(function->parameter_names[slot],source+keyword.span.start,
+                if(strlen(diamond_function_parameter_name(function,slot))==keyword.span.length&&
+                   memcmp(diamond_function_parameter_name(function,slot),source+keyword.span.start,
                        keyword.span.length)==0) {parameter=slot;break;}
             argument_start+=2;
         }

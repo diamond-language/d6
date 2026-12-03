@@ -251,7 +251,7 @@ void record_scope_locals(Compiler *compiler,size_t start_index,
         size_t end_index,size_t valid_end) {
     DiamondFunction *function=compiler->function;
     for(size_t index=start_index;index<end_index;index++) {
-        if(function->scope_local_count==DIAMOND_MAX_SCOPE_LOCALS)return;
+        if(!diamond_function_reserve_scope_locals(function,function->scope_local_count+1))return;
         const Local *local=&compiler->locals[index];
         DiamondScopeLocal *recorded=
             &function->scope_locals[function->scope_local_count++];
@@ -272,7 +272,8 @@ void record_scope_locals(Compiler *compiler,size_t start_index,
 void record_scope_type_fact(Compiler *compiler,uint16_t reg,
         size_t effective_start) {
     DiamondFunction *function=compiler->function;
-    if(function->scope_type_fact_count==DIAMOND_MAX_SCOPE_TYPE_FACTS)return;
+    if(!diamond_function_reserve_scope_type_facts(function,function->scope_type_fact_count+1))
+        return;
     DiamondScopeTypeFact *fact=
         &function->scope_type_facts[function->scope_type_fact_count++];
     *fact=(DiamondScopeTypeFact){.reg=reg,.effective_start=effective_start,
