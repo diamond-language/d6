@@ -22,8 +22,8 @@
 #   (dnf), so the package must install from what it declares: a dependency it
 #   leaves out is missing from the image too, and the install fails.
 #
-# Defaults: ubuntu:26.04 for deb, fedora:44 for rpm (the release also builds one in
-# fedora:45). CONTAINER selects the runtime (default podman, else docker).
+# Defaults: ubuntu:26.04 for deb, fedora:44 for rpm (the release also builds .debs in debian:13
+# and ubuntu:24.04, and an .rpm in fedora:45). CONTAINER selects the runtime (default podman, else docker).
 # Packages land in build/packages/FORMAT (one directory each: on a CI runner
 # the container may write them as root, so a later run in the same job could
 # not clear the other format's files).
@@ -67,7 +67,13 @@ prepare_seed() {
 
 apt_install='sh /setup/apt_seed.sh'
 if [[ "$format" == deb || "$format" == tar ]]; then
-    build_deps="$apt_install gcc make git dpkg-dev libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev libzstd-dev libjitterentropy3-dev"
+    build_deps="$apt_install gcc make git dpkg-dev libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev libzstd-dev"
+    # The static OpenSSL link (the tarball, built on 26.04) needs libjitterentropy, which
+    # Debian 13 and Ubuntu 24.04 don't package. Ubuntu 24.04's gcc is 13; d6 needs gcc-14.
+    case "$image" in
+        ubuntu:26.04) build_deps="$build_deps libjitterentropy3-dev" ;;
+        ubuntu:24.04) build_deps="$build_deps gcc-14" ;;
+    esac
 else
     build_deps='dnf install -y gcc make git rpm-build openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel && dnf clean all'
 fi

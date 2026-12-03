@@ -9,6 +9,10 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- Packages for Debian 13 and Ubuntu 24.04, for x86-64 and arm64:
+  `d6-lang_VERSION-1.debian13_amd64.deb`, `d6-lang_VERSION-1.ubuntu24.04_arm64.deb` and so on,
+  beside the Ubuntu 26.04 `.deb`, whose file name is unchanged. Ubuntu 24.04's package is
+  built with `gcc-14` and recommends it, and `d6 build` uses it there.
 - `reduce() do |memo, x| ... end` and `inject() do ... end` with no initial value, as in
   Ruby: the first element starts the running value, and an empty collection gives `nil`.
   Works on Array, Hash, Range and classes that include `Enumerable`.

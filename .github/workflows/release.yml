@@ -1,6 +1,6 @@
 name: release
 
-# Pushing a vX.Y.Z tag builds the .deb, the .rpms (Fedora 44 and 45) and the tarball from
+# Pushing a vX.Y.Z tag builds the .debs (Ubuntu 26.04 and 24.04, Debian 13), the .rpms (Fedora 44 and 45) and the tarball from
 # the tagged tree on x86-64 and on arm64 hardware, installs each into a clean container and
 # smoke-tests it (packaging/ci.sh). Then it creates the GitHub release with every package
 # attached and the changelog section as its notes. Stable tags also build and
@@ -34,6 +34,8 @@ jobs:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
         package:
           - {format: deb, image: 'ubuntu:26.04', name: deb}
+          - {format: deb, image: 'ubuntu:24.04', name: deb-ubuntu2404}
+          - {format: deb, image: 'debian:13', name: deb-debian13}
           - {format: rpm, image: 'fedora:44', name: rpm-fc44}
           - {format: rpm, image: 'fedora:45', name: rpm-fc45}
           - {format: tar, image: '', name: tar}

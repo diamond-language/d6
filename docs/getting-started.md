@@ -12,7 +12,7 @@ There are four ways to install d6, and each gives you the same four programs: `d
 
 |                     | Package (.rpm, .deb)             | mise, prebuilt                   | mise, asdf plugin             | From source                   |
 |---------------------|----------------------------------|----------------------------------|-------------------------------|-------------------------------|
-| Runs on             | Fedora 44 and 45, Ubuntu 26.04   | Linux with glibc 2.38 or later   | wherever d6 builds            | Linux, macOS, FreeBSD, Alpine |
+| Runs on             | Fedora 44/45, Ubuntu 26.04/24.04, Debian 13 | Linux with glibc 2.38 or later   | wherever d6 builds            | Linux, macOS, FreeBSD, Alpine |
 | Installs            | system-wide, as root             | per user                         | per user                      | in a prefix of your choice    |
 | Libraries           | installed by apt or dnf          | four shared libraries (below)    | development packages (below)  | development packages (below)  |
 | C compiler          | only for `d6 build`              | only for `d6 build`              | GCC 14+ or Clang 19+          | GCC 14+ or Clang 19+          |
@@ -21,14 +21,16 @@ There are four ways to install d6, and each gives you the same four programs: `d
 | Upgrade             | install the next release's package | `mise upgrade`                 | `mise upgrade` (rebuilds)     | `git pull` and rebuild        |
 | Machine code        | x86-64-v3, or any 64-bit ARM     | x86-64-v3, or any 64-bit ARM     | tuned to your CPU             | tuned to your CPU             |
 
-A package is the simplest choice on Fedora and Ubuntu. Use mise to install without root, to
+A package is the simplest choice on Fedora, Ubuntu and Debian. Use mise to install without root, to
 keep several versions, or to pin a version per project. Build from source on other systems
 or for an unreleased version.
 
 ### From a package
 
-Each [release](https://github.com/diamond-language/d6/releases) has a `.deb` for Ubuntu
-26.04 and an `.rpm` each for Fedora 44 and Fedora 45 (`fc44` and `fc45` in the file names).
+Each [release](https://github.com/diamond-language/d6/releases) has a `.deb` each for Ubuntu
+26.04, Ubuntu 24.04 and Debian 13, and an `.rpm` each for Fedora 44 and Fedora 45. The Ubuntu
+24.04 and Debian 13 files have `ubuntu24.04` and `debian13` in their names; the Fedora files
+have `fc44` and `fc45`.
 Each is built for x86-64 CPUs with AVX2 (x86-64-v3: Intel Haswell, AMD Excavator and later)
 and for any 64-bit ARM CPU (`arm64` and `aarch64` in the file names). Download the one for your
 system from the [latest release](https://github.com/diamond-language/d6/releases/latest) and
@@ -40,6 +42,10 @@ sudo apt update && sudo apt upgrade
 sudo apt install ~/Downloads/d6-lang_1.8.0-1_amd64.deb
 sudo apt install ~/Downloads/d6-lang_1.8.0-1_arm64.deb     # 64-bit ARM
 
+# Debian 13 (for Ubuntu 24.04, the ubuntu24.04 file)
+sudo apt update && sudo apt upgrade
+sudo apt install ~/Downloads/d6-lang_1.9.0-1.debian13_amd64.deb
+
 # Fedora 45 (for Fedora 44, the fc44 file)
 sudo dnf upgrade
 sudo dnf install ~/Downloads/d6-lang-1.8.0-1.fc45.x86_64.rpm
@@ -47,7 +53,7 @@ sudo dnf install ~/Downloads/d6-lang-1.8.0-1.fc45.aarch64.rpm   # 64-bit ARM
 ```
 
 The package puts `d6`, `facet`, `d6-lsp` and `d6-dap` in `/usr/bin`, and apt or dnf
-installs the libraries they use. It recommends `gcc` and the libraries' development packages,
+installs the libraries they use. It recommends `gcc` (`gcc-14` on Ubuntu 24.04) and the libraries' development packages,
 which only `d6 build` needs. apt and dnf install recommendations by default, but skip any that
 would need an installed package upgraded, so upgrade first. If you didn't, `d6 build` prints
 the commands that install what it's missing.
