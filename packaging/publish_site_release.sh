@@ -35,10 +35,13 @@ verify_homepage() {
     for suffix in fc{44,45}.{x86_64,aarch64}; do
         grep -Fq "href=\"$release_url/d6-lang-$version-1.$suffix.rpm\"" "$home" || return
     done
-    for suffix in amd64 arm64; do
-        grep -Fq "href=\"$release_url/d6-lang_${version}-1_$suffix.deb\"" "$home" || return
+    # Ubuntu 26.04's .debs have the plain revision; other releases name themselves in it.
+    for suffix in 1_ 1.ubuntu24.04_ 1.debian13_; do
+        for arch in amd64 arm64; do
+            grep -Fq "href=\"$release_url/d6-lang_${version}-$suffix$arch.deb\"" "$home" || return
+        done
     done
-    test "$(grep -c 'https://github.com/diamond-language/d6/releases/download/.*d6-lang' "$home")" -eq 6
+    test "$(grep -c 'https://github.com/diamond-language/d6/releases/download/.*d6-lang' "$home")" -eq 10
 }
 
 fetch() {

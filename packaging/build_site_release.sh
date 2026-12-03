@@ -15,10 +15,11 @@ if [[ $source_version != "$version" ]]; then
     echo "site release tag $1 does not match src/main.c ($source_version)" >&2
     exit 1
 fi
-# Fail before compiling if the Getting Started examples still name old packages.
+# Fail before compiling if the Getting Started examples still name old packages: Ubuntu 26.04
+# (x86-64 and ARM), Debian 13, and Fedora 45 (x86-64 and ARM).
 guide=docs/getting-started.md
-if [[ $(grep -Ec "Downloads/d6-lang[-_]${version//./\\.}-1[_.]" "$guide") != 4 ||
-      $(grep -Ec 'Downloads/d6-lang[-_]' "$guide") != 4 ]] ||
+if [[ $(grep -Ec "Downloads/d6-lang[-_]${version//./\\.}-1[_.]" "$guide") != 5 ||
+      $(grep -Ec 'Downloads/d6-lang[-_]' "$guide") != 5 ]] ||
    ! grep -Fq "d6 --version     # d6 $version" "$guide"; then
     echo "update the package examples and d6 --version in $guide for $version" >&2
     exit 1
