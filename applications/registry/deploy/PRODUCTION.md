@@ -5,7 +5,15 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime revision: `abde27dd67ad3d2e3535c99be763a6515b3e9530` (tag
+Runtime revision: `acf978ea2d2bdc11d9bd6d0bda65fd76ffc64c80` (d6 main, deployed
+2026-12-03 02:23 UTC for an overnight soak before 1.9.0). `tools/deploy_registry.sh
+--revision=acf978ea --force` built the bundle in the Ubuntu 26.04 build VM. The running binary
+matched SHA-256 `40e1967149e0a867a3195259bd10c14e0aee7f58fcfd2ff9952f033007544036` with
+`DIAMOND_JIT=1`. Public health passed, and all 31 cuts resolved, digest-checked, loaded, and
+reinstalled from an unchanged lockfile. The verified pre-upgrade snapshot is
+`~/diamond-registry-backups/cutbackup-2026-12-02-182018-pre-acf978ea/snapshot`.
+
+Previous runtime revision: `abde27dd67ad3d2e3535c99be763a6515b3e9530` (tag
 `v1.8.0`, deployed 2026-11-29 18:24 UTC). The Ubuntu 26.04 build VM passed the
 registry HTTPS publish/install, monitoring, administration, and restore checks.
 The running binary matched SHA-256
