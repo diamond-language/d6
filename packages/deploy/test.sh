@@ -65,7 +65,7 @@ release="$work/release"
 [[ "$(cat "$release/site/index.html")" == $'d6 0.0.0-test\nhttps://shop.example.com' ]] || { echo "the step did not run with the release's d6 and env"; exit 1; }
 [[ -f "$release/app/main.d6" && ! -e "$release/app/test" ]] || { echo "copy or remove went wrong"; exit 1; }
 [[ "$(cat "$release/REVISION")" == "$(git -C "$app" rev-parse HEAD)" ]] || { echo "wrong REVISION"; exit 1; }
-[[ "$(cat "$release/RUNTIME")" == "d6 0.0.0-test" ]] || { echo "wrong RUNTIME"; exit 1; }
+[[ "$(head -1 "$release/RUNTIME")" == "d6 0.0.0-test" && "$(tail -1 "$release/RUNTIME")" == "$(cat "$work/runtime/SHA256SUMS")" ]] || { echo "wrong RUNTIME"; exit 1; }
 for file in deploy/host.sh deploy/shop.service deploy/nginx.conf deploy/settings.sh; do
     [[ -f "$release/$file" ]] || { echo "missing $file"; exit 1; }
 done

@@ -35,7 +35,7 @@ module Deploy
         if line == nil
           break
         end
-        print("  #{line}")
+        puts("  #{line.chomp()}")
       end
       handle.wait()
     end
@@ -155,7 +155,8 @@ module Deploy
       end
       File.copy(host_script, File.join(deploy, "host.sh"))
       File.write(File.join(release, "REVISION"), revision + "\n")
-      File.write(File.join(release, "RUNTIME"), Local.capture([File.join(release, "runtime", "bin", "d6"), "--version"]))
+      version = Local.capture([File.join(release, "runtime", "bin", "d6"), "--version"]).strip()
+      File.write(File.join(release, "RUNTIME"), "#{version}\n#{File.sha256(tarball)}  #{archive}\n")
       Local.capture(["chmod", "-R", "u+rwX,go+rX,go-w", release])
       Local.write_manifest(release)
       puts("built #{release}")

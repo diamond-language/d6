@@ -72,8 +72,8 @@
         "toml": "^0.1.4"
       },
       "name": "deploy",
-      "sha256": "2d12063e99ca23a89f1d78554ca07faf492cd37cdfb95502f49b53e9e51d3dcd",
-      "size": 64512,
+      "sha256": "fe8b23743f85f24371b6042b9a36fefc4619454bb10fa11a270b0a84b9f3bc04",
+      "size": 65024,
       "version": "0.1.0"
     },
     {
