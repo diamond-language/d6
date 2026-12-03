@@ -17,7 +17,7 @@ gh run download RUN_ID --repo diamond-language/d6 --name "site-$tag" --dir build
 ```
 
 In [the marketing repository](https://github.com/diamond-language/marketing),
-update the homepage version and all six package URLs. Copy the artifact's
+update the homepage version and all ten package URLs (four `.rpm`s, six `.deb`s). Copy the artifact's
 `diamond.wasm` into `wasm/` and `diamond-wasm.js` into `js/`. Run
 `node --test tests/repl.test.mjs` there and land the marketing PR through CI.
 
@@ -30,7 +30,7 @@ bash packaging/publish_site_release.sh deploy "build/site-release-${tag#v}" ../m
 
 The command verifies the artifact checksums and release revisions, runs the
 marketing REPL tests, previews the sync, and atomically switches to the staged
-site. It checks the live homepage and Getting Started version, all six downloads,
+site. It checks the live homepage and Getting Started version, all ten downloads,
 and the live browser loader and WebAssembly bytes. A failed smoke test restores
 the previous site. On success, record the printed backup location with the
 deployment in the marketing repository. The same live checks can be rerun
