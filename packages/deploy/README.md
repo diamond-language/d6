@@ -1,0 +1,182 @@
+# deploy
+
+Ship a d6 web app to a Linux host from one `deploy.toml`. A release is a directory built
+from a commit: the d6 runtime, your app, its static site and the host files generated
+from the config. `deploy ship` uploads it and switches to it on the host. If the new
+release fails its health check, the host goes back to the previous one by itself.
+
+The host needs systemd, nginx reading `/etc/nginx/conf.d`, certbot, `sqlite3` for backups,
+and root over ssh. Each app gets:
+
+- its own releases in `/opt/NAME/releases`, with `current` and `previous` links;
+- a systemd unit with a dynamic user, owning only its state directory `/var/lib/NAME`;
+- an nginx site with a Let's Encrypt certificate;
+- nightly SQLite backups in `/var/backups/NAME`.
+
+## Installation
+
+A project needs a `Cutfile` first: `facet new` creates one along with the project, and
+`facet init` adds one to an existing directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md)).
+Then, from the project directory:
+
+```sh
+facet add deploy
+facet install
+```
+
+The command is `cuts/deploy/bin/deploy`. Set `DIAMOND_BIN` if `d6` is not on `PATH`.
+
+## Deploying
+
+```sh
+cuts/deploy/bin/deploy build ../releases/shop-1 --runtime ~/d6-release
+cuts/deploy/bin/deploy ship ../releases/shop-1
+```
+
+`build` uses the committed `HEAD`, which must be on the main branch unless you pass
+`--allow-unmerged`. It does these steps in order:
+
+1. Checks the runtime tarball against the `SHA256SUMS` in the `--runtime` directory. Those
+   are the files a d6 release attaches; `packaging/ci.sh tar` makes them for a main build.
+2. Exports the commit to a temporary directory. Runs each build step there with the
+   release's `d6` and `facet` first on `PATH`.
+3. Copies the listed paths into the release and writes `deploy/` and a `SHA256SUMS`.
+
+`ship` uploads the release and runs its `deploy/host.sh install` as root. The install:
+
+1. Checks the host before changing anything: nginx, certbot, the ACME webroot, secrets,
+   a free port, and DNS (when there is no certificate yet).
+2. Backs up the databases, then installs the release and its units.
+3. Switches `current` and restarts the service.
+4. Waits up to 30 seconds for the health check to pass. If it never does, it puts the
+   previous release and units back.
+
+Only once the service is healthy does `ship` touch the outside: it gets a certificate if
+there is none, then installs the nginx site. If `nginx -t` refuses the site, the old one
+stays. Last, `ship` requests each `[[check]]` over HTTPS from your machine.
+
+| Command | What it does |
+|---|---|
+| `deploy rollback` | Switches back to the previous release and its units. Databases are left as they are: restore a backup by hand if a migration needs undoing. |
+| `deploy status` | Shows the current and previous releases, whether the service is running, its memory, the newest backup and when the certificate expires. |
+| `deploy backup` | Backs up the databases now. |
+| `deploy check` | Runs the `[[check]]` list again. |
+| `deploy render DIR` | Writes the generated unit, nginx site and settings to `DIR`, so you can review them. |
+
+## deploy.toml
+
+```toml
+name = "shop"                 # unit, user and directory name
+host = "root@example.com"     # ssh destination
+domain = "shop.example.com"
+port = 18300                  # the service listens on 127.0.0.1:port
+
+[runtime]
+archive = "d6-1.9.0-linux-x86_64.tar.gz"
+
+[build]
+steps = [
+  "cd backend && facet install && bash test.sh",
+  "cd frontend && npm ci && npm run build",
+]
+remove = ["app/test", "app/test.sh", "app/cuts/minitest"]
+
+[build.env]
+VITE_PUBLIC_URL = "https://{domain}"
+
+[build.copy]                  # release path = path in the exported commit
+app = "backend"
+site = "frontend/dist"
+
+[service]
+directory = "app"
+command = "main.d6"           # run by the release's d6; or exec = "bin/server"
+memory = "192M"
+health = "/health"
+
+[service.env]
+PORT = "{port}"
+DATABASE = "{state}/shop.sqlite3"
+
+[service.credentials]
+resend-api-key = "{config}/resend-api-key"
+
+[web]
+root = "site"                 # served as a single-page app
+
+[[web.proxy]]
+location = "= /graphql"
+body_limit = "2M"
+
+[[web.proxy]]
+location = "= /live"
+websocket = true
+
+[backup]
+sqlite = ["{state}/shop.sqlite3"]
+
+[[check]]
+path = "/"
+contains = '<div id="root">'
+
+[[check]]
+path = "/graphql"
+post = '{"query":"{ __typename }"}'
+contains = '"Query"'
+```
+
+Strings in `[build.env]`, `[service.env]`, `[service.credentials]` and `[backup]` can use
+these placeholders:
+
+| Placeholder | Value |
+|---|---|
+| `{name}` | `name` |
+| `{domain}` | `domain` |
+| `{port}` | `port` |
+| `{state}` | `/var/lib/NAME` |
+| `{current}` | `/opt/NAME/current` |
+| `{config}` | `/etc/NAME` |
+
+Each table and its keys:
+
+- Top level: `acme_webroot` is the directory certbot's webroot challenge uses. The default
+  is `/var/www/letsencrypt`.
+- `[build]`
+  - `steps` are shell commands, run with `bash -euo pipefail`. `$DEPLOY_RELEASE` names the
+    release directory being built.
+  - `copy` maps release paths to paths in the export. `runtime`, `deploy`, `REVISION`,
+    `RUNTIME` and `SHA256SUMS` are taken.
+  - `remove` deletes paths from the release after copying, such as tests.
+- `[service]`
+  - Give exactly one of `command` (d6 arguments, run by the release's `d6`) or `exec` (a
+    program in the release, such as a `d6 build` binary).
+  - `directory` is the working directory within the release. The default is the release root.
+  - `memory` is the hard limit. The default is `256M`; systemd starts reclaiming at two
+    thirds of it.
+  - `health` is a path that must answer 2xx on the loopback port after a restart.
+  - `env` sets environment variables. `DIAMOND_NO_CACHE=1` is always set.
+  - `credentials` maps systemd credential names to root-owned files. The service reads
+    them from `$CREDENTIALS_DIRECTORY`; the `resend` cut's sendmail reads
+    `resend-api-key` this way.
+  - Secrets that don't fit a credential go in `/etc/NAME/NAME.env`, which the unit loads
+    if it exists.
+- `[web]`
+  - `root` is the static site directory within the release. With `spa` (on by default
+    when there is a root), unknown paths get `index.html`, and `/assets/` is cached for
+    good.
+  - `headers` are added to every answer. The defaults are
+    `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
+- `[[web.proxy]]` sends an nginx `location` to the service.
+  - `location` is a path, optionally after `= ` (exact) or `^~ ` (prefix).
+  - `body_limit` defaults to `1M`.
+  - `timeout` is in seconds. The default is 60.
+  - `websocket` passes the upgrade headers.
+- `[backup]`
+  - `sqlite` lists the databases to back up before every switch and nightly. Each backup
+    is checked with `PRAGMA integrity_check`, then gzipped.
+  - `keep` is how many backups stay. The default is 14.
+  - `daily` turns the nightly timer off when set to false.
+- `[[check]]` takes a `path`, an optional `post` JSON body, an expected `status` (default
+  200) and text the answer must contain.
+
+An unknown key is an error, so a misspelt setting can't be silently ignored.

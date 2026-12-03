@@ -1,0 +1,86 @@
+# The deploy command. Run from a project with a deploy.toml:
+#
+#   cuts/deploy/bin/deploy build OUT --runtime DIR [--archive NAME] [--allow-unmerged]
+#   cuts/deploy/bin/deploy ship RELEASE
+#   cuts/deploy/bin/deploy rollback | status | backup | check
+#   cuts/deploy/bin/deploy render DIR
+#
+# --config FILE reads another file than ./deploy.toml.
+require "../lib/deploy"
+
+def usage()
+  warn("usage: deploy [--config FILE] build OUT --runtime DIR [--archive NAME] [--allow-unmerged]")
+  warn("       deploy [--config FILE] ship RELEASE")
+  warn("       deploy [--config FILE] rollback | status | backup | check")
+  warn("       deploy [--config FILE] render DIR")
+  exit(64)
+end
+
+def option_value(arguments, index)
+  if index + 1 >= arguments.length()
+    usage()
+  end
+  arguments[index + 1]
+end
+
+def main()
+  config = "deploy.toml"
+  runtime = nil
+  archive = nil
+  allow_unmerged = false
+  words = []
+  index = 0
+  while index < ARGV.length()
+    argument = ARGV[index]
+    if argument == "--config"
+      config = option_value(ARGV, index)
+      index += 1
+    elsif argument == "--runtime"
+      runtime = option_value(ARGV, index)
+      index += 1
+    elsif argument == "--archive"
+      archive = option_value(ARGV, index)
+      index += 1
+    elsif argument == "--allow-unmerged"
+      allow_unmerged = true
+    elsif argument == "--help" || argument.start_with?("-")
+      usage()
+    else
+      words.push(argument)
+    end
+    index += 1
+  end
+  if words.empty?()
+    usage()
+  end
+  command = words[0]
+  host_script = File.join(__dir__, "..", "assets", "host.sh")
+  begin
+    if command == "build" && words.length() == 2 && runtime != nil
+      Deploy::Local.build(config, words[1], runtime, archive, allow_unmerged, host_script)
+    elsif command == "ship" && words.length() == 2
+      Deploy::Local.ship(config, words[1])
+    elsif ["rollback", "status", "backup"].include?(command) && words.length() == 1
+      Deploy::Local.host_command(config, command)
+    elsif command == "check" && words.length() == 1
+      if Deploy::Local.check(Deploy::Config.load(config)) > 0
+        exit(1)
+      end
+    elsif command == "render" && words.length() == 2
+      Deploy::Local.render(config, words[1])
+    else
+      usage()
+    end
+  rescue error: Deploy::ConfigError
+    warn("deploy: #{error.message()}")
+    exit(1)
+  rescue error: Deploy::Failure
+    warn("deploy: #{error.message()}")
+    exit(1)
+  rescue error: TOML::ParseError
+    warn("deploy: #{config}: #{error.message()}")
+    exit(1)
+  end
+end
+
+main()

@@ -1,0 +1,163 @@
+# Writes the files a host needs from a checked config: the systemd units, the nginx site
+# and settings.sh for host.sh. Every function returns text; nothing here touches a disk.
+module Deploy
+  module Render
+    # systemd expands % specifiers in values and $VARIABLES in ExecStart.
+    def self.systemd_escape(text) = text.gsub("%", "%%").gsub("$", "$$")
+
+    def self.shell_quote(text) = "'" + text.gsub("'", "'\\''") + "'"
+
+    def self.shell_array(values) = "(" + values.map() do |value| Render.shell_quote(value) end.join(" ") + ")"
+
+    # Two thirds of a size, kept in its unit: systemd starts reclaiming memory there,
+    # before MemoryMax stops the service.
+    def self.soft_limit(size)
+      suffix = /[KMG]$/.match?(size) ? size.slice(size.length() - 1, 1) : ""
+      number = size.delete_suffix(suffix).to_i()
+      "#{number * 2 / 3}#{suffix}"
+    end
+
+    def self.upgrade_variable(config) = "$#{config["name"].gsub("-", "_")}_connection_upgrade"
+
+    ## The service unit. It runs as a dynamic user that owns only /var/lib/NAME, with
+    ## the rest of the system read-only.
+    def self.unit(config)
+      service = config["service"]
+      name = config["name"]
+      lines = ["# Written by the deploy cut from deploy.toml; change that file, not this one.",
+               "[Unit]", "Description=#{name}", "After=network.target", "",
+               "[Service]", "DynamicUser=yes", "User=#{name}", "StateDirectory=#{name}", "StateDirectoryMode=0700",
+               "WorkingDirectory=#{service["directory"]}"]
+      env = {"DIAMOND_NO_CACHE": "1"}.merge(service["env"])
+      env.each() do |key, value|
+        lines.push("Environment=\"#{key}=#{Render.systemd_escape(value)}\"")
+      end
+      lines.push("# Settings this file doesn't hold, such as secrets, go here.")
+      lines.push("EnvironmentFile=-/etc/#{name}/#{name}.env")
+      service["credentials"].each() do |credential, path|
+        lines.push("LoadCredential=#{credential}:#{path}")
+      end
+      lines.push("ExecStart=#{Render.systemd_escape(service["start"])}")
+      lines += (["Restart=on-failure", "RestartSec=5s",
+                    "MemoryHigh=#{Render.soft_limit(service["memory"])}", "MemoryMax=#{service["memory"]}", "MemorySwapMax=0",
+                    "NoNewPrivileges=yes", "PrivateTmp=yes", "ProtectSystem=strict", "ProtectHome=yes", "UMask=0077", "",
+                    "[Install]", "WantedBy=multi-user.target"])
+      lines.join("\n") + "\n"
+    end
+
+    def self.backup_unit(config)
+      name = config["name"]
+      ["# Written by the deploy cut from deploy.toml.", "[Unit]", "Description=Back up #{name}'s databases", "",
+       "[Service]", "Type=oneshot", "ExecStart=/bin/bash /opt/#{name}/current/deploy/host.sh backup", ""].join("\n")
+    end
+
+    def self.backup_timer(config)
+      name = config["name"]
+      ["# Written by the deploy cut from deploy.toml.", "[Unit]", "Description=Back up #{name}'s databases every night", "",
+       "[Timer]", "OnCalendar=*-*-* 03:40:00", "RandomizedDelaySec=20m", "Persistent=true", "",
+       "[Install]", "WantedBy=timers.target", ""].join("\n")
+    end
+
+    def self.header_lines(config, indent)
+      config["web"]["headers"].map() do |header, value| "#{indent}add_header #{header} \"#{value}\" always;" end
+    end
+
+    def self.proxy_block(config, proxy)
+      lines = ["    location #{proxy["location"]} {",
+               "        proxy_pass http://127.0.0.1:#{config["port"]};",
+               "        proxy_http_version 1.1;",
+               "        proxy_set_header Host $host;",
+               "        proxy_set_header X-Real-IP $remote_addr;",
+               "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+               "        proxy_set_header X-Forwarded-Proto $scheme;",
+               "        client_max_body_size #{proxy["body_limit"]};",
+               "        proxy_read_timeout #{proxy["timeout"]}s;"]
+      if proxy["websocket"]
+        lines.push("        proxy_set_header Upgrade $http_upgrade;")
+        lines.push("        proxy_set_header Connection #{Render.upgrade_variable(config)};")
+      end
+      lines += (Render.header_lines(config, "        "))
+      lines.push("    }")
+      lines
+    end
+
+    def self.static_blocks(config)
+      web = config["web"]
+      if web["root"] == nil
+        return []
+      end
+      unless web["spa"]
+        return ["    location / {", "        try_files $uri $uri/ =404;"] + Render.header_lines(config, "        ") + ["    }"]
+      end
+      # Bundlers fingerprint asset names, so assets can be cached for good. The HTML shell
+      # names the current assets: it is revalidated on every load, so a reload after a
+      # release picks up the new frontend.
+      ["    location ^~ /assets/ {", "        try_files $uri =404;",
+       "        add_header Cache-Control \"public, max-age=31536000, immutable\" always;"] +
+        Render.header_lines(config, "        ") + ["    }", "",
+       "    location / {", "        try_files $uri $uri/ /index.html;",
+       "        add_header Cache-Control \"no-cache\" always;"] +
+        Render.header_lines(config, "        ") + ["    }"]
+    end
+
+    ## The nginx site: port 80 answers ACME challenges and redirects, port 443 serves the
+    ## static root and proxies the listed paths to the service.
+    def self.nginx(config)
+      name = config["name"]
+      domain = config["domain"]
+      web = config["web"]
+      lines = ["# Written by the deploy cut from deploy.toml; change that file, not this one."]
+      if web["proxies"].any?() do |proxy| proxy["websocket"] end
+        lines += (["map $http_upgrade #{Render.upgrade_variable(config)} {", "    default upgrade;", "    '' close;", "}", ""])
+      end
+      lines += (["server {", "    listen 80;", "    listen [::]:80;", "    server_name #{domain};", "",
+                    "    location ^~ /.well-known/acme-challenge/ {", "        root #{config["acme_webroot"]};",
+                    "        default_type text/plain;", "    }", "",
+                    "    location / {", "        return 301 https://#{domain}$request_uri;", "    }", "}", "",
+                    "server {", "    listen 443 ssl;", "    listen [::]:443 ssl;", "    http2 on;", "    server_name #{domain};",
+                    "    ssl_certificate /etc/letsencrypt/live/#{domain}/fullchain.pem;",
+                    "    ssl_certificate_key /etc/letsencrypt/live/#{domain}/privkey.pem;",
+                    "    client_max_body_size 1M;"])
+      if web["root"] != nil
+        lines.push("    root /opt/#{name}/current/#{web["root"]};")
+      end
+      web["proxies"].each() do |proxy|
+        lines.push("")
+        lines += (Render.proxy_block(config, proxy))
+      end
+      static = Render.static_blocks(config)
+      unless static.empty?()
+        lines.push("")
+        lines += (static)
+      end
+      lines.push("}")
+      lines.join("\n") + "\n"
+    end
+
+    ## Shell variables host.sh reads from the release it installs.
+    def self.settings(config)
+      backup = config["backup"]
+      ["# Written by the deploy cut from deploy.toml; host.sh sources it.",
+       "NAME=#{Render.shell_quote(config["name"])}",
+       "DOMAIN=#{Render.shell_quote(config["domain"])}",
+       "PORT=#{config["port"]}",
+       "HEALTH=#{Render.shell_quote(config["service"]["health"])}",
+       "ACME_WEBROOT=#{Render.shell_quote(config["acme_webroot"])}",
+       "CREDENTIAL_FILES=#{Render.shell_array(config["service"]["credentials"].values())}",
+       "SQLITE_FILES=#{Render.shell_array(backup["sqlite"])}",
+       "BACKUP_KEEP=#{backup["keep"]}",
+       "BACKUP_DAILY=#{backup["daily"] ? 1 : 0}", ""].join("\n")
+    end
+
+    ## Every generated file, by its path inside the release's deploy/ directory.
+    def self.files(config)
+      name = config["name"]
+      files = {"#{name}.service": Render.unit(config), "nginx.conf": Render.nginx(config), "settings.sh": Render.settings(config)}
+      if config["backup"]["daily"]
+        files["#{name}-backup.service"] = Render.backup_unit(config)
+        files["#{name}-backup.timer"] = Render.backup_timer(config)
+      end
+      files
+    end
+  end
+end

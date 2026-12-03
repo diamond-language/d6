@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Runs assets/host.sh against a fake root (DEPLOY_ROOT) with systemctl, nginx, certbot,
+# curl, sqlite3 and the rest replaced by stubs that record what they were asked to do.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+host_script=$here/../assets/host.sh
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export DEPLOY_ROOT=$work/root STUB=$work/stub DEPLOY_HEALTH_TRIES=2
+mkdir -p "$DEPLOY_ROOT"/{etc/systemd/system,etc/nginx/conf.d,var/www/letsencrypt} "$STUB" "$work/bin"
+passed=0
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { passed=$((passed + 1)); echo "ok   $*"; }
+
+stub() { # name body
+    printf '#!/usr/bin/env bash\n%s\n' "$2" > "$work/bin/$1"
+    chmod +x "$work/bin/$1"
+}
+stub systemctl '
+echo "systemctl $*" >> "$STUB/log"
+case "$1" in
+    is-active) [[ -f "$STUB/active" ]] ;;
+    restart) touch "$STUB/active" ;;
+    disable) rm -f "$STUB/active" ;;
+    show) echo 0 ;;
+esac'
+stub nginx '
+echo "nginx $*" >> "$STUB/log"
+if [[ "$1" == -T ]]; then echo "# configuration file $DEPLOY_ROOT/etc/nginx/conf.d/other.conf:"; exit 0; fi
+[[ ! -f "$STUB/nginx-refuses" ]]'
+stub certbot '
+echo "certbot $*" >> "$STUB/log"
+while [[ $# -gt 0 ]]; do
+    if [[ "$1" == -d ]]; then mkdir -p "$DEPLOY_ROOT/etc/letsencrypt/live/$2"; touch "$DEPLOY_ROOT/etc/letsencrypt/live/$2/fullchain.pem"; fi
+    shift
+done'
+# Health checks fail while $STUB/unhealthy exists; an ACME probe reads the webroot.
+stub curl '
+url=${!#}
+case "$url" in
+    http://127.0.0.1:*) [[ ! -f "$STUB/unhealthy" ]] ;;
+    http://*/.well-known/acme-challenge/*) cat "$DEPLOY_ROOT/var/www/letsencrypt/.well-known/acme-challenge/${url##*/}" ;;
+    *) exit 7 ;;
+esac'
+stub sqlite3 '
+if [[ "$2" == .backup* ]]; then target=$(printf "%s" "${2#.backup }" | tr -d "\047"); cp "$1" "$target"; else echo ok; fi'
+stub ss 'true'
+stub journalctl 'echo "journal for $*"'
+stub ps 'echo 51200'
+stub openssl 'echo "notAfter=Mar  1 00:00:00 2027 GMT"'
+export PATH="$work/bin:$PATH"
+
+# A release as deploy build lays it out, for revision $1.
+make_release() {
+    local dir=$work/releases/$1
+    mkdir -p "$dir/deploy" "$dir/runtime/bin" "$dir/app"
+    printf '#!/usr/bin/env bash\necho "d6 test"\n' > "$dir/runtime/bin/d6"
+    chmod +x "$dir/runtime/bin/d6"
+    echo "app $1" > "$dir/app/main.d6"
+    cat > "$dir/deploy/settings.sh" <<SETTINGS
+NAME='shop'
+DOMAIN='shop.example.com'
+PORT=18300
+HEALTH='/health'
+ACME_WEBROOT='/var/www/letsencrypt'
+CREDENTIAL_FILES=('/etc/shop/api-key')
+SQLITE_FILES=('/var/lib/shop/shop.sqlite3')
+BACKUP_KEEP=2
+BACKUP_DAILY=1
+SETTINGS
+    printf '[Service]\nExecStart=/opt/shop/current/runtime/bin/d6 main.d6 # %s\n' "$1" > "$dir/deploy/shop.service"
+    printf '[Timer]\nOnCalendar=daily\n' > "$dir/deploy/shop-backup.timer"
+    printf 'server {\n    listen 80;\n    server_name shop.example.com;\n}\n\nserver {\n    listen 443 ssl;\n    # %s\n}\n' "$1" > "$dir/deploy/nginx.conf"
+    cp "$host_script" "$dir/deploy/host.sh"
+    printf '%s\n' "$1" > "$dir/REVISION"
+    (cd "$dir" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+    # deploy ship uploads into /opt/NAME/.incoming.*, on the same filesystem as the releases.
+    mkdir -p "$DEPLOY_ROOT/opt/shop"
+    local stage
+    stage=$(mktemp -d "$DEPLOY_ROOT/opt/shop/.incoming.XXXXXX")
+    cp -a "$dir/." "$stage/"
+    echo "$stage"
+}
+revision() { printf '%040d' "$1" | tr 0 "$2"; }
+current() { basename "$(readlink "$DEPLOY_ROOT/opt/shop/current")" | cut -c1-12; }
+previous() { basename "$(readlink "$DEPLOY_ROOT/opt/shop/previous")" | cut -c1-12; }
+site() { cat "$DEPLOY_ROOT/etc/nginx/conf.d/shop.conf"; }
+a=$(revision 0 a) b=$(revision 0 b) c=$(revision 0 c) d=$(revision 0 d)
+
+# A missing secret stops the install before anything changes.
+stage=$(make_release "$a")
+if bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1; then fail "installed without its secret"; fi
+grep -q "STOP: the service reads the secret /etc/shop/api-key" "$work/out" || { cat "$work/out"; fail "missing secret message"; }
+[[ ! -e "$DEPLOY_ROOT/opt/shop/current" && -d "$stage" ]] || fail "a refused install changed something"
+pass "a missing secret stops the install before any change"
+mkdir -p "$DEPLOY_ROOT/etc/shop"
+echo key > "$DEPLOY_ROOT/etc/shop/api-key"
+
+# The first install: no backup (nothing runs yet), a certificate, then the site.
+bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "first install"; }
+[[ "$(current)" == aaaaaaaaaaaa ]] || fail "current is $(current)"
+[[ ! -e "$DEPLOY_ROOT/opt/shop/previous" ]] || fail "a first install has no previous release"
+[[ ! -e "$stage" ]] || fail "the stage was left behind"
+grep -q "certbot certonly --webroot -w $DEPLOY_ROOT/var/www/letsencrypt -d shop.example.com" "$STUB/log" || fail "no certificate requested"
+grep -q "# $a" "$DEPLOY_ROOT/etc/systemd/system/shop.service" || fail "unit not installed"
+site | grep -q "# $a" || fail "site not installed"
+grep -q "systemctl enable --now --quiet shop-backup.timer" "$STUB/log" || fail "backup timer not enabled"
+! grep -q "== backup" "$work/out" || fail "backed up before a first install"
+pass "a first install switches, gets a certificate and installs the site"
+
+# An upgrade backs up first and keeps the old release as previous.
+mkdir -p "$DEPLOY_ROOT/var/lib/shop"
+echo "data" > "$DEPLOY_ROOT/var/lib/shop/shop.sqlite3"
+stage=$(make_release "$b")
+: > "$STUB/log"
+bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "upgrade"; }
+[[ "$(current)" == bbbbbbbbbbbb && "$(previous)" == aaaaaaaaaaaa ]] || fail "after upgrade: $(current) / $(previous)"
+backup=$(find "$DEPLOY_ROOT/var/backups/shop" -name 'shop.sqlite3.gz' | head -1)
+[[ -n "$backup" && "$(gzip -dc "$backup")" == data ]] || fail "no backup before the upgrade"
+! grep -q certbot "$STUB/log" || fail "asked for a certificate it has"
+pass "an upgrade backs up the database and keeps the previous release"
+
+# A release that never turns healthy is set aside, and the previous one serves again.
+stage=$(make_release "$c")
+touch "$STUB/unhealthy"
+if bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1; then fail "an unhealthy release was accepted"; fi
+rm "$STUB/unhealthy"
+[[ "$(current)" == bbbbbbbbbbbb && "$(previous)" == aaaaaaaaaaaa ]] || fail "after a failed health check: $(current) / $(previous)"
+grep -q "# $b" "$DEPLOY_ROOT/etc/systemd/system/shop.service" || fail "the previous unit is not back"
+site | grep -q "# $b" || fail "nginx changed for a failed release"
+ls "$DEPLOY_ROOT/opt/shop/releases" | grep -q "^cccccccccccc-.*\.failed$" || fail "the failed release was not set aside"
+grep -q "did not pass its health check" "$work/out" || fail "no health check message"
+pass "a release that fails its health check is set aside and the previous one restored"
+
+# nginx refusing the new site leaves the old site in place (the service already switched).
+stage=$(make_release "$d")
+touch "$STUB/nginx-refuses"
+if bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1; then fail "a refused site was accepted"; fi
+rm "$STUB/nginx-refuses"
+site | grep -q "# $b" || fail "the refused site replaced the old one"
+grep -q "nginx refused the new site" "$work/out" || fail "no nginx message"
+pass "a site nginx refuses leaves the old one in place"
+
+# Rollback swaps current and previous and reinstalls the older units and site.
+[[ "$(current)" == dddddddddddd && "$(previous)" == bbbbbbbbbbbb ]] || fail "before rollback: $(current) / $(previous)"
+bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" rollback > "$work/out" 2>&1 || { cat "$work/out"; fail "rollback"; }
+[[ "$(current)" == bbbbbbbbbbbb && "$(previous)" == dddddddddddd ]] || fail "after rollback: $(current) / $(previous)"
+grep -q "# $b" "$DEPLOY_ROOT/etc/systemd/system/shop.service" || fail "rollback left the newer unit"
+site | grep -q "# $b" || fail "rollback left the newer site"
+pass "rollback swaps current and previous with their units and site"
+
+# Old releases are pruned down to current and previous; backups down to BACKUP_KEEP.
+stage=$(make_release "$a")
+bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "reinstall"; }
+releases=$(ls "$DEPLOY_ROOT/opt/shop/releases" | wc -l)
+[[ "$releases" == 2 ]] || { ls "$DEPLOY_ROOT/opt/shop/releases"; fail "$releases releases kept"; }
+bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" backup > /dev/null
+backups=$(ls "$DEPLOY_ROOT/var/backups/shop" | wc -l)
+[[ "$backups" == 2 ]] || fail "$backups backups kept"
+bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" status > "$work/out"
+grep -q "^current:  aaaaaaaaaaaa" "$work/out" && grep -q "^previous: bbbbbbbbbbbb" "$work/out" && grep -q "^certificate: Mar  1" "$work/out" || { cat "$work/out"; fail "status"; }
+pass "pruning keeps two releases and BACKUP_KEEP backups; status reports both releases"
+
+echo "$passed host checks passed"

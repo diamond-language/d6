@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# The deploy cut's host side. `deploy ship` uploads a release and runs this from it as root:
+#
+#   host.sh install STAGE     install the uploaded release in STAGE and switch to it
+#   host.sh rollback          switch back to the release before the current one
+#   host.sh backup            back up the SQLite databases now
+#   host.sh status            what runs, what it would roll back to, the newest backup
+#
+# Layout: releases in /opt/NAME/releases, /opt/NAME/current and /opt/NAME/previous link
+# to two of them, state in /var/lib/NAME (systemd's StateDirectory), backups in
+# /var/backups/NAME, secrets in /etc/NAME. install stops before changing anything when a
+# check fails, backs up before switching, and puts the previous release back when the new
+# one doesn't pass its health check; nginx changes only after the service is healthy, and
+# only when `nginx -t` accepts the new site.
+#
+# DEPLOY_ROOT prefixes every path this script changes, for tests (with systemctl, nginx
+# and the rest stubbed on PATH).
+set -euo pipefail
+R=${DEPLOY_ROOT:-}
+
+say() { printf '== %s\n' "$*"; }
+stop() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
+stamp() { date -u +%Y%m%dT%H%M%SZ; }
+
+load_settings() { # release directory
+    [[ -f "$1/deploy/settings.sh" ]] || stop "$1 is not a release made by the deploy cut"
+    # shellcheck source=/dev/null
+    . "$1/deploy/settings.sh"
+    base=$R/opt/$NAME
+    releases=$base/releases
+    current=$base/current
+    previous=$base/previous
+    units=$R/etc/systemd/system
+    site=$R/etc/nginx/conf.d/$NAME.conf
+    backups=$R/var/backups/$NAME
+    certificate=$R/etc/letsencrypt/live/$DOMAIN/fullchain.pem
+}
+
+healthy() {
+    local _
+    for _ in $(seq 1 "${DEPLOY_HEALTH_TRIES:-60}"); do
+        curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:$PORT$HEALTH" 2>/dev/null && return 0
+        sleep 0.5
+    done
+    return 1
+}
+
+switch_link() { # link target
+    ln -sfn "$2" "$1.next"
+    mv -T "$1.next" "$1"
+}
+
+resident_memory() {
+    local pid
+    pid=$(systemctl show -p MainPID --value "$NAME" 2>/dev/null || echo 0)
+    if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+        ps -o rss= -p "$pid" | awk '{ print int($1 / 1024) " MB" }'
+    else
+        echo "unknown"
+    fi
+}
+
+backup_now() { # label
+    (( ${#SQLITE_FILES[@]} > 0 )) || { echo "no databases to back up"; return 0; }
+    local dir file copy check
+    dir=$backups/$(stamp)-$1
+    install -d -m 0700 "$backups" "$dir"
+    for file in "${SQLITE_FILES[@]}"; do
+        if [[ ! -f "$R$file" ]]; then
+            echo "skipped $file: it doesn't exist yet"
+            continue
+        fi
+        copy=$dir/$(basename "$file")
+        sqlite3 "$R$file" ".backup '$copy'"
+        check=$(sqlite3 "$copy" 'PRAGMA integrity_check')
+        [[ "$check" == ok ]] || stop "the backup of $file fails its integrity check: $check"
+        gzip -9 "$copy"
+    done
+    echo "backup: ${dir#"$R"}"
+    # Newest first; everything past BACKUP_KEEP goes.
+    find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r | tail -n +"$((BACKUP_KEEP + 1))" |
+        while read -r old; do rm -rf -- "${backups:?}/$old"; done
+}
+
+# Installs the release's unit files, keeping copies of the ones they replace in $1.
+install_units() { # save_dir release
+    local unit name
+    for unit in "$2"/deploy/*.service "$2"/deploy/*.timer; do
+        [[ -f "$unit" ]] || continue
+        name=$(basename "$unit")
+        if [[ -f "$units/$name" ]]; then cp -p "$units/$name" "$1/$name"; else : > "$1/$name.absent"; fi
+        install -m 0644 "$unit" "$units/$name"
+    done
+    systemctl daemon-reload
+}
+
+restore_units() { # save_dir
+    local saved
+    for saved in "$1"/*; do
+        [[ -e "$saved" ]] || continue
+        case "$saved" in
+            *.absent) rm -f -- "$units/$(basename "$saved" .absent)" ;;
+            *) cp -p "$saved" "$units/$(basename "$saved")" ;;
+        esac
+    done
+    systemctl daemon-reload
+}
+
+# Installs an nginx site file, putting the old one back if nginx refuses the new one.
+install_site() { # file
+    local before=""
+    if [[ -f "$site" ]]; then before=$(mktemp); cp -p "$site" "$before"; fi
+    install -m 0644 "$1" "$site"
+    if ! nginx -t > "$work/nginx-test.log" 2>&1; then
+        tail -5 "$work/nginx-test.log" >&2
+        if [[ -n "$before" ]]; then cp -p "$before" "$site"; else rm -f -- "$site"; fi
+        stop "nginx refused the new site; the previous one is back and nginx was not reloaded"
+    fi
+    [[ -z "$before" ]] || rm -f -- "$before"
+    systemctl reload nginx
+}
+
+checks() { # release
+    say "checks"
+    nginx -T > "$work/nginx-T.log" 2>&1 || stop "nginx's current configuration does not pass nginx -T"
+    grep -q "configuration file $R/etc/nginx/conf.d/" "$work/nginx-T.log" || stop "nginx does not read /etc/nginx/conf.d"
+    command -v certbot > /dev/null || stop "certbot is not installed"
+    [[ -d "$R$ACME_WEBROOT" ]] || stop "the ACME webroot $ACME_WEBROOT does not exist"
+    if (( ${#SQLITE_FILES[@]} > 0 )); then command -v sqlite3 > /dev/null || stop "backups need the sqlite3 program"; fi
+    local file
+    for file in "${CREDENTIAL_FILES[@]}"; do
+        [[ -f "$R$file" ]] || stop "the service reads the secret $file: create it (root-owned, mode 0600) and ship again"
+    done
+    if [[ -x "$1/runtime/bin/d6" ]]; then
+        "$1/runtime/bin/d6" --version > /dev/null || stop "the release's d6 does not run on this host"
+    fi
+    if ! systemctl is-active --quiet "$NAME" && ss -ltn | grep -q ":$PORT "; then
+        stop "something else listens on port $PORT"
+    fi
+    if [[ ! -f "$certificate" ]]; then
+        # Without a certificate, certbot needs $DOMAIN to reach this host's ACME webroot.
+        local token answer
+        token=deploy-probe-$RANDOM$RANDOM
+        install -d "$R$ACME_WEBROOT/.well-known/acme-challenge"
+        printf '%s' "$token" > "$R$ACME_WEBROOT/.well-known/acme-challenge/$token"
+        answer=$(curl -s --max-time 10 "http://$DOMAIN/.well-known/acme-challenge/$token" || true)
+        rm -f -- "$R$ACME_WEBROOT/.well-known/acme-challenge/$token"
+        [[ "$answer" == "$token" ]] || stop "http://$DOMAIN does not reach this host's ACME webroot yet: check its DNS"
+    fi
+    echo "ok"
+}
+
+install_release() { # stage
+    local stage revision release old saved
+    stage=$(realpath "$1")
+    [[ -f "$stage/SHA256SUMS" && -f "$stage/REVISION" ]] || stop "$stage is not a release"
+    load_settings "$stage"
+    (cd "$stage" && sha256sum --quiet -c SHA256SUMS) || stop "the uploaded release does not match its checksums"
+    revision=$(<"$stage/REVISION")
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || stop "REVISION is not a commit id"
+    checks "$stage"
+
+    old=""
+    if [[ -L "$current" ]]; then old=$(readlink "$current"); fi
+    if [[ -n "$old" ]] && systemctl is-active --quiet "$NAME"; then
+        say "backup before switching"
+        backup_now "before-${revision:0:12}"
+    fi
+
+    say "install ${revision:0:12}"
+    release=$releases/${revision:0:12}-$(stamp)
+    install -d -m 0755 "$base" "$releases"
+    mv -T "$stage" "$release"
+    if [[ $EUID == 0 ]]; then chown -R root:root "$release"; fi
+    chmod -R u+rwX,go+rX,go-w "$release"
+    install -d -m 0755 "$R/etc/$NAME"
+    saved=$work/units
+    mkdir "$saved"
+    install_units "$saved" "$release"
+    switch_link "$current" "$release"
+    systemctl enable --quiet "$NAME"
+    if ! systemctl restart "$NAME" || ! healthy; then
+        journalctl -u "$NAME" -n 20 --no-pager -o cat 2>/dev/null | cut -c1-200 >&2 || true
+        restore_units "$saved"
+        if [[ -n "$old" ]]; then
+            switch_link "$current" "$old"
+            systemctl restart "$NAME" || true
+            healthy && echo "the previous release is serving again" >&2 || echo "the previous release is not healthy either" >&2
+        else
+            systemctl disable --now --quiet "$NAME" || true
+            rm -f -- "$current"
+        fi
+        mv -T "$release" "$release.failed"
+        stop "${revision:0:12} did not pass its health check at $HEALTH; it is set aside as ${release#"$R"}.failed and nginx was not changed"
+    fi
+    if [[ -n "$old" && "$old" != "$release" ]]; then switch_link "$previous" "$old"; fi
+    echo "healthy"
+
+    if [[ ! -f "$certificate" ]]; then
+        say "certificate"
+        sed -n '/^server {/,/^}/p' "$release/deploy/nginx.conf" | sed -n '1,/^}/p' > "$work/http.conf"
+        install_site "$work/http.conf"
+        certbot certonly --webroot -w "$R$ACME_WEBROOT" -d "$DOMAIN" --non-interactive --agree-tos \
+            --register-unsafely-without-email --quiet
+        [[ -f "$certificate" ]] || stop "certbot did not issue a certificate for $DOMAIN"
+    fi
+
+    say "nginx"
+    install_site "$release/deploy/nginx.conf"
+
+    if [[ -f "$release/deploy/$NAME-backup.timer" ]]; then
+        systemctl enable --now --quiet "$NAME-backup.timer"
+    fi
+
+    say "prune"
+    local keep_current keep_previous entry
+    keep_current=$(readlink "$current")
+    keep_previous=$(readlink "$previous" 2>/dev/null || true)
+    for entry in "$releases"/*; do
+        [[ -e "$entry" ]] || continue
+        [[ "$entry" == "$keep_current" || "$entry" == "$keep_previous" ]] || rm -rf -- "$entry"
+    done
+    echo "resident memory: $(resident_memory)"
+    echo "$NAME ${revision:0:12} is live at https://$DOMAIN"
+}
+
+rollback() {
+    local here target now saved
+    here=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
+    load_settings "$here"
+    [[ -L "$previous" ]] || stop "there is no previous release to go back to"
+    target=$(readlink "$previous")
+    now=$(readlink "$current")
+    [[ -d "$target" ]] || stop "the previous release $target is gone"
+    say "roll back to $(basename "$target")"
+    saved=$work/units
+    mkdir "$saved"
+    install_units "$saved" "$target"
+    switch_link "$current" "$target"
+    switch_link "$previous" "$now"
+    systemctl restart "$NAME"
+    healthy || stop "$(basename "$target") is not healthy at $HEALTH either; check journalctl -u $NAME"
+    install_site "$target/deploy/nginx.conf"
+    echo "rolled back from $(basename "$now") to $(basename "$target"); databases were not touched"
+}
+
+status() {
+    local here backup
+    here=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
+    load_settings "$here"
+    echo "current:  $(basename "$(readlink "$current")") ($(systemctl is-active "$NAME" 2>/dev/null || true), $(resident_memory))"
+    if [[ -L "$previous" ]]; then echo "previous: $(basename "$(readlink "$previous")")"; else echo "previous: none"; fi
+    backup=$(find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -r | head -1)
+    echo "backup:   ${backup:-none}"
+    if [[ -f "$certificate" ]]; then
+        echo "certificate: $(openssl x509 -enddate -noout -in "$certificate" | cut -d= -f2)"
+    fi
+}
+
+[[ $EUID == 0 || -n "$R" ]] || stop "run host.sh as root"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+case "${1:-}" in
+    install) [[ $# == 2 ]] || stop "usage: host.sh install STAGE"; install_release "$2" ;;
+    rollback) rollback ;;
+    backup)
+        load_settings "$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
+        backup_now manual ;;
+    status) status ;;
+    *) echo "usage: host.sh install STAGE | rollback | backup | status" >&2; exit 64 ;;
+esac
