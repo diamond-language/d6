@@ -2482,8 +2482,8 @@ DiamondVmStatus merge_keyword_arguments(DiamondVm *vm,
         const DiamondStringConstant *name=&caller->strings[keyword_names[keyword]];
         size_t slot=SIZE_MAX;
         for(size_t index=0;index<public_arity;index++)
-            if(strlen(function->parameter_names[index])==name->length&&
-               memcmp(function->parameter_names[index],name->chars,name->length)==0) {
+            if(strlen(diamond_function_parameter_name(function,index))==name->length&&
+               memcmp(diamond_function_parameter_name(function,index),name->chars,name->length)==0) {
                 slot=index;break;
             }
         if(slot==SIZE_MAX) {snprintf(vm->error,sizeof vm->error,

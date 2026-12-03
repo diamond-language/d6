@@ -121,6 +121,16 @@ bool diamond_function_reserve_code(DiamondFunction *function,size_t capacity);
 bool diamond_function_reserve_constants(DiamondFunction *function,size_t capacity);
 bool diamond_function_reserve_strings(DiamondFunction *function,size_t capacity);
 bool diamond_function_reserve_type_sets(DiamondFunction *function,size_t capacity);
+/* Room for `count` scope locals / scope type facts (LSP-only tables), false
+ * past DIAMOND_MAX_SCOPE_LOCALS / DIAMOND_MAX_SCOPE_TYPE_FACTS or when
+ * memory runs out. New entries are zeroed. */
+bool diamond_function_reserve_scope_locals(DiamondFunction *function,size_t count);
+bool diamond_function_reserve_scope_type_facts(DiamondFunction *function,size_t count);
+/* Names declared parameter `index` (`length` bytes, truncated to fit), growing
+ * parameter_names to cover it. False past DIAMOND_MAX_DECLARED_PARAMETERS or
+ * when memory runs out. */
+bool diamond_function_set_parameter_name(DiamondFunction *function,size_t index,
+    const char *chars,size_t length);
 void *diamond_function_metadata_alloc(DiamondFunction *function,size_t size);
 bool diamond_function_set_string(DiamondFunction *function,size_t index,
     const char *chars,size_t length);

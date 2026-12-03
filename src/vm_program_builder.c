@@ -1550,10 +1550,10 @@ static DiamondVmStatus program_builder_set_parameter_name(DiamondVm *vm, Diamond
         return DIAMOND_VM_TYPE_ERROR;
     }
     const DiamondString *name=(const DiamondString *)registers[(size_t)base+2].as.object;
-    size_t length=name->length;
-    if(length>=DIAMOND_MAX_FUNCTION_NAME)length=DIAMOND_MAX_FUNCTION_NAME-1;
-    memcpy(target->parameter_names[(size_t)parameter],name->chars,length);
-    target->parameter_names[(size_t)parameter][length]='\0';
+    if(!diamond_function_set_parameter_name(target,(size_t)parameter,name->chars,name->length)) {
+        snprintf(vm->error,sizeof vm->error,"ProgramBuilder#set_parameter_name ran out of memory");
+        return DIAMOND_VM_OUT_OF_MEMORY;
+    }
     *result=DIAMOND_NIL;return DIAMOND_VM_OK;
 }
 

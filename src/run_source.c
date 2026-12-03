@@ -19,6 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 static constexpr char DIAMOND_USER_LINE_RESET[] = "\n#line 1\n";
 
@@ -158,6 +161,12 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
     } else if (dump_bytecode) {
         (void)diamond_disassemble(stdout, name, &chunk);
     }
+#if defined(__GLIBC__)
+    /* Compiling frees tens of megabytes (the discovery pass, scratch tables)
+     * that glibc keeps mapped below live allocations; hand it back before a
+     * long-running program starts. musl returns freed pages on its own. */
+    malloc_trim(0);
+#endif
     DiamondVm vm;
     diamond_vm_init(&vm);
     diamond_vm_set_argv(&vm,script_argc,script_argv);

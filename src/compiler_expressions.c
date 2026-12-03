@@ -413,7 +413,8 @@ static size_t begin_rhs_tooling(Compiler *compiler,const NarrowingFact *facts,
         size_t slot=0;
         while(slot<guard_count&&guards[slot].reg!=fact.reg)slot++;
         if(slot==guard_count) {
-            if(function->scope_type_fact_count+2>DIAMOND_MAX_SCOPE_TYPE_FACTS)continue;
+            if(!diamond_function_reserve_scope_type_facts(function,
+                   function->scope_type_fact_count+2))continue;
             guards[guard_count++]=(ScopedToolingGuard){.reg=fact.reg,
                 .before=compiler->tooling_type_sets[fact.reg]};
             compiler->tooling_type_sets[fact.reg]=set;

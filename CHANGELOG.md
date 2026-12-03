@@ -57,6 +57,13 @@ come only in minor releases, marked **Breaking** here.
 
 ### Changed
 
+- Programs use much less memory. Each compiled function used to carry 9 KB of fixed-size
+  tables (editor scope facts, parameter names) whether it used them or not; those are now
+  sized to what the function holds, and the memory compiling frees is returned to the
+  system before the program starts. Measured on Linux: an empty script idles at 16 MB
+  instead of 29 MB, a mid-size GraphQL and WebSocket server (Goblin, ~2,900 functions with
+  its cuts) at 60 MB instead of 105 MB, and each `Thread` costs about 2.3 MB instead of
+  4.6 MB. Cache files written by earlier versions are rebuilt once (format version 23).
 - `facet install` and `facet update` fetch registry metadata and archives in batches:
   one `curl` per batch over a reused connection, instead of one `curl` per request. A
   five-cut `facet new web` project now resolves and installs in about 2.5 s instead of

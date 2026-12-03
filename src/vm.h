@@ -1620,8 +1620,13 @@ typedef struct DiamondFunction {
     uint8_t invoke_site_known_class_count;
     /* Declared public parameter names. Dynamic keyword calls retain names in
      * bytecode and resolve them here after target selection. Hidden self
-     * slots are deliberately excluded. */
-    char parameter_names[DIAMOND_MAX_DECLARED_PARAMETERS][DIAMOND_MAX_FUNCTION_NAME];
+     * slots are deliberately excluded. A heap array of parameter_name_count
+     * entries (the highest index named, plus one; held inline it was 2 KB of
+     * every function): read through diamond_function_parameter_name, which
+     * answers "" past the end, and write through
+     * diamond_function_set_parameter_name (src/compiler.h). */
+    char (*parameter_names)[DIAMOND_MAX_FUNCTION_NAME];
+    uint8_t parameter_name_count;
     char type_variables[8][DIAMOND_MAX_FUNCTION_NAME];
     uint8_t type_variable_count;
     /* Number of receiver-owned slots before method-owned type variables. */
@@ -1669,11 +1674,18 @@ typedef struct DiamondFunction {
      * and its own scope_locals), see DiamondScopeLocal above. Also
      * covers the top-level program's own locals: top-level code
      * compiles into program->entry, a DiamondFunction like any other
-     * (compile_definition's own at_top_level check, src/compiler.c). */
-    DiamondScopeLocal scope_locals[DIAMOND_MAX_SCOPE_LOCALS];
+     * (compile_definition's own at_top_level check, src/compiler.c).
+     * Both tables are heap arrays sized to what the function records (at
+     * most DIAMOND_MAX_SCOPE_LOCALS / DIAMOND_MAX_SCOPE_TYPE_FACTS); held
+     * inline they were 7 KB of every function, and only the LSP reads them.
+     * The compiler grows them with diamond_function_reserve_scope_locals/
+     * _scope_type_facts; a combined-buffer copy holds them in its block. */
+    DiamondScopeLocal *scope_locals;
     size_t scope_local_count;
-    DiamondScopeTypeFact scope_type_facts[DIAMOND_MAX_SCOPE_TYPE_FACTS];
+    size_t scope_local_capacity;
+    DiamondScopeTypeFact *scope_type_facts;
     size_t scope_type_fact_count;
+    size_t scope_type_fact_capacity;
     /* The function's leading parameter CHECK_TYPEs as inline kind tests,
      * filled once per program by diamond_vm_run (see DiamondEntryCheck). */
     DiamondEntryCheck entry_check;
@@ -1690,6 +1702,12 @@ typedef struct DiamondFunction {
      * calling program's table and call_chunk.entry_check points back here. */
     DiamondChunk call_chunk;
 } DiamondFunction;
+
+/* Declared parameter `index`'s name, or "" when it has none. */
+static inline const char *diamond_function_parameter_name(const DiamondFunction *function,
+        size_t index) {
+    return index<function->parameter_name_count?function->parameter_names[index]:"";
+}
 
 /* arity/required_arity above count an implicit self slot for a genuine
  * class/module method -- compile_definition (src/compiler.c) reserves
