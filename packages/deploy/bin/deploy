@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+diamond="${DIAMOND_BIN:-d6}"
+exec "$diamond" "$script_dir/deploy.d6" "$@"

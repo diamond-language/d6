@@ -1,0 +1,258 @@
+# The workstation side: build a release from a clean commit, upload it, and run assets/host.sh
+# on the host. Each function prints what it does and raises Deploy::Failure when a step fails.
+module Deploy
+  class Failure < StandardError
+    attr_reader message: String
+    def initialize(message: String)
+      @message = message
+    end
+  end
+
+  module Local
+    def self.fail(message)
+      raise Deploy::Failure.new(message)
+    end
+
+    def self.say(text)
+      puts("== #{text}")
+    end
+
+    # Runs a command and returns its standard output, or fails with its standard error.
+    def self.capture(argv, options = nil)
+      result = Process.run(argv, options)
+      unless result.success?()
+        Local.fail("#{argv.join(" ")} failed: #{(result.stderr() + result.stdout()).strip()}")
+      end
+      result.stdout()
+    end
+
+    # Runs a command with its output shown as it comes, indented, and returns its exit code.
+    def self.stream(argv, options = {})
+      handle = Process.spawn(argv, options.merge({"stderr_to_stdout": true}))
+      output = handle.stdout()
+      loop do
+        line = output.gets()
+        if line == nil
+          break
+        end
+        puts("  #{line.chomp()}")
+      end
+      handle.wait()
+    end
+
+    def self.ssh_command(config) = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", config["host"]]
+
+    def self.on_host(config, command) = Local.stream(Local.ssh_command(config) + [command])
+
+    # The commit a build may use: committed, and (unless allowed) already on the main branch.
+    def self.revision(directory, allow_unmerged)
+      status = Local.capture(["git", "status", "--porcelain", "--untracked-files=no"], {"cwd": directory})
+      unless status.strip() == ""
+        Local.fail("commit tracked changes first; a release is built from a commit")
+      end
+      revision = Local.capture(["git", "rev-parse", "HEAD"], {"cwd": directory}).strip()
+      unless allow_unmerged
+        fetched = Process.run(["git", "fetch", "-q", "origin"], {"cwd": directory})
+        unless fetched.success?()
+          Local.fail("could not fetch origin to check that #{revision.slice(0, 12)} is merged: #{fetched.stderr().lines().first_or("").strip()}; pass --allow-unmerged to skip the check")
+        end
+        main = Process.run(["git", "rev-parse", "--abbrev-ref", "origin/HEAD"], {"cwd": directory})
+        branch = main.success?() ? main.stdout().strip() : "origin/main"
+        merged = Process.run(["git", "merge-base", "--is-ancestor", revision, branch], {"cwd": directory})
+        unless merged.success?()
+          Local.fail("#{revision.slice(0, 12)} is not on #{branch}; deploy merged code, or pass --allow-unmerged")
+        end
+      end
+      revision
+    end
+
+    # The runtime tarball, checked against the SHA256SUMS beside it.
+    def self.runtime_archive(directory, archive)
+      sums = File.join(directory, "SHA256SUMS")
+      path = File.join(directory, archive)
+      unless File.exist?(sums) && File.exist?(path)
+        Local.fail("#{directory} must hold #{archive} and the SHA256SUMS listing it")
+      end
+      expected = nil
+      File.read(sums).lines().each() do |line|
+        fields = line.strip().split(/\s+/)
+        if fields.length() == 2 && fields[1].delete_prefix("*").delete_prefix("./") == archive
+          expected = fields[0]
+        end
+      end
+      if expected == nil
+        Local.fail("#{sums} does not list #{archive}")
+      end
+      unless File.sha256(path) == expected
+        Local.fail("#{path} does not match its SHA-256 in #{sums}")
+      end
+      path
+    end
+
+    def self.write_manifest(release)
+      Local.capture(["sh", "-c", "find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS"],
+        {"cwd": release})
+    end
+
+    ## Builds a release directory at `output` from the committed HEAD of the project holding
+    ## `config_path`: the runtime from `runtime_dir`, the build steps run in a clean export,
+    ## the copied paths, and deploy/ with the generated host files.
+    def self.build(config_path, output, runtime_dir, archive, allow_unmerged, host_script)
+      config = Deploy::Config.load(config_path)
+      archive = archive || config["runtime"]["archive"]
+      if archive == nil
+        Local.fail("name the runtime tarball with --archive or [runtime] archive")
+      end
+      project = File.dirname(File.expand_path(config_path))
+      if File.exist?(output)
+        Local.fail("#{output} already exists; a build writes a new directory")
+      end
+      revision = Local.revision(project, allow_unmerged)
+      tarball = Local.runtime_archive(runtime_dir, archive)
+      top = Local.capture(["git", "rev-parse", "--show-toplevel"], {"cwd": project}).strip()
+      inside = project.delete_prefix(top).delete_prefix("/")
+
+      Local.say("build #{config["name"]} #{revision.slice(0, 12)} with #{archive}")
+      release = File.expand_path(output)
+      Dir.mkdir_p(File.join(release, "runtime"))
+      Local.capture(["tar", "-xzf", tarball, "--strip-components=1", "-C", File.join(release, "runtime")])
+      work = Dir.mktmpdir("deploy-build-")
+      begin
+        Local.capture(["sh", "-c", "git archive --format=tar \"$1\" | tar -xf - -C \"$2\"", "sh", revision, work], {"cwd": top})
+        source = inside == "" ? work : File.join(work, inside)
+        env = {"PATH": "#{release}/runtime/bin:#{ENV["PATH"]}", "DIAMOND_NO_CACHE": "1", "DEPLOY_RELEASE": release}.merge(config["build"]["env"])
+        config["build"]["steps"].each() do |step|
+          Local.say(step)
+          code = Local.stream(["bash", "-euo", "pipefail", "-c", step], {"cwd": source, "env": env})
+          unless code == 0
+            Local.fail("the build step failed (exit #{code}): #{step}")
+          end
+        end
+
+        Local.say("assemble")
+        config["build"]["copy"].each() do |target, from|
+          unless File.exist?(File.join(source, from))
+            Local.fail("[build.copy] #{target}: #{from} does not exist after the build steps")
+          end
+          Dir.mkdir_p(File.dirname(File.join(release, target)))
+          Local.capture(["cp", "-a", File.join(source, from), File.join(release, target)])
+        end
+        config["build"]["remove"].each() do |path|
+          unless File.exist?(File.join(release, path))
+            Local.fail("[build] remove: #{path} is not in the release")
+          end
+          Local.capture(["rm", "-rf", "--", File.join(release, path)])
+        end
+      ensure
+        Local.capture(["chmod", "-R", "u+w", work])
+        Dir.delete_tree(work)
+      end
+
+      deploy = File.join(release, "deploy")
+      Dir.mkdir_p(deploy)
+      Deploy::Render.files(config).each() do |name, text|
+        File.write(File.join(deploy, name), text)
+      end
+      File.copy(host_script, File.join(deploy, "host.sh"))
+      File.write(File.join(release, "REVISION"), revision + "\n")
+      version = Local.capture([File.join(release, "runtime", "bin", "d6"), "--version"]).strip()
+      File.write(File.join(release, "RUNTIME"), "#{version}\n#{File.sha256(tarball)}  #{archive}\n")
+      Local.capture(["chmod", "-R", "u+rwX,go+rX,go-w", release])
+      Local.write_manifest(release)
+      puts("built #{release}")
+      release
+    end
+
+    def self.release_name(release)
+      settings = File.join(release, "deploy", "settings.sh")
+      unless File.exist?(settings)
+        Local.fail("#{release} is not a release made by deploy build")
+      end
+      line = File.read(settings).lines().find() do |line| line.start_with?("NAME=") end
+      line.strip().delete_prefix("NAME=").delete_prefix("'").delete_suffix("'")
+    end
+
+    ## Requests each [[check]] from outside, over HTTPS. Returns the number that failed.
+    def self.check(config)
+      Local.say("checks from outside")
+      failed = 0
+      config["checks"].each() do |check|
+        url = "https://#{config["domain"]}#{check["path"]}"
+        argv = ["curl", "-sS", "--max-time", "15", "-w", "\n%{http_code}", url]
+        if check["post"] != nil
+          argv = argv + ["-H", "Content-Type: application/json", "--data-binary", check["post"]]
+        end
+        result = Process.run(argv)
+        lines = result.stdout().split("\n")
+        code = lines.empty?() ? "000" : lines[lines.length() - 1]
+        body = result.stdout().delete_suffix(code)
+        label = "#{check["post"] == nil ? "GET" : "POST"} #{check["path"]}"
+        problem = nil
+        if code != check["status"].to_s()
+          problem = "status #{code}, expected #{check["status"]}"
+        elsif check["contains"] != nil && !body.include?(check["contains"])
+          problem = "the answer lacks #{check["contains"]}"
+        end
+        if problem == nil
+          puts("ok   #{label}")
+        else
+          puts("FAIL #{label}: #{problem}")
+          failed += 1
+        end
+      end
+      failed
+    end
+
+    ## Uploads a built release and installs it with its own host.sh, then runs the checks.
+    def self.ship(config_path, release)
+      config = Deploy::Config.load(config_path)
+      release = File.expand_path(release)
+      unless Local.release_name(release) == config["name"]
+        Local.fail("#{release} was built for #{Local.release_name(release)}, not #{config["name"]}")
+      end
+      Local.say("verify #{release}")
+      Local.capture(["sha256sum", "--quiet", "-c", "SHA256SUMS"], {"cwd": release})
+      revision = File.read(File.join(release, "REVISION")).strip()
+      name = config["name"]
+      stage = Local.capture(Local.ssh_command(config) +
+        ["install -d -m 0755 /opt/#{name} && mktemp -d /opt/#{name}/.incoming.XXXXXXXX"]).strip()
+      unless /^\/opt\/[a-z0-9-]+\/\.incoming\.[A-Za-z0-9]+$/.match?(stage)
+        Local.fail("unexpected staging directory from the host: #{stage}")
+      end
+      Local.say("upload #{revision.slice(0, 12)} to #{config["host"]}")
+      code = Local.stream(["rsync", "-rlt", "-z", "--chmod=Du=rwx,Dgo=rx,Fu=rwX,Fgo=rX", "#{release}/", "#{config["host"]}:#{stage}/"])
+      if code == 0
+        code = Local.on_host(config, "bash #{stage}/deploy/host.sh install #{stage}")
+      end
+      Process.run(Local.ssh_command(config) + ["rm -rf -- #{stage}"])
+      unless code == 0
+        Local.fail("the install on #{config["host"]} stopped (exit #{code}); see above")
+      end
+      if Local.check(config) > 0
+        Local.fail("#{name} is installed but its checks failed; `deploy rollback` goes back")
+      end
+      puts("#{name} #{revision.slice(0, 12)} is live at https://#{config["domain"]}")
+    end
+
+    def self.host_command(config_path, command)
+      config = Deploy::Config.load(config_path)
+      code = Local.on_host(config, "bash /opt/#{config["name"]}/current/deploy/host.sh #{command}")
+      unless code == 0
+        Local.fail("host.sh #{command} failed (exit #{code})")
+      end
+      if command == "rollback" && Local.check(config) > 0
+        Local.fail("rolled back, but the checks failed")
+      end
+    end
+
+    ## Writes the generated host files to `directory`, for review.
+    def self.render(config_path, directory)
+      config = Deploy::Config.load(config_path)
+      Dir.mkdir_p(directory)
+      Deploy::Render.files(config).each() do |name, text|
+        File.write(File.join(directory, name), text)
+        puts(File.join(directory, name))
+      end
+    end
+  end
+end

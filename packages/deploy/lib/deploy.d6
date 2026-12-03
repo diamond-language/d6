@@ -1,0 +1,7 @@
+## Deploys a d6 web app to a Linux host with systemd, nginx and certbot, from one
+## deploy.toml. See README.md.
+require_cut "toml"
+
+require "./deploy/config"
+require "./deploy/render"
+require "./deploy/local"

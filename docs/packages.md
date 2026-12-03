@@ -392,6 +392,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `cookies` | Cookie parsing, signing, encryption, and session helpers |
 | `csv` | Read and write CSV, including files too large to load at once |
 | `database_config` | Load JSON database configuration and open a connection |
+| `deploy` | Ship a web app to a Linux host from one `deploy.toml`: health-checked releases with rollback, backups, nginx and certbot |
 | `dials` | HTTP routing and controller responses (not published) |
 | `div` | Compile view templates into d6 source |
 | `graphql` | GraphQL schema, query execution, and a `POST /graphql` endpoint |

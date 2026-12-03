@@ -59,6 +59,24 @@
       "version": "0.2.6"
     },
     {
+      "archive": "toml.tar",
+      "dependencies": {},
+      "name": "toml",
+      "sha256": "bed9d60508a3865d1a7d6c986ed31eac06a988788605baf681ebf8979c24c4b4",
+      "size": 46080,
+      "version": "0.1.4"
+    },
+    {
+      "archive": "deploy.tar",
+      "dependencies": {
+        "toml": "^0.1.4"
+      },
+      "name": "deploy",
+      "sha256": "fe8b23743f85f24371b6042b9a36fefc4619454bb10fa11a270b0a84b9f3bc04",
+      "size": 65024,
+      "version": "0.1.0"
+    },
+    {
       "archive": "div.tar",
       "dependencies": {},
       "name": "div",
@@ -260,14 +278,6 @@
       "sha256": "f093448848a16ba91ab21d77518d36eda3b8b0d87a11f41424e70d03944d7742",
       "size": 23040,
       "version": "0.1.3"
-    },
-    {
-      "archive": "toml.tar",
-      "dependencies": {},
-      "name": "toml",
-      "sha256": "bed9d60508a3865d1a7d6c986ed31eac06a988788605baf681ebf8979c24c4b4",
-      "size": 46080,
-      "version": "0.1.4"
     }
   ],
   "format": 1

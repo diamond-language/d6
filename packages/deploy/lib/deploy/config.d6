@@ -1,0 +1,327 @@
+# Reads and checks deploy.toml. Deploy::Config.load returns a plain Hash with every
+# default filled in and every {placeholder} expanded, so the rest of the cut never
+# looks at the raw TOML.
+module Deploy
+  class ConfigError < StandardError
+    attr_reader message: String
+    def initialize(message: String)
+      @message = message
+    end
+  end
+
+  module Config
+    # A key the config may not hold is a typo more often than a new feature, so every
+    # table lists the keys it knows and anything else is refused.
+    def self.refuse_unknown(table, known, where)
+      table.keys().each() do |key|
+        unless known.include?(key)
+          raise Deploy::ConfigError.new("#{where}: unknown key \"#{key}\" (expected one of: #{known.join(", ")})")
+        end
+      end
+    end
+
+    def self.string(table, key, where, fallback = nil)
+      value = table[key]
+      if value == nil
+        if fallback == nil
+          raise Deploy::ConfigError.new("#{where}: \"#{key}\" is required")
+        end
+        return fallback
+      end
+      unless value.is_a?(String) && value != ""
+        raise Deploy::ConfigError.new("#{where}: \"#{key}\" must be a non-empty string")
+      end
+      value
+    end
+
+    def self.table(parent, key, where)
+      value = parent[key]
+      if value == nil
+        return {}
+      end
+      unless value.is_a?(Hash)
+        raise Deploy::ConfigError.new("#{where}: [#{key}] must be a table")
+      end
+      value
+    end
+
+    def self.list(parent, key, where)
+      value = parent[key]
+      if value == nil
+        return []
+      end
+      unless value.is_a?(Array)
+        raise Deploy::ConfigError.new("#{where}: \"#{key}\" must be an array")
+      end
+      value
+    end
+
+    def self.strings(parent, key, where)
+      values = Config.list(parent, key, where)
+      values.each() do |value|
+        unless value.is_a?(String) && value != ""
+          raise Deploy::ConfigError.new("#{where}: every entry of \"#{key}\" must be a non-empty string")
+        end
+      end
+      values
+    end
+
+    def self.flag(table, key, where, fallback)
+      value = table[key]
+      if value == nil
+        return fallback
+      end
+      unless value == true || value == false
+        raise Deploy::ConfigError.new("#{where}: \"#{key}\" must be true or false")
+      end
+      value
+    end
+
+    # A path inside the release or the source tree: relative, and never climbing out.
+    def self.inner_path(path, where)
+      parts = path.split("/")
+      if path.start_with?("/") || parts.include?("..") || parts.include?("") || path == "."
+        raise Deploy::ConfigError.new("#{where}: \"#{path}\" must be a relative path inside the tree, without .. or empty parts")
+      end
+      path
+    end
+
+    # Replaces each {word} with its value from `vars`. A placeholder the config cannot
+    # mean is an error rather than text left in a unit file.
+    def self.expand(text, vars, where)
+      text.gsub(/\{[a-z_]+\}/) do |match|
+        key = match.slice(1, match.length() - 2)
+        unless vars.has_key?(key)
+          raise Deploy::ConfigError.new("#{where}: unknown placeholder #{match} (known: #{vars.keys().map() do |k| "{" + k + "}" end.join(", ")})")
+        end
+        vars[key]
+      end
+    end
+
+    def self.expand_values(table, vars, where)
+      result = {}
+      table.each() do |key, value|
+        unless value.is_a?(String) || value.is_a?(Int)
+          raise Deploy::ConfigError.new("#{where}: \"#{key}\" must be a string or an integer")
+        end
+        result[key] = Config.expand(value.to_s(), vars, "#{where} #{key}")
+      end
+      result
+    end
+
+    # nginx and systemd sizes: digits with an optional K, M or G.
+    def self.size(table, key, where, fallback)
+      value = Config.string(table, key, where, fallback)
+      unless /^[0-9]+[KMG]?$/.match?(value)
+        raise Deploy::ConfigError.new("#{where}: \"#{key}\" must be a size such as 512K, 192M or 1G")
+      end
+      value
+    end
+
+    def self.runtime(raw)
+      section = Config.table(raw, "runtime", "[runtime]")
+      Config.refuse_unknown(section, ["archive"], "[runtime]")
+      archive = section["archive"]
+      if archive != nil && !(archive.is_a?(String) && /^[A-Za-z0-9._-]+\.tar\.gz$/.match?(archive))
+        raise Deploy::ConfigError.new("[runtime]: \"archive\" must be a .tar.gz file name")
+      end
+      {"archive": archive}
+    end
+
+    def self.build(raw, vars)
+      section = Config.table(raw, "build", "[build]")
+      Config.refuse_unknown(section, ["steps", "env", "copy", "remove"], "[build]")
+      copy = {}
+      Config.table(section, "copy", "[build]").each() do |target, source|
+        unless source.is_a?(String)
+          raise Deploy::ConfigError.new("[build.copy]: \"#{target}\" must name a source path")
+        end
+        if ["runtime", "deploy", "REVISION", "RUNTIME", "SHA256SUMS"].include?(target.split("/")[0])
+          raise Deploy::ConfigError.new("[build.copy]: \"#{target}\" is reserved for the release's own files")
+        end
+        copy[Config.inner_path(target, "[build.copy]")] = Config.inner_path(source, "[build.copy]")
+      end
+      if copy.empty?()
+        raise Deploy::ConfigError.new("[build.copy]: list at least one path to put in the release")
+      end
+      remove = Config.strings(section, "remove", "[build]").map() do |path| Config.inner_path(path, "[build] remove") end
+      {"steps": Config.strings(section, "steps", "[build]"),
+       "env": Config.expand_values(Config.table(section, "env", "[build]"), vars, "[build.env]"),
+       "copy": copy, "remove": remove}
+    end
+
+    def self.service(raw, vars)
+      where = "[service]"
+      section = Config.table(raw, "service", where)
+      Config.refuse_unknown(section, ["directory", "command", "exec", "memory", "health", "env", "credentials"], where)
+      command = section["command"]
+      executable = section["exec"]
+      if (command == nil) == (executable == nil)
+        raise Deploy::ConfigError.new("#{where}: give either \"command\" (a d6 script and its arguments, run by the release's d6) or \"exec\" (a program in the release)")
+      end
+      start = if command != nil
+        "#{vars["current"]}/runtime/bin/d6 #{Config.string(section, "command", where)}"
+      else
+        "#{vars["current"]}/#{Config.inner_path(Config.string(section, "exec", where), where)}"
+      end
+      directory = vars["current"]
+      if section["directory"] != nil
+        directory = "#{vars["current"]}/#{Config.inner_path(Config.string(section, "directory", where), where)}"
+      end
+      health = Config.string(section, "health", where, "/health")
+      unless health.start_with?("/")
+        raise Deploy::ConfigError.new("#{where}: \"health\" must be a path starting with /")
+      end
+      credentials = {}
+      Config.table(section, "credentials", where).each() do |name, path|
+        expanded = path.is_a?(String) ? Config.expand(path, vars, "[service.credentials]") : ""
+        unless /^[a-z0-9][a-z0-9_.-]*$/.match?(name) && /^\/[A-Za-z0-9._\/-]+$/.match?(expanded)
+          raise Deploy::ConfigError.new("[service.credentials]: \"#{name}\" must map a credential name to an absolute file path")
+        end
+        credentials[name] = expanded
+      end
+      env = Config.expand_values(Config.table(section, "env", where), vars, "[service.env]")
+      env.each() do |key, value|
+        unless /^[A-Za-z_][A-Za-z0-9_]*$/.match?(key)
+          raise Deploy::ConfigError.new("[service.env]: \"#{key}\" is not a variable name")
+        end
+        if value.include?("\n") || value.include?("\"") || value.include?("\\")
+          raise Deploy::ConfigError.new("[service.env]: \"#{key}\" may not contain a newline, quote or backslash")
+        end
+      end
+      {"start": start, "directory": directory,
+       "memory": Config.size(section, "memory", where, "256M"), "health": health,
+       "env": env, "credentials": credentials}
+    end
+
+    def self.proxy(entry, index)
+      where = "[[web.proxy]] #{index + 1}"
+      unless entry.is_a?(Hash)
+        raise Deploy::ConfigError.new("#{where}: must be a table")
+      end
+      Config.refuse_unknown(entry, ["location", "websocket", "body_limit", "timeout"], where)
+      location = Config.string(entry, "location", where)
+      unless /^(= |\^~ )?\/[A-Za-z0-9._~\/-]*$/.match?(location)
+        raise Deploy::ConfigError.new("#{where}: \"location\" must be a path, optionally after \"= \" or \"^~ \" (got \"#{location}\")")
+      end
+      timeout = entry["timeout"] || 60
+      unless timeout.is_a?(Int) && timeout > 0 && timeout <= 3600
+        raise Deploy::ConfigError.new("#{where}: \"timeout\" must be a number of seconds from 1 to 3600")
+      end
+      {"location": location, "websocket": Config.flag(entry, "websocket", where, false),
+       "body_limit": Config.size(entry, "body_limit", where, "1M"), "timeout": timeout}
+    end
+
+    def self.web(raw)
+      where = "[web]"
+      section = Config.table(raw, "web", where)
+      Config.refuse_unknown(section, ["root", "spa", "proxy", "headers"], where)
+      root = section["root"]
+      if root != nil
+        root = Config.inner_path(Config.string(section, "root", where), where)
+      end
+      proxies = []
+      Config.list(section, "proxy", where).each_with_index() do |entry, index|
+        proxies.push(Config.proxy(entry, index))
+      end
+      if root == nil && proxies.empty?()
+        raise Deploy::ConfigError.new("#{where}: give a static \"root\", at least one [[web.proxy]], or both")
+      end
+      headers = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
+      Config.table(section, "headers", where).each() do |name, value|
+        unless /^[A-Za-z][A-Za-z0-9-]*$/.match?(name) && value.is_a?(String) && !value.include?("\"") && !value.include?("\n")
+          raise Deploy::ConfigError.new("[web.headers]: \"#{name}\" must be a header name with a string value without quotes")
+        end
+        headers[name] = value
+      end
+      {"root": root, "spa": Config.flag(section, "spa", where, root != nil), "proxies": proxies, "headers": headers}
+    end
+
+    def self.backup(raw, vars)
+      where = "[backup]"
+      section = Config.table(raw, "backup", where)
+      Config.refuse_unknown(section, ["sqlite", "keep", "daily"], where)
+      files = Config.strings(section, "sqlite", where).map() do |path|
+        expanded = Config.expand(path, vars, "[backup] sqlite")
+        unless expanded.start_with?("/")
+          raise Deploy::ConfigError.new("[backup]: \"#{path}\" must be an absolute path such as {state}/app.sqlite3")
+        end
+        expanded
+      end
+      keep = section["keep"] || 14
+      unless keep.is_a?(Int) && keep >= 1 && keep <= 365
+        raise Deploy::ConfigError.new("#{where}: \"keep\" must be from 1 to 365")
+      end
+      {"sqlite": files, "keep": keep, "daily": Config.flag(section, "daily", where, !files.empty?())}
+    end
+
+    def self.check(entry, index)
+      where = "[[check]] #{index + 1}"
+      unless entry.is_a?(Hash)
+        raise Deploy::ConfigError.new("#{where}: must be a table")
+      end
+      Config.refuse_unknown(entry, ["path", "contains", "post", "status"], where)
+      path = Config.string(entry, "path", where)
+      unless path.start_with?("/")
+        raise Deploy::ConfigError.new("#{where}: \"path\" must start with /")
+      end
+      status = entry["status"] || 200
+      unless status.is_a?(Int) && status >= 100 && status <= 599
+        raise Deploy::ConfigError.new("#{where}: \"status\" must be an HTTP status code")
+      end
+      post = entry["post"]
+      if post != nil && !post.is_a?(String)
+        raise Deploy::ConfigError.new("#{where}: \"post\" must be a JSON body string")
+      end
+      contains = entry["contains"]
+      if contains != nil && !(contains.is_a?(String) && contains != "")
+        raise Deploy::ConfigError.new("#{where}: \"contains\" must be a non-empty string")
+      end
+      {"path": path, "contains": contains, "post": post, "status": status}
+    end
+
+    ## Checks a parsed deploy.toml and returns it with defaults filled in and placeholders
+    ## expanded. Raises Deploy::ConfigError naming the table and key at fault.
+    def self.from_hash(raw)
+      Config.refuse_unknown(raw, ["name", "host", "domain", "port", "acme_webroot", "runtime", "build", "service", "web", "backup", "check"], "deploy.toml")
+      name = Config.string(raw, "name", "deploy.toml")
+      unless /^[a-z][a-z0-9-]{0,30}$/.match?(name)
+        raise Deploy::ConfigError.new("deploy.toml: \"name\" must be lower-case letters, digits and dashes, starting with a letter")
+      end
+      host = Config.string(raw, "host", "deploy.toml")
+      unless /^[A-Za-z0-9_.@:-]+$/.match?(host)
+        raise Deploy::ConfigError.new("deploy.toml: \"host\" must be an ssh destination such as root@example.com")
+      end
+      domain = Config.string(raw, "domain", "deploy.toml")
+      unless /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.match?(domain)
+        raise Deploy::ConfigError.new("deploy.toml: \"domain\" must be a lower-case host name such as app.example.com")
+      end
+      port = raw["port"]
+      unless port.is_a?(Int) && port >= 1024 && port <= 65535
+        raise Deploy::ConfigError.new("deploy.toml: \"port\" must be an integer from 1024 to 65535")
+      end
+      acme = Config.string(raw, "acme_webroot", "deploy.toml", "/var/www/letsencrypt")
+      unless acme.start_with?("/") && /^[A-Za-z0-9._\/-]+$/.match?(acme)
+        raise Deploy::ConfigError.new("deploy.toml: \"acme_webroot\" must be an absolute directory path")
+      end
+      vars = {"name": name, "domain": domain, "port": port.to_s(), "state": "/var/lib/#{name}",
+              "current": "/opt/#{name}/current", "config": "/etc/#{name}"}
+      checks = []
+      Config.list(raw, "check", "deploy.toml").each_with_index() do |entry, index|
+        checks.push(Config.check(entry, index))
+      end
+      {"name": name, "host": host, "domain": domain, "port": port, "acme_webroot": acme, "vars": vars,
+       "runtime": Config.runtime(raw), "build": Config.build(raw, vars), "service": Config.service(raw, vars),
+       "web": Config.web(raw), "backup": Config.backup(raw, vars), "checks": checks}
+    end
+
+    def self.parse(text) = Config.from_hash(TOML.parse(text))
+
+    def self.load(path)
+      unless File.exist?(path)
+        raise Deploy::ConfigError.new("#{path} does not exist")
+      end
+      Config.parse(File.read(path))
+    end
+  end
+end

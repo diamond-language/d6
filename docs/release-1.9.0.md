@@ -55,6 +55,19 @@ longer looks like a hang.
 
 Every published cut's API reference now has worked examples, which `make test-docs` runs.
 
+## Deploying web apps
+
+The new `deploy` cut ships a web app to a Linux server from one `deploy.toml`.
+
+- `deploy build` makes a release from a merged commit: the d6 runtime, your app after its build
+  steps and tests, and a generated systemd unit, nginx site and backup timer.
+- `deploy ship` backs up the database and switches to the new release. If the release fails its
+  health check, the previous one comes back by itself. Then it gets a certificate, installs the
+  site, and requests your pages over HTTPS to check them.
+- `deploy rollback` goes back one release.
+
+[deploy](https://rolld6.codes/docs/cuts/deploy.html)
+
 ## Smaller additions
 
 - `reduce() do |memo, x| ... end` and `inject` with no initial value, as in Ruby: the first
@@ -80,6 +93,7 @@ Every published cut's API reference now has worked examples, which `make test-do
 | Cut | Version |
 |---|---|
 | Blobs | 0.1.0 |
+| Deploy | 0.1.0 |
 | GraphQL | 0.4.0 |
 | Live | 0.1.0 |
 | Mjolnir | 0.5.0 |

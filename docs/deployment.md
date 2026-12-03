@@ -17,6 +17,10 @@ cd greeter          # made by `facet new cli greeter`
 d6 build            # builds main.d6 into ./greeter
 ```
 
+To run a web app on a server (a systemd service behind nginx, with releases, health checks,
+backups and a certificate), the [`deploy` cut](https://rolld6.codes/docs/cuts/deploy.html) does it
+from one `deploy.toml`, using the d6 runtime tarball rather than `d6 build`.
+
 ## Command line
 
 ```text

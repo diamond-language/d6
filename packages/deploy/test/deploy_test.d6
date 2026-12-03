@@ -1,0 +1,115 @@
+require_cut "deploy"
+require_cut "minitest"
+
+def minimal()
+  "name = \"shop\"\nhost = \"root@example.com\"\ndomain = \"shop.example.com\"\nport = 18300\n\n" +
+    "[build]\nsteps = [\"true\"]\n\n[build.copy]\napp = \"backend\"\n\n" +
+    "[service]\ncommand = \"main.d6\"\n\n[web]\nroot = \"site\"\n"
+end
+
+def error_for(text)
+  begin
+    Deploy::Config.parse(text)
+    nil
+  rescue error: Deploy::ConfigError
+    error.message()
+  end
+end
+
+def run_tests()
+  suite = Minitest.new()
+
+  suite.test("defaults fill in a minimal config") do
+    config = Deploy::Config.parse(minimal())
+    Minitest.assert_equal("/opt/shop/current/runtime/bin/d6 main.d6", config["service"]["start"])
+    Minitest.assert_equal("/opt/shop/current", config["service"]["directory"])
+    Minitest.assert_equal("256M", config["service"]["memory"])
+    Minitest.assert_equal("/health", config["service"]["health"])
+    Minitest.assert_equal("/var/www/letsencrypt", config["acme_webroot"])
+    Minitest.assert(config["web"]["spa"])
+    Minitest.assert_equal([], config["backup"]["sqlite"])
+    Minitest.assert_equal(false, config["backup"]["daily"])
+  end
+
+  suite.test("placeholders expand in env, credentials and backups") do
+    config = Deploy::Config.parse(minimal() +
+      "\n[service.env]\nDATABASE = \"{state}/shop.sqlite3\"\nORIGIN = \"https://{domain}\"\nPORT = \"{port}\"\n" +
+      "\n[service.credentials]\napi-key = \"{config}/api-key\"\n\n[backup]\nsqlite = [\"{state}/shop.sqlite3\"]\n")
+    Minitest.assert_equal({"DATABASE": "/var/lib/shop/shop.sqlite3", "ORIGIN": "https://shop.example.com", "PORT": "18300"},
+      config["service"]["env"])
+    Minitest.assert_equal({"api-key": "/etc/shop/api-key"}, config["service"]["credentials"])
+    Minitest.assert_equal(["/var/lib/shop/shop.sqlite3"], config["backup"]["sqlite"])
+    Minitest.assert(config["backup"]["daily"])
+  end
+
+  suite.test("mistakes name the table and key at fault") do
+    Minitest.assert_equal("deploy.toml: unknown key \"prot\" (expected one of: name, host, domain, port, acme_webroot, runtime, build, service, web, backup, check)",
+      error_for(minimal().sub("port = 18300", "port = 18300\nprot = 1")))
+    Minitest.assert_equal("deploy.toml: \"port\" must be an integer from 1024 to 65535", error_for(minimal().sub("18300", "80")))
+    Minitest.assert_equal("deploy.toml: \"name\" must be lower-case letters, digits and dashes, starting with a letter",
+      error_for(minimal().sub("\"shop\"", "\"Shop\"")))
+    Minitest.assert_equal("[service.env] X: unknown placeholder {home} (known: {name}, {domain}, {port}, {state}, {current}, {config})",
+      error_for(minimal() + "\n[service.env]\nX = \"{home}/x\"\n"))
+    Minitest.assert_equal("[service]: give either \"command\" (a d6 script and its arguments, run by the release's d6) or \"exec\" (a program in the release)",
+      error_for(minimal().sub("command = \"main.d6\"", "command = \"main.d6\"\nexec = \"bin/app\"")))
+    Minitest.assert_equal("[build.copy]: \"../etc\" must be a relative path inside the tree, without .. or empty parts",
+      error_for(minimal().sub("app = \"backend\"", "\"../etc\" = \"backend\"")))
+    Minitest.assert_equal("[build.copy]: \"deploy\" is reserved for the release's own files",
+      error_for(minimal().sub("app = \"backend\"", "deploy = \"backend\"")))
+    Minitest.assert_equal("[[web.proxy]] 1: \"location\" must be a path, optionally after \"= \" or \"^~ \" (got \"~ \\.php$\")",
+      error_for(minimal() + "\n[[web.proxy]]\nlocation = \"~ \\\\.php$\"\n"))
+    Minitest.assert_equal("[service.env]: \"X\" may not contain a newline, quote or backslash",
+      error_for(minimal() + "\n[service.env]\nX = \"a\\\"b\"\n"))
+  end
+
+  suite.test("exec runs a program from the release") do
+    config = Deploy::Config.parse(minimal().sub("command = \"main.d6\"", "exec = \"bin/server\"\ndirectory = \"app\""))
+    Minitest.assert_equal("/opt/shop/current/bin/server", config["service"]["start"])
+    Minitest.assert_equal("/opt/shop/current/app", config["service"]["directory"])
+  end
+
+  suite.test("the unit escapes systemd specifiers and loads credentials") do
+    config = Deploy::Config.parse(minimal().sub("command = \"main.d6\"", "command = \"main.d6 --rate 50%\"\nmemory = \"300M\"") +
+      "\n[service.env]\nGREETING = \"100% $HOME\"\n\n[service.credentials]\nkey = \"/etc/shop/key\"\n")
+    unit = Deploy::Render.unit(config)
+    Minitest.assert(unit.include?("ExecStart=/opt/shop/current/runtime/bin/d6 main.d6 --rate 50%%\n"))
+    Minitest.assert(unit.include?("Environment=\"GREETING=100%% $$HOME\"\n"))
+    Minitest.assert(unit.include?("Environment=\"DIAMOND_NO_CACHE=1\"\n"))
+    Minitest.assert(unit.include?("LoadCredential=key:/etc/shop/key\n"))
+    Minitest.assert(unit.include?("MemoryHigh=200M\nMemoryMax=300M\n"))
+    Minitest.assert(unit.include?("EnvironmentFile=-/etc/shop/shop.env\n"))
+  end
+
+  suite.test("nginx proxies the listed paths and maps upgrades only for websockets") do
+    plain = Deploy::Render.nginx(Deploy::Config.parse(minimal() + "\n[[web.proxy]]\nlocation = \"= /graphql\"\nbody_limit = \"2M\"\n"))
+    Minitest.assert(!plain.include?("map $http_upgrade"))
+    Minitest.assert(plain.include?("    location = /graphql {\n        proxy_pass http://127.0.0.1:18300;\n"))
+    Minitest.assert(plain.include?("        client_max_body_size 2M;\n"))
+    Minitest.assert(plain.include?("    root /opt/shop/current/site;\n"))
+    Minitest.assert(plain.include?("        try_files $uri $uri/ /index.html;\n"))
+    socket = Deploy::Render.nginx(Deploy::Config.parse(minimal().sub("name = \"shop\"", "name = \"my-shop\"") +
+      "\n[[web.proxy]]\nlocation = \"= /live\"\nwebsocket = true\n"))
+    Minitest.assert(socket.include?("map $http_upgrade $my_shop_connection_upgrade {"))
+    Minitest.assert(socket.include?("        proxy_set_header Connection $my_shop_connection_upgrade;\n"))
+  end
+
+  suite.test("a static site without spa answers 404 for unknown paths") do
+    site = Deploy::Render.nginx(Deploy::Config.parse(minimal().sub("root = \"site\"", "root = \"site\"\nspa = false")))
+    Minitest.assert(site.include?("        try_files $uri $uri/ =404;\n"))
+    Minitest.assert(!site.include?("/assets/"))
+  end
+
+  suite.test("settings quote values for the shell") do
+    config = Deploy::Config.parse(minimal() + "\n[backup]\nsqlite = [\"/var/lib/shop/it's.db\"]\nkeep = 3\n")
+    settings = Deploy::Render.settings(config)
+    Minitest.assert(settings.include?("SQLITE_FILES=('/var/lib/shop/it'\\''s.db')\n"))
+    Minitest.assert(settings.include?("BACKUP_KEEP=3\nBACKUP_DAILY=1\n"))
+    Minitest.assert(settings.include?("CREDENTIAL_FILES=()\n"))
+    files = Deploy::Render.files(config)
+    Minitest.assert_equal(["shop.service", "nginx.conf", "settings.sh", "shop-backup.service", "shop-backup.timer"], files.keys())
+  end
+
+  suite.run!()
+end
+
+run_tests()

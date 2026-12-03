@@ -46,6 +46,14 @@ come only in minor releases, marked **Breaking** here.
     across gremlin workers, re-checking access before every message.
   - blobs 0.1.0 (new): content-addressed file storage for uploads, with type sniffing and a
     sweep that needs no bookkeeping table.
+- deploy 0.1.0 (new cut): ships a web app to a Linux host from one `deploy.toml`. `deploy build`
+  makes a release from a merged commit: the d6 runtime tarball, the app after its build steps
+  and tests, and a generated systemd unit, nginx site and backup timer. `deploy ship` uploads it
+  and switches to it with checks first, a SQLite backup, a health check that puts the previous
+  release back on failure, a Let's Encrypt certificate and an `nginx -t`-guarded site; then it
+  requests the configured pages over HTTPS. `deploy rollback`, `status` and `backup` work on the
+  installed app. It replaces the deploy scripts Goblin, Pheint, Summit and the registry each
+  wrote for themselves.
 
 ### Changed
 
