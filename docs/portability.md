@@ -11,6 +11,8 @@ alone disagree on enough of the POSIX surface to break a build.
 |---|---|---|---|---|
 | Fedora 44 and Ubuntu 26.04, x86-64 | glibc | GCC and Clang | CI, every pull request (`test-all`) | nothing |
 | Ubuntu 26.04, arm64 | glibc | GCC | CI (`test-arm64*`) | the x86-64-only JIT fixtures |
+| Debian 13, x86-64 | glibc | GCC 14 | CI (`test-gcc14`: the suite; `test-packages`: the .deb, also on arm64) | nothing |
+| Ubuntu 24.04, x86-64 and arm64 | glibc | GCC 14 (`gcc-14`) | CI (`test-packages`: the .deb, built and smoke-tested) | not the full suite |
 | Alpine 3.23, x86-64 | musl | GCC | CI (`test-musl`) | `BCrypt.hash` |
 | FreeBSD 15.1, x86-64 | FreeBSD libc | Clang | CI in a QEMU VM (`test-freebsd`) | `BCrypt.hash`; two last-bit math cases |
 | macOS, Apple Silicon | libSystem | Clang | CI (`test-macos`) | `BCrypt.hash` |

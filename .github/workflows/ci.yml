@@ -546,7 +546,7 @@ jobs:
           DIAMOND_CROSS_RUN="qemu-aarch64-static -L /sysroot" \
           make test-cross-build
 
-  # Builds the .deb (Ubuntu 26.04) and .rpms (Fedora 44 and 45) and installs each into a
+  # Builds the .debs (Ubuntu 26.04 and 24.04, Debian 13) and .rpms (Fedora 44 and 45) and installs each into a
   # fresh container of the same image, where packaging/smoke_test.sh runs a
   # script, a facet new project's tests, and diamond build against the package.
   # Each format is built and installed on x86-64 and on arm64 hardware, as the release does.
@@ -566,6 +566,8 @@ jobs:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
         package:
           - {format: deb, image: 'ubuntu:26.04', name: deb}
+          - {format: deb, image: 'ubuntu:24.04', name: deb-ubuntu2404}
+          - {format: deb, image: 'debian:13', name: deb-debian13}
           - {format: rpm, image: 'fedora:44', name: rpm-fc44}
           - {format: rpm, image: 'fedora:45', name: rpm-fc45}
           - {format: tar, image: '', name: tar}

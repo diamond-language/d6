@@ -24,6 +24,12 @@ package_version="${version//-/\~}"
 # File names keep the upstream spelling (1.0.0-rc1): GitHub rewrites a "~" in
 # release asset names, which would break download links.
 jobs="$(nproc 2>/dev/null || echo 4)"
+# d6 needs GCC 14 or newer. Ubuntu 24.04's default gcc is 13, with gcc-14 beside it. The kit
+# records this compiler, so `d6 build` uses it too, and the .deb recommends its package.
+cc=gcc
+if (( $(gcc -dumpversion | cut -d. -f1) < 14 )) && command -v gcc-14 >/dev/null; then
+    cc=gcc-14
+fi
 
 # The Makefile defaults to -march=native, which ties a binary to the CPU that
 # built it. A package runs elsewhere, so it targets x86-64-v3, the documented
@@ -52,12 +58,12 @@ exclude_libs="-Wl,--exclude-libs,$(IFS=:; echo "${openssl_archives[*]}")"
 static_openssl="$exclude_libs ${openssl_archives[*]/#/-l:}"
 link_overrides=()
 [[ "$format" == tar ]] && link_overrides=(LDLIBS_CRYPT=-l:libcrypt.a "OPENSSL_LIBS=$static_openssl")
-make -j"$jobs" CC=gcc CFLAGS_RELEASE="-O3 -DNDEBUG $march" CFLAGS_DEBUG="$tools_flags" "${link_overrides[@]}" release
-make -j"$jobs" CC=gcc CFLAGS_DEBUG="$tools_flags" "${link_overrides[@]}" facet lsp dap
+make -j"$jobs" CC="$cc" CFLAGS_RELEASE="-O3 -DNDEBUG $march" CFLAGS_DEBUG="$tools_flags" "${link_overrides[@]}" release
+make -j"$jobs" CC="$cc" CFLAGS_DEBUG="$tools_flags" "${link_overrides[@]}" facet lsp dap
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 stage="$work/stage"
-make CC=gcc CFLAGS_DEBUG="$tools_flags" install DESTDIR="$stage" PREFIX=/usr >/dev/null
+make CC="$cc" CFLAGS_DEBUG="$tools_flags" install DESTDIR="$stage" PREFIX=/usr >/dev/null
 
 # The binaries must not report themselves as debug builds.
 version_line="$("$stage/usr/bin/d6" --version)"
@@ -122,6 +128,12 @@ elif [[ "$format" == deb ]]; then
     mapfile -t binaries < <(find "$stage/usr/bin" -type f)
     strip --strip-unneeded "${binaries[@]}"
     arch="$(dpkg --print-architecture)"
+    # A .deb runs only on the release it was built on. Ubuntu 26.04's keeps the plain
+    # revision (and file name) it has always had; any other release names itself in the
+    # revision, as an .rpm's .fc44 does: 1.9.0-1.debian13, 1.9.0-1.ubuntu24.04.
+    . /etc/os-release
+    revision=1
+    [[ "$ID $VERSION_ID" == "ubuntu 26.04" ]] || revision="1.${ID}${VERSION_ID}"
     # dpkg-shlibdeps derives the runtime library packages from the binaries'
     # NEEDED entries; it insists on a debian/control in the working directory.
     mkdir -p "$work/shlibs/debian"
@@ -134,21 +146,21 @@ elif [[ "$format" == deb ]]; then
         printf 'Provides: diamond-lang\n'
         printf 'Replaces: diamond-lang\n'
         printf 'Conflicts: diamond-lang\n'
-        printf 'Version: %s-1\n' "$package_version"
+        printf 'Version: %s-%s\n' "$package_version" "$revision"
         printf 'Architecture: %s\n' "$arch"
         printf 'Maintainer: d6 maintainers <https://github.com/diamond-language/d6/issues>\n'
         printf 'Installed-Size: %s\n' "$(du -sk "$stage/usr" | cut -f1)"
         # facet downloads cuts with curl and clones git sources with git.
         printf 'Depends: %s, curl, ca-certificates\n' "$depends"
-        printf 'Recommends: git, gcc, libsqlite3-dev, libpq-dev, libmariadb-dev, libssl-dev, libcrypt-dev, zlib1g-dev\n'
+        printf 'Recommends: git, %s, libsqlite3-dev, libpq-dev, libmariadb-dev, libssl-dev, libcrypt-dev, zlib1g-dev\n' "$cc"
         printf 'Section: devel\n'
         printf 'Priority: optional\n'
         printf 'Homepage: https://rolld6.codes\n'
         printf 'Description: The d6 programming language\n'
         sed 's/^/ /' <<<"$description"
     } > "$stage/DEBIAN/control"
-    dpkg-deb --root-owner-group --build "$stage" "$out/d6-lang_${version}-1_${arch}.deb" >/dev/null
-    echo "$out/d6-lang_${version}-1_${arch}.deb"
+    dpkg-deb --root-owner-group --build "$stage" "$out/d6-lang_${version}-${revision}_${arch}.deb" >/dev/null
+    echo "$out/d6-lang_${version}-${revision}_${arch}.deb"
 else
     mkdir -p "$stage/usr/share/licenses/d6-lang" "$stage/usr/share/doc/d6-lang"
     cp LICENSE "$stage/usr/share/licenses/d6-lang/LICENSE"

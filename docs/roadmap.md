@@ -307,8 +307,8 @@ Current coverage and the full inventory of checked platform assumptions:
 
 ### Cross-distro builds
 
-Current packages: [packaging](../packaging/) builds a `.deb` on Ubuntu 26.04 and an `.rpm` each
-on Fedora 44 and 45, for x86-64 and arm64. Each package runs only on the distro release it
+Current packages: [packaging](../packaging/) builds a `.deb` each on Ubuntu 26.04, Ubuntu 24.04
+and Debian 13 and an `.rpm` each on Fedora 44 and 45, for x86-64 and arm64. Each package runs only on the distro release it
 was built on: Fedora 45 moved to OpenSSL 4, so the Fedora 44 package doesn't install there.
 The tarballs link OpenSSL statically and cover other glibc distributions. The portable static
 build ([deployment](deployment.md#the-portable-d6)) is
@@ -318,10 +318,8 @@ built and tested in CI but no longer attached to releases.
   until its caveats are worked out: no JIT, baseline x86-64 ISA, no `d6 build`. The two
   items below are the main ones.
 
-- **More distros and releases** -- Debian stable, Ubuntu LTS, older Fedora, openSUSE, Arch and
-  Alpine. d6 builds with GCC 14, which Debian 13 and Ubuntu 24.04 ship, so what is left is a
-  package build and CI leg for each. A `__builtin_*_overflow` fallback for `ckd_*` would reach
-  GCC 13.
+- **More distros and releases** -- older Fedora, openSUSE, Arch and Alpine packages. A
+  `__builtin_*_overflow` fallback for `ckd_*` would reach GCC 13.
 - **Portable binary speed** -- the static musl `d6` (`tools/build_portable.sh`) targets
   baseline x86-64 and has no JIT. Measure what the baseline ISA and musl's allocator cost
   against the x86-64-v3 packages; if it is large, try runtime dispatch for the hot paths or a
