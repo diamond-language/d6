@@ -154,8 +154,8 @@
       "name": "mjolnir",
       "published_sha256": "c777d454275ad8424389afdcff4ce24506fe479f32f72b280ffd07fdc53dcac6",
       "published_size": 91648,
-      "sha256": "68363e5ef310583ef18314070b35cdbb1d7914bb781daadf21dfc32b462cd98e",
-      "size": 91648,
+      "sha256": "7160f982386979385cdc00f057e7c46a2287aeb00da39cf9d8b87906de2111ed",
+      "size": 93184,
       "version": "0.5.0"
     },
     {
@@ -168,8 +168,8 @@
       "name": "heimdall",
       "published_sha256": "643789c3272204dadd60a4d37c16985af09baa7511a01e814014b8ad949db859",
       "published_size": 95744,
-      "sha256": "af06f79867910dbe821a5b81040cf4d668eb4b912156f7974e913e17731336a7",
-      "size": 96256,
+      "sha256": "9893be3d804bee415a03055290dcca0447c494b35c5bd3fa263724caa078d901",
+      "size": 96768,
       "version": "0.1.4"
     },
     {
