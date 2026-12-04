@@ -60,8 +60,8 @@ module Heimdall
     ## ```ruby
     ## require_cut "heimdall"
     ##
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id VARCHAR(32) PRIMARY KEY, email TEXT, password_digest TEXT, email_verified_at INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id VARCHAR(32) PRIMARY KEY, email TEXT, password_digest TEXT, email_verified_at INTEGER)"]]])
     ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :string)
     ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
     ## row = store.insert(users, {"email": "ada@example.com", "password_digest": "x"})

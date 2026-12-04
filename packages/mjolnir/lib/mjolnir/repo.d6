@@ -24,8 +24,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
@@ -50,8 +50,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
@@ -80,8 +80,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
@@ -116,8 +116,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
@@ -142,8 +142,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
@@ -171,9 +171,11 @@ module Mjolnir
     ## require_cut "mjolnir"
     ##
     ## def hash_row(row) = row
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)")
-    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [
+    ##   ["001_authors", ["CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)"]],
+    ##   ["002_books", ["CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)"]]
+    ## ])
     ## db.execute("INSERT INTO authors (name) VALUES ('Ada'), ('Bob')")
     ## db.execute("INSERT INTO books (author_id, title) VALUES (1, 'Notes'), (1, 'Sketch')")
     ## authors = Mjolnir::Schema.new("authors", {"id": :int, "name": :string}, hash_row)
@@ -261,8 +263,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
@@ -328,8 +330,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
@@ -378,8 +380,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
@@ -432,8 +434,8 @@ module Mjolnir
     ## def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
     ##
     ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]])
     ## repo = Mjolnir::Repo.new(db)
     ## def user_changeset(users, entity, attrs)
     ##   Mjolnir::Changeset.cast(users, entity, attrs, ["name", "email", "age"])
