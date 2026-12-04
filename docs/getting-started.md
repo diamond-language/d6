@@ -366,17 +366,24 @@ end
 def build_note(row) = Note.new(row["id"], row["title"])
 
 class Notes
-  def self.notes() = Mjolnir::Schema.new("notes", {"id": :int, "title": :string}, build_note)
+  # Each change to the tables is a new migration; never edit a released one.
+  def self.migrations() = [
+    ["001_notes", ["CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"]]
+  ]
 
-  def self.create_table(db)
-    db.execute("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
+  # Opens the database and applies the migrations it hasn't had yet.
+  def self.open(path)
+    db = Mjolnir.open_sqlite(path)
+    Mjolnir::Migrations.run(db, Notes.migrations())
+    db
   end
+
+  def self.notes() = Mjolnir::Schema.new("notes", {"id": :int, "title": :string}, build_note)
 
   # Each gremlin worker has its own context, so each opens its own connection.
   def self.repo(context)
     if context["repo"] == nil
-      db = SQLite3.open(ENV["DATABASE"] == nil ? "notes.db" : ENV["DATABASE"])
-      Notes.create_table(db)
+      db = Notes.open(ENV["DATABASE"] == nil ? "notes.db" : ENV["DATABASE"])
       context["repo"] = Mjolnir::Repo.new(db)
     end
     context["repo"]
@@ -426,9 +433,7 @@ require "../lib/notes"
 
 def run_tests()
   def test_add_and_list()
-    db = SQLite3.open(":memory:")
-    Notes.create_table(db)
-    context = {"repo": Mjolnir::Repo.new(db)}
+    context = {"repo": Mjolnir::Repo.new(Notes.open(":memory:"))}
     Notes.call({"method": "POST", "path": "/notes", "headers": {}, "body": "milk"}, context)
     [status, headers, body] = Notes.call({"method": "GET", "path": "/notes", "headers": {}}, context)
     Minitest.assert_equal("[\"milk\"]", body)

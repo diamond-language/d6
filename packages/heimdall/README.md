@@ -40,12 +40,19 @@ generate a bcrypt salt, so sign-up and password changes fail there with
 the `CREATE TABLE` statements. Run them in a migration. `dialect` is
 `"sqlite"` or `"postgres"`. `id_type` is `:int` (ids the database assigns) or
 `:string` (32 random hex characters made by Heimdall). `session_tables` maps
-each sessions table to its accounts table:
+each sessions table to its accounts table. The statements are a migration's
+steps, after the one that creates your accounts table:
 
 ```ruby
-Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql|
-  db.execute(sql)
-end
+require_cut "mjolnir"
+require_cut "heimdall"
+
+def migrations() = [
+  ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, handle TEXT NOT NULL, password_digest TEXT NOT NULL, email_verified_at INTEGER)"]],
+  ["002_heimdall", Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"})]
+]
+db = Mjolnir.open_sqlite(":memory:")
+Mjolnir::Migrations.run(db, migrations())   # => ["001_users", "002_heimdall"]
 ```
 
 The tables are:

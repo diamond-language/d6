@@ -17,10 +17,16 @@ This installs the cut into `cuts/mjolnir/`; load it with `require_cut "mjolnir"`
 
 ## Usage
 
-Declare a table and the entity it maps to. The entity has no persistence methods; the builder turns a row into one, and builds come back frozen.
+Migrations create the tables ([Opening SQLite and migrating](#opening-sqlite-and-migrating)). Then declare the entity a table maps to. The entity has no persistence methods; the builder turns a row into one, and builds come back frozen.
 
 ```ruby
 require_cut "mjolnir"
+
+def migrations() = [
+  ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)"]]
+]
+db = Mjolnir.open_sqlite(":memory:")
+Mjolnir::Migrations.run(db, migrations())
 
 struct User(id: Int, name: String, email: String, age: Int | Nil)
 end
@@ -29,9 +35,6 @@ def build_user(row) = User.new(row["id"], row["name"], row["email"], row["age"])
 
 users = Mjolnir::Schema.new("users",
   {"id": :int, "name": :string, "email": :string, "age": :int}, build_user)
-
-db = SQLite3.open(":memory:")
-db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER)")
 repo = Mjolnir::Repo.new(db)
 ```
 
