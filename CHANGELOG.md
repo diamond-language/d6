@@ -5,6 +5,16 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Fixed
+
+- arel 0.35.11: prepared statements are cached for at most 16 connections per thread. A
+  cached statement keeps its connection open after `close()`, so code that opened and closed
+  a connection per job leaked one connection, with its files, per job. A long-running mail
+  thread ran out of files this way after about four hours. `Arel::PreparedStatements.release(db)`
+  drops a connection's statements when you close it.
+
 ## 1.9.0
 
 ### Added

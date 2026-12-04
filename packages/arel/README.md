@@ -59,6 +59,19 @@ Arel.update(people).set({"age": 37}).where(people.column("name").eq("Ada")).exec
 Arel.delete_from(people).where(people.column("age").lt(18)).execute(db)
 ```
 
+Running a query prepares its SQL once per connection and reuses the statement. Those
+statements keep the connection open, even after `close()`. Keep one connection per thread
+or worker where you can. If you close connections as you go, call
+`Arel::PreparedStatements.release(db)` before `db.close()`. In any case, statements are kept
+for at most 16 connections per thread: caching a 17th closes the oldest one's statements.
+
+```ruby
+db = SQLite3.open(":memory:")
+Arel.from(people).to_a(db)
+Arel::PreparedStatements.release(db)
+db.close()
+```
+
 ## Totals and grouping
 
 `Arel.count`, `count_distinct`, `sum`, `avg`, `min` and `max` build aggregate functions, and

@@ -49,24 +49,39 @@ module Arel
   # `TypeError`/`NoMethodError`, so it always propagates normally rather
   # than being mistaken for a missing `#prepare`.
   #
-  # Deliberately unbounded and never evicted, per connection: the set of
-  # distinct SQL shapes one running app actually issues is small and
-  # fixed, not attacker- or input-controlled, matching this codebase's
-  # existing "keep it minimal" bias against premature LRU/eviction
-  # machinery elsewhere (see e.g. RateLimit's own fixed-window counters).
-  # The real cost of that: every cached entry, and the connection object
-  # itself (since it's a live Hash key), stays reachable for the
-  # lifetime of this class's own `@@cache`/`@@unsupported` -- i.e. for
-  # the lifetime of the whole process (or the current Thread/worker's
-  # own VM, since class variables aren't shared across `Thread.new`-
-  # spawned workers). Appropriate for this framework's own "one long-
-  # lived connection per worker" convention (`Database.get(context)`'s
-  # own memoization, reused by every example/application); NOT
-  # appropriate for code that opens and closes many short-lived
-  # connections in a loop, since each one -- and its own cached
-  # Statements -- would leak for the rest of the process's lifetime
-  # instead of being collected once closed.
+  # The cache lives in class variables, so it lasts as long as the thread or
+  # worker (class variables aren't shared across `Thread.new`). Per
+  # connection it is unbounded: the SQL shapes one app issues are few and
+  # fixed. Connections are bounded. A cached Statement keeps its connection
+  # open even after `close()` (SQLite closes a connection only once its
+  # statements are finalized), so code that opens and closes a connection per
+  # job used to leak one connection, with its files, per job. Now, at most
+  # MAX_CONNECTIONS connections keep statements; caching a new one first
+  # closes the statements of the connection cached longest ago. Call
+  # `release(db)` when you close a connection to drop its statements at once.
   class PreparedStatements
+    MAX_CONNECTIONS = 16
+
+    # Closes and forgets the statements cached for `db`. Call it when you
+    # close a connection; a later `for(db, ...)` prepares afresh.
+    def self.release(db)
+      if @@unsupported != nil then @@unsupported.delete(db) end
+      if @@cache == nil then return nil end
+      per_connection = @@cache.delete(db)
+      if per_connection != nil
+        per_connection.values().each() do |statement|
+          statement.close()
+        end
+      end
+      nil
+    end
+
+    # How many connections have cached statements (at most MAX_CONNECTIONS).
+    def self.connection_count() -> Int
+      if @@cache == nil then return 0 end
+      @@cache.length()
+    end
+
     def self.for(db, sql: String) -> Statement | ArelStatement
       if @@unsupported == nil
         @@unsupported = {}
@@ -79,6 +94,9 @@ module Arel
       end
       per_connection = @@cache[db]
       if per_connection == nil
+        if @@cache.length() >= MAX_CONNECTIONS
+          PreparedStatements.release(@@cache.keys()[0])
+        end
         per_connection = {}
         @@cache[db] = per_connection
       end
@@ -94,6 +112,9 @@ module Arel
           # #execute/#last_insert_row_id/#close, by design (it wraps
           # every call to log/time it, and #prepare's whole point is
           # skipping the per-call path it instruments).
+          if @@unsupported.length() >= MAX_CONNECTIONS
+            @@unsupported.delete(@@unsupported.keys()[0])
+          end
           @@unsupported[db] = true
           return UncachedStatement.new(db, sql)
         end

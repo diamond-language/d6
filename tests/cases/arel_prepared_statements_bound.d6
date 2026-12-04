@@ -1,0 +1,32 @@
+require "../../packages/arel/lib/arel"
+
+# A connection per job, as a background thread might open one: the cache keeps
+# statements for at most MAX_CONNECTIONS connections, so it stops growing.
+dir = Dir.mktmpdir("arel-bound-")
+path = "#{dir}/jobs.sqlite3"
+setup = SQLite3.open(path)
+setup.execute("CREATE TABLE jobs (id INTEGER PRIMARY KEY)")
+setup.execute("INSERT INTO jobs (id) VALUES (1)")
+setup.close()
+
+40.times() do
+  db = SQLite3.open(path)
+  rows = Arel::PreparedStatements.for(db, "SELECT id FROM jobs").query()
+  db.close()
+end
+puts(Arel::PreparedStatements.connection_count())
+puts(Arel::PreparedStatements.connection_count() == Arel::PreparedStatements::MAX_CONNECTIONS)
+
+# A statement that was evicted is prepared afresh on the next use.
+db = SQLite3.open(path)
+puts(Arel::PreparedStatements.for(db, "SELECT id FROM jobs").query()[0]["id"])
+
+# release forgets one connection's statements at once.
+before = Arel::PreparedStatements.connection_count()
+Arel::PreparedStatements.release(db)
+db.close()
+puts(before - Arel::PreparedStatements.connection_count())
+Arel::PreparedStatements.release(db)
+puts(Arel::PreparedStatements.connection_count() == before - 1)
+
+Dir.delete_tree(dir)
