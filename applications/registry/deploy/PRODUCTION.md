@@ -750,3 +750,13 @@ blobs 0.1.0. One 30-minute credential for `diamond-language` carried the seven
 limit (429) after five cuts; live and blobs were published a minute later. No snapshot was
 taken beforehand. Every published sha256 matches `docs/registry-launch-inventory.json`, and
 `tools/verify_registry_launch.d6` passed for all 31 public cuts.
+
+The new deploy 0.1.0 (#726) was published on 2026-12-04 UTC with the 1.9.0 release, from main
+`2a0cc678` (sha256 `fe8b23743f85f24371b6042b9a36fefc4619454bb10fa11a270b0a84b9f3bc04`). A
+verified snapshot was taken first
+(`~/diamond-registry-backups/cutbackup-2026-12-04-081656-pre-deploy-0.1.0`). The seed matched
+`docs/registry-launch-inventory.json` exactly and was trimmed to deploy. The first attempt,
+with credential 66, failed opening the TLS connection before sending anything; the credential
+was revoked and the retry used credential 67 (30 minutes, `publish:deploy`, revoked
+afterwards). Both local credential files were shredded. `tools/verify_registry_launch.d6`
+passed for all 32 public cuts.
