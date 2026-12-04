@@ -22,8 +22,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_profiles(db)
+    ##   db.execute("CREATE TABLE profiles (id INTEGER PRIMARY KEY, author_id INTEGER, bio TEXT)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE profiles (id INTEGER PRIMARY KEY, author_id INTEGER, bio TEXT)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_profiles", "up": create_profiles}])
     ## db.execute("INSERT INTO profiles (author_id, bio) VALUES (1, 'Analyst')")
     ## def profile_row(row) = row
     ## profile_of = ActiveRecord::HasOne.new(ActiveRecord::Repository.new(Arel.table("profiles"), profile_row), "author_id")
@@ -48,8 +51,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_profiles(db)
+    ##   db.execute("CREATE TABLE profiles (id INTEGER PRIMARY KEY, author_id INTEGER, bio TEXT)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE profiles (id INTEGER PRIMARY KEY, author_id INTEGER, bio TEXT)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_profiles", "up": create_profiles}])
     ## db.execute("INSERT INTO profiles (author_id, bio) VALUES (1, 'Analyst')")
     ## def preloaded_profile_row(row) = row
     ## profile_of = ActiveRecord::HasOne.new(ActiveRecord::Repository.new(Arel.table("profiles"), preloaded_profile_row), "author_id")

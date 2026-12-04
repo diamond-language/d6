@@ -19,8 +19,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_books(db)
+    ##   db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_books", "up": create_books}])
     ## db.execute("INSERT INTO books (author_id, title) VALUES (1, 'Notes'), (1, 'Letters'), (2, 'COBOL')")
     ## def written_book_row(row) = row
     ## books_by = ActiveRecord::HasMany.new(ActiveRecord::Repository.new(Arel.table("books"), written_book_row), "author_id")
@@ -44,8 +47,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_books(db)
+    ##   db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_books", "up": create_books}])
     ## db.execute("INSERT INTO books (author_id, title) VALUES (1, 'Notes'), (1, 'Letters'), (2, 'COBOL')")
     ## def grouped_book_row(row) = row
     ## books_by = ActiveRecord::HasMany.new(ActiveRecord::Repository.new(Arel.table("books"), grouped_book_row), "author_id")

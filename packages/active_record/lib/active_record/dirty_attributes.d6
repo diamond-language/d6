@@ -27,8 +27,11 @@ module ActiveRecord
   ## ```ruby
   ## require_cut "active_record"
   ##
+  ## def create_authors(db)
+  ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT, country TEXT)")
+  ## end
   ## db = SQLite3.open(":memory:")
-  ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT, country TEXT)")
+  ## ActiveRecord::Migrator.run(db, [{"version": "001_authors", "up": create_authors}])
   ## def edited_author_row(row) = row
   ## authors = ActiveRecord::Repository.new(Arel.table("authors"), edited_author_row)
   ## authors.create(db, {"name": "Ada", "country": "UK"})

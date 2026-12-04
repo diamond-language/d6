@@ -77,9 +77,17 @@ module ActiveRecord
   ## def build_author(row) = Author.new(row)
   ## def build_book(row) = Book.new(row)
   ##
+  ## def create_authors(db)
+  ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
+  ## end
+  ## def create_books(db)
+  ##   db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+  ## end
   ## db = SQLite3.open(":memory:")
-  ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
-  ## db.execute("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)")
+  ## ActiveRecord::Migrator.run(db, [
+  ##   {"version": "001_authors", "up": create_authors},
+  ##   {"version": "002_books", "up": create_books}
+  ## ])
   ##
   ## Book.configure(ActiveRecord::Repository.new(Arel.table("books"), build_book))
   ## books = ActiveRecord::AssociationReflection.new("books", "has_many", Book.repository(), "author_id")
@@ -260,7 +268,10 @@ module ActiveRecord
     ## end
     ##
     ## def build_account(row) = Account.new(row)
-    ## db.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_digest TEXT)")
+    ## def create_accounts(db)
+    ##   db.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_digest TEXT)")
+    ## end
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_accounts", "up": create_accounts}])
     ## Account.configure(ActiveRecord::Repository.new(Arel.table("accounts"), build_account))
     ##
     ## signup = Account.new({"email": "ada@example.com"})

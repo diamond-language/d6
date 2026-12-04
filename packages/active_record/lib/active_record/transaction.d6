@@ -14,8 +14,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_wallets(db)
+    ##   db.execute("CREATE TABLE wallets (id INTEGER PRIMARY KEY, credits INTEGER)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE wallets (id INTEGER PRIMARY KEY, credits INTEGER)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_wallets", "up": create_wallets}])
     ## db.execute("INSERT INTO wallets (credits) VALUES (100), (0)")
     ##
     ## def transfer(db, from_id, to_id, amount)
@@ -84,8 +87,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_order_lines(db)
+    ##   db.execute("CREATE TABLE order_lines (item TEXT)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE order_lines (item TEXT)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_order_lines", "up": create_order_lines}])
     ## ActiveRecord::Transaction.run(db) do
     ##   db.execute("INSERT INTO order_lines VALUES (?)", ["book"])
     ##   begin
