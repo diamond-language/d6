@@ -45,10 +45,11 @@ def verify(root, registry, inventory_path)
       if locked["source"] != "registry" || locked["registry"] != registry
         raise ArgumentError.new("registry source mismatch: " + cut["name"])
       end
-      ["version", "sha256", "size"].each() do |key|
-        if locked[key] != cut[key]
-          raise ArgumentError.new("locked archive differs from inventory: " + cut["name"])
-        end
+      # The registry serves the published archive; a docs-only change after it is not published.
+      published_sha256 = cut.key?("published_sha256") ? cut["published_sha256"] : cut["sha256"]
+      published_size = cut.key?("published_size") ? cut["published_size"] : cut["size"]
+      if locked["version"] != cut["version"] || locked["sha256"] != published_sha256 || locked["size"] != published_size
+        raise ArgumentError.new("locked archive differs from inventory: " + cut["name"])
       end
       run([root + "/build/diamond", "-e", "require_cut \"" + cut["name"] + "\"\n\"loaded\""], work)
     end

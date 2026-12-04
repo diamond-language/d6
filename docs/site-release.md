@@ -39,3 +39,28 @@ without changing the site:
 ```sh
 bash packaging/publish_site_release.sh verify "build/site-release-${tag#v}"
 ```
+
+## Refresh the docs between releases
+
+A docs-only fix (a guide page, a cut README, or a cut's `##` doc comments) lands on `main`
+like any other change. Cut docs need no version bump; see
+[the registry release plan](registry-release-plan.md#docs-only-cut-changes). To put it on
+the site before the next release, build the site from the release tag plus those commits.
+`main` itself can't be used, because its docs describe features that haven't been released.
+
+```sh
+tag=vX.Y.Z
+git switch -c "site-${tag#v}" "$tag"      # or update the existing branch
+git cherry-pick DOCS_COMMIT...
+gh release download "$tag" --repo diamond-language/d6 --pattern "d6-${tag#v}-linux-x86_64.tar.gz" --dir build
+bash packaging/build_site_release.sh "$tag" "build/d6-${tag#v}-linux-x86_64.tar.gz"
+bash packaging/publish_site_release.sh deploy "build/site-release-${tag#v}" ../marketing
+```
+
+`build_site_release.sh` runs `tools/docs_only_change.d6` against the tag and refuses any
+commit that adds more than documentation. That covers Markdown, `docs/`, `tools/docsite/`,
+and cut sources whose code is unchanged once comments are removed. The artifact then records
+the tag as `RUNTIME_REVISION` and the branch head as `DOCS_REVISION`. The deploy repeats the
+check before it touches the site. The homepage keeps the release's browser runtime, so the
+marketing checkout needs no change. Push the `site-X.Y.Z` branch so the next refresh starts
+from it.

@@ -1,10 +1,18 @@
 # Build a deterministic registry seed in a new directory; never publish it.
 #
 #   diamond prepare_registry_seed.d6 DESTINATION [--selection FILE] [--facet FILE] [--expect FILE]
+#                                    [--baseline FILE] [--packages DIR]
 #
 # --expect requires an exact match to a reviewed inventory. The destination is created exclusively
 # (an existing directory is never overwritten) and removed again if anything fails.
+#
+# Each cut is compared with its entry in a baseline inventory: the reviewed one given to --expect,
+# otherwise docs/registry-launch-inventory.json. A cut whose archive changed while its version
+# didn't must keep its code digest (tools/lib/cut_code.d6), so that only its docs changed. Its entry
+# then records the archive the registry already holds as published_sha256 and published_size, and
+# the registry keeps serving that archive. A code change without a version bump fails.
 require "lib/files"
+require "lib/cut_code"
 
 root = File.dirname(__dir__)
 
@@ -33,7 +41,23 @@ def visit_cut(name, entries, visiting, visited, ordered)
   nil
 end
 
-def prepare(root, destination, selection_path, facet, expected_path)
+# The inventory entry for a freshly packed cut, given its entry in the baseline inventory (or nil).
+def compare_with_baseline(entry, base)
+  return entry if base == nil || base["version"] != entry["version"]
+  published_sha256 = base.key?("published_sha256") ? base["published_sha256"] : base["sha256"]
+  published_size = base.key?("published_size") ? base["published_size"] : base["size"]
+  return entry if entry["sha256"] == published_sha256
+  same_code = entry["dependencies"] == base["dependencies"] && entry["code_sha256"] == base["code_sha256"]
+  unless same_code
+    label = entry["name"] + " " + entry["version"]
+    raise ArgumentError.new(label + " changed more than its docs; bump its Cutfile version")
+  end
+  entry["published_sha256"] = published_sha256
+  entry["published_size"] = published_size
+  entry
+end
+
+def prepare(root, destination, selection_path, facet, expected_path, baseline_path, packages)
   selected = JSON.parse(File.read(selection_path))
   unless selected.is_a?(Hash) && selected.length() > 0
     raise ArgumentError.new("selection must map cut names to exact versions")
@@ -46,10 +70,17 @@ def prepare(root, destination, selection_path, facet, expected_path)
   # mkdir is exclusive: an existing directory is never overwritten.
   Dir.mkdir(destination, 0o700)
   begin
+    # The baseline's entries by name; none before the first inventory exists.
+    baseline = {}
+    if baseline_path != nil && File.file?(baseline_path)
+      JSON.parse(File.read(baseline_path))["cuts"].each() do |cut|
+        baseline[cut["name"]] = cut
+      end
+    end
     entries = {}
     selected.keys().sort().each() do |name|
       archive = destination + "/" + name + ".tar"
-      facet_output(facet, ["pack", root + "/packages/" + name, archive])
+      facet_output(facet, ["pack", packages + "/" + name, archive])
       digest = Digest.sha256(File.read(archive))
       metadata = JSON.parse(facet_output(facet, ["verify", archive, "--sha256", digest, "--json"]))
       if metadata["name"] != name || metadata["version"] != selected[name]
@@ -60,7 +91,8 @@ def prepare(root, destination, selection_path, facet, expected_path)
         entry[key] = metadata[key]
       end
       entry["archive"] = name + ".tar"
-      entries[name] = entry
+      entry["code_sha256"] = cut_code_sha256(archive)
+      entries[name] = compare_with_baseline(entry, baseline[name])
     end
 
     # Dependencies before their dependents, in name order otherwise.
@@ -86,10 +118,12 @@ destination = nil
 selection = root + "/applications/registry/launch-cuts.json"
 facet = root + "/build/facet"
 expected = nil
+baseline = nil
+packages = root + "/packages"
 index = 0
 while index < ARGV.length()
   arg = ARGV[index]
-  if arg == "--selection" || arg == "--facet" || arg == "--expect"
+  if ["--selection", "--facet", "--expect", "--baseline", "--packages"].include?(arg)
     index += 1
     if index >= ARGV.length()
       warn("#{arg} needs a value")
@@ -98,6 +132,8 @@ while index < ARGV.length()
     selection = ARGV[index] if arg == "--selection"
     facet = ARGV[index] if arg == "--facet"
     expected = ARGV[index] if arg == "--expect"
+    baseline = ARGV[index] if arg == "--baseline"
+    packages = ARGV[index] if arg == "--packages"
   elsif destination == nil && !arg.start_with?("--")
     destination = arg
   else
@@ -107,12 +143,20 @@ while index < ARGV.length()
   index += 1
 end
 if destination == nil
-  warn("usage: prepare_registry_seed.d6 DESTINATION [--selection FILE] [--facet FILE] [--expect FILE]")
+  warn("usage: prepare_registry_seed.d6 DESTINATION [--selection FILE] [--facet FILE] [--expect FILE] [--baseline FILE] [--packages DIR]")
   exit(2)
+end
+if baseline == nil
+  baseline = expected == nil ? root + "/docs/registry-launch-inventory.json" : expected
 end
 
 begin
-  inventory = prepare(root, destination, selection, facet, expected)
+  inventory = prepare(root, destination, selection, facet, expected, baseline, packages)
+  inventory["cuts"].each() do |cut|
+    if cut.key?("published_sha256")
+      puts("#{cut["name"]} #{cut["version"]}: only docs changed since publication; the registry keeps the published archive")
+    end
+  end
   puts("prepared #{inventory["cuts"].length()} verified cuts in #{destination}")
 rescue e: StandardError
   warn("seed preparation failed: #{e.message()}")

@@ -104,7 +104,24 @@ To propose a changed candidate, use a fresh destination without `--expect`, insp
 the archives and the inventory diff, and update the checked-in inventory only after
 review. Package versions are independent of Diamond's eventual 0.7/0.8 version.
 Before publishing a previously released package, increment its cut version if its
-bytes changed: registry releases cannot be replaced.
+code changed: registry releases cannot be replaced.
+
+### Docs-only cut changes
+
+A change to a cut's README, other Markdown files, or comments (including its `##` API docs)
+needs no version bump. Each inventory entry records `code_sha256`, a digest of the archive
+without Markdown and comments (`tools/lib/cut_code.d6`). When a cut keeps its version and its
+code digest but its archive changes, `prepare_registry_seed.d6` keeps the published archive's
+digest and size in the entry as `published_sha256` and `published_size`. The registry goes on
+serving that archive, and `verify_registry_launch.d6` checks it. `trim_seed_to.d6` and
+`publish_registry_seed.d6` refuse such a cut, because its version is already published. The
+docs site builds cut pages from `packages/`, so the new docs reach it with the next site build;
+[docs refreshes](site-release.md#refresh-the-docs-between-releases) need no release. The
+registry's own README page and installed copies keep the published text until the next version.
+
+A cut whose code changed without a version bump fails with "changed more than its docs; bump
+its Cutfile version". Regenerate the inventory as above, without `--expect`. The checked-in
+inventory is the baseline, so docs-only entries carry forward.
 
 `tools/test_registry_vm.sh` now includes `make test-registry-seed`. The rehearsal
 rebuilds the reviewed archives in QEMU, publishes those exact bytes through the real

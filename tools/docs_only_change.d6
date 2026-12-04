@@ -1,0 +1,56 @@
+# Checks that every change from BASE to HEAD (git revisions) is documentation, so a site built
+# from HEAD still describes the runtime and cuts released at BASE.
+#
+#   build/diamond tools/docs_only_change.d6 BASE HEAD
+#
+# Documentation is Markdown anywhere, everything under docs/, the docs site generator in
+# tools/docsite/, and a `.d6` file under packages/ whose code is unchanged once comments are removed
+# (its `##` API docs changed; tools/lib/cut_code.d6). Release tooling is allowed too, so a refresh
+# branch of an older tag can carry the current scripts: top-level tools/*.d6, tools/lib/ and
+# packaging/*.sh, none of which the runtime or the browser module is built from. Prints each other
+# changed path and exits 1 if there is one.
+require "lib/cut_code"
+
+def git(args: Array) -> String
+  result = Process.run(["git"] + args)
+  raise ArgumentError.new("git #{args.join(" ")}: #{result.stderr().strip()}") unless result.success?()
+  result.stdout()
+end
+
+# The file at `path` in `revision`, or "" when it does not exist there.
+def file_at(revision: String, path: String) -> String
+  result = Process.run(["git", "show", "#{revision}:#{path}"])
+  result.success?() ? result.stdout() : ""
+end
+
+# Release scripts that neither the runtime nor the browser module is built from.
+def release_tooling?(path: String) -> Bool
+  return true if path.start_with?("tools/lib/") && path.end_with?(".d6")
+  top_level_tool = path.start_with?("tools/") && path.end_with?(".d6") && path.count("/") == 1
+  packaging_script = path.start_with?("packaging/") && path.end_with?(".sh") && path.count("/") == 1
+  top_level_tool || packaging_script
+end
+
+def documentation?(base: String, head: String, path: String) -> Bool
+  return true if path.end_with?(".md") || path.start_with?("docs/") || path.start_with?("tools/docsite/")
+  return true if release_tooling?(path)
+  return false unless path.start_with?("packages/") && path.end_with?(".d6")
+  code_without_comments(file_at(base, path)) == code_without_comments(file_at(head, path))
+end
+
+if ARGV.length() != 2
+  warn("usage: docs_only_change.d6 BASE HEAD")
+  exit(64)
+end
+base = ARGV[0]
+head = ARGV[1]
+changed = git(["diff", "--name-only", "--no-renames", base, head]).split("\n").select() do |path|
+  path != ""
+end
+other = changed.select() do |path|
+  !documentation?(base, head, path)
+end
+other.each() do |path|
+  puts("not documentation: #{path}")
+end
+exit(other.empty?() ? 0 : 1)

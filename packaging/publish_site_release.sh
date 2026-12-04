@@ -77,7 +77,12 @@ marketing=$(realpath "$3")
 test -z "$(git -C "$marketing" status --porcelain)"
 test "$(git -C "$marketing" rev-parse HEAD)" = "$(git -C "$marketing" rev-parse origin/main)"
 test "$(git -C "$(dirname "$0")/.." rev-parse "refs/tags/v$version^{commit}")" = "$runtime_revision"
-test "$docs_revision" = "$runtime_revision"
+# A docs refresh: the docs revision adds only documentation to the release tag.
+if [[ $docs_revision != "$runtime_revision" ]]; then
+    checkout="$(dirname "$0")/.."
+    git -C "$checkout" merge-base --is-ancestor "$runtime_revision" "$docs_revision"
+    (cd "$checkout" && build/diamond tools/docs_only_change.d6 "$runtime_revision" "$docs_revision")
+fi
 verify_homepage "$marketing/index.html"
 cmp "$artifact/diamond.wasm" "$marketing/wasm/diamond.wasm"
 cmp "$artifact/diamond-wasm.js" "$marketing/js/diamond-wasm.js"

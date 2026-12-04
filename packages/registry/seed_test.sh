@@ -41,4 +41,41 @@ message="$(prepare "$work/failed" --selection "$work/selection.json" || true)"
 [[ "$message" == *"identity changed"* ]] || { echo "unexpected: $message" >&2; exit 1; }
 [[ ! -e "$work/failed" ]]
 
-echo "seed reproducibility, reviewed digest, destination preservation, and dependency checks passed"
+# A docs-only change keeps the published archive; a code change needs a version bump.
+mkdir "$work/packages"
+cp -R "$root/packages/toml" "$work/packages/toml"
+toml_version="$("$diamond" -e "puts(JSON.parse(File.read(\"$work/packages/toml/Cutfile\"))[\"version\"]); exit(0)")"
+printf '{"toml": "%s"}\n' "$toml_version" > "$work/toml.json"
+prepare_toml() { # DESTINATION BASELINE: like prepare, for the copied toml cut
+    prepare "$1" --selection "$work/toml.json" --packages "$work/packages" --baseline "$2"
+}
+prepare_toml "$work/published" /nonexistent
+printf '\nMore docs.\n' >> "$work/packages/toml/README.md"
+sed -i 's|^## Reads and writes TOML 1.0 configuration files.|## Reads and writes TOML 1.0 files.\n## (A new doc line.)|' "$work/packages/toml/lib/toml.d6"
+prepare_toml "$work/docs" "$work/published/inventory.json"
+"$diamond" -e '
+published = JSON.parse(File.read(ARGV[0]))["cuts"][0]
+docs = JSON.parse(File.read(ARGV[1]))["cuts"][0]
+raise "the archive did not change" if docs["sha256"] == published["sha256"]
+raise "published digest not kept" unless docs["published_sha256"] == published["sha256"] && docs["published_size"] == published["size"]
+raise "code digest changed" unless docs["code_sha256"] == published["code_sha256"]
+exit(0)' "$work/published/inventory.json" "$work/docs/inventory.json"
+# A seed holding it cannot be trimmed for publishing.
+message="$("$diamond" "$root/tools/trim_seed_to.d6" "$work/docs" "$work/trimmed" toml 2>&1 || true)"
+[[ "$message" == *"already published"* ]] || { echo "unexpected: $message" >&2; exit 1; }
+[[ ! -e "$work/trimmed" ]]
+# Its entry carries forward from a docs-only baseline.
+prepare_toml "$work/docs2" "$work/docs/inventory.json"
+diff "$work/docs/inventory.json" "$work/docs2/inventory.json" > /dev/null
+# A code change without a bump fails, against either baseline.
+sed -i '0,/^module TOML/s//module TOML\n  CHANGED = 1/' "$work/packages/toml/lib/toml.d6"
+message="$(prepare_toml "$work/failed" "$work/docs/inventory.json" || true)"
+[[ "$message" == *"bump its Cutfile version"* ]] || { echo "unexpected: $message" >&2; exit 1; }
+[[ ! -e "$work/failed" ]]
+# With the bump it is a new version again.
+sed -i "s/\"version\": \"$toml_version\"/\"version\": \"99.0.0\"/" "$work/packages/toml/Cutfile"
+printf '{"toml": "99.0.0"}\n' > "$work/toml.json"
+prepare_toml "$work/bumped" "$work/docs/inventory.json"
+! grep -q published_sha256 "$work/bumped/inventory.json"
+
+echo "seed reproducibility, reviewed digest, destination preservation, dependency and docs-only checks passed"

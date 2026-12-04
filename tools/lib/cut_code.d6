@@ -1,0 +1,60 @@
+# The code of a packed cut, without its documentation, as one digest.
+#
+# Two archives of the same cut version with the same code digest differ only in docs: Markdown
+# files, comments (including the `##` API doc comments) and the whitespace around them. The docs
+# site builds cut pages from packages/, so such a change can land without a version bump; the
+# registry keeps the archive published for that version.
+require "../docsite/highlight"
+
+# `source` with its comments removed and whitespace outside strings collapsed, using the docs
+# site's tokenizer, which knows strings, regex literals and heredocs: a `#` inside one is kept.
+def code_without_comments(source: String) -> String
+  html = highlight(source)
+  out = []
+  # Text between tokens, gathered until the next kept token so that whitespace on both sides of
+  # a removed comment collapses together.
+  gap = ""
+  index = 0
+  while index < html.length()
+    open = html.index("<span class=\"", index)
+    if open == nil
+      gap += html[index, html.length() - index]
+      break
+    end
+    gap += html[index, open - index]
+    close = html.index("</span>", open)
+    span = html[open, close + 7 - open]
+    index = close + 7
+    next if span.start_with?("<span class=\"tok-comment\">")
+    out.push(collapse_gap(unescape(gap)))
+    gap = ""
+    out.push(unescape(span.sub(Regexp.new("\\A<span class=\"[^\"]*\">"), "").sub(Regexp.new("</span>\\z"), "")))
+  end
+  out.push(collapse_gap(unescape(gap)))
+  out.join("").strip()
+end
+
+# Whitespace runs between tokens: one holding a newline becomes a newline, any other one space.
+def collapse_gap(gap: String) -> String
+  gap.gsub(Regexp.new("[ \\t]*\\n[ \\t\\n]*"), "\n").gsub(Regexp.new("[ \\t]+"), " ")
+end
+
+# The code digest of the cut archive at `archive`: SHA-256 over every file but Markdown, with
+# `.d6` files reduced by code_without_comments.
+def cut_code_sha256(archive: String) -> String
+  work = Process.run(["mktemp", "-d"]).stdout().strip()
+  begin
+    unpacked = Process.run(["tar", "-xf", archive, "-C", work])
+    raise ArgumentError.new("cannot unpack #{archive}: #{unpacked.stderr().strip()}") unless unpacked.success?()
+    listed = Process.run(["find", ".", "-type", "f"], {"cwd": work})
+    paths = listed.stdout().split("\n").select() do |path| path != "" && !path.end_with?(".md") end
+    lines = paths.sort().map() do |path|
+      text = File.read(work + "/" + path)
+      text = code_without_comments(text) if path.end_with?(".d6")
+      "#{path} #{Digest.sha256(text)}"
+    end
+    Digest.sha256(lines.join("\n"))
+  ensure
+    Process.run(["rm", "-rf", work])
+  end
+end
