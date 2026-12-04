@@ -11,9 +11,10 @@
 # different values (in a loop), it fails. Printed output goes in an ```output
 # block right after the code instead, which must match what the code prints.
 # A block that fails on its own is retried after the earlier blocks of the
-# same file, since docs build on previous examples, except under docs/guide/:
-# the site's Run button runs each guide block alone, so each must run alone
-# and succeed, unless a `<!-- docsite: no-run -->` comment precedes it.
+# same file, since docs build on previous examples, leaving out an earlier
+# block that defines a top-level function a later one defines again. Not under
+# docs/guide/: the site's Run button runs each guide block alone, so each must
+# run alone and succeed, unless a `<!-- docsite: no-run -->` comment precedes it.
 #
 # A block with no `# =>` lines is only compiled, not run, and only has to
 # parse: a fragment may use names the surrounding prose defines, but a syntax
@@ -38,6 +39,7 @@ LONE_CLAIM = Regexp.new("^\\s*#\\s*=>\\s*(.+?)\\s*$")
 LONE_CONTINUATION = Regexp.new("^\\s*#\\s{2,}(.+?)\\s*$")
 ASSIGNMENT = Regexp.new("^(\\s*)([a-z_][A-Za-z0-9_]*)\\s*([-+*/]|\\|\\||&&)?=[^=]")
 PRINTED = Regexp.new("^(\\s*)(puts|print)\\((.*)\\)$")
+DEF_NAME = Regexp.new("^def ([A-Za-z_][A-Za-z0-9_]*[?!=]?)\\(")
 OPEN_LINE = Regexp.new("(\\bdo(\\s*\\|[^|]*\\|)?|[(,{\\[]|\\bthen|\\belse)\\s*$")
 STATEMENT = Regexp.new("^(return|def|class|module|if|unless|while|until|elsif|when|case|end|raise|require|yield)\\b")
 SYNTAX_ERROR = Regexp.new(":[0-9]+:[0-9]+: error: (expected|unexpected)")
@@ -231,6 +233,30 @@ def claim_matches?(expected, actual)
   end
 end
 
+# The top-level functions a block defines.
+def defined_functions(block: Block) -> Array
+  names = []
+  block.code().each() do |line|
+    m = DEF_NAME.match(line)
+    names.push(m[1]) if m != nil
+  end
+  names
+end
+
+# `earlier` without the blocks that define a top-level function a later one defines again
+# (two examples' own `def create_authors`): a function defined twice does not compile.
+def without_redefined(earlier: Array, block: Block) -> Array
+  taken = defined_functions(block)
+  kept = []
+  earlier.reverse().each() do |previous|
+    names = defined_functions(previous)
+    clash = names.any?() do |name| taken.include?(name) end
+    kept.unshift(previous) unless clash
+    taken = taken + names
+  end
+  kept
+end
+
 # The failures for one block, given the blocks before it in the same file.
 def check(diamond, cuts, block, earlier)
   claims = []
@@ -245,7 +271,8 @@ def check(diamond, cuts, block, earlier)
   with_earlier = failed && !alone && earlier.length() > 0 &&
     (claims.length() > 0 || block.output() != nil ? true : SYNTAX_ERROR.match?(result.stderr()))
   if with_earlier
-    prefix = earlier.map() do |previous| strip_claims(previous).join("\n") end.join("\n")
+    chosen = without_redefined(earlier, block)
+    prefix = chosen.map() do |previous| strip_claims(previous).join("\n") end.join("\n")
     again = run(diamond, cuts, HELPER + prefix + "\nputs(\"#{BODY_MARKER}\")\n" + body, compile_only)
     again_values = reported(again.stdout())
     better = again_values.length() > values.length() || (again.exit_code() == 0 && block.output() != nil) ||
