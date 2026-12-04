@@ -4,9 +4,9 @@
       "archive": "arel.tar",
       "dependencies": {},
       "name": "arel",
-      "sha256": "9eafe1e61ccd35dbe75986b5412b5d108950abb743f670e974b13442b91c4991",
-      "size": 213504,
-      "version": "0.35.10"
+      "sha256": "49e053ae935f39c4f6f0cae17a41c9011628c7a9af370085a549c390992be6f6",
+      "size": 215040,
+      "version": "0.35.11"
     },
     {
       "archive": "active_record.tar",

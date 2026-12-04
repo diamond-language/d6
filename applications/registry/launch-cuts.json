@@ -1,6 +1,6 @@
 {
   "active_record": "0.21.6",
-  "arel": "0.35.10",
+  "arel": "0.35.11",
   "blobs": "0.1.0",
   "cancellation": "0.7.5",
   "cookies": "0.2.10",
