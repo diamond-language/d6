@@ -1,8 +1,8 @@
 # Contributing
 
-d6 is a personal research language (see [README.md](README.md)). This
-file documents how work actually gets done in this repository -- for
-future-me as much as anyone else -- not a generic open-source intake process.
+This file documents how work gets done in the d6 repository (see
+[README.md](README.md) for what d6 is): how changes are planned, tested,
+reviewed, and merged.
 
 ## Before making a change
 
