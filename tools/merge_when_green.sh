@@ -19,15 +19,16 @@ require_base() {
 }
 require_base
 
-# gh exits 8 for pending checks and 1 for failed checks. Both may still
-# supply a valid report; API errors or missing/malformed output never do.
+# The PR's latest check runs and status contexts, one state each: a check run's status until it
+# completes, then its conclusion. `gh pr view` has had --json longer than `gh pr checks` (Ubuntu's
+# gh 2.46 lacks the latter). API errors or missing/malformed output never pass.
 read_checks() {
-    local report status=0 state
-    report="$(gh pr checks "$pr" --json state --jq 'length, (.[] | .state)')" || status=$?
-    if [[ "$status" != 0 && "$status" != 1 && "$status" != 8 ]]; then
+    local report state
+    report="$(gh pr view "$pr" --json statusCheckRollup --jq '.statusCheckRollup | length,
+        (.[] | if .__typename == "CheckRun" then (if .status == "COMPLETED" then .conclusion else .status end) else .state end)')" || {
         echo "NOT MERGED: could not read checks" >&2
         return 1
-    fi
+    }
     local -a states
     mapfile -t states <<<"$report"
     total="${states[0]}"
@@ -40,15 +41,10 @@ read_checks() {
         case "$state" in
             SUCCESS) ;;
             # A check can report NEUTRAL briefly while it registers; keep waiting, and never merge on it.
-            QUEUED|IN_PROGRESS|PENDING|REQUESTED|WAITING|NEUTRAL) checks_green=false ;;
+            QUEUED|IN_PROGRESS|PENDING|REQUESTED|WAITING|EXPECTED|NEUTRAL) checks_green=false ;;
             *) echo "NOT MERGED: check state is $state" >&2; return 1 ;;
         esac
     done
-    # A nonzero status without a non-successful state is contradictory.
-    if [[ "$checks_green" == true && "$status" != 0 ]]; then
-        echo "NOT MERGED: inconsistent check report" >&2
-        return 1
-    fi
 }
 
 require_green() {
