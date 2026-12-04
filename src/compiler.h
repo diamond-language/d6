@@ -131,6 +131,22 @@ bool diamond_function_reserve_scope_type_facts(DiamondFunction *function,size_t 
  * when memory runs out. */
 bool diamond_function_set_parameter_name(DiamondFunction *function,size_t index,
     const char *chars,size_t length);
+/* Type variable `index`'s buffer (DIAMOND_MAX_FUNCTION_NAME bytes), allocating
+ * all eight zeroed names on first use; nullptr past
+ * DIAMOND_MAX_FUNCTION_TYPE_VARIABLES or when memory runs out. */
+char *diamond_function_type_variable_slot(DiamondFunction *function,size_t index);
+/* Names type variable `index` (truncated to fit); false like the slot above. */
+bool diamond_function_set_type_variable(DiamondFunction *function,size_t index,const char *name);
+/* Gives `destination` a copy of all of `source`'s type variable names, or none
+ * when it has none. False when memory runs out. */
+bool diamond_function_copy_type_variables(DiamondFunction *destination,
+    const DiamondFunction *source);
+/* Records the JIT's known class for `reg` (false past DIAMOND_JIT_MAX_REGISTERS
+ * or when memory runs out) and appends one invoke-site fact (false past
+ * DIAMOND_MAX_INVOKE_SITES or when memory runs out). */
+bool diamond_function_set_register_known_class(DiamondFunction *function,size_t reg,
+    uint16_t known_class);
+bool diamond_function_add_invoke_site(DiamondFunction *function,DiamondInvokeSiteFact fact);
 void *diamond_function_metadata_alloc(DiamondFunction *function,size_t size);
 bool diamond_function_set_string(DiamondFunction *function,size_t index,
     const char *chars,size_t length);

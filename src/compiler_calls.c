@@ -2034,7 +2034,10 @@ static uint16_t parse_singleton_reference(Compiler *compiler,
     if(return_set!=DIAMOND_NO_TYPE_SET)lexical|=type_set_contains_variable(compiler,return_set);
     function->type_variable_count=lexical?compiler->function->type_variable_count:0;
     function->captures_type_variables=function->type_variable_count>0;
-    memcpy(function->type_variables,compiler->function->type_variables,sizeof function->type_variables);
+    if(!diamond_function_copy_type_variables(function,compiler->function)) {
+        fail(compiler,namespace_name,"out of memory");
+        return 0;
+    }
     function->return_type_set=return_set;
     function->arity=method->arity;
     function->required_arity=method->required_arity;

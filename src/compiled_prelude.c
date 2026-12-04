@@ -80,6 +80,10 @@ static bool write_function_image(FILE *file, const DiamondFunction *function) {
     image.type_sets = nullptr;
     image.metadata = nullptr;
     image.parameter_names = nullptr;
+    image.type_variables = nullptr;
+    image.register_known_class = nullptr;
+    image.invoke_site_known_class = nullptr;
+    image.invoke_site_known_class_capacity = 0;
     image.scope_locals = nullptr;
     image.scope_local_capacity = 0;
     image.scope_type_facts = nullptr;
@@ -162,6 +166,15 @@ static bool write_function(FILE *file, const DiamondFunction *function) {
         for (uint8_t member = 0; member < set->count; member++)
             if (!write_type_member(file, &set->members[member])) return false;
     }
+    const uint8_t has_type_variables = function->type_variables != nullptr ? 1 : 0;
+    if (!write_all(file, &has_type_variables, sizeof has_type_variables)) return false;
+    if (has_type_variables && !write_all(file, function->type_variables,
+            DIAMOND_MAX_FUNCTION_TYPE_VARIABLES * sizeof *function->type_variables)) return false;
+    if (!write_all(file, function->register_known_class,
+            function->register_known_class_count * sizeof *function->register_known_class)) return false;
+    if (!write_all(file, function->invoke_site_known_class,
+            function->invoke_site_known_class_count * sizeof *function->invoke_site_known_class))
+        return false;
     if (!write_all(file, function->parameter_names,
             function->parameter_name_count * sizeof *function->parameter_names)) return false;
     /* Scope tables are fixed-size records with no pointers, zeroed when grown. */
@@ -457,6 +470,26 @@ static bool read_function(const uint8_t **cursor, const uint8_t *end,
     }
     /* The image's pointer fields were zeroed on write; only the counts are real. */
     view.parameter_names=nullptr;
+    view.type_variables=nullptr;view.register_known_class=nullptr;
+    view.invoke_site_known_class=nullptr;view.invoke_site_known_class_capacity=0;
+    const uint8_t *has_type_variables=take(cursor,end,1);
+    if(has_type_variables==nullptr||*has_type_variables>1)goto invalid_metadata;
+    if(*has_type_variables==1) {
+        const uint8_t *type_variables_bytes=take(cursor,end,
+            DIAMOND_MAX_FUNCTION_TYPE_VARIABLES*sizeof *view.type_variables);
+        if(type_variables_bytes==nullptr)goto invalid_metadata;
+        view.type_variables=(char (*)[DIAMOND_MAX_FUNCTION_NAME])(const void *)type_variables_bytes;
+    }
+    if(view.register_known_class_count>DIAMOND_JIT_MAX_REGISTERS||
+       view.invoke_site_known_class_count>DIAMOND_MAX_INVOKE_SITES)goto invalid_metadata;
+    const uint8_t *register_known_class_bytes=take(cursor,end,
+        view.register_known_class_count*sizeof *view.register_known_class);
+    const uint8_t *invoke_sites_bytes=take(cursor,end,
+        view.invoke_site_known_class_count*sizeof *view.invoke_site_known_class);
+    if((view.register_known_class_count>0&&register_known_class_bytes==nullptr)||
+       (view.invoke_site_known_class_count>0&&invoke_sites_bytes==nullptr))goto invalid_metadata;
+    view.register_known_class=(uint16_t *)(const void *)register_known_class_bytes;
+    view.invoke_site_known_class=(DiamondInvokeSiteFact *)(const void *)invoke_sites_bytes;
     view.scope_locals=nullptr;view.scope_local_capacity=0;
     view.scope_type_facts=nullptr;view.scope_type_fact_capacity=0;
     if(view.parameter_name_count>DIAMOND_MAX_DECLARED_PARAMETERS)goto invalid_metadata;
@@ -939,7 +972,7 @@ enum { DIAMOND_CACHE_MAGIC_LENGTH = 8 };
  * 11: generic class methods bind method variables after the receiver slot.
  * 21: type sets are stored as their count, inferred flag and used members only.
  * 22: function images include the owner of variable-size in-memory metadata. */
-enum { DIAMOND_CACHE_FORMAT_VERSION = 23 };
+enum { DIAMOND_CACHE_FORMAT_VERSION = 24 };
 
 /* A checksum of the compiler's own sources and prelude (every .c and .h
  * file under src/, plus lib/core.d6 and lib/core/), passed in by the
@@ -1116,6 +1149,10 @@ static bool functions_identical(const DiamondFunction *a, const DiamondFunction 
     left.type_sets = right.type_sets = nullptr;
     left.metadata = right.metadata = nullptr;
     left.parameter_names = right.parameter_names = nullptr;
+    left.type_variables = right.type_variables = nullptr;
+    left.register_known_class = right.register_known_class = nullptr;
+    left.invoke_site_known_class = right.invoke_site_known_class = nullptr;
+    left.invoke_site_known_class_capacity = right.invoke_site_known_class_capacity = 0;
     left.scope_locals = right.scope_locals = nullptr;
     left.scope_type_facts = right.scope_type_facts = nullptr;
     left.scope_local_capacity = right.scope_local_capacity = 0;
@@ -1149,6 +1186,19 @@ static bool functions_identical(const DiamondFunction *a, const DiamondFunction 
             if(!type_members_identical(&left_set->members[member],&right_set->members[member]))
                 return false;
     }
+    if ((a->type_variables == nullptr) != (b->type_variables == nullptr) ||
+        (a->type_variables != nullptr &&
+         memcmp(a->type_variables, b->type_variables,
+             DIAMOND_MAX_FUNCTION_TYPE_VARIABLES * sizeof *a->type_variables) != 0))
+        return false;
+    if (a->register_known_class_count > 0 &&
+        memcmp(a->register_known_class, b->register_known_class,
+            a->register_known_class_count * sizeof *a->register_known_class) != 0)
+        return false;
+    if (a->invoke_site_known_class_count > 0 &&
+        memcmp(a->invoke_site_known_class, b->invoke_site_known_class,
+            a->invoke_site_known_class_count * sizeof *a->invoke_site_known_class) != 0)
+        return false;
     if (a->parameter_name_count > 0 &&
         memcmp(a->parameter_names, b->parameter_names,
             a->parameter_name_count * sizeof *a->parameter_names) != 0)

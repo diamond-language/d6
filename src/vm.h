@@ -151,6 +151,8 @@ enum {
      * once full, same fail-safe-by-construction convention as every
      * other side table this JIT already uses. */
     DIAMOND_MAX_INVOKE_SITES = 64,
+    /* Type variables one function can hold: its class's (up to two) and its own. */
+    DIAMOND_MAX_FUNCTION_TYPE_VARIABLES = 8,
     /* The register file jit_run_native (src/vm_calls.c) keeps on the C
      * stack for a compiled function, and the most registers a native
      * self-call reserves on the machine stack. A compiled function with
@@ -1567,7 +1569,12 @@ typedef struct DiamondFunction {
      * function's own redefine_method_used_anywhere (below) is false --
      * see that field's own comment for why a method's return type, unlike
      * an ivar's declared type, can go stale at runtime. */
-    uint16_t register_known_class[DIAMOND_JIT_MAX_REGISTERS];
+    /* A heap array of register_known_class_count entries (the highest
+     * register given a fact, plus one; at most DIAMOND_JIT_MAX_REGISTERS).
+     * Read it through diamond_function_register_known_class, which answers 0
+     * past the end, the value an unwritten slot of the old inline table held. */
+    uint16_t *register_known_class;
+    uint16_t register_known_class_count;
     /* JIT-only (src/jit.c, Phase 12): true if `redefine_method` is called
      * *anywhere* in the whole program (not just on this function's own
      * class) -- broadcast identically onto every function at the end of
@@ -1616,8 +1623,10 @@ typedef struct DiamondFunction {
      * uniformly rather than trying to. Silently stops recording past
      * DIAMOND_MAX_INVOKE_SITES -- a missed optimization for a
      * pathologically invoke-heavy function, never a correctness gap. */
-    DiamondInvokeSiteFact invoke_site_known_class[DIAMOND_MAX_INVOKE_SITES];
+    /* Heap array, grown as sites are recorded (at most DIAMOND_MAX_INVOKE_SITES). */
+    DiamondInvokeSiteFact *invoke_site_known_class;
     uint8_t invoke_site_known_class_count;
+    uint8_t invoke_site_known_class_capacity;
     /* Declared public parameter names. Dynamic keyword calls retain names in
      * bytecode and resolve them here after target selection. Hidden self
      * slots are deliberately excluded. A heap array of parameter_name_count
@@ -1627,7 +1636,11 @@ typedef struct DiamondFunction {
      * diamond_function_set_parameter_name (src/compiler.h). */
     char (*parameter_names)[DIAMOND_MAX_FUNCTION_NAME];
     uint8_t parameter_name_count;
-    char type_variables[8][DIAMOND_MAX_FUNCTION_NAME];
+    /* All eight names, allocated on the first write (only generic functions and
+     * methods of generic classes have any): read with
+     * diamond_function_type_variable, which answers "" while there is none, and
+     * write through diamond_function_type_variable_slot (src/compiler.h). */
+    char (*type_variables)[DIAMOND_MAX_FUNCTION_NAME];
     uint8_t type_variable_count;
     /* Number of receiver-owned slots before method-owned type variables. */
     uint8_t class_type_variable;
@@ -1702,6 +1715,20 @@ typedef struct DiamondFunction {
      * calling program's table and call_chunk.entry_check points back here. */
     DiamondChunk call_chunk;
 } DiamondFunction;
+
+/* Type variable `index`'s name, or "" when the function has none. */
+static inline const char *diamond_function_type_variable(const DiamondFunction *function,
+        size_t index) {
+    return function->type_variables!=nullptr&&index<DIAMOND_MAX_FUNCTION_TYPE_VARIABLES?
+        function->type_variables[index]:"";
+}
+
+/* The class the JIT may assume register `reg` holds after an INVOKE (see
+ * register_known_class), 0 for a register never given a fact. */
+static inline uint16_t diamond_function_register_known_class(const DiamondFunction *function,
+        size_t reg) {
+    return reg<function->register_known_class_count?function->register_known_class[reg]:0;
+}
 
 /* Declared parameter `index`'s name, or "" when it has none. */
 static inline const char *diamond_function_parameter_name(const DiamondFunction *function,

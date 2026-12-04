@@ -1408,14 +1408,17 @@ static void parse_generic_type_parameters(Compiler *compiler,DiamondFunction *fu
                 fail(compiler,compiler->current.span,"expected generic type parameter");break;
             }
             for(size_t existing=0;existing<function->type_variable_count;existing++)
-                if(name_equals(compiler,function->type_variables[existing],
+                if(name_equals(compiler,diamond_function_type_variable(function,existing),
                                compiler->current.span,false)) {
                     fail(compiler,compiler->current.span,
                          "duplicate generic type parameter");break;
                 }
             if(compiler->failed)break;
             char *type_variable=
-                function->type_variables[function->type_variable_count++];
+                diamond_function_type_variable_slot(function,function->type_variable_count++);
+            if(type_variable==nullptr) {
+                fail(compiler,compiler->current.span,"out of memory");break;
+            }
             if(compiler->current.span.length>=DIAMOND_MAX_FUNCTION_NAME) {
                 fail(compiler,compiler->current.span,"generic type name is too long");break;
             }
@@ -1904,9 +1907,8 @@ uint16_t compile_definition(Compiler *compiler, bool captures_self) {
        compiler->program->classes[compiler->current_class]->type_parameter[0]!='\0') {
         function->class_type_variable=(uint8_t)DIAMOND_CLASS_TYPE_PARAMETER_COUNT(compiler->program->classes[compiler->current_class]);
         function->type_variable_count=function->class_type_variable;
-        (void)snprintf(function->type_variables[0],sizeof function->type_variables[0],
-            "%s",compiler->program->classes[compiler->current_class]->type_parameter);
-        if(function->class_type_variable==2)snprintf(function->type_variables[1],sizeof function->type_variables[1],"%s",compiler->program->classes[compiler->current_class]->second_type_parameter);
+        (void)diamond_function_set_type_variable(function,0,compiler->program->classes[compiler->current_class]->type_parameter);
+        if(function->class_type_variable==2)(void)diamond_function_set_type_variable(function,1,compiler->program->classes[compiler->current_class]->second_type_parameter);
     }
     parse_generic_type_parameters(compiler,function);
     if (compiler->current.kind != DIAMOND_TOKEN_LEFT_PAREN) {

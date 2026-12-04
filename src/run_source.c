@@ -152,7 +152,8 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
         int script_argc, char *const *script_argv,
         bool trace_startup, double start_time, double loaded_time, double compiled_time,
         size_t total_bytes, size_t prelude_bytes, size_t user_bytes,
-        char *owned_buffer, DiamondSourceBundle *bundle, size_t prelude_function_count) {
+        char *owned_buffer, DiamondSourceBundle *bundle, size_t prelude_function_count,
+        DiamondProgram **release_template) {
     chunk.name = name;
     if (dump_bytecode == DIAMOND_DUMP_USER) {
         const size_t source_start=prelude_bytes==0?0:
@@ -160,6 +161,13 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
         (void)diamond_disassemble_user(stdout,name,&chunk,prelude_function_count,source_start);
     } else if (dump_bytecode) {
         (void)diamond_disassemble(stdout, name, &chunk);
+    }
+    /* The prelude template only serves compiling and writing the cache, and the
+     * program holds its own copies of everything it took from it. */
+    if (release_template != nullptr && *release_template != nullptr) {
+        diamond_program_free(*release_template);
+        free(*release_template);
+        *release_template = nullptr;
     }
 #if defined(__GLIBC__)
     /* Compiling frees tens of megabytes (the discovery pass, scratch tables)
@@ -310,7 +318,7 @@ static int run_source_from_bundle_program(const char *name, DiamondSourceBundle 
         int script_argc, char *const *script_argv,
         bool trace_startup, double start_time, double loaded_time,
         const char *cache_path, const uint8_t *source_hash,
-        const DiamondProgram *cache_template) {
+        const DiamondProgram *cache_template, DiamondProgram **release_template) {
     const bool include_json=diamond_prelude_needs_json(bundle->source);
     const size_t prelude_length=diamond_prelude_length(include_json);
     const size_t source_length=strlen(bundle->source);
@@ -351,7 +359,7 @@ static int run_source_from_bundle_program(const char *name, DiamondSourceBundle 
     return run_compiled_chunk(name, diamond_program_chunk(program), dump_bytecode,
         script_argc, script_argv, trace_startup, start_time, loaded_time, compiled_time,
         prelude_length+reset_length+source_length, prelude_length, source_length,
-        combined, bundle, 0);
+        combined, bundle, 0, release_template);
 }
 
 int diamond_run_source_with_program(const char *name, const char *source,
@@ -366,7 +374,7 @@ int diamond_run_source_with_program(const char *name, const char *source,
     const double loaded_time=trace_startup ? diamond_monotonic_seconds() : 0;
     return run_source_from_bundle_program(name,&bundle,dump_bytecode,program,
         script_argc,script_argv,trace_startup,start_time,loaded_time,
-        nullptr,nullptr,nullptr);
+        nullptr,nullptr,nullptr,nullptr);
 }
 
 /* Returned by run_source_from_bundle_template (never a real exit status) when
@@ -379,7 +387,8 @@ static int run_source_from_bundle_template(const char *name, DiamondSourceBundle
         DiamondBytecodeDump dump_bytecode, DiamondProgram *program, const DiamondProgram *template,
         int script_argc, char *const *script_argv,
         bool trace_startup, double start_time, double loaded_time,
-        const char *cache_path, const uint8_t *source_hash, bool fall_back_on_failure) {
+        const char *cache_path, const uint8_t *source_hash, bool fall_back_on_failure,
+        DiamondProgram **release_template) {
     const size_t source_length=strlen(bundle->source);
     DiamondDiagnostic diagnostic;
     diamond_program_free(program);
@@ -402,7 +411,7 @@ static int run_source_from_bundle_template(const char *name, DiamondSourceBundle
     return run_compiled_chunk(name, diamond_program_chunk(program), dump_bytecode,
         script_argc, script_argv, trace_startup, start_time, loaded_time, compiled_time,
         source_length, 0, source_length,
-        nullptr, bundle, template->function_count);
+        nullptr, bundle, template->function_count, release_template);
 }
 
 int diamond_run_source_with_template(const char *name, const char *source,
@@ -416,7 +425,8 @@ int diamond_run_source_with_template(const char *name, const char *source,
     }
     const double loaded_time=trace_startup ? diamond_monotonic_seconds() : 0;
     return run_source_from_bundle_template(name,&bundle,dump_bytecode,program,template,
-        script_argc,script_argv,trace_startup,start_time,loaded_time,nullptr,nullptr,false);
+        script_argc,script_argv,trace_startup,start_time,loaded_time,nullptr,nullptr,false,
+        nullptr);
 }
 
 /* Builds a fresh, independently-owned DiamondProgram from the build-time
@@ -561,17 +571,17 @@ int diamond_run_source(const char *name, const char *source, DiamondBytecodeDump
         const size_t user_bytes=strlen(bundle.source);
         status=run_compiled_chunk(name, diamond_program_chunk(program), dump_bytecode,
             script_argc, script_argv, trace_startup, start_time, loaded_time, compiled_time,
-            user_bytes, 0, user_bytes, nullptr, &bundle, 0);
+            user_bytes, 0, user_bytes, nullptr, &bundle, 0, &template);
     } else {
         status=DIAMOND_TEMPLATE_COMPILE_FAILED;
         if (template != nullptr)
             status=run_source_from_bundle_template(name,&bundle,dump_bytecode,program,template,
                 script_argc,script_argv,trace_startup,start_time,loaded_time,
-                cache_path,source_hash,mentions_json);
+                cache_path,source_hash,mentions_json,&template);
         if (status==DIAMOND_TEMPLATE_COMPILE_FAILED)
             status=run_source_from_bundle_program(name,&bundle,dump_bytecode,program,
                 script_argc,script_argv,trace_startup,start_time,loaded_time,
-                cache_path,source_hash,template);
+                cache_path,source_hash,template,&template);
     }
     if (template != nullptr) {
         diamond_program_free(template);
