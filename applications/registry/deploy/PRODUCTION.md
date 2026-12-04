@@ -5,7 +5,20 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime revision: `acf978ea2d2bdc11d9bd6d0bda65fd76ffc64c80` (d6 main, deployed
+Runtime revision: `c09997c54d388f1febdabb5ee860450d9a28f234` (d6 main, deployed
+2026-12-04 07:10 UTC: the `acf978ea` soak runtime plus the function-record memory work, #728
+and #729, for a final soak before 1.9.0). The upgrade check said OPTIONAL (runtime only), so
+`tools/deploy_registry.sh --force --revision=c09997c5` built the bundle in the Ubuntu 26.04
+build VM, where the registry HTTPS publish/install, monitoring, administration, and restore
+tests passed. The running binary matched SHA-256
+`943d234b6f6ff82f579370ee5b53440719bc117177c69bde345ca68a1a4424c8` with `DIAMOND_JIT=1`, at
+32 MB resident. Public health passed. The script's launch verification failed only because the
+inventory lists `deploy` 0.1.0, which waits for the 1.9.0 release to be published; run against
+the inventory without it, all 31 published cuts resolved, digest-checked, loaded, and
+reinstalled from an unchanged lockfile. The verified pre-upgrade snapshot is
+`~/diamond-registry-backups/cutbackup-2026-12-03-230704-pre-c09997c5/snapshot`.
+
+Previous runtime revision: `acf978ea2d2bdc11d9bd6d0bda65fd76ffc64c80` (d6 main, deployed
 2026-12-03 02:23 UTC for an overnight soak before 1.9.0). `tools/deploy_registry.sh
 --revision=acf978ea` built the bundle in the Ubuntu 26.04 build VM. The running binary
 matched SHA-256 `40e1967149e0a867a3195259bd10c14e0aee7f58fcfd2ff9952f033007544036` with
