@@ -20,26 +20,25 @@ case "${0##*/}" in
     gh)
         echo "gh $*" >> "$FIXTURE/calls"
         if [[ "$2" == merge ]]; then exit 0; fi
-        if [[ "$2" == view ]]; then
+        if [[ "$2" == view && "$*" == *baseRefName* ]]; then
             if [[ "$SCENARIO" == changed_base && -f "$FIXTURE/viewed" ]]; then echo main
             else echo "${PR_BASE:-main}"; fi
             touch "$FIXTURE/viewed";exit 0
         fi
-        [[ "$*" == *"--json state --jq"* ]] || exit 2
+        [[ "$2" == view && "$*" == *"--json statusCheckRollup --jq"* ]] || exit 2
         n=$(cat "$FIXTURE/count" 2>/dev/null || echo 0)
         n=$((n + 1))
         echo "$n" > "$FIXTURE/count"
         case "$SCENARIO" in
             error) echo "network unavailable" >&2; exit 1 ;;
             malformed) printf '3\nSUCCESS\nSUCCESS\n'; exit 0 ;;
-            inconsistent) printf '2\nSUCCESS\nSUCCESS\n'; exit 1 ;;
             too_few) printf '1\nSUCCESS\n'; exit 0 ;;
             disappearing) if (( n > 1 )); then printf '0\n'; exit 0; fi ;;
             shrinking) if (( n > 1 )); then printf '1\nSUCCESS\n'; exit 0; fi ;;
-            final_cancelled) if (( n > 1 )); then printf '2\nSUCCESS\nCANCELLED\n'; exit 1; fi ;;
-            final_pending) if (( n > 1 )); then printf '2\nSUCCESS\nIN_PROGRESS\n'; exit 8; fi ;;
-            pending) if (( n == 1 )); then printf '2\nSUCCESS\nQUEUED\n'; exit 8; fi ;;
-            blocked) printf '2\nSUCCESS\n%s\n' "$CHECK_STATE"; exit 1 ;;
+            final_cancelled) if (( n > 1 )); then printf '2\nSUCCESS\nCANCELLED\n'; exit 0; fi ;;
+            final_pending) if (( n > 1 )); then printf '2\nSUCCESS\nIN_PROGRESS\n'; exit 0; fi ;;
+            pending) if (( n == 1 )); then printf '2\nSUCCESS\nQUEUED\n'; exit 0; fi ;;
+            blocked) printf '2\nSUCCESS\n%s\n' "$CHECK_STATE"; exit 0 ;;
         esac
         printf '2\nSUCCESS\nSUCCESS\n'
         ;;
@@ -82,7 +81,7 @@ run_case changed_base 1 '' 1.0
 for state in CANCELLED FAILURE TIMED_OUT ACTION_REQUIRED STARTUP_FAILURE SKIPPED NEUTRAL STALE UNKNOWN; do
     run_case blocked 1 "$state"
 done
-for scenario in error malformed inconsistent too_few disappearing shrinking final_cancelled final_pending moved; do
+for scenario in error malformed too_few disappearing shrinking final_cancelled final_pending moved; do
     run_case "$scenario" 1
 done
 echo "merge_when_green tests passed"

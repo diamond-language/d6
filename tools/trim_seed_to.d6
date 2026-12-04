@@ -31,6 +31,14 @@ fail("not in the source inventory: " + missing.join(", ")) unless missing.empty?
 chosen = inventory["cuts"].select() do |cut|
   wanted.include?(cut["name"])
 end
+# A cut whose docs changed after publication keeps its published archive; its version is not new.
+published = chosen.select() do |cut|
+  cut.key?("published_sha256")
+end
+unless published.empty?()
+  names = published.map() do |cut| cut["name"] + " " + cut["version"] end
+  fail("already published, with only docs changed since: " + names.join(", "))
+end
 
 # Check every archive before creating anything, so a bad source leaves no partial seed behind.
 chosen.each() do |cut|

@@ -83,6 +83,10 @@ def publish(base, seed, credentials)
       raise ArgumentError.new("invalid or duplicate cut identity")
     end
     names.push(name)
+    # Only docs changed since this version was published; the registry keeps that archive.
+    if cut.key?("published_sha256")
+      raise ArgumentError.new("already published, with only docs changed since: " + name + " " + cut["version"])
+    end
     check_archive(seed, cut, "archive differs from reviewed inventory: ")
   end
   # Every local archive is verified before the first network write.
