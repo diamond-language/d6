@@ -53,14 +53,22 @@ tag=vX.Y.Z
 git switch -c "site-${tag#v}" "$tag"      # or update the existing branch
 git cherry-pick DOCS_COMMIT...
 gh release download "$tag" --repo diamond-language/d6 --pattern "d6-${tag#v}-linux-x86_64.tar.gz" --dir build
-bash packaging/build_site_release.sh "$tag" "build/d6-${tag#v}-linux-x86_64.tar.gz"
+gh run download RELEASE_RUN_ID --repo diamond-language/d6 --name "site-$tag" --dir "build/site-$tag"
+BROWSER_MODULE_FROM="build/site-$tag/site-release-${tag#v}" \
+  bash packaging/build_site_release.sh "$tag" "build/d6-${tag#v}-linux-x86_64.tar.gz"
 bash packaging/publish_site_release.sh deploy "build/site-release-${tag#v}" ../marketing
 ```
 
 `build_site_release.sh` runs `tools/docs_only_change.d6` against the tag and refuses any
-commit that adds more than documentation. That covers Markdown, `docs/`, `tools/docsite/`,
-and cut sources whose code is unchanged once comments are removed. The artifact then records
-the tag as `RUNTIME_REVISION` and the branch head as `DOCS_REVISION`. The deploy repeats the
-check before it touches the site. The homepage keeps the release's browser runtime, so the
-marketing checkout needs no change. Push the `site-X.Y.Z` branch so the next refresh starts
-from it.
+commit that adds more than documentation: Markdown, `docs/`, `tools/docsite/`, and cut
+sources whose code is unchanged once comments are removed. Release tooling (top-level
+`tools/*.d6`, `tools/lib/`, `packaging/*.sh`) is allowed too, so the branch of an older tag
+can carry the current scripts. None of that builds the runtime or the browser module. The
+artifact records the tag as `RUNTIME_REVISION` and the branch head as `DOCS_REVISION`, and
+the deploy repeats the check before it touches the site.
+
+The homepage keeps the release's browser runtime, so the marketing checkout needs no change.
+A local build of that runtime isn't byte-identical to CI's, so `BROWSER_MODULE_FROM` points
+at the release's site artifact and its `diamond.wasm` and `diamond-wasm.js` go into the
+refresh artifact. The deploy compares them with the marketing checkout before switching.
+Push the `site-X.Y.Z` branch so the next refresh starts from it.

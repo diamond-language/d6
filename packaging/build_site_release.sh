@@ -49,6 +49,12 @@ if [[ -n $tag_revision && $tag_revision != "$source_revision" ]]; then
         exit 1
     fi
     runtime_revision=$tag_revision
+    # The homepage keeps the release's browser module, and a local build of it need not match
+    # CI's byte for byte, so the artifact carries the release's files.
+    if [[ -z ${BROWSER_MODULE_FROM:-} || ! -f $BROWSER_MODULE_FROM/diamond.wasm || ! -f $BROWSER_MODULE_FROM/diamond-wasm.js ]]; then
+        echo "a docs refresh needs BROWSER_MODULE_FROM: the release's site artifact (docs/site-release.md)" >&2
+        exit 1
+    fi
 fi
 
 # Build WASM first: the host compiler produces its embedded prelude. The docs
@@ -62,7 +68,11 @@ DIAMOND_BIN="$runtime/bin/d6" make -o "$site_build/diamond" BUILD_DIR="$site_bui
 output="build/site-release-$version"
 mkdir -p "$output"
 tar -C "$site_build/docsite" -czf "$output/docs.tar.gz" .
-cp build/wasm/diamond.wasm wasm/web/diamond-wasm.js "$output/"
+if [[ $runtime_revision == "$source_revision" ]]; then
+    cp build/wasm/diamond.wasm wasm/web/diamond-wasm.js "$output/"
+else
+    cp "$BROWSER_MODULE_FROM/diamond.wasm" "$BROWSER_MODULE_FROM/diamond-wasm.js" "$output/"
+fi
 printf '%s\n' "$version" > "$output/RELEASE"
 printf '%s\n' "$runtime_revision" > "$output/RUNTIME_REVISION"
 printf '%s\n' "$source_revision" > "$output/DOCS_REVISION"
