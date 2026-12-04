@@ -760,3 +760,11 @@ with credential 66, failed opening the TLS connection before sending anything; t
 was revoked and the retry used credential 67 (30 minutes, `publish:deploy`, revoked
 afterwards). Both local credential files were shredded. `tools/verify_registry_launch.d6`
 passed for all 32 public cuts.
+
+arel 0.35.11 (#732, fixes #731: the prepared-statement cache is bounded to 16 connections per
+thread) was published on 2026-12-04 UTC from main `f350aab0` (sha256
+`49e053ae935f39c4f6f0cae17a41c9011628c7a9af370085a549c390992be6f6`). A verified snapshot was
+taken first (`~/diamond-registry-backups/cutbackup-2026-12-04-092032-pre-arel-0.35.11`). The
+seed matched `docs/registry-launch-inventory.json` and was trimmed to arel. Credential 68
+(30 minutes, `publish:arel`) was revoked afterwards and its local file shredded.
+`tools/verify_registry_launch.d6` passed for all 32 public cuts.
