@@ -1,8 +1,8 @@
 # d6 1.9.0
 
-d6 1.9 makes classes values, adds packages for Debian 13 and Ubuntu 24.04, and
-installs cuts in less than half the time. It has one breaking change, to the
-kernel function `pow`.
+d6 1.9 makes classes values, runs programs in about half the memory, adds packages for
+Debian 13 and Ubuntu 24.04, and installs cuts in less than half the time. It has one
+breaking change, to the kernel function `pow`.
 
 ## Breaking: `pow` returns an `Int` for whole numbers
 
@@ -22,6 +22,18 @@ variable, and class values work as Hash keys. Built-in types are values the same
 Through 1.x, `x.class()` still returns a String, and a class equals its own name, so code that
 compares `x.class() == "Author"` keeps working. 2.0 makes `class()` return the class.
 [Classes as values](api/object.md#classes-as-values)
+
+## Half the memory
+
+A program keeps much less of what the compiler built. Each compiled function used to carry
+tables it might never use (editor scope facts, parameter and type-variable names, JIT facts);
+they are now sized to what the function holds. The memory compiling frees, and the compiled
+standard library the compiler started from, go back to the system before the program starts.
+
+Measured on Linux, an empty script idles at 14 MB instead of 29 MB, and each `Thread` costs
+about 1.6 MB instead of 4.6 MB. A GraphQL and WebSocket server with about 2,900 functions
+(its own code and its cuts) idles at 51 MB instead of 105 MB. Bytecode cache files written
+by earlier versions are rebuilt once.
 
 ## Packages for Debian 13 and Ubuntu 24.04
 
