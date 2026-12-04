@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # Build the curated docs with the same runtime shipped in the package release.
+#
+# Run from the release tag, or for a docs refresh from a later commit that adds only documentation
+# to the tag (tools/docs_only_change.d6): RUNTIME_REVISION is then the tag and DOCS_REVISION the
+# commit. See docs/site-release.md.
 set -euo pipefail
 
 if [[ $# != 2 || ! $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -32,6 +36,27 @@ trap 'rm -rf "$runtime" "$site_build"' EXIT
 tar -xzf "$archive" --strip-components=1 -C "$runtime"
 test "$("$runtime/bin/d6" --version)" = "d6 $version"
 
+# A docs refresh builds a later commit with the released runtime; everything it adds must be docs.
+runtime_revision=$source_revision
+tag_revision=$(git -c safe.directory="$PWD" rev-parse -q --verify "refs/tags/$1^{commit}" || true)
+if [[ -n $tag_revision && $tag_revision != "$source_revision" ]]; then
+    if ! git -c safe.directory="$PWD" merge-base --is-ancestor "$tag_revision" "$source_revision"; then
+        echo "HEAD does not contain $1; build a docs refresh from a branch of the tag" >&2
+        exit 1
+    fi
+    if ! "$runtime/bin/d6" tools/docs_only_change.d6 "$tag_revision" "$source_revision"; then
+        echo "HEAD changes more than documentation since $1" >&2
+        exit 1
+    fi
+    runtime_revision=$tag_revision
+    # The homepage keeps the release's browser module, and a local build of it need not match
+    # CI's byte for byte, so the artifact carries the release's files.
+    if [[ -z ${BROWSER_MODULE_FROM:-} || ! -f $BROWSER_MODULE_FROM/diamond.wasm || ! -f $BROWSER_MODULE_FROM/diamond-wasm.js ]]; then
+        echo "a docs refresh needs BROWSER_MODULE_FROM: the release's site artifact (docs/site-release.md)" >&2
+        exit 1
+    fi
+fi
+
 # Build WASM first: the host compiler produces its embedded prelude. The docs
 # then use the packaged runtime via a separate make target path.
 make -j4 MINIMAL=1 build/compiled_prelude.bin
@@ -43,8 +68,12 @@ DIAMOND_BIN="$runtime/bin/d6" make -o "$site_build/diamond" BUILD_DIR="$site_bui
 output="build/site-release-$version"
 mkdir -p "$output"
 tar -C "$site_build/docsite" -czf "$output/docs.tar.gz" .
-cp build/wasm/diamond.wasm wasm/web/diamond-wasm.js "$output/"
+if [[ $runtime_revision == "$source_revision" ]]; then
+    cp build/wasm/diamond.wasm wasm/web/diamond-wasm.js "$output/"
+else
+    cp "$BROWSER_MODULE_FROM/diamond.wasm" "$BROWSER_MODULE_FROM/diamond-wasm.js" "$output/"
+fi
 printf '%s\n' "$version" > "$output/RELEASE"
-printf '%s\n' "$source_revision" > "$output/RUNTIME_REVISION"
-cp "$output/RUNTIME_REVISION" "$output/DOCS_REVISION"
+printf '%s\n' "$runtime_revision" > "$output/RUNTIME_REVISION"
+printf '%s\n' "$source_revision" > "$output/DOCS_REVISION"
 (cd "$output" && sha256sum docs.tar.gz diamond.wasm diamond-wasm.js RELEASE RUNTIME_REVISION DOCS_REVISION > SHA256SUMS)
