@@ -21,8 +21,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_authors(db)
+    ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_authors", "up": create_authors}])
     ## db.execute("INSERT INTO authors (name) VALUES ('Ada'), ('Grace')")
     ## def author_owner_row(row) = row
     ## author_of = ActiveRecord::BelongsTo.new(ActiveRecord::Repository.new(Arel.table("authors"), author_owner_row))
@@ -48,8 +51,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_authors(db)
+    ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_authors", "up": create_authors}])
     ## db.execute("INSERT INTO authors (name) VALUES ('Ada'), ('Grace')")
     ## def author_lookup_row(row) = row
     ## author_of = ActiveRecord::BelongsTo.new(ActiveRecord::Repository.new(Arel.table("authors"), author_lookup_row))

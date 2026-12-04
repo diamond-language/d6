@@ -201,8 +201,11 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_users(db)
+    ##   db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE)")
+    ## ActiveRecord::Migrator.run(db, [{"version": "001_users", "up": create_users}])
     ## db.execute("INSERT INTO users (email) VALUES (?)", ["ada@example.com"])
     ## unique_email = ActiveRecord::Validators.uniqueness(db, Arel.table("users"), "email")
     ## unique_email({"email": "ada@example.com"}, nil)   # => ["email has already been taken"]

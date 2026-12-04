@@ -31,9 +31,17 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_tags(db)
+    ##   db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT)")
+    ## end
+    ## def create_book_tags(db)
+    ##   db.execute("CREATE TABLE book_tags (book_id INTEGER, tag_id INTEGER)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT)")
-    ## db.execute("CREATE TABLE book_tags (book_id INTEGER, tag_id INTEGER)")
+    ## ActiveRecord::Migrator.run(db, [
+    ##   {"version": "001_tags", "up": create_tags},
+    ##   {"version": "002_book_tags", "up": create_book_tags}
+    ## ])
     ## db.execute("INSERT INTO tags (label) VALUES ('math'), ('history')")
     ## db.execute("INSERT INTO book_tags VALUES (1, 1), (1, 2), (2, 2)")
     ## def book_tag_row(row) = row
@@ -71,9 +79,17 @@ module ActiveRecord
     ## ```ruby
     ## require_cut "active_record"
     ##
+    ## def create_tags(db)
+    ##   db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT)")
+    ## end
+    ## def create_book_tags(db)
+    ##   db.execute("CREATE TABLE book_tags (book_id INTEGER, tag_id INTEGER)")
+    ## end
     ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT)")
-    ## db.execute("CREATE TABLE book_tags (book_id INTEGER, tag_id INTEGER)")
+    ## ActiveRecord::Migrator.run(db, [
+    ##   {"version": "001_tags", "up": create_tags},
+    ##   {"version": "002_book_tags", "up": create_book_tags}
+    ## ])
     ## db.execute("INSERT INTO tags (label) VALUES ('math'), ('history')")
     ## db.execute("INSERT INTO book_tags VALUES (1, 1), (1, 2), (2, 2)")
     ## def preloaded_tag_row(row) = row

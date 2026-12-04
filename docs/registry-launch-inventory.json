@@ -16,8 +16,10 @@
         "arel": "^0.35.0"
       },
       "name": "active_record",
-      "sha256": "ca1571d99e86d5acf55aa2b57d5c07e6000fb3e28122624f43048f4754505f1b",
-      "size": 151552,
+      "published_sha256": "ca1571d99e86d5acf55aa2b57d5c07e6000fb3e28122624f43048f4754505f1b",
+      "published_size": 151552,
+      "sha256": "30ea13f87b93bd9111232e6760ca53f7dcb2192d86c86aa6fe2329d8a6d4e3b9",
+      "size": 155648,
       "version": "0.21.6"
     },
     {
