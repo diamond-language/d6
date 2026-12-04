@@ -26,19 +26,23 @@ module Heimdall
     ##   sessions)
     ## - `account_tokens` (reset and verify tokens), `rate_limits` and `mail_outbox`
     ##
-    ## `dialect` is `"sqlite"` or `"postgres"`, and `id_type` matches the store's. Create your
-    ## accounts tables first, since the sessions tables reference them.
+    ## `dialect` is `"sqlite"` or `"postgres"`, and `id_type` matches the store's. Run them in
+    ## a migration after the one that creates your accounts tables, since the sessions tables
+    ## reference them.
     ##
     ## ```ruby
     ## require_cut "heimdall"
     ##
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (#{Heimdall::Migrations.id_column("sqlite", :int)}, " +
-    ##   "email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
-    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql|
-    ##   db.execute(sql)
-    ## end
-    ## db.query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'")[0]["n"]   # => 5
+    ## users_table = "CREATE TABLE users (#{Heimdall::Migrations.id_column("sqlite", :int)}, " +
+    ##   "email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)"
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [
+    ##   ["001_users", [users_table]],
+    ##   ["002_heimdall", Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"})]
+    ## ])
+    ## tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    ## tables.map() do |row| row["name"] end
+    ## # => ["account_tokens", "mail_outbox", "rate_limits", "schema_migrations", "user_sessions", "users"]
     ## ```
     def self.statements(dialect, id_type, session_tables)
       if dialect != "sqlite" && dialect != "postgres" then raise ArgumentError.new("dialect must be sqlite or postgres") end

@@ -48,9 +48,11 @@ module Heimdall
     ## ```ruby
     ## require_cut "heimdall"
     ##
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
-    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [
+    ##   ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)"]],
+    ##   ["002_heimdall", Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"})]
+    ## ])
     ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
     ## mailer = Heimdall::Mailer.new(store, :queue)
     ## mailer.enqueue("ada@example.com", "Your export is ready", "Download it at https://notes.example/exports/7")   # => true
@@ -71,9 +73,11 @@ module Heimdall
     ## ```ruby
     ## require_cut "heimdall"
     ##
-    ## db = SQLite3.open(":memory:")
-    ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)")
-    ## Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"}).each() do |sql| db.execute(sql) end
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [
+    ##   ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)"]],
+    ##   ["002_heimdall", Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"})]
+    ## ])
     ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
     ## mailer = Heimdall::Mailer.new(store, Heimdall::Mailer.directory_sender("tmp/mail"))
     ## mailer.enqueue("ada@example.com", "Welcome", "Thanks for signing up.")
