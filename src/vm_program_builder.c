@@ -1794,8 +1794,10 @@ static DiamondVmStatus program_builder_set_type_variables(DiamondProgram *built,
             (const DiamondString *)variables->values[index].as.object;
         if(name->length==0||name->length>=DIAMOND_MAX_FUNCTION_NAME)
             return DIAMOND_VM_TYPE_ERROR;
-        memcpy(target->type_variables[index],name->chars,name->length);
-        target->type_variables[index][name->length]='\0';
+        char *slot=diamond_function_type_variable_slot(target,index);
+        if(slot==nullptr)return DIAMOND_VM_TYPE_ERROR;
+        memcpy(slot,name->chars,name->length);
+        slot[name->length]='\0';
     }
     *result=DIAMOND_NIL;return DIAMOND_VM_OK;
 }

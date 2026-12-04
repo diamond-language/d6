@@ -3417,8 +3417,8 @@ static int32_t register_new_class_or_move_src(const DiamondFunction *fn,
         case DIAMOND_OP_INVOKE: case DIAMOND_OP_INVOKE_MONO:
             if (!fn->redefine_method_used_anywhere &&
                 target_register < DIAMOND_JIT_MAX_REGISTERS &&
-                fn->register_known_class[target_register] != DIAMOND_NO_CLASS)
-                return (int32_t)fn->register_known_class[target_register];
+                diamond_function_register_known_class(fn, target_register) != DIAMOND_NO_CLASS)
+                return (int32_t)diamond_function_register_known_class(fn, target_register);
             return -1;
         case DIAMOND_OP_NEW:
             if (!decode_u16(fn, &operands, &first)) return -1;

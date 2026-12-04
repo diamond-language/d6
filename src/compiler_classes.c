@@ -178,9 +178,9 @@ static void compile_attribute_named(Compiler *compiler,bool writer,bool predicat
        compiler->program->classes[compiler->current_class]->type_parameter[0]!='\0') {
         function->class_type_variable=(uint8_t)DIAMOND_CLASS_TYPE_PARAMETER_COUNT(compiler->program->classes[compiler->current_class]);
         function->type_variable_count=function->class_type_variable;
-        snprintf(function->type_variables[0],sizeof function->type_variables[0],"%s",
+        (void)diamond_function_set_type_variable(function,0,
             compiler->program->classes[compiler->current_class]->type_parameter);
-        if(function->class_type_variable==2)snprintf(function->type_variables[1],sizeof function->type_variables[1],"%s",compiler->program->classes[compiler->current_class]->second_type_parameter);
+        if(function->class_type_variable==2)(void)diamond_function_set_type_variable(function,1,compiler->program->classes[compiler->current_class]->second_type_parameter);
     }
     function->arity=writer?2:1;function->required_arity=function->arity;
     function->return_type_set=DIAMOND_NO_TYPE_SET;
@@ -328,16 +328,18 @@ static void compile_attribute(Compiler *compiler,bool reader,bool writer,
                 compiler->program->classes[compiler->current_class]:nullptr;
             DiamondFunction *function=compiler->function;
             const uint8_t outer_count=function->type_variable_count;
-            char outer_names[2][sizeof function->type_variables[0]];
-            memcpy(outer_names,function->type_variables,sizeof outer_names);
+            char outer_names[2][DIAMOND_MAX_FUNCTION_NAME];
+            snprintf(outer_names[0],sizeof outer_names[0],"%s",diamond_function_type_variable(function,0));
+            snprintf(outer_names[1],sizeof outer_names[1],"%s",diamond_function_type_variable(function,1));
             if(class!=nullptr&&class->type_parameter[0]!='\0') {
                 function->type_variable_count=(uint8_t)DIAMOND_CLASS_TYPE_PARAMETER_COUNT(class);
-                snprintf(function->type_variables[0],sizeof function->type_variables[0],"%s",class->type_parameter);
-                snprintf(function->type_variables[1],sizeof function->type_variables[1],"%s",class->second_type_parameter);
+                (void)diamond_function_set_type_variable(function,0,class->type_parameter);
+                (void)diamond_function_set_type_variable(function,1,class->second_type_parameter);
             }
             type_set=parse_type_annotation(compiler);
             function->type_variable_count=outer_count;
-            memcpy(function->type_variables,outer_names,sizeof outer_names);
+            if(function->type_variables!=nullptr)
+                memcpy(function->type_variables,outer_names,sizeof outer_names);
         }
         if(reader)compile_attribute_named(compiler,false,predicate,name,type_set);
         if(writer&&!compiler->failed)
@@ -1217,8 +1219,8 @@ static bool parse_generic_parent_arguments(Compiler *compiler,DiamondClass *clas
         DiamondFunction *header=calloc(1,sizeof *header);
         if(header==nullptr) {fail(compiler,superclass_span,"out of memory");return false;}
         header->type_variable_count=(uint8_t)subclass_parameters;
-        snprintf(header->type_variables[0],sizeof header->type_variables[0],"%s",class->type_parameter);
-        snprintf(header->type_variables[1],sizeof header->type_variables[1],"%s",class->second_type_parameter);
+        (void)diamond_function_set_type_variable(header,0,class->type_parameter);
+        (void)diamond_function_set_type_variable(header,1,class->second_type_parameter);
         compiler->function=header;
         unsigned occurrences[2]={};
         bool simple=parent_parameters==subclass_parameters;uint8_t first=0;
@@ -1918,8 +1920,8 @@ static void emit_struct_initialize(Compiler *compiler, DiamondClass *class,
         init->owner_class=(uint16_t)index;
         if(class->type_parameter[0]!='\0') {
             init->class_type_variable=(uint8_t)DIAMOND_CLASS_TYPE_PARAMETER_COUNT(class);init->type_variable_count=init->class_type_variable;
-            snprintf(init->type_variables[0],sizeof init->type_variables[0],"%s",class->type_parameter);
-            if(init->class_type_variable==2)snprintf(init->type_variables[1],sizeof init->type_variables[1],"%s",class->second_type_parameter);
+            (void)diamond_function_set_type_variable(init,0,class->type_parameter);
+            if(init->class_type_variable==2)(void)diamond_function_set_type_variable(init,1,class->second_type_parameter);
         }
         init->arity=(uint8_t)(total_count+1);
         init->required_arity=init->arity;
@@ -2238,8 +2240,8 @@ uint16_t compile_struct(Compiler *compiler) {
         header=calloc(1,sizeof *header);
         if(header==nullptr) {fail(compiler,name,"out of memory");return 0;}
         header->type_variable_count=(uint8_t)DIAMOND_CLASS_TYPE_PARAMETER_COUNT(class);
-        snprintf(header->type_variables[0],sizeof header->type_variables[0],"%s",class->type_parameter);
-        if(header->type_variable_count==2)snprintf(header->type_variables[1],sizeof header->type_variables[1],"%s",class->second_type_parameter);
+        (void)diamond_function_set_type_variable(header,0,class->type_parameter);
+        if(header->type_variable_count==2)(void)diamond_function_set_type_variable(header,1,class->second_type_parameter);
         compiler->function=header;
     }
     if(!parse_struct_fields(compiler,class,field_name_spans,field_type_sets,&field_count)) {

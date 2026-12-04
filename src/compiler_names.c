@@ -1085,9 +1085,10 @@ static uint16_t emit_invoke_with_name(Compiler *compiler, uint16_t receiver,
         receiver_type==DIAMOND_TYPE_HASH)&&
        compiler->function->invoke_site_known_class_count<DIAMOND_MAX_INVOKE_SITES) {
         DiamondFunction *fn=compiler->function;
-        fn->invoke_site_known_class[fn->invoke_site_known_class_count++]=
+        /* A site left out only costs the JIT a fact, as past the cap. */
+        (void)diamond_function_add_invoke_site(fn,
             (DiamondInvokeSiteFact){.offset=(uint32_t)fn->code_count,
-                .known_type=receiver_type};
+                .known_type=receiver_type});
     }
     emit_opcode(compiler,type_argument_count==0?
         untyped_opcode:DIAMOND_OP_INVOKE_TYPED);emit_register(compiler,dest);
@@ -2382,9 +2383,11 @@ void publish_instance_return_type(Compiler *compiler,uint16_t reg,
          * + class index, compile_assignment_store's own identical decode)
          * -- subtract the base to get the plain class index Phase 10/11's
          * own ivar_known_class/NEW-class-index terminals already use. */
-        compiler->function->register_known_class[reg]=
-            known>=DIAMOND_TYPE_CLASS_BASE&&known<DIAMOND_TYPE_CLASS_LIMIT?
-                (uint16_t)(known-DIAMOND_TYPE_CLASS_BASE):DIAMOND_NO_CLASS;
+        const uint16_t known_class=known>=DIAMOND_TYPE_CLASS_BASE&&known<DIAMOND_TYPE_CLASS_LIMIT?
+            (uint16_t)(known-DIAMOND_TYPE_CLASS_BASE):DIAMOND_NO_CLASS;
+        if(!diamond_function_set_register_known_class(compiler->function,reg,known_class)) {
+            fail(compiler,name,"out of memory");return;
+        }
     }
     publish_collection_method_return_type(compiler,reg,receiver_set_index,name);
     publish_array_transform_tooling_type(compiler,reg,receiver,name);
@@ -2524,7 +2527,9 @@ static uint16_t parse_bound_method_reference(Compiler *compiler,uint16_t receive
     if(return_set!=DIAMOND_NO_TYPE_SET)lexical|=type_set_contains_variable(compiler,return_set);
     wrapper->type_variable_count=lexical?compiler->function->type_variable_count:0;
     wrapper->captures_type_variables=wrapper->type_variable_count>0;
-    memcpy(wrapper->type_variables,compiler->function->type_variables,sizeof wrapper->type_variables);
+    if(!diamond_function_copy_type_variables(wrapper,compiler->function)) {
+        fail(compiler,method_name,"out of memory");return 0;
+    }
     wrapper->arity=typed_wrapper?(uint8_t)(target->arity-1):1;
     wrapper->required_arity=typed_wrapper?
         (uint8_t)(target->required_arity>0?target->required_arity-1:0):0;

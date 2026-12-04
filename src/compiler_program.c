@@ -202,6 +202,71 @@ bool diamond_function_set_parameter_name(DiamondFunction *function,size_t index,
     return true;
 }
 
+char *diamond_function_type_variable_slot(DiamondFunction *function,size_t index) {
+    assert(!function->owns_combined_buffer);
+    if(index>=DIAMOND_MAX_FUNCTION_TYPE_VARIABLES)return nullptr;
+    if(function->type_variables==nullptr) {
+        function->type_variables=calloc(DIAMOND_MAX_FUNCTION_TYPE_VARIABLES,
+            sizeof *function->type_variables);
+        if(function->type_variables==nullptr)return nullptr;
+    }
+    return function->type_variables[index];
+}
+
+bool diamond_function_set_type_variable(DiamondFunction *function,size_t index,const char *name) {
+    char *slot=diamond_function_type_variable_slot(function,index);
+    if(slot==nullptr)return false;
+    size_t length=strlen(name);
+    if(length>=DIAMOND_MAX_FUNCTION_NAME)length=DIAMOND_MAX_FUNCTION_NAME-1;
+    memset(slot,0,DIAMOND_MAX_FUNCTION_NAME);
+    memcpy(slot,name,length);
+    return true;
+}
+
+bool diamond_function_copy_type_variables(DiamondFunction *destination,
+        const DiamondFunction *source) {
+    if(source->type_variables==nullptr) {
+        if(destination->type_variables!=nullptr)
+            memset(destination->type_variables,0,
+                DIAMOND_MAX_FUNCTION_TYPE_VARIABLES*sizeof *destination->type_variables);
+        return true;
+    }
+    if(diamond_function_type_variable_slot(destination,0)==nullptr)return false;
+    memcpy(destination->type_variables,source->type_variables,
+        DIAMOND_MAX_FUNCTION_TYPE_VARIABLES*sizeof *destination->type_variables);
+    return true;
+}
+
+bool diamond_function_set_register_known_class(DiamondFunction *function,size_t reg,
+        uint16_t known_class) {
+    assert(!function->owns_combined_buffer);
+    if(reg>=DIAMOND_JIT_MAX_REGISTERS)return false;
+    if(reg>=function->register_known_class_count) {
+        uint16_t *table=realloc(function->register_known_class,(reg+1)*sizeof *table);
+        if(table==nullptr)return false;
+        memset(table+function->register_known_class_count,0,
+            (reg+1-function->register_known_class_count)*sizeof *table);
+        function->register_known_class=table;
+        function->register_known_class_count=(uint16_t)(reg+1);
+    }
+    function->register_known_class[reg]=known_class;
+    return true;
+}
+
+bool diamond_function_add_invoke_site(DiamondFunction *function,DiamondInvokeSiteFact fact) {
+    assert(!function->owns_combined_buffer);
+    void *table=function->invoke_site_known_class;
+    size_t capacity=function->invoke_site_known_class_capacity;
+    const bool reserved=reserve_scope_table(&table,&capacity,
+        (size_t)function->invoke_site_known_class_count+1,DIAMOND_MAX_INVOKE_SITES,
+        sizeof *function->invoke_site_known_class);
+    function->invoke_site_known_class=table;
+    function->invoke_site_known_class_capacity=(uint8_t)capacity;
+    if(!reserved)return false;
+    function->invoke_site_known_class[function->invoke_site_known_class_count++]=fact;
+    return true;
+}
+
 bool diamond_function_reserve_scope_locals(DiamondFunction *function,size_t count) {
     assert(!function->owns_combined_buffer);
     void *table=function->scope_locals;
@@ -256,6 +321,10 @@ bool diamond_function_copy(DiamondFunction *destination,
     destination->strings=nullptr;destination->string_capacity=0;
     destination->type_sets=nullptr;destination->type_set_capacity=0;
     destination->metadata=nullptr;
+    destination->type_variables=nullptr;
+    destination->register_known_class=nullptr;destination->register_known_class_count=0;
+    destination->invoke_site_known_class=nullptr;destination->invoke_site_known_class_count=0;
+    destination->invoke_site_known_class_capacity=0;
     destination->parameter_names=nullptr;destination->parameter_name_count=0;
     destination->scope_locals=nullptr;destination->scope_local_capacity=0;
     destination->scope_type_facts=nullptr;destination->scope_type_fact_capacity=0;
@@ -295,6 +364,16 @@ bool diamond_function_copy(DiamondFunction *destination,
         size+=source->type_set_count*sizeof *destination->type_sets;
         size=align_up_max(size);
     }
+    const size_t type_variables_offset=size;
+    if(source->type_variables!=nullptr)
+        size+=DIAMOND_MAX_FUNCTION_TYPE_VARIABLES*sizeof *destination->type_variables;
+    size=align_up_max(size);
+    const size_t invoke_sites_offset=size;
+    size+=source->invoke_site_known_class_count*sizeof *destination->invoke_site_known_class;
+    size=align_up_max(size);
+    const size_t register_known_class_offset=size;
+    size+=source->register_known_class_count*sizeof *destination->register_known_class;
+    size=align_up_max(size);
     const size_t parameter_names_offset=size;
     size+=source->parameter_name_count*sizeof *destination->parameter_names;
     size=align_up_max(size);
@@ -364,6 +443,29 @@ bool diamond_function_copy(DiamondFunction *destination,
         }
         destination->type_set_capacity=source->type_set_count;
     }
+    if(source->type_variables!=nullptr) {
+        destination->type_variables=
+            (char (*)[DIAMOND_MAX_FUNCTION_NAME])(void *)(block+type_variables_offset);
+        memcpy((void *)destination->type_variables,(const void *)source->type_variables,
+            DIAMOND_MAX_FUNCTION_TYPE_VARIABLES*sizeof *destination->type_variables);
+    }
+    if(source->invoke_site_known_class_count>0) {
+        destination->invoke_site_known_class=
+            (DiamondInvokeSiteFact *)(void *)(block+invoke_sites_offset);
+        memcpy((void *)destination->invoke_site_known_class,
+            (const void *)source->invoke_site_known_class,
+            source->invoke_site_known_class_count*sizeof *destination->invoke_site_known_class);
+        destination->invoke_site_known_class_count=source->invoke_site_known_class_count;
+        destination->invoke_site_known_class_capacity=source->invoke_site_known_class_count;
+    }
+    if(source->register_known_class_count>0) {
+        destination->register_known_class=
+            (uint16_t *)(void *)(block+register_known_class_offset);
+        memcpy((void *)destination->register_known_class,
+            (const void *)source->register_known_class,
+            source->register_known_class_count*sizeof *destination->register_known_class);
+        destination->register_known_class_count=source->register_known_class_count;
+    }
     if(source->parameter_name_count>0) {
         destination->parameter_names=
             (char (*)[DIAMOND_MAX_FUNCTION_NAME])(void *)(block+parameter_names_offset);
@@ -408,9 +510,16 @@ void diamond_function_free_arrays(DiamondFunction *function) {
         free(function->strings);
         free(function->type_sets);
         free(function->parameter_names);
+        free(function->type_variables);
+        free(function->register_known_class);
+        free(function->invoke_site_known_class);
         free(function->scope_locals);
         free(function->scope_type_facts);
     }
+    function->type_variables=nullptr;
+    function->register_known_class=nullptr;function->register_known_class_count=0;
+    function->invoke_site_known_class=nullptr;function->invoke_site_known_class_count=0;
+    function->invoke_site_known_class_capacity=0;
     function->parameter_names=nullptr;function->parameter_name_count=0;
     function->scope_locals=nullptr;function->scope_local_count=0;
     function->scope_local_capacity=0;

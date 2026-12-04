@@ -710,7 +710,7 @@ static const char *compiler_type_name(const Compiler *compiler,uint16_t type) {
     if(type>=DIAMOND_TYPE_VARIABLE_BASE&&type<DIAMOND_TYPE_INTERFACE_BASE) {
         const size_t index=(size_t)(type-DIAMOND_TYPE_VARIABLE_BASE);
         return index<compiler->function->type_variable_count?
-            compiler->function->type_variables[index]:"TypeVariable";
+            diamond_function_type_variable(compiler->function,index):"TypeVariable";
     }
     if(type>=DIAMOND_TYPE_INTERFACE_BASE) {
         const size_t index=(size_t)(type-DIAMOND_TYPE_INTERFACE_BASE);
@@ -3085,7 +3085,7 @@ static int known_annotation_type(const Compiler *compiler,const char *name) {
     for(size_t index=0;index<sizeof builtins/sizeof builtins[0];index++)
         if(strcmp(name,builtins[index].name)==0)return builtins[index].type;
     for(size_t index=0;compiler->type_alias_depth==0&&index<compiler->function->type_variable_count;index++)
-        if(strcmp(name,compiler->function->type_variables[index])==0)
+        if(strcmp(name,diamond_function_type_variable(compiler->function,index))==0)
             return DIAMOND_TYPE_VARIABLE_BASE+(int)index;
     int found=find_interface_name(compiler,name);
     if(found>=0)return DIAMOND_TYPE_INTERFACE_BASE+found;
