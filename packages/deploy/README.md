@@ -62,6 +62,7 @@ stays. Last, `ship` requests each `[[check]]` over HTTPS from your machine.
 | `deploy backup` | Backs up the databases now. |
 | `deploy check` | Runs the `[[check]]` list again. |
 | `deploy render DIR` | Writes the generated unit, nginx site and settings to `DIR`, so you can review them. |
+| `deploy run [NAME=value...] ARGS...` | Runs the current release's `d6` with `ARGS`, after setting any leading `NAME=value` variables, on the host as the service runs: its user, state, settings, credentials and sandbox (so `/tmp` is private). Use it for operator scripts in the release; a plain shell can't reach a dynamic user's state. Exits with the script's status. |
 
 ## deploy.toml
 
@@ -69,6 +70,7 @@ stays. Last, `ship` requests each `[[check]]` over HTTPS from your machine.
 name = "shop"                 # unit, user and directory name
 host = "root@example.com"     # ssh destination
 domain = "shop.example.com"
+aliases = ["shop.example.org"]  # optional: more names served the same, on the same certificate
 port = 18300                  # the service listens on 127.0.0.1:port
 
 [runtime]
@@ -139,8 +141,13 @@ these placeholders:
 
 Each table and its keys:
 
-- Top level: `acme_webroot` is the directory certbot's webroot challenge uses. The default
-  is `/var/www/letsencrypt`.
+- Top level
+  - `acme_webroot` is the directory certbot's webroot challenge uses. The default is
+    `/var/www/letsencrypt`.
+  - `aliases` are more host names for the same site. They are served, not redirected, so a
+    client that won't follow a redirect still works. A new certificate covers them all.
+    An existing certificate must already cover them: `ship` stops before switching if it
+    doesn't, and expanding it is up to you.
 - `[build]`
   - `steps` are shell commands, run with `bash -euo pipefail` in the exported commit.
     `$DEPLOY_RELEASE` names the release directory being built, `$DEPLOY_REVISION` the
@@ -176,11 +183,17 @@ Each table and its keys:
     `/developer/`, and `/developer/assets/` is cached for good.
   - `headers` are added to every answer. The defaults are
     `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
+  - `nginx_http` and `nginx_server` are raw nginx directives for what these keys don't
+    cover, such as `limit_req_zone`, a `log_format`, an `access_log` or client timeouts.
+    `nginx_http` goes before the server blocks (http context), `nginx_server` inside the
+    HTTPS server block. Write them as `'''` strings; their shared indent is removed.
+    `nginx -t` checks the site on the host before it replaces the old one.
 - `[[web.proxy]]` sends an nginx `location` to the service.
   - `location` is a path, optionally after `= ` (exact) or `^~ ` (prefix).
   - `body_limit` defaults to `1M`.
   - `timeout` is in seconds. The default is 60.
   - `websocket` passes the upgrade headers.
+  - `nginx` holds raw directives for this location, such as `limit_req zone=reads burst=40;`.
 - `[backup]`
   - `sqlite` lists the databases to back up before every switch and nightly. Each backup
     is checked with `PRAGMA integrity_check`, then gzipped.

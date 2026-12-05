@@ -9,6 +9,12 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- deploy 0.3.0: `aliases` serves more host names for the same site, on the same certificate;
+  an existing certificate that lacks one stops `ship` before it switches.
+  `deploy run [NAME=value...] ARGS...` runs the release's d6 on the host inside the service's
+  sandbox, for operator scripts, with any extra variables set.
+  `[web] nginx_http`, `nginx_server` and `[[web.proxy]] nginx` take raw nginx directives
+  (rate limits, log formats, timeouts) for what deploy.toml has no key for.
 - deploy 0.2.0: `[backup] directories` copies directories such as uploads into each backup
   beside the databases; `[web] spa_paths` serves more single-page apps under the root
   (`/developer/` with its own `index.html`); build steps get `DEPLOY_REVISION` and

@@ -237,6 +237,13 @@ module Deploy
       puts("#{name} #{revision.slice(0, 12)} is live at https://#{config["domain"]}")
     end
 
+    ## Runs the current release's d6 on the host inside the service's sandbox; returns its exit code.
+    def self.run(config_path, arguments)
+      config = Deploy::Config.load(config_path)
+      quoted = arguments.map() do |argument| Deploy::Render.shell_quote(argument) end.join(" ")
+      Local.on_host(config, "bash /opt/#{config["name"]}/current/deploy/host.sh run #{quoted}")
+    end
+
     def self.host_command(config_path, command)
       config = Deploy::Config.load(config_path)
       code = Local.on_host(config, "bash /opt/#{config["name"]}/current/deploy/host.sh #{command}")

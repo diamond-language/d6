@@ -46,9 +46,12 @@ esac'
 stub sqlite3 '
 if [[ "$2" == .backup* ]]; then target=$(printf "%s" "${2#.backup }" | tr -d "\047"); cp "$1" "$target"; else echo ok; fi'
 stub ss 'true'
+stub systemd-run 'printf "%s\n" "$@" > "$STUB/run"'
 stub journalctl 'echo "journal for $*"'
 stub ps 'echo 51200'
-stub openssl 'echo "notAfter=Mar  1 00:00:00 2027 GMT"'
+stub openssl '
+if [[ "$*" == *subjectAltName* ]]; then echo "X509v3 Subject Alternative Name:"; echo "    DNS:shop.example.com$(cat "$STUB/san" 2>/dev/null)"
+else echo "notAfter=Mar  1 00:00:00 2027 GMT"; fi'
 export PATH="$work/bin:$PATH"
 
 # A release as deploy build lays it out, for revision $1.
@@ -103,7 +106,7 @@ bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work
 [[ "$(current)" == aaaaaaaaaaaa ]] || fail "current is $(current)"
 [[ ! -e "$DEPLOY_ROOT/opt/shop/previous" ]] || fail "a first install has no previous release"
 [[ ! -e "$stage" ]] || fail "the stage was left behind"
-grep -q "certbot certonly --webroot -w $DEPLOY_ROOT/var/www/letsencrypt -d shop.example.com" "$STUB/log" || fail "no certificate requested"
+grep -q "certbot certonly --webroot -w $DEPLOY_ROOT/var/www/letsencrypt --cert-name shop.example.com -d shop.example.com" "$STUB/log" || fail "no certificate requested"
 grep -q "# $a" "$DEPLOY_ROOT/etc/systemd/system/shop.service" || fail "unit not installed"
 site | grep -q "# $a" || fail "site not installed"
 grep -q "systemctl enable --now --quiet shop-backup.timer" "$STUB/log" || fail "backup timer not enabled"
@@ -186,5 +189,24 @@ grep -q "== backup before switching" "$work/out" || { cat "$work/out"; fail "no 
 made=$(sed -n 's|^ *backup: ||p' "$work/out" | head -1)
 [[ -n "$made" && -f "$DEPLOY_ROOT$made/shop.sqlite3.gz" ]] || { cat "$work/out"; fail "the backup it reported is missing"; }
 pass "a first install over existing data backs it up first"
+
+# run passes the unit's settings to systemd-run, not its start or restart lines.
+printf '[Unit]\nDescription=shop\n\n[Service]\nDynamicUser=yes\nUser=shop\n# note\nEnvironment="A=b c"\nLoadCredential=key:/etc/shop/api-key\nExecStart=/x\nRestart=on-failure\nRestartSec=5s\n\n[Install]\nWantedBy=multi-user.target\n' > "$DEPLOY_ROOT/opt/shop/current/deploy/shop.service"
+bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" run OPERATOR=me credentials.d6 list "two words" > "$work/out" 2>&1 || { cat "$work/out"; fail "run"; }
+expected=$(printf '%s\n' --quiet --wait --pipe --collect --service-type=exec -p DynamicUser=yes -p User=shop -p 'Environment="A=b c"' -p LoadCredential=key:/etc/shop/api-key -E OPERATOR=me -- /opt/shop/current/runtime/bin/d6 credentials.d6 list 'two words')
+[[ "$(cat "$STUB/run")" == "$expected" ]] || { diff <(echo "$expected") "$STUB/run"; fail "run passed the wrong properties"; }
+pass "run starts the release's d6 with the service's settings"
+
+# An alias the existing certificate does not cover stops the install before anything changes.
+stage=$(make_release "$b")
+echo "ALIASES=('shop.example.org')" >> "$stage/deploy/settings.sh"
+(cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+live=$(readlink "$DEPLOY_ROOT/opt/shop/current")
+if bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1; then cat "$work/out"; fail "installed with an uncovered alias"; fi
+grep -q "does not cover: shop.example.org" "$work/out" || { cat "$work/out"; fail "no message for the uncovered alias"; }
+[[ "$(readlink "$DEPLOY_ROOT/opt/shop/current")" == "$live" ]] || fail "current moved"
+printf ', DNS:shop.example.org' > "$STUB/san"
+bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "an alias the certificate covers"; }
+pass "an alias must be covered by the existing certificate"
 
 echo "$passed host checks passed"

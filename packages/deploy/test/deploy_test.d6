@@ -43,7 +43,7 @@ def run_tests()
   end
 
   suite.test("mistakes name the table and key at fault") do
-    Minitest.assert_equal("deploy.toml: unknown key \"prot\" (expected one of: name, host, domain, port, acme_webroot, runtime, build, service, web, backup, check)",
+    Minitest.assert_equal("deploy.toml: unknown key \"prot\" (expected one of: name, host, domain, aliases, port, acme_webroot, runtime, build, service, web, backup, check)",
       error_for(minimal().sub("port = 18300", "port = 18300\nprot = 1")))
     Minitest.assert_equal("deploy.toml: \"port\" must be an integer from 1024 to 65535", error_for(minimal().sub("18300", "80")))
     Minitest.assert_equal("deploy.toml: \"name\" must be lower-case letters, digits and dashes, starting with a letter",
@@ -129,6 +129,36 @@ def run_tests()
       error_for(minimal().sub("root = \"site\"", "root = \"site\"\nspa_paths = [\"/developer/\"]")))
     Minitest.assert_equal("[web]: spa_paths needs a static \"root\" served as a single-page app",
       error_for(minimal().sub("root = \"site\"", "root = \"site\"\nspa = false\nspa_paths = [\"/developer\"]")))
+  end
+
+  suite.test("aliases share the site and its certificate") do
+    config = Deploy::Config.parse(minimal().sub("port = 18300", "aliases = [\"shop.example.org\"]\nport = 18300"))
+    site = Deploy::Render.nginx(config)
+    Minitest.assert_equal(2, site.scan("    server_name shop.example.com shop.example.org;\n").length())
+    Minitest.assert(site.include?("        return 301 https://$host$request_uri;\n"))
+    Minitest.assert(site.include?("ssl_certificate /etc/letsencrypt/live/shop.example.com/fullchain.pem;"))
+    Minitest.assert(Deploy::Render.settings(config).include?("ALIASES=('shop.example.org')\n"))
+    plain = Deploy::Render.nginx(Deploy::Config.parse(minimal()))
+    Minitest.assert(plain.include?("        return 301 https://shop.example.com$request_uri;\n"))
+    Minitest.assert_equal("deploy.toml: alias \"shop.example.com\" must be a lower-case host name other than the domain",
+      error_for(minimal().sub("port = 18300", "aliases = [\"shop.example.com\"]\nport = 18300")))
+    Minitest.assert_equal("deploy.toml: alias \"Shop.example.org\" must be a lower-case host name other than the domain",
+      error_for(minimal().sub("port = 18300", "aliases = [\"Shop.example.org\"]\nport = 18300")))
+  end
+
+  suite.test("raw nginx snippets go where they are named") do
+    text = minimal().sub("root = \"site\"\n", "root = \"site\"\n" +
+      "nginx_http = '''\nlimit_req_zone $binary_remote_addr zone=reads:10m rate=20r/s;\nlog_format quiet escape=json\n    '{\"status\":$status}';\n'''\n" +
+      "nginx_server = '''\n  access_log /var/log/nginx/shop.log quiet;\n  client_body_timeout 30s;\n'''\n\n" +
+      "[[web.proxy]]\nlocation = \"/api/\"\nnginx = \"limit_req zone=reads burst=40 nodelay;\"\n")
+    site = Deploy::Render.nginx(Deploy::Config.parse(text))
+    Minitest.assert(site.include?("\nlimit_req_zone $binary_remote_addr zone=reads:10m rate=20r/s;\nlog_format quiet escape=json\n    '{\"status\":$status}';\n\nserver {\n    listen 80;"))
+    Minitest.assert(site.include?("    client_max_body_size 1M;\n    access_log /var/log/nginx/shop.log quiet;\n    client_body_timeout 30s;\n"))
+    Minitest.assert(site.include?("        proxy_read_timeout 60s;\n        limit_req zone=reads burst=40 nodelay;\n"))
+    plain = Deploy::Render.nginx(Deploy::Config.parse(minimal()))
+    Minitest.assert(!plain.include?("\n\n\nserver"))
+    Minitest.assert_equal("[web]: \"nginx_server\" must be a string of nginx directives",
+      error_for(minimal().sub("root = \"site\"\n", "root = \"site\"\nnginx_server = 3\n")))
   end
 
   suite.test("backups can hold directories beside the databases") do
