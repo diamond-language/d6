@@ -33,6 +33,15 @@ come only in minor releases, marked **Breaking** here.
   by hand before the app moved to the cut, and `deploy status` could name one of those as the
   newest backup. Nightly backups are labeled `nightly` instead of `manual`.
 
+### Changed
+
+- The registry deploys with the deploy cut (`applications/registry/deploy.toml`):
+  `tools/deploy_registry.sh build | ship | status | run ...` replaces the VM bundle routine and
+  its flags, runs on a d6 release tarball, and backs up `registry.db` and `blobs/` on the host
+  before each switch and nightly. Operator scripts such as `credentials.d6` run through
+  `tools/deploy_registry.sh run`. `tools/build_registry_vm.sh` and the bundle installers remain
+  for other hosts.
+
 ## 2.0.0
 
 ### Changed

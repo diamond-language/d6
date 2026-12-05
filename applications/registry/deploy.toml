@@ -1,0 +1,87 @@
+# The cuts registry, deployed with the deploy cut: tools/deploy_registry.sh runs it.
+name = "diamond-registry"
+host = "root@rolld6.codes"
+domain = "cuts.rolld6.codes"
+# Existing Cutfiles and lockfiles name the old host; facet doesn't follow redirects.
+aliases = ["cuts.dilang.tech"]
+port = 18120
+
+[runtime]
+archive = "d6-2.0.0-linux-x86_64.tar.gz"
+
+[build]
+# The app files and every cut in packages/, installed by this commit's facet checks.
+steps = ["cd ../.. && applications/registry/deploy/assemble.sh applications/registry/release-app"]
+
+[build.copy]
+app = "release-app"
+
+[service]
+command = "app.d6"
+directory = "app"
+health = "/health"
+
+[service.env]
+REGISTRY_ROOT = "{state}"
+REGISTRY_FACET = "{current}/runtime/bin/facet"
+REGISTRY_PORT = "{port}"
+REGISTRY_BASE = ""
+REGISTRY_MAX_BODY_BYTES = "26214400"
+REGISTRY_MAX_CONNECTIONS = "8"
+REGISTRY_TIMEOUT_SECONDS = "30"
+DIAMOND_JIT = "1"
+
+[web]
+# Reads and writes are limited per client; writes (anything but GET and HEAD) much more.
+# The access log leaves out the URI, query, client identity, headers and body.
+nginx_http = '''
+map $request_method $registry_write_key {
+    default $binary_remote_addr;
+    GET "";
+    HEAD "";
+}
+limit_req_zone $binary_remote_addr zone=registry_reads:10m rate=20r/s;
+limit_req_zone $registry_write_key zone=registry_writes:10m rate=6r/m;
+log_format registry_json escape=json
+    '{"status":$status,"duration_seconds":$request_time,'
+    '"response_bytes":$body_bytes_sent,"limit":"$limit_req_status",'
+    '"request_id":"$upstream_http_x_request_id"}';
+'''
+nginx_server = '''
+access_log /var/log/nginx/registry-access.log registry_json;
+# nginx error logs can contain request URLs: restrict access and retention.
+error_log /var/log/nginx/registry-error.log warn;
+client_header_timeout 10s;
+client_body_timeout 30s;
+send_timeout 30s;
+keepalive_timeout 15s;
+limit_req_status 429;
+'''
+
+[[web.proxy]]
+location = "/"
+body_limit = "25M"
+nginx = '''
+limit_req zone=registry_reads burst=40 nodelay;
+limit_req zone=registry_writes burst=3 nodelay;
+proxy_set_header Connection close;
+proxy_set_header Expect "";
+proxy_request_buffering on;
+proxy_connect_timeout 5s;
+proxy_send_timeout 30s;
+proxy_next_upstream off;
+proxy_cache off;
+'''
+
+[backup]
+sqlite = ["{state}/registry.db"]
+# Archives, by digest; the database names them.
+directories = ["{state}/blobs"]
+
+[[check]]
+path = "/health"
+contains = '"status":"ok"'
+
+[[check]]
+path = "/v1/cuts/http/versions?d6=2.0.0"
+contains = '"versions":[{'

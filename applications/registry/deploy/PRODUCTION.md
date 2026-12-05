@@ -498,11 +498,9 @@ first (`tools/fetch_registry_backup.sh`, below). Then:
    scope.
 
    ```sh
-   # The umask inside the quotes applies on the server; the one around the ssh command is what makes the local file private.
-   (umask 077 && ssh root@rolld6.codes 'cd /opt/diamond-registry/current/app && umask 077 && \
-     REGISTRY_ROOT=/var/lib/diamond-registry REGISTRY_OPERATOR=<you> \
-     runuser -u diamond-registry -- ../bin/diamond credentials.d6 issue \
-       diamond-language 1800 "publish:<name>" "<reason>"' > credential.json)
+   # The service's own sandbox (UMask=0077) runs credentials.d6; the umask here keeps the local file private.
+   (umask 077 && tools/deploy_registry.sh run REGISTRY_OPERATOR=<you> credentials.d6 issue \
+       diamond-language 1800 "publish:<name>" "<reason>" > credential.json)
    ```
 
 2. Prepare the seed (`build/diamond tools/prepare_registry_seed.d6 DIR --expect
@@ -512,7 +510,8 @@ first (`tools/fetch_registry_backup.sh`, below). Then:
    is given. Never publish the whole seed again: versions are immutable.
 3. Verify with `tools/verify_registry_launch.d6 https://cuts.rolld6.codes`, delete
    `credential.json`, and revoke the credential
-   (`credentials.d6 revoke <id> "<reason>"`) or let it expire.
+   (`tools/deploy_registry.sh run REGISTRY_OPERATOR=<you> credentials.d6 revoke <id> "<reason>"`)
+   or let it expire.
 
 gremlin 0.4.0 was published this way on 2026-10-02 and 0.4.2 (a raising handler answers 500)
 on 2026-10-17 with a 30-minute credential (revoked; archive sha256
@@ -641,6 +640,10 @@ external alert delivery is selected; a successful manual probe does not establis
 continuous monitoring.
 
 ## Deployment tools
+
+Production is deployed with the deploy cut: `tools/deploy_registry.sh build` and `ship`, as
+`OPERATIONS.md` ("When to upgrade, and how") describes. The bundle tools below remain for
+installing the registry on another host.
 
 `tools/build_registry_vm.sh <new-output-directory>` builds the committed revision
 in QEMU, runs the release-binary HTTPS integration suite, verifies the selected
