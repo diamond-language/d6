@@ -155,11 +155,20 @@ stage=$(make_release "$a")
 bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "reinstall"; }
 releases=$(ls "$DEPLOY_ROOT/opt/shop/releases" | wc -l)
 [[ "$releases" == 2 ]] || { ls "$DEPLOY_ROOT/opt/shop/releases"; fail "$releases releases kept"; }
+# Copies made by hand before the app used the cut sit beside its backups; even one with
+# the same timestamp form, older than every backup, must be left alone.
+mkdir "$DEPLOY_ROOT/var/backups/shop/20200101T000000Z-pre-1.0" "$DEPLOY_ROOT/var/backups/shop/config-old"
 bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" backup > /dev/null
-backups=$(ls "$DEPLOY_ROOT/var/backups/shop" | wc -l)
+backups=$(ls "$DEPLOY_ROOT/var/backups/shop" | grep -cE -e '-(before-[0-9a-f]{12}|manual|nightly)$')
 [[ "$backups" == 2 ]] || fail "$backups backups kept"
+[[ -d "$DEPLOY_ROOT/var/backups/shop/20200101T000000Z-pre-1.0" && -d "$DEPLOY_ROOT/var/backups/shop/config-old" ]] ||
+    fail "pruning removed directories the cut didn't make"
+bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" backup nightly > /dev/null
+nightly=$(ls "$DEPLOY_ROOT/var/backups/shop" | grep -cE -e '-nightly$' || true)
+[[ "$nightly" == 1 ]] || fail "no nightly backup"
 bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" status > "$work/out"
 grep -q "^current:  aaaaaaaaaaaa" "$work/out" && grep -q "^previous: bbbbbbbbbbbb" "$work/out" && grep -q "^certificate: Mar  1" "$work/out" || { cat "$work/out"; fail "status"; }
-pass "pruning keeps two releases and BACKUP_KEEP backups; status reports both releases"
+grep -qE -e '^backup:   [0-9]{8}T[0-9]{6}Z-nightly$' "$work/out" || { cat "$work/out"; fail "status names a directory the cut didn't make"; }
+pass "pruning keeps two releases and BACKUP_KEEP of the cut's own backups, never other directories; status reports both releases"
 
 echo "$passed host checks passed"

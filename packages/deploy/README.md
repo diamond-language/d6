@@ -174,7 +174,8 @@ Each table and its keys:
 - `[backup]`
   - `sqlite` lists the databases to back up before every switch and nightly. Each backup
     is checked with `PRAGMA integrity_check`, then gzipped.
-  - `keep` is how many backups stay. The default is 14.
+  - `keep` is how many backups stay. The default is 14. Only the backups the cut made are
+    counted and removed: other files and directories in `/var/backups/NAME` are left alone.
   - `daily` turns the nightly timer off when set to false.
 - `[[check]]` takes a `path`, an optional `post` JSON body, an expected `status` (default
   200) and text the answer must contain.

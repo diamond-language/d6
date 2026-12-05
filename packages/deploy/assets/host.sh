@@ -3,7 +3,7 @@
 #
 #   host.sh install STAGE     install the uploaded release in STAGE and switch to it
 #   host.sh rollback          switch back to the release before the current one
-#   host.sh backup            back up the SQLite databases now
+#   host.sh backup [nightly]  back up the SQLite databases now (the timer passes nightly)
 #   host.sh status            what runs, what it would roll back to, the newest backup
 #
 # Layout: releases in /opt/NAME/releases, /opt/NAME/current and /opt/NAME/previous link
@@ -60,6 +60,20 @@ resident_memory() {
     fi
 }
 
+# The backups this script made, newest first. Anything else in the directory, such as
+# copies made by hand before the app moved to the deploy cut, is never listed, counted or
+# removed.
+own_backups() {
+    local entry
+    [[ -d "$backups" ]] || return 0
+    find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r |
+        while read -r entry; do
+            if [[ "$entry" =~ ^[0-9]{8}T[0-9]{6}Z-(before-[0-9a-f]{12}|manual|nightly)$ ]]; then
+                echo "$entry"
+            fi
+        done
+}
+
 backup_now() { # label
     (( ${#SQLITE_FILES[@]} > 0 )) || { echo "no databases to back up"; return 0; }
     local dir file copy check
@@ -78,7 +92,7 @@ backup_now() { # label
     done
     echo "backup: ${dir#"$R"}"
     # Newest first; everything past BACKUP_KEEP goes.
-    find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r | tail -n +"$((BACKUP_KEEP + 1))" |
+    own_backups | tail -n +"$((BACKUP_KEEP + 1))" |
         while read -r old; do rm -rf -- "${backups:?}/$old"; done
 }
 
@@ -250,7 +264,10 @@ status() {
     load_settings "$here"
     echo "current:  $(basename "$(readlink "$current")") ($(systemctl is-active "$NAME" 2>/dev/null || true), $(resident_memory))"
     if [[ -L "$previous" ]]; then echo "previous: $(basename "$(readlink "$previous")")"; else echo "previous: none"; fi
-    backup=$(find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -r | head -1)
+    # The whole list, then its first line: head would close the pipe early, and under
+    # pipefail the writer's SIGPIPE would fail the script.
+    backup=$(own_backups)
+    backup=${backup%%$'\n'*}
     echo "backup:   ${backup:-none}"
     if [[ -f "$certificate" ]]; then
         echo "certificate: $(openssl x509 -enddate -noout -in "$certificate" | cut -d= -f2)"
@@ -265,7 +282,7 @@ case "${1:-}" in
     rollback) rollback ;;
     backup)
         load_settings "$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
-        backup_now manual ;;
+        if [[ "${2:-}" == nightly ]]; then backup_now nightly; else backup_now manual; fi ;;
     status) status ;;
-    *) echo "usage: host.sh install STAGE | rollback | backup | status" >&2; exit 64 ;;
+    *) echo "usage: host.sh install STAGE | rollback | backup [nightly] | status" >&2; exit 64 ;;
 esac
