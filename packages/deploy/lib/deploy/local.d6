@@ -120,7 +120,10 @@ module Deploy
       begin
         Local.capture(["sh", "-c", "git archive --format=tar \"$1\" | tar -xf - -C \"$2\"", "sh", revision, work], {"cwd": top})
         source = inside == "" ? work : File.join(work, inside)
-        env = {"PATH": "#{release}/runtime/bin:#{ENV["PATH"]}", "DIAMOND_NO_CACHE": "1", "DEPLOY_RELEASE": release}.merge(config["build"]["env"])
+        # Steps that need the history, such as one that hands the commit to a build machine,
+        # find the repository and the commit being built in DEPLOY_REPOSITORY and DEPLOY_REVISION.
+        env = {"PATH": "#{release}/runtime/bin:#{ENV["PATH"]}", "DIAMOND_NO_CACHE": "1", "DEPLOY_RELEASE": release,
+               "DEPLOY_REPOSITORY": top, "DEPLOY_REVISION": revision}.merge(config["build"]["env"])
         config["build"]["steps"].each() do |step|
           Local.say(step)
           code = Local.stream(["bash", "-euo", "pipefail", "-c", step], {"cwd": source, "env": env})

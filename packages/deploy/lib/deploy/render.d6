@@ -40,7 +40,13 @@ module Deploy
       lines.push("ExecStart=#{Render.systemd_escape(service["start"])}")
       lines += (["Restart=on-failure", "RestartSec=5s",
                     "MemoryHigh=#{Render.soft_limit(service["memory"])}", "MemoryMax=#{service["memory"]}", "MemorySwapMax=0",
-                    "NoNewPrivileges=yes", "PrivateTmp=yes", "ProtectSystem=strict", "ProtectHome=yes", "UMask=0077", "",
+                    "NoNewPrivileges=yes", "PrivateTmp=yes", "ProtectSystem=strict", "ProtectHome=yes", "UMask=0077",
+                    # No device nodes beyond null, zero and the random sources; no kernel
+                    # tuning, modules or cgroup changes; sockets only for local and IP
+                    # traffic. MemoryDenyWriteExecute is left out: the JIT writes code.
+                    "PrivateDevices=yes", "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
+                    "ProtectControlGroups=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes",
+                    "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "",
                     "[Install]", "WantedBy=multi-user.target"])
       lines.join("\n") + "\n"
     end
@@ -92,12 +98,21 @@ module Deploy
       # Bundlers fingerprint asset names, so assets can be cached for good. The HTML shell
       # names the current assets: it is revalidated on every load, so a reload after a
       # release picks up the new frontend.
-      ["    location ^~ /assets/ {", "        try_files $uri =404;",
-       "        add_header Cache-Control \"public, max-age=31536000, immutable\" always;"] +
-        Render.header_lines(config, "        ") + ["    }", "",
-       "    location / {", "        try_files $uri $uri/ /index.html;",
-       "        add_header Cache-Control \"no-cache\" always;"] +
-        Render.header_lines(config, "        ") + ["    }"]
+      lines = []
+      (web["spa_paths"] + [""]).each() do |path|
+        unless path == ""
+          lines += ["    location = #{path} {", "        return 301 #{path}/;", "    }", ""]
+        end
+        lines += ["    location ^~ #{path}/assets/ {", "        try_files $uri =404;",
+                  "        add_header Cache-Control \"public, max-age=31536000, immutable\" always;"] +
+                 Render.header_lines(config, "        ") + ["    }", ""]
+        opening = path == "" ? "    location / {" : "    location ^~ #{path}/ {"
+        lines += [opening, "        try_files $uri $uri/ #{path}/index.html;",
+                  "        add_header Cache-Control \"no-cache\" always;"] +
+                 Render.header_lines(config, "        ") + ["    }", ""]
+      end
+      lines.pop()
+      lines
     end
 
     ## The nginx site: port 80 answers ACME challenges and redirects, port 443 serves the
@@ -145,6 +160,7 @@ module Deploy
        "ACME_WEBROOT=#{Render.shell_quote(config["acme_webroot"])}",
        "CREDENTIAL_FILES=#{Render.shell_array(config["service"]["credentials"].values())}",
        "SQLITE_FILES=#{Render.shell_array(backup["sqlite"])}",
+       "BACKUP_DIRECTORIES=#{Render.shell_array(backup["directories"])}",
        "BACKUP_KEEP=#{backup["keep"]}",
        "BACKUP_DAILY=#{backup["daily"] ? 1 : 0}", ""].join("\n")
     end

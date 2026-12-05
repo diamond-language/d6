@@ -215,7 +215,7 @@ module Deploy
     def self.web(raw)
       where = "[web]"
       section = Config.table(raw, "web", where)
-      Config.refuse_unknown(section, ["root", "spa", "proxy", "headers"], where)
+      Config.refuse_unknown(section, ["root", "spa", "spa_paths", "proxy", "headers"], where)
       root = section["root"]
       if root != nil
         root = Config.inner_path(Config.string(section, "root", where), where)
@@ -234,13 +234,25 @@ module Deploy
         end
         headers[name] = value
       end
-      {"root": root, "spa": Config.flag(section, "spa", where, root != nil), "proxies": proxies, "headers": headers}
+      spa = Config.flag(section, "spa", where, root != nil)
+      # More single-page apps under the root, each with its own index.html: "/developer"
+      # serves ROOT/developer/index.html for any path below /developer/.
+      spa_paths = Config.strings(section, "spa_paths", where).map() do |path|
+        unless /^(\/[a-z0-9][a-z0-9_-]*)+$/.match?(path)
+          raise Deploy::ConfigError.new("#{where}: spa_paths entry \"#{path}\" must be a path such as /developer, without a trailing slash")
+        end
+        path
+      end
+      if !spa_paths.empty?() && (root == nil || !spa)
+        raise Deploy::ConfigError.new("#{where}: spa_paths needs a static \"root\" served as a single-page app")
+      end
+      {"root": root, "spa": spa, "spa_paths": spa_paths, "proxies": proxies, "headers": headers}
     end
 
     def self.backup(raw, vars)
       where = "[backup]"
       section = Config.table(raw, "backup", where)
-      Config.refuse_unknown(section, ["sqlite", "keep", "daily"], where)
+      Config.refuse_unknown(section, ["sqlite", "directories", "keep", "daily"], where)
       files = Config.strings(section, "sqlite", where).map() do |path|
         expanded = Config.expand(path, vars, "[backup] sqlite")
         unless expanded.start_with?("/")
@@ -248,11 +260,24 @@ module Deploy
         end
         expanded
       end
+      directories = Config.strings(section, "directories", where).map() do |path|
+        expanded = Config.expand(path, vars, "[backup] directories").delete_suffix("/")
+        unless /^\/[A-Za-z0-9._\/-]+$/.match?(expanded)
+          raise Deploy::ConfigError.new("[backup]: \"#{path}\" must be an absolute path such as {state}/uploads")
+        end
+        expanded
+      end
+      # A backup holds every database and directory side by side under its own name.
+      names = (files + directories).map() do |path| File.basename(path) end
+      if names.uniq().length() != names.length()
+        raise Deploy::ConfigError.new("[backup]: each database and directory needs a different file name")
+      end
       keep = section["keep"] || 14
       unless keep.is_a?(Int) && keep >= 1 && keep <= 365
         raise Deploy::ConfigError.new("#{where}: \"keep\" must be from 1 to 365")
       end
-      {"sqlite": files, "keep": keep, "daily": Config.flag(section, "daily", where, !files.empty?())}
+      saved = !files.empty?() || !directories.empty?()
+      {"sqlite": files, "directories": directories, "keep": keep, "daily": Config.flag(section, "daily", where, saved)}
     end
 
     def self.check(entry, index)

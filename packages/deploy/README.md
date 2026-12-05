@@ -11,7 +11,7 @@ and root over ssh. Each app gets:
 - its own releases in `/opt/NAME/releases`, with `current` and `previous` links;
 - a systemd unit with a dynamic user, owning only its state directory `/var/lib/NAME`;
 - an nginx site with a Let's Encrypt certificate;
-- nightly SQLite backups in `/var/backups/NAME`.
+- nightly backups of its SQLite databases and any directories you list, in `/var/backups/NAME`.
 
 ## Installation
 
@@ -142,8 +142,10 @@ Each table and its keys:
 - Top level: `acme_webroot` is the directory certbot's webroot challenge uses. The default
   is `/var/www/letsencrypt`.
 - `[build]`
-  - `steps` are shell commands, run with `bash -euo pipefail`. `$DEPLOY_RELEASE` names the
-    release directory being built.
+  - `steps` are shell commands, run with `bash -euo pipefail` in the exported commit.
+    `$DEPLOY_RELEASE` names the release directory being built, `$DEPLOY_REVISION` the
+    commit and `$DEPLOY_REPOSITORY` its repository, for a step that needs the history, such
+    as one that hands the commit to a build machine.
   - `copy` maps release paths to paths in the export. `runtime`, `deploy`, `REVISION`,
     `RUNTIME` and `SHA256SUMS` are taken.
   - `remove` deletes paths from the release after copying, such as tests.
@@ -155,6 +157,11 @@ Each table and its keys:
     thirds of it.
   - `health` is a path that must answer 2xx on the loopback port after a restart.
   - `env` sets environment variables. `DIAMOND_NO_CACHE=1` is always set.
+  - The unit runs as a dynamic user (systemd uses an existing system user of the same name
+    instead). The file system is read-only apart from its state directory; there are no
+    device nodes but the null, zero and random ones, no kernel tuning, modules or cgroup
+    changes, and sockets only for local and IP traffic. Code may still be written and run,
+    as the JIT needs.
   - `credentials` maps systemd credential names to root-owned files. The service reads
     them from `$CREDENTIALS_DIRECTORY`; the `resend` cut's sendmail reads
     `resend-api-key` this way.
@@ -164,6 +171,9 @@ Each table and its keys:
   - `root` is the static site directory within the release. With `spa` (on by default
     when there is a root), unknown paths get `index.html`, and `/assets/` is cached for
     good.
+  - `spa_paths` lists more single-page apps under the root, such as `["/developer"]`:
+    paths below `/developer/` get `developer/index.html`, `/developer` redirects to
+    `/developer/`, and `/developer/assets/` is cached for good.
   - `headers` are added to every answer. The defaults are
     `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`.
 - `[[web.proxy]]` sends an nginx `location` to the service.
@@ -174,6 +184,9 @@ Each table and its keys:
 - `[backup]`
   - `sqlite` lists the databases to back up before every switch and nightly. Each backup
     is checked with `PRAGMA integrity_check`, then gzipped.
+  - `directories` lists directories to copy into each backup beside the databases, such as
+    uploaded files. They are full copies, never hard links, so a backup can't change when a
+    file is rewritten in place. A database and a directory can't share a name.
   - `keep` is how many backups stay. The default is 14. Only the backups the cut made are
     counted and removed: other files and directories in `/var/backups/NAME` are left alone.
   - `daily` turns the nightly timer off when set to false.

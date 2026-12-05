@@ -34,7 +34,7 @@ port = 18300
 archive = "d6-test.tar.gz"
 
 [build]
-steps = ["mkdir -p frontend/dist && d6 --version > frontend/dist/index.html && echo \"$SITE_URL\" >> frontend/dist/index.html"]
+steps = ["mkdir -p frontend/dist && d6 --version > frontend/dist/index.html && echo \"$SITE_URL\" >> frontend/dist/index.html && echo \"$DEPLOY_REVISION $DEPLOY_REPOSITORY\" > frontend/dist/source.txt"]
 remove = ["app/test"]
 
 [build.env]
@@ -64,6 +64,8 @@ grep -q "pass --allow-unmerged" "$work/out" || { cat "$work/out"; exit 1; }
 release="$work/release"
 [[ "$(cat "$release/site/index.html")" == $'d6 0.0.0-test\nhttps://shop.example.com' ]] || { echo "the step did not run with the release's d6 and env"; exit 1; }
 [[ -f "$release/app/main.d6" && ! -e "$release/app/test" ]] || { echo "copy or remove went wrong"; exit 1; }
+[[ "$(cat "$release/site/source.txt")" == "$(git -C "$app" rev-parse HEAD) $(cd "$app" && pwd -P)" ]] ||
+    { echo "steps did not get DEPLOY_REVISION and DEPLOY_REPOSITORY: $(cat "$release/site/source.txt")"; exit 1; }
 [[ "$(cat "$release/REVISION")" == "$(git -C "$app" rev-parse HEAD)" ]] || { echo "wrong REVISION"; exit 1; }
 [[ "$(head -1 "$release/RUNTIME")" == "d6 0.0.0-test" && "$(tail -1 "$release/RUNTIME")" == "$(cat "$work/runtime/SHA256SUMS")" ]] || { echo "wrong RUNTIME"; exit 1; }
 for file in deploy/host.sh deploy/shop.service deploy/nginx.conf deploy/settings.sh; do

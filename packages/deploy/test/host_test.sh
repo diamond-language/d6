@@ -66,6 +66,7 @@ HEALTH='/health'
 ACME_WEBROOT='/var/www/letsencrypt'
 CREDENTIAL_FILES=('/etc/shop/api-key')
 SQLITE_FILES=('/var/lib/shop/shop.sqlite3')
+BACKUP_DIRECTORIES=('/var/lib/shop/uploads')
 BACKUP_KEEP=2
 BACKUP_DAILY=1
 SETTINGS
@@ -112,12 +113,17 @@ pass "a first install switches, gets a certificate and installs the site"
 # An upgrade backs up first and keeps the old release as previous.
 mkdir -p "$DEPLOY_ROOT/var/lib/shop"
 echo "data" > "$DEPLOY_ROOT/var/lib/shop/shop.sqlite3"
+mkdir -p "$DEPLOY_ROOT/var/lib/shop/uploads/a"
+echo "picture" > "$DEPLOY_ROOT/var/lib/shop/uploads/a/1.png"
 stage=$(make_release "$b")
 : > "$STUB/log"
 bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "upgrade"; }
 [[ "$(current)" == bbbbbbbbbbbb && "$(previous)" == aaaaaaaaaaaa ]] || fail "after upgrade: $(current) / $(previous)"
 backup=$(find "$DEPLOY_ROOT/var/backups/shop" -name 'shop.sqlite3.gz' | head -1)
 [[ -n "$backup" && "$(gzip -dc "$backup")" == data ]] || fail "no backup before the upgrade"
+upload="$(dirname "$backup")/uploads/a/1.png"
+[[ -f "$upload" && "$(cat "$upload")" == picture ]] || fail "the uploads directory was not backed up"
+[[ "$(stat -c %h "$upload")" == 1 ]] || fail "the backup hard-links the live file"
 ! grep -q certbot "$STUB/log" || fail "asked for a certificate it has"
 pass "an upgrade backs up the database and keeps the previous release"
 
