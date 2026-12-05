@@ -2,7 +2,7 @@
 
 This roadmap lists research and possible project work. Application needs and
 measurements can change the order. See the [compatibility policy](compatibility.md)
-for 1.x commitments and the [changelog](../CHANGELOG.md) for shipped changes.
+for what each kind of release promises and the [changelog](../CHANGELOG.md) for shipped changes.
 
 - [Near-term work](#near-term-work)
 - [Candidate work](#candidate-work)
@@ -248,7 +248,7 @@ Current coverage: [portability](portability.md).
 
 ### Stable public boundaries
 
-What 1.x promises is in [compatibility](compatibility.md). Left open:
+What each release promises is in [compatibility](compatibility.md). Left open:
 
 - a supported embedding API (an installed header or library, with ownership and error
   contracts, including the `ProgramBuilder` trust surface), once an external consumer

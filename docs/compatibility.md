@@ -2,13 +2,15 @@
 
 d6 numbers its releases major.minor.patch:
 
-- **Patch releases** (1.4.1, 1.4.2, ...) contain only bug fixes and performance
+- **Patch releases** (2.0.1, 2.0.2, ...) contain only bug fixes and performance
   improvements. Nothing in a patch release breaks a working program.
-- **Minor releases** (1.5, 1.6, ...) add features, and occasionally make a
+- **Minor releases** (2.1, 2.2, ...) add features, and occasionally make a
   breaking change when that fixes a real problem. Each one is marked
   **Breaking** in the
   [changelog](https://github.com/diamond-language/d6/blob/main/CHANGELOG.md)
   and the release notes, with what to change.
+- **Major releases** (2.0, 3.0, ...) may change what a working program does,
+  announced and warned about first; see [Major releases](#major-releases).
 
 Pin the version you build with, as a mise version or a package, and upgrade
 when you're ready. Until 1.4.0, minor releases made no breaking changes; the
@@ -92,7 +94,7 @@ and what 1.9.1 reported for each.
 ### Deprecation warnings
 
 A deprecation warning goes to stderr and names the file, line and column, like
-a compile warning:
+a compile warning. This one is from 1.9.1:
 
 ```
 app.d6:12:9: deprecated: chr with a code from 128 up builds one byte; in 2.0 it builds the character with that code point. Write [code].pack("C") for the byte or [code].pack("U") for the character
