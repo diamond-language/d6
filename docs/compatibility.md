@@ -87,17 +87,6 @@ These changes are decided but wait for 2.0, because they would change what a
 working program does without an error. Each has a form that means the same in
 1.x and 2.0; use it now and the upgrade needs no edits.
 
-- **`HMAC.verify` positional order** becomes `(key, data, signature)`, matching
-  `HMAC.sha256(key, data)`; 1.x takes `(data, key, signature)`. A call with the
-  old order returns `false` in 2.0 rather than raising, so verification quietly
-  fails. Write `HMAC.verify(key: k, data: d, signature: s)`, available since 1.9.
-- **`File.delete` and `Dir.delete_tree` return the path**, like every other
-  File and Dir call that changes the file system (`Dir.delete`, `Dir.mkdir`,
-  `Dir.mkdir_p`, `File.chmod`, `File.copy`, `File.rename`, `File.touch`,
-  `File.sync`), and `nil` when nothing was at the path; in 1.x they return
-  `true` and `false`. Truthiness is unchanged, so `if File.delete(path)` means
-  the same in both. Code that compares the result with `true` or `false`, or
-  calls a method on it, changes.
 - **`x.class()` returns the class** instead of its name as a String, now that
   classes are values (1.9). Through 1.x a class equals its own name, so
   `x.class() == Author` works in both, but code that treats the result as a
@@ -121,19 +110,15 @@ Since 1.9.1, d6 warns about uses that change meaning in 2.0. A warning goes to
 stderr and names the file, line and column, like a compile warning:
 
 ```
-app.d6:12:9: deprecated: HMAC.verify(data, key, signature) becomes HMAC.verify(key, data, signature) in 2.0, and the old order then returns false. Write HMAC.verify(key: k, data: d, signature: s)
+app.d6:12:9: deprecated: chr with a code from 128 up builds one byte; in 2.0 it builds the character with that code point. Write [code].pack("C") for the byte or [code].pack("U") for the character
 ```
 
 The compiler reports what it can see in the source. These print when the
 program is compiled, and again when it runs from its bytecode cache:
 
-- `HMAC.verify` with positional arguments.
 - A method other than `to_s` called directly on `x.class()`, and `x.class()`
   compared with a String literal. Other uses of the String that `class()`
   returns, such as a Hash key, are not reported.
-- `File.delete(path)` or `Dir.delete_tree(path)` compared with `true` or
-  `false`, or with a method called on the result. A result stored in a variable
-  is not followed.
 
 The rest depend on a value, so they are reported while the program runs, once
 per call site:

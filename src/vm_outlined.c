@@ -1060,7 +1060,7 @@ DiamondVmStatus outlined_file_path(DiamondVm *vm,const DiamondChunk *chunk,Diamo
             VM_SANDBOX_GUARD("Dir.delete_tree", "filesystem");
             bool removed=false;
             path_status=dir_delete_tree_helper(vm,path,&removed);
-            path_result=DIAMOND_BOOL(removed);
+            path_result=removed?registers[arg1]:DIAMOND_NIL;
             break;
         }
         case DIAMOND_FILE_PATH_GLOB: case DIAMOND_FILE_PATH_GLOB_HIDDEN:
@@ -4709,7 +4709,7 @@ DiamondVmStatus outlined_file_join(DiamondVm *vm,const DiamondChunk *chunk,Diamo
 }
 
 /* DIAMOND_OP_FILE_DELETE, moved out of run_chunk's switch so compiled code runs the same body
- * (diamond_jit_outlined). The case body is unchanged apart from its macros. */
+ * (diamond_jit_outlined). Gives the path, or nil when nothing was there. */
 __attribute__((noinline))
 DiamondVmStatus outlined_file_delete(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,size_t *ip_ref) {
@@ -4726,14 +4726,14 @@ DiamondVmStatus outlined_file_delete(DiamondVm *vm,const DiamondChunk *chunk,Dia
     errno=0;
     if(remove(path->chars)!=0) {
         if(errno==ENOENT) {
-            registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_BOOL,.as.boolean=false};
+            registers[dest]=DIAMOND_NIL;
             HELPER_DONE;
         }
         snprintf(vm->error,sizeof vm->error,"cannot delete '%.*s': %s",
                  (int)path->length,path->chars,strerror(errno));
         VM_RETURN(DIAMOND_VM_IO_ERROR);
     }
-    registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_BOOL,.as.boolean=true};
+    registers[dest]=registers[path_reg];
     HELPER_DONE;
 
 }

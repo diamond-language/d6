@@ -23,4 +23,4 @@ begin
 rescue error: IOError
   puts("missing directory raised")
 end
-Dir.delete_tree(root)
+Dir.delete_tree(root) == root

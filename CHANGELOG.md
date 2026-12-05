@@ -7,6 +7,15 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking:** `HMAC.verify(key, data, signature)`: the positional order matches `HMAC.sha256(key, data)`.
+  1.x took `(data, key, signature)`; a call in the old order now returns `false`. The keyword
+  form means the same in both. [Upgrading to 2.0](docs/release-2.0.0.md)
+- **Breaking:** `File.delete` and `Dir.delete_tree` return the path, or `nil` when nothing
+  was there, like every other File and Dir call that changes the file system. They returned
+  `true` and `false`; a truth test such as `if File.delete(path)` means the same.
+
 ### Fixed
 
 - The REPL, in the terminal and in the browser, shows an object's fields, as `inspect` does

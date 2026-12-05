@@ -1,6 +1,6 @@
 # Dir.mktmpdir makes a private directory under TMPDIR; Dir.delete_tree removes a
 # directory with everything in it, deletes a symlink without following it, and
-# returns false when the path is already gone.
+# returns the path, or nil when it is already gone.
 dir = Dir.mktmpdir("ledger-")
 named = File.basename(dir).start_with?("ledger-") && File.dirname(dir) == (ENV["TMPDIR"] || "/tmp").chomp("/")
 plain = Dir.mktmpdir()
@@ -11,8 +11,8 @@ Dir.mkdir("#{plain}/keep")
 File.write("#{plain}/keep/precious.txt", "z")
 Process.run(["ln", "-s", "#{plain}/keep", "#{dir}/a/link"])
 linked = File.symlink?("#{dir}/a/link")
-removed = Dir.delete_tree(dir)
-again = Dir.delete_tree(dir)
+removed = Dir.delete_tree(dir) == dir
+again = Dir.delete_tree(dir) == nil
 survived = File.read("#{plain}/keep/precious.txt")
 refused = begin
   Dir.delete_tree("#{plain}/keep/precious.txt")

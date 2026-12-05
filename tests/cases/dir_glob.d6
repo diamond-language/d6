@@ -25,4 +25,4 @@ p(relative(Dir.glob(File.join(root, "{a,a/b}/*.md")), start))
 p(Dir.glob("**/*.md", base: File.join(root, "a")))
 p(Dir.glob("*", base: File.join(root, "missing")))
 p(Dir.glob(File.join(root, "a/one.md")).length())
-Dir.delete_tree(root)
+Dir.delete_tree(root) == root

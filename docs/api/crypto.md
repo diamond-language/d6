@@ -36,23 +36,21 @@ The HMAC-SHA256 of `data` under `key`, as 64 hex characters.
 
 The HMAC-SHA1, as 40 hex characters, for protocols such as TOTP.
 
-### `HMAC.verify(key:, data:, signature:) -> Bool`
+### `HMAC.verify(key, data, signature) -> Bool`
 
 Whether `signature` equals `HMAC.sha256(key, data)`, compared in constant
-time. Pass the three by name, in any order:
+time. The arguments come in the same order as `HMAC.sha256`'s, or by name in
+any order:
 
 ```ruby
 signature = HMAC.sha256("secret", "payload")
-HMAC.verify(key: "secret", data: "payload", signature: signature)   # => true
+HMAC.verify("secret", "payload", signature)                          # => true
 HMAC.verify(key: "secret", data: "payload", signature: "forged")    # => false
 ```
 
-The positional form `HMAC.verify(data, key, signature)` puts `data` first,
-unlike `HMAC.sha256(key, data)`. **In 2.0 the positional order becomes
-`(key, data, signature)`.** Swapped arguments don't raise; verification just
-returns `false`, so an app that calls it positionally needs its calls changed
-when it moves to 2.0. Use the keyword form, which means the same in 1.x and 2.0.
-Since 1.9.1 the positional form gets a [deprecation warning](../compatibility.md#deprecation-warnings).
+Before 2.0 the positional order was `(data, key, signature)`. Swapped
+arguments don't raise; verification just returns `false`. The keyword form
+means the same in every version.
 
 ## BCrypt
 

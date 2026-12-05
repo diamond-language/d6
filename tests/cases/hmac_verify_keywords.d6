@@ -1,5 +1,5 @@
-# HMAC.verify(key:, data:, signature:) -- the keyword form, which reads the same
-# before and after 2.0 switches the positional order to (key, data, signature).
+# HMAC.verify(key:, data:, signature:) -- the keyword form, which reads the same in
+# 1.x and in 2.0, where the positional order became (key, data, signature).
 
 sig = HMAC.sha256("secret", "payload")
 
@@ -24,5 +24,5 @@ HMAC.verify(signature: noted(order, "signature", sig),
 puts(order.join(","))
 
 # A variable named like a keyword is still a positional argument.
-key = "payload"
-puts(HMAC.verify(key, "secret", sig))
+key = "secret"
+puts(HMAC.verify(key, "payload", sig))

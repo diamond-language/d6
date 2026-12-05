@@ -687,22 +687,20 @@ Digest.sha256("abc")
 HMAC.sha256("secret", "payload")
 ```
 
-`HMAC.verify(key:, data:, signature:) -> Bool` recomputes
+`HMAC.verify(key, data, signature) -> Bool` recomputes
 `HMAC.sha256(key, data)` and compares it with `signature` in constant time
 (`CRYPTO_memcmp`, as `BCrypt.verify` uses). A plain `==` would leak timing. A
 `signature` of the wrong length or not in hex returns `false`, not an exception.
 
 ```ruby
 signature = HMAC.sha256("secret", "payload")
-HMAC.verify(key: "secret", data: "payload", signature: signature)   # => true
+HMAC.verify("secret", "payload", signature)                          # => true
 HMAC.verify(key: "secret", data: "payload", signature: "forged")    # => false
 ```
 
-The positional form, `HMAC.verify(data, key, signature)`, puts `data` first; in
-2.0 its order becomes `(key, data, signature)`, to match `HMAC.sha256`. A swapped
-call returns `false` rather than raising, so plan to change positional calls
-when an app moves to 2.0, or use the keyword form, which reads the same in both.
-Since 1.9.1 a positional call gets a [deprecation warning](compatibility.md#deprecation-warnings).
+The arguments are in `HMAC.sha256`'s order, or named. Before 2.0 the positional
+order was `(data, key, signature)`, and a swapped call returns `false` rather
+than raising.
 
 `Digest.sha1(data)` and `HMAC.sha1(key, data)` are the same pair with SHA-1, 40
 lowercase hex characters. SHA-1 is weak for new signing. It is here because TOTP
