@@ -7,6 +7,13 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Fixed
+
+- deploy 0.1.1: backups are pruned only among the ones the cut made. 0.1.0 kept the 14 newest
+  entries in `/var/backups/NAME` and deleted every other directory there, including copies made
+  by hand before the app moved to the cut, and `deploy status` could name one of those as the
+  newest backup. Nightly backups are labeled `nightly` instead of `manual`.
+
 ## 2.0.0
 
 ### Changed

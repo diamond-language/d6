@@ -48,7 +48,7 @@ module Deploy
     def self.backup_unit(config)
       name = config["name"]
       ["# Written by the deploy cut from deploy.toml.", "[Unit]", "Description=Back up #{name}'s databases", "",
-       "[Service]", "Type=oneshot", "ExecStart=/bin/bash /opt/#{name}/current/deploy/host.sh backup", ""].join("\n")
+       "[Service]", "Type=oneshot", "ExecStart=/bin/bash /opt/#{name}/current/deploy/host.sh backup nightly", ""].join("\n")
     end
 
     def self.backup_timer(config)
