@@ -145,8 +145,6 @@ per call site:
 Code in the core library is never reported, and neither is the spelling each
 item above recommends, so `[200].pack("C")` is quiet even though it builds the
 byte with `chr`. Code in cuts is reported like your own, with the cut's path.
-The File and Directory return values above are not reported until 2.0 decides
-what they return.
 
 `DIAMOND_DEPRECATIONS` controls the warnings:
 

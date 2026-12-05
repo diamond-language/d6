@@ -77,7 +77,10 @@ module Blobs
 
     ## Deletes the file now, whether or not anything still names it; prefer `sweep`.
     ## Returns false when it was already gone.
-    def delete(sha256) -> Bool = File.delete(self.path(sha256))
+    def delete(sha256) -> Bool
+      # File.delete returns true/false through 1.x and the path/nil from 2.0.
+      if File.delete(self.path(sha256)) then true else false end
+    end
 
     ## Every name the store holds.
     def names() -> Array
