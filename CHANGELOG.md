@@ -14,6 +14,9 @@ come only in minor releases, marked **Breaking** here.
   a connection per job leaked one connection, with its files, per job. A long-running mail
   thread ran out of files this way after about four hours. `Arel::PreparedStatements.release(db)`
   drops a connection's statements when you close it.
+- Runtime error traces and debugger stops give the right line after a `require`. Each
+  `require` line moved the rest of its file's lines up by one, so a raise on line 5 of a
+  file that required something on line 2 was reported at line 4.
 
 ## 1.9.0
 

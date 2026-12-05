@@ -1,0 +1,5 @@
+# The runtime error below is on line 5; tests/run.sh checks the trace says so.
+require "./require_leaf"
+
+value = nil
+value.missing()
