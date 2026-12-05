@@ -86,7 +86,7 @@ The new `deploy` cut ships a web app to a Linux server from one `deploy.toml`.
   element starts the running value, and an empty collection gives `nil`.
 - `Time#minute` and `Time#second`, beside `min` and `sec`, and `Tensor#dup`.
 - `HMAC.verify(key: k, data: d, signature: s)` takes its arguments by name, in any order. The
-  positional order changes in 2.0 ([compatibility](compatibility.md#planned-for-20)).
+  positional order changes in 2.0 ([Upgrading to 2.0](release-2.0.0.md)).
 - `__DIR__` is the directory of the current file; `__dir__` keeps working.
 
 ## Performance
