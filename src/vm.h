@@ -2612,6 +2612,10 @@ DiamondVmStatus diamond_vm_run(DiamondVm *vm, const DiamondChunk *chunk,
                                DiamondValue *result);
 const char *diamond_vm_status_name(DiamondVmStatus status);
 const char *diamond_vm_error(const DiamondVm *vm);
+/* A result as the REPL shows it: like to_s, but each object, nested ones too, shows its fields
+ * the way inspect() does (or its class's own inspect). Runs code, so `vm` and `chunk` must be
+ * the ones the value came from, still alive. A malloc'd string, or nullptr on failure. */
+char *diamond_vm_display(DiamondVm *vm, const DiamondChunk *chunk, DiamondValue value);
 
 /* True once puts/print/warn found the reader of stdout or stderr gone (EPIPE), as when
  * `prog | head` stops reading. The command-line runners then end the program quietly

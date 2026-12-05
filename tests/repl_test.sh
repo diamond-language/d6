@@ -95,12 +95,12 @@ count=$((count + 1))
 # REPL freed the VM before printing the returned Range object.
 printf '1..10\n' >&"${REPL[1]}"
 response="$(read_until_prompt)"
-[[ "$response" == $'#<Range>\n{> ' ]]
+[[ "$response" == $'1..10\n{> ' ]]
 count=$((count + 1))
 
 printf '_\n' >&"${REPL[1]}"
 response="$(read_until_prompt)"
-[[ "$response" == $'#<Range>\n{> ' ]]
+[[ "$response" == $'1..10\n{> ' ]]
 count=$((count + 1))
 
 # --- puts output shows once, not replayed on later rounds ---
@@ -374,6 +374,13 @@ count=$((count + 1))
 # the loader's own message rather than an expression parse error.
 require_response="$(printf 'require_cut "nope"\n1\nexit\n' | timeout 10 "$diamond")"
 [[ "$require_response" == *"cannot require_cut 'nope'"* && "$require_response" == *$'{> 1\n'* ]]
+count=$((count + 1))
+
+# An object shows its fields as inspect() would, nested ones too, or its class's own
+# inspect. A top-level String still prints bare.
+object_response="$(printf 'struct P(x: Int)\nend\nP.new(1)\nclass R\n  def inspect() -> String = "custom R"\nend\n[P.new(2), "s", {"k": P.new(3)}]\nR.new()\n"plain"\nexit\n' |
+    timeout 10 "$diamond")"
+[[ "$object_response" == *$'{> #<P x=1>\n{> ... ... nil\n{> [#<P x=2>, s, {k: #<P x=3>}]\n{> custom R\n{> plain\n'* ]]
 count=$((count + 1))
 
 echo "$count repl tests passed"

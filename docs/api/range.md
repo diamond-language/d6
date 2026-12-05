@@ -77,6 +77,14 @@ Whether `value` lies in the Range.
 (1...5).include?(5)   # => false
 ```
 
+### `inspect() -> String`
+
+The same as `to_s`, so `p` and the REPL show a Range as it is written.
+
+```ruby
+(1...5).inspect()   # => "1...5"
+```
+
 ### `last() -> Int`
 
 The end value, even when the Range leaves it out, as in Ruby.
