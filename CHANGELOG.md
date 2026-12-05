@@ -25,6 +25,9 @@ come only in minor releases, marked **Breaking** here.
   print no warnings: blobs 0.1.1, cookies 0.2.11 (keyword `HMAC.verify`, now needs d6
   1.9.0), graphql 0.4.1, live 0.1.1, toml 0.1.5 and websocket 0.2.9 build bytes with
   `pack("C*")`.
+- logger 0.6.3 and graphql 0.4.1 take the class name with `class().to_s()`, so the logged
+  `error_class` and GraphQL's default type resolver keep working when `class()` returns
+  the class in 2.0.
 
 ### Performance
 

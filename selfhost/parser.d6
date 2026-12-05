@@ -13438,7 +13438,7 @@ def parse_and_run_with_core(path, harness_text: Bool = false)
   if parser.compile()
     result = builder.run()
     return result unless harness_text
-    name = result.class()
+    name = result.class().to_s()
     parser.declares_class?(name) ? "#<#{name}>" : result
   else
     raise RuntimeError.new(parser.error_message())

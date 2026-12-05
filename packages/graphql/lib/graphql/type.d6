@@ -10,7 +10,7 @@ module GraphQL
     ## ```ruby
     ## require_cut "graphql"
     ##
-    ## GraphQL::ScalarType.string().non_null().class()   # => "GraphQL::NonNullType"
+    ## GraphQL::ScalarType.string().non_null().class().to_s()   # => "GraphQL::NonNullType"
     ## ```
     def non_null() = NonNullType.new(self)
     ## A list of this type (`[Book]`). `ListType.of(book)` is the same. For a non-null list of

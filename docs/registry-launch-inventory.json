@@ -98,10 +98,10 @@
     },
     {
       "archive": "graphql.tar",
-      "code_sha256": "0254e5d7ad4047a8566436bd6745f12a4a6acb5de941bec82404ce93a2dced4e",
+      "code_sha256": "639c23e9d519fcdfa36580feb2afee5a8ece2761308d236fe0b3c383d68342fb",
       "dependencies": {},
       "name": "graphql",
-      "sha256": "bb3834d3863c60de51ef7b68a35f2005056d8fd3d76d67ba5a88398d661ddf0f",
+      "sha256": "7ef1167bfd7348e35e0157b05908f8e52bd5b8bc3cf646bf17fe1316a99d81ce",
       "size": 257536,
       "version": "0.4.1"
     },
@@ -128,12 +128,12 @@
     },
     {
       "archive": "logger.tar",
-      "code_sha256": "2a9426e32b57e81bc497b1104a8c47168ca1371296f91da6c80215f8f64e0745",
+      "code_sha256": "4b82638504c921281779f8960562508a33b148101553687c1cf15a2f61cac214",
       "dependencies": {},
       "name": "logger",
-      "sha256": "f4ac4eb87c3ea71811a2808e776d28c6e3c566022594fb230e3c7c11edbdfff7",
+      "sha256": "65d413e4970048782219b87f12dc78dd5a02e41d873751c4613bc41935fd1724",
       "size": 31232,
-      "version": "0.6.2"
+      "version": "0.6.3"
     },
     {
       "archive": "gremlin.tar",

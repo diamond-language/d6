@@ -39,7 +39,7 @@ def stats(blocks: Array, text: String)
 
   # Count blocks by class: map each to its class, then `tally` counts equal
   # ones.
-  kinds = blocks.map() do |block| block.class() end.tally()
+  kinds = blocks.map() do |block| block.class().to_s() end.tally()
   warn("#{words.length()} words, #{blocks.length()} blocks: #{kinds.keys().sort().map() do |kind| "#{kind} #{kinds[kind]}" end.join(", ")}")
 
   # The outline: each heading indented by its level.

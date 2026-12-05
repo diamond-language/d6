@@ -14,7 +14,7 @@ module GraphQL
     ## require_cut "graphql"
     ##
     ## tags = GraphQL::ListType.of(GraphQL::ScalarType.string().non_null())
-    ## tags.class()   # => "GraphQL::ListType"
+    ## tags.class().to_s()   # => "GraphQL::ListType"
     ## ```
     def self.of(of_type) = GraphQL::ListType.new(of_type)
 
