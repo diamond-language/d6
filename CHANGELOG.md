@@ -5,6 +5,8 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
 ## 2.0.0
 
 ### Changed

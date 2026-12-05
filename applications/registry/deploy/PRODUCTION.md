@@ -777,3 +777,6 @@ snapshot was taken first
 `docs/registry-launch-inventory.json` and was trimmed to the seven cuts. Credential 69
 (30 minutes, the seven `publish:<name>` scopes) was revoked afterwards and its local file
 shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+The 2.0.0 release (tag `v2.0.0`, main `0e764c6b`, 2026-12-05 UTC) changed no cut, so nothing
+was published. `tools/verify_registry_launch.d6` passed for all 32 public cuts afterwards.
