@@ -346,7 +346,8 @@ DiamondVmStatus sha1_hex_helper(DiamondVm *vm,DiamondValue key_value,
     return DIAMOND_VM_OK;
 }
 
-/* HMAC.verify(data, key, signature) -- recomputes HMAC-SHA256 over `data`
+/* HMAC_VERIFY dest, data, key, signature (written HMAC.verify(key, data,
+ * signature)) -- recomputes HMAC-SHA256 over `data`
  * with `key` (the exact computation sha256_hex_helper's own keyed path
  * already does) and compares the resulting lowercase-hex digest against
  * `signature` with CRYPTO_memcmp rather than plain memcmp/strcmp -- the

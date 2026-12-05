@@ -81,70 +81,29 @@ Supported platforms are listed in [portability](portability.md). A release
 may add platforms. It drops one only when its toolchain or vendor support ends,
 and the changelog announces the change a release ahead.
 
-## Planned for 2.0
+## Major releases
 
-These changes are decided but wait for 2.0, because they would change what a
-working program does without an error. Each has a form that means the same in
-1.x and 2.0; use it now and the upgrade needs no edits.
-
-- **`HMAC.verify` positional order** becomes `(key, data, signature)`, matching
-  `HMAC.sha256(key, data)`; 1.x takes `(data, key, signature)`. A call with the
-  old order returns `false` in 2.0 rather than raising, so verification quietly
-  fails. Write `HMAC.verify(key: k, data: d, signature: s)`, available since 1.9.
-- **`File.delete` and `Dir.delete_tree` return the path**, like every other
-  File and Dir call that changes the file system (`Dir.delete`, `Dir.mkdir`,
-  `Dir.mkdir_p`, `File.chmod`, `File.copy`, `File.rename`, `File.touch`,
-  `File.sync`), and `nil` when nothing was at the path; in 1.x they return
-  `true` and `false`. Truthiness is unchanged, so `if File.delete(path)` means
-  the same in both. Code that compares the result with `true` or `false`, or
-  calls a method on it, changes.
-- **`x.class()` returns the class** instead of its name as a String, now that
-  classes are values (1.9). Through 1.x a class equals its own name, so
-  `x.class() == Author` works in both, but code that treats the result as a
-  String (`x.class().downcase()`, interpolating it into a key, a Hash keyed by
-  it) changes. Write `x.class().to_s()` where you need the name: String#to_s
-  gives it now, and Class#to_s gives it in 2.0.
-- **`Int#chr` and `chr(code)` take a code point**, the inverse of `String#ord`:
-  `233.chr()` becomes `"é"`, two bytes. In 1.x they build a one-byte String
-  from `0..255`, so a code from 128 up gives a different String in 2.0. Write
-  `[code].pack("C")` for a byte and `[code].pack("U")` for a character; both
-  mean the same in 1.x and 2.0.
-- **`Hash#select` with a one-parameter block returns a Hash**, as it does with
-  a two-parameter block and as `reject` always does. In 1.x
-  `h.select() do |v| ... end` returns an Array of the chosen values. Write
-  `h.values().select() do |v| ... end` for the Array, or a two-parameter block
-  for the Hash.
+A major release may change what a working program does without raising an
+error. Each such change is announced in the release before it, together with a
+spelling that means the same in both versions, and that release warns about the
+uses it can detect. [Upgrading to 2.0](release-2.0.0.md) lists the 2.0 changes
+and what 1.9.1 reported for each.
 
 ### Deprecation warnings
 
-Since 1.9.1, d6 warns about uses that change meaning in 2.0. A warning goes to
-stderr and names the file, line and column, like a compile warning:
+A deprecation warning goes to stderr and names the file, line and column, like
+a compile warning:
 
 ```
-app.d6:12:9: deprecated: HMAC.verify(data, key, signature) becomes HMAC.verify(key, data, signature) in 2.0, and the old order then returns false. Write HMAC.verify(key: k, data: d, signature: s)
+app.d6:12:9: deprecated: chr with a code from 128 up builds one byte; in 2.0 it builds the character with that code point. Write [code].pack("C") for the byte or [code].pack("U") for the character
 ```
 
-The compiler reports what it can see in the source. These print when the
-program is compiled, and again when it runs from its bytecode cache:
-
-- `HMAC.verify` with positional arguments.
-- A method other than `to_s` called directly on `x.class()`, and `x.class()`
-  compared with a String literal. Other uses of the String that `class()`
-  returns, such as a Hash key, are not reported.
-- `File.delete(path)` or `Dir.delete_tree(path)` compared with `true` or
-  `false`, or with a method called on the result. A result stored in a variable
-  is not followed.
-
-The rest depend on a value, so they are reported while the program runs, once
-per call site:
-
-- `chr(code)` and `code.chr()` with a code from 128 up.
-- `Hash#select` and `Hash#filter` with a block that does not take
-  `|key, value|`.
-
-Code in the core library is never reported, and neither is the spelling each
-item above recommends, so `[200].pack("C")` is quiet even though it builds the
-byte with `chr`. Code in cuts is reported like your own, with the cut's path.
+The compiler reports the uses it can see in the source; they print when the
+program is compiled, and again when it runs from its bytecode cache. Uses that
+depend on a value are reported while the program runs, once per call site. Code
+in the core library is never reported; code in cuts is reported like your own,
+with the cut's path. The language server marks deprecated code in your editor.
+2.0 itself has no deprecations yet.
 
 `DIAMOND_DEPRECATIONS` controls the warnings:
 

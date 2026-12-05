@@ -43,7 +43,7 @@ counts = {Animal => 1, Dog => 2}
 puts(counts[Dog])
 puts(counts["Dog"].inspect())
 
-# Through 1.x x.class() is a String, so a class equals its own name.
+# x.class() is the class itself, and a class never equals its name.
 puts(Dog.new("x").class() == Dog)
 puts(Dog.new("x").class() == Animal)
 puts("Dog" != Dog)

@@ -2733,33 +2733,6 @@ typedef struct {
 } InvokeSite;
 
 /* `value.class()`: the current token is the '('. */
-/* `x.class()` is the class's name, a String, through 1.x and the class itself
- * in 2.0 (docs/compatibility.md). Deprecates the uses whose meaning changes
- * that the next token shows: a method other than to_s called on the result,
- * and an == or != against a String literal. The current token is the one
- * after `class()`. */
-static void warn_class_name_as_string(Compiler *compiler) {
-    DiamondLexer lookahead=compiler->lexer;
-    const DiamondToken next=diamond_lexer_next(&lookahead);
-    if(compiler->current.kind==DIAMOND_TOKEN_DOT&&next.kind==DIAMOND_TOKEN_IDENTIFIER&&
-       !name_equals(compiler,"to_s",next.span,false)) {
-        char message[DIAMOND_MAX_FUNCTION_NAME+240];
-        snprintf(message,sizeof message,
-            "class() returns the class's name as a String; in 2.0 it returns the class, "
-            "so %.*s is called on the class instead. Write class().to_s().%.*s",
-            (int)next.span.length,compiler->source+next.span.start,
-            (int)next.span.length,compiler->source+next.span.start);
-        deprecate_at(compiler,next.span,message);
-        return;
-    }
-    if((compiler->current.kind==DIAMOND_TOKEN_EQUAL_EQUAL||
-        compiler->current.kind==DIAMOND_TOKEN_BANG_EQUAL)&&next.kind==DIAMOND_TOKEN_STRING)
-        deprecate_at(compiler,compiler->current.span,
-            "class() returns the class's name as a String; in 2.0 it returns the class, "
-            "which never equals a String. Compare class().to_s() with the name, or "
-            "class() with the class itself");
-}
-
 static uint16_t parse_class_name_call(Compiler *compiler,uint16_t receiver) {
     advance_token(compiler);
     skip_newlines(compiler);
@@ -2768,10 +2741,9 @@ static uint16_t parse_class_name_call(Compiler *compiler,uint16_t receiver) {
         return 0;
     }
     advance_token(compiler);
-    warn_class_name_as_string(compiler);
+    /* The class itself; through 1.x it was the class's name as a String. */
     const uint16_t destination=allocate_register(compiler);
     emit_instruction(compiler,DIAMOND_OP_CLASS_NAME,destination,receiver,0,2);
-    compiler->known_types[destination]=DIAMOND_TYPE_STRING;
     return destination;
 }
 

@@ -2148,3 +2148,7 @@ const char *class_value_name(const DiamondChunk *chunk, DiamondValue value) {
         return chunk->classes[value.as.class_index]->name;
     return diamond_builtin_class_name(value.as.class_index);
 }
+
+const char *diamond_class_value_name(const DiamondChunk *chunk, DiamondValue value) {
+    return class_value_name(chunk, value);
+}

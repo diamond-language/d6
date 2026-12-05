@@ -294,7 +294,8 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
         /* One locked line: a worker still printing as the program shuts down
          * must not split the value from its newline. */
         flockfile(stdout);
-        diamond_value_print(result);
+        /* Class values print their names, which only the chunk knows. */
+        diamond_value_print_in(&chunk, result);
         putchar('\n');
         funlockfile(stdout);
     }

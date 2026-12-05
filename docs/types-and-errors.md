@@ -559,10 +559,10 @@ They work in annotations, struct fields, unions (`Time | Nil`), `is`, and
 
 ## Runtime type queries
 
-`value.class()` returns a String naming the value's runtime type: `"Int"`,
-`"String"`, `"RuntimeError"`, a user class's name, and so on. It is the same
-name that "expected X, got Y" errors use, and it works on every value, including
-native kinds.
+`value.class()` returns the value's runtime class: `Int`, `String`,
+`RuntimeError`, a user class, and so on. It prints as the same name that
+"expected X, got Y" errors use, `to_s()` gives that name as a String, and it
+works on every value, including native kinds.
 
 `value.is_a?(Type)` tests against the same type grammar as `is` and
 `rescue error: Type`:
@@ -580,7 +580,7 @@ interface Named
 end
 
 dog = Dog.new()
-puts(dog.class())            # "Dog"
+puts(dog.class())            # Dog
 puts(dog.is_a?(Dog))         # true
 puts(1.is_a?(Sized))         # false
 puts("x".is_a?(Sized))       # true

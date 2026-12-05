@@ -29,4 +29,4 @@ puts(before - Arel::PreparedStatements.connection_count())
 Arel::PreparedStatements.release(db)
 puts(Arel::PreparedStatements.connection_count() == before - 1)
 
-Dir.delete_tree(dir)
+Dir.delete_tree(dir) == dir

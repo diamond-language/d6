@@ -1,5 +1,5 @@
 begin
- chr(300)
+ chr(55296)
 rescue error: RangeError
  42
 end

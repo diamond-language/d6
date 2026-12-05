@@ -344,6 +344,10 @@ DIAMOND_INTERNAL size_t string_char_index(const DiamondString *string,size_t off
 DIAMOND_INTERNAL void string_cursors_invalidate(void);
 DIAMOND_INTERNAL uint32_t utf8_code_point(const char *chars,size_t length,size_t at);
 DIAMOND_INTERNAL size_t utf8_encode(uint32_t point,char *out);
+/* `chr(code)` and `code.chr()`: the character with code point `code`, as UTF-8.
+ * `call` names the form for the error message. */
+DIAMOND_INTERNAL DiamondVmStatus diamond_chr(DiamondVm *vm,int64_t code,const char *call,
+    DiamondValue *out);
 DIAMOND_INTERNAL size_t string_display_width(const DiamondString *string);
 DIAMOND_INTERNAL DiamondVmStatus string_char_slice(DiamondVm *vm,const DiamondString *source,
         int64_t start,int64_t requested_length,DiamondValue *out);
@@ -2064,10 +2068,6 @@ DIAMOND_INTERNAL void backtrace_append_live_frames(DiamondVm *vm,DiamondArray *b
  * DIAMOND_DEPRECATIONS=error returns DIAMOND_VM_PROGRAM_ERROR with vm->error
  * set; otherwise returns DIAMOND_VM_OK (src/vm_deprecation.c). */
 DIAMOND_INTERNAL DiamondVmStatus diamond_deprecated(DiamondVm *vm,const char *message);
-#define DIAMOND_CHR_DEPRECATION \
-    "chr with a code from 128 up builds one byte; in 2.0 it builds the character " \
-    "with that code point. Write [code].pack(\"C\") for the byte or " \
-    "[code].pack(\"U\") for the character"
 
 /* vm.c, used by vm_calls.c */
 DIAMOND_INTERNAL bool instance_is_exception(const DiamondVm *vm,const DiamondInstance *instance);

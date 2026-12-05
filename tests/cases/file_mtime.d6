@@ -14,4 +14,4 @@ puts(first.class())
 puts((Time.now().to_f() - first.to_f()).abs() < 60)
 puts(File.mtime(directory).class())
 puts(missing())
-Dir.delete_tree(directory)
+Dir.delete_tree(directory) == directory

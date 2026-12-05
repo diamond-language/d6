@@ -14,4 +14,4 @@ puts(Dir.glob("**/*", base: root).inspect())
 puts(Dir.glob("**/*", base: root, hidden: true).inspect())
 puts(Dir.glob("*", hidden: true, base: root).inspect())
 puts(Dir.glob("*", hidden: false, base: root).inspect())
-Dir.delete_tree(root)
+Dir.delete_tree(root) == root

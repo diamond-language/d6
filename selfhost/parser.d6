@@ -7919,7 +7919,6 @@ class Parser
       self.advance_token()
       destination = self.allocate_register()
       self.emit_instruction2(Opcode::CLASS_NAME, destination, receiver)
-      self.set_type_fact(destination, Type::STRING)
       return destination
     end
     if name == "is_a?" && @current.kind() == :left_paren
@@ -12215,6 +12214,12 @@ class Parser
       self.emit_instruction1(Opcode::NIL, filler)
       arguments.push(filler)
     end
+    # HMAC.verify is written (key, data, signature); the opcode takes data first.
+    if call == "HMAC.verify"
+      key_register = arguments[0]
+      arguments[0] = arguments[1]
+      arguments[1] = key_register
+    end
     destination = self.allocate_register()
     self.emit_byte(entry[1])
     self.emit_register(destination)
@@ -12577,7 +12582,7 @@ class Parser
   def dir_path_methods() = [
     ["mkdir", 16, true, Type::STRING], ["mkdir_p", 21, true, Type::STRING],
     ["delete", 17, false, Type::STRING], ["sync", 18, false, Type::STRING],
-    ["delete_tree", 25, false, Type::BOOL]
+    ["delete_tree", 25, false, nil]
   ]
 
   # `File.embed(path, digest)`, as the loader rewrites `File.embed("relative/path")`, like
@@ -12699,7 +12704,6 @@ class Parser
       return 0 if @failed
       destination = self.allocate_register()
       self.emit_instruction2(Opcode::FILE_DELETE, destination, path_register)
-      self.set_type_fact(destination, Type::BOOL)
       return destination
     end
     return self.parse_file_join_call() if method == "join"

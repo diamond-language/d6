@@ -1,4 +1,4 @@
-# Deprecated calls in a required file are reported with this file's path.
+# A one-parameter block chooses entries by value, and the result is a Hash.
 def positive_values(scores: Hash)
   scores.select() do |score| score > 0 end
 end

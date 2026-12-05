@@ -18,22 +18,26 @@ class Point
 end
 
 pt = Point.new(1, 2)
-pt.class()          # => "Point"
+pt.class() == Point # => true
 pt.is_a?(Point)     # => true
 pt.inspect()        # => "#<Point x=1, y=2>"
 ```
 
 ## Methods
 
-### `class() -> String`
+### `class() -> Class`
 
-The name of the value's class.
+The value's class, which prints as its name. `to_s()` gives the name as a
+String.
 
 ```ruby
-1.class()        # => "Int"
-nil.class()      # => "Nil"
-:ok.class()      # => "Symbol"
+1.class() == Int          # => true
+nil.class().to_s()        # => "Nil"
+:ok.class().to_s()        # => "Symbol"
 ```
+
+Before 2.0 it returned the class's name as a String, and a class equalled its
+own name. `x.class().to_s()` gives the name in every version.
 
 ### `deep_freeze() -> Value`
 
@@ -167,13 +171,8 @@ type_name(2.5)        # => "Float"
 {Int => 1}[Int]       # => 1
 ```
 
-Through d6 1.x, `class()` returns the class's name as a String, so a class
-also equals its own name: `Square.new().class() == Square` is `true`. Hash
-keys keep the two apart (`Square` and `"Square"` are different keys). d6 2.0
-makes `class()` return the class itself; code that needs the name as a String
-should call `x.class().to_s()`, which gives it in both. Since 1.9.1 a method other
-than `to_s` called on `class()`, or a comparison with a String literal, gets a
-[deprecation warning](../compatibility.md#deprecation-warnings).
+`x.class()` returns the class itself, so `Square.new().class() == Square` is
+`true`, and a class never equals a String: `x.class().to_s()` is the name.
 
 ## Nil, Bool and Symbol
 

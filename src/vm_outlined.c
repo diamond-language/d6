@@ -1060,7 +1060,7 @@ DiamondVmStatus outlined_file_path(DiamondVm *vm,const DiamondChunk *chunk,Diamo
             VM_SANDBOX_GUARD("Dir.delete_tree", "filesystem");
             bool removed=false;
             path_status=dir_delete_tree_helper(vm,path,&removed);
-            path_result=DIAMOND_BOOL(removed);
+            path_result=removed?registers[arg1]:DIAMOND_NIL;
             break;
         }
         case DIAMOND_FILE_PATH_GLOB: case DIAMOND_FILE_PATH_GLOB_HIDDEN:
@@ -3772,12 +3772,8 @@ DiamondVmStatus outlined_class_name(DiamondVm *vm,const DiamondChunk *chunk,Diam
         size_t depth,size_t *ip_ref) {
     size_t ip=*ip_ref;(void)depth;
     uint16_t destination=0,source=0;
-    READ_SHORT(destination);READ_SHORT(source);
-    char name[80];
-    diamond_format_value_type(name,sizeof name,registers[source]);
-    DiamondString *class_name=allocate_string(vm,name,strlen(name));
-    if(class_name==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    registers[destination]=DIAMOND_OBJECT(class_name);
+    READ_SHORT(destination);READ_SHORT(source);(void)vm;
+    registers[destination]=diamond_value_class(chunk,registers[source]);
     HELPER_DONE;
 }
 
@@ -4343,20 +4339,10 @@ DiamondVmStatus outlined_chr(DiamondVm *vm,const DiamondChunk *chunk,DiamondValu
         snprintf(vm->error,sizeof vm->error,"chr argument must be an Int");
         VM_RETURN(DIAMOND_VM_TYPE_ERROR);
     }
-    const int64_t code=registers[source].as.integer;
-    if(code<0||code>255) {
-        snprintf(vm->error,sizeof vm->error,
-                 "chr argument must be between 0 and 255");
-        VM_RETURN(DIAMOND_VM_INTEGER_OVERFLOW);
-    }
-    if(code>=128) {
-        const DiamondVmStatus deprecated=diamond_deprecated(vm,DIAMOND_CHR_DEPRECATION);
-        if(deprecated!=DIAMOND_VM_OK)VM_RETURN(deprecated);
-    }
-    const char byte=(char)code;
-    DiamondString *string=allocate_string(vm,&byte,1);
-    if(string==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    registers[dest]=DIAMOND_OBJECT(string);HELPER_DONE;
+    DiamondValue character;
+    const DiamondVmStatus status=diamond_chr(vm,registers[source].as.integer,"chr",&character);
+    if(status!=DIAMOND_VM_OK)VM_RETURN(status);
+    registers[dest]=character;HELPER_DONE;
 
 }
 
@@ -4709,7 +4695,7 @@ DiamondVmStatus outlined_file_join(DiamondVm *vm,const DiamondChunk *chunk,Diamo
 }
 
 /* DIAMOND_OP_FILE_DELETE, moved out of run_chunk's switch so compiled code runs the same body
- * (diamond_jit_outlined). The case body is unchanged apart from its macros. */
+ * (diamond_jit_outlined). Gives the path, or nil when nothing was there. */
 __attribute__((noinline))
 DiamondVmStatus outlined_file_delete(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,size_t *ip_ref) {
@@ -4726,14 +4712,14 @@ DiamondVmStatus outlined_file_delete(DiamondVm *vm,const DiamondChunk *chunk,Dia
     errno=0;
     if(remove(path->chars)!=0) {
         if(errno==ENOENT) {
-            registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_BOOL,.as.boolean=false};
+            registers[dest]=DIAMOND_NIL;
             HELPER_DONE;
         }
         snprintf(vm->error,sizeof vm->error,"cannot delete '%.*s': %s",
                  (int)path->length,path->chars,strerror(errno));
         VM_RETURN(DIAMOND_VM_IO_ERROR);
     }
-    registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_BOOL,.as.boolean=true};
+    registers[dest]=registers[path_reg];
     HELPER_DONE;
 
 }

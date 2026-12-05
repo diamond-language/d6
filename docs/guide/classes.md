@@ -280,8 +280,8 @@ be another struct.
 
 - **Ruby**: attributes are declared with a name and a type
   (`attr_reader name: String`), not with symbols. `obj.is_a?(C)` is written
-  `obj is C`. A class is a value you can pass around (`make(Author)`), but
-  `x.class()` returns its name as a String until d6 2.0.
+  `obj is C`. A class is a value you can pass around (`make(Author)`), and
+  `x.class()` returns it.
 - **Python**: there is no `self` parameter; `@name` is `self.name`, and
   `initialize` is `__init__`. Fields are private unless you add readers.
 - **JavaScript**: `constructor` is `initialize`, `this.x` is `@x`, and

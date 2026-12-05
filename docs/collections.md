@@ -321,8 +321,9 @@ Strip input before converting it, since leading whitespace gives `0`:
  the first character's code point as an `Int`; an empty String
 raises `IndexError`.
 
-`Int#chr()` returns a one-byte String, so it reverses `ord` only for ASCII. A
-code outside `0..255` raises `RangeError`. It is also the global `chr(code)`, which
+`Int#chr()` returns the character with that code point, so it reverses `ord`. A
+code that isn't a Unicode code point raises `RangeError`; `[code].pack("C")`
+builds a single byte. It is also the global `chr(code)`, which
 a local or top-level function of the same name can shadow, like `gets()`.
 
 ### Indexing
@@ -687,22 +688,20 @@ Digest.sha256("abc")
 HMAC.sha256("secret", "payload")
 ```
 
-`HMAC.verify(key:, data:, signature:) -> Bool` recomputes
+`HMAC.verify(key, data, signature) -> Bool` recomputes
 `HMAC.sha256(key, data)` and compares it with `signature` in constant time
 (`CRYPTO_memcmp`, as `BCrypt.verify` uses). A plain `==` would leak timing. A
 `signature` of the wrong length or not in hex returns `false`, not an exception.
 
 ```ruby
 signature = HMAC.sha256("secret", "payload")
-HMAC.verify(key: "secret", data: "payload", signature: signature)   # => true
+HMAC.verify("secret", "payload", signature)                          # => true
 HMAC.verify(key: "secret", data: "payload", signature: "forged")    # => false
 ```
 
-The positional form, `HMAC.verify(data, key, signature)`, puts `data` first; in
-2.0 its order becomes `(key, data, signature)`, to match `HMAC.sha256`. A swapped
-call returns `false` rather than raising, so plan to change positional calls
-when an app moves to 2.0, or use the keyword form, which reads the same in both.
-Since 1.9.1 a positional call gets a [deprecation warning](compatibility.md#deprecation-warnings).
+The arguments are in `HMAC.sha256`'s order, or named. Before 2.0 the positional
+order was `(data, key, signature)`, and a swapped call returns `false` rather
+than raising.
 
 `Digest.sha1(data)` and `HMAC.sha1(key, data)` are the same pair with SHA-1, 40
 lowercase hex characters. SHA-1 is weak for new signing. It is here because TOTP
@@ -834,8 +833,7 @@ define its own `array_foo(values, ...)` (or `hash_`, `string_`, `integer_`,
   index (`a[-1]`) or `a[start, length]`.
 - **Hash**: a block that takes two parameters gets `(key, value)`, as in
   Ruby; a one-parameter block still gets the value, as Hash iteration always
-  has. `map`, `select`/`filter` and `reject` (a `Hash` for a two-parameter
-  block), `any?`, `all?`, `none?`, `count`, `find`, `sum`, `min_by`, `max_by`,
+  has. `map`, `select`/`filter` and `reject` (both a `Hash`), `any?`, `all?`, `none?`, `count`, `find`, `sum`, `min_by`, `max_by`,
   `sort_by`, `sort`, `group_by`, `partition`, `filter_map`,
   `each_with_object` (a three-parameter block gets `(key, value, memo)`),
   `each_with_index`, `first` / `first(n)` (`[key, value]` pairs),

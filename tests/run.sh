@@ -44,7 +44,7 @@ run_cases_abs="$(realpath ./build/run_cases)"
 # saying so; a release build prints the bare version. A build from a git
 # checkout other than the clean release tag adds its revision first
 # (tools/version_suffix.sh).
-expected_version="d6 1.10.0-dev"
+expected_version="d6 2.0.0"
 actual="$($diamond --version)"
 debug_note=" (debug build: unoptimized, much slower than \`make release\`)"
 version_part="${actual%"$debug_note"}"
@@ -1125,45 +1125,16 @@ grep -q "reference.d6:9:20: warning: 'label' without parentheses is a method ref
 grep -q "reference.d6:10:13: warning: 'label' without parentheses is a method reference, which interpolates" "$warn_dir/reference_stderr"
 [[ "$(grep -c "warning:" "$warn_dir/reference_stderr")" == 3 ]]
 rm -rf "$warn_dir"
-
-# Deprecation warnings (docs/compatibility.md): the compiler reports uses it can
-# see, the VM reports value-dependent ones once per call site, with the file a
-# call is in. DIAMOND_DEPRECATIONS=off silences both and =error fails on the
-# first, also when the program comes from a bytecode cache.
+# The forms 1.9.1 reported as deprecated (docs/release-2.0.0.md) have their 2.0
+# meanings and are not reported, even with DIAMOND_DEPRECATIONS=error.
 deprecation_dir="$(mktemp -d)"
 cp tests/deprecations/*.d6 "$deprecation_dir/"
-(cd "$deprecation_dir" && "$diamond_abs" compile.d6 >stdout 2>stderr)
-grep -q "compile.d6:6:21: deprecated: class() returns the class's name as a String" "$deprecation_dir/stderr"
-grep -q "compile.d6:7:21: deprecated: class() returns .* never equals a String" "$deprecation_dir/stderr"
-grep -q "compile.d6:9:11: deprecated: HMAC.verify(data, key, signature) becomes" "$deprecation_dir/stderr"
-grep -q "compile.d6:21:34: deprecated: File.delete returns true; in 2.0 it returns the path, which never equals" "$deprecation_dir/stderr"
-grep -q "compile.d6:22:34: deprecated: File.delete returns true; .* so to_s is called on the path" "$deprecation_dir/stderr"
-[[ "$(grep -c "deprecated:" "$deprecation_dir/stderr")" == 5 ]]
-[[ "$(tr '\n' ' ' <"$deprecation_dir/stdout")" == "author true true author true true "* ]]
-(cd "$deprecation_dir" && "$diamond_abs" runtime.d6 >stdout 2>stderr)
-grep -q "runtime_lib.d6:3:40: deprecated: Hash#select with a one-parameter block" "$deprecation_dir/stderr"
-grep -q "runtime_lib.d6:6:26: deprecated: chr with a code from 128 up" "$deprecation_dir/stderr"
-grep -q "runtime.d6:9:13: deprecated: chr with a code from 128 up" "$deprecation_dir/stderr"
-[[ "$(grep -c "deprecated:" "$deprecation_dir/stderr")" == 3 ]]
-[[ "$(DIAMOND_JIT=1 "$diamond_abs" "$deprecation_dir/runtime.d6" 2>&1 >/dev/null | grep -c "deprecated:")" == 3 ]]
-[[ -z "$(DIAMOND_DEPRECATIONS=off "$diamond_abs" "$deprecation_dir/compile.d6" 2>&1 >/dev/null)" ]]
-[[ -z "$(DIAMOND_DEPRECATIONS=off "$diamond_abs" "$deprecation_dir/runtime.d6" 2>&1 >/dev/null)" ]]
-if DIAMOND_DEPRECATIONS=error "$diamond_abs" "$deprecation_dir/compile.d6" >/dev/null 2>"$deprecation_dir/error"; then
-    echo "DIAMOND_DEPRECATIONS=error ran compile.d6" >&2; exit 1
-fi
-grep -q "compile.d6:6:21: error: deprecated: class()" "$deprecation_dir/error"
-if DIAMOND_DEPRECATIONS=error "$diamond_abs" "$deprecation_dir/runtime.d6" >/dev/null 2>"$deprecation_dir/error"; then
-    echo "DIAMOND_DEPRECATIONS=error ran runtime.d6" >&2; exit 1
-fi
-grep -q "runtime error: deprecated: Hash#select" "$deprecation_dir/error"
-# From a cache written with DIAMOND_DEPRECATIONS=off: the compile-time ones
-# print again, and =error still fails.
-(unset DIAMOND_NO_CACHE; DIAMOND_DEPRECATIONS=off "$diamond_abs" "$deprecation_dir/compile.d6" >/dev/null 2>&1)
-[[ -s "$deprecation_dir/compile.d6c" ]]
-[[ "$(unset DIAMOND_NO_CACHE; "$diamond_abs" "$deprecation_dir/compile.d6" 2>&1 >/dev/null | grep -c "deprecated:")" == 5 ]]
-if (unset DIAMOND_NO_CACHE; DIAMOND_DEPRECATIONS=error "$diamond_abs" "$deprecation_dir/compile.d6" >/dev/null 2>&1); then
-    echo "DIAMOND_DEPRECATIONS=error ran compile.d6 from its cache" >&2; exit 1
-fi
+(cd "$deprecation_dir" && DIAMOND_DEPRECATIONS=error "$diamond_abs" compile.d6 >stdout 2>stderr)
+[[ ! -s "$deprecation_dir/stderr" ]]
+[[ "$(tr '\n' ' ' <"$deprecation_dir/stdout")" == "true false author true true "* ]]
+(cd "$deprecation_dir" && DIAMOND_DEPRECATIONS=error "$diamond_abs" runtime.d6 >stdout 2>stderr)
+[[ ! -s "$deprecation_dir/stderr" ]]
+[[ "$(tr '\n' ' ' <"$deprecation_dir/stdout")" == '{a: 1} 2 2 1 '* ]]
 rm -rf "$deprecation_dir"
 
 manifest_dir="$(mktemp -d)"
