@@ -24,11 +24,11 @@
     },
     {
       "archive": "blobs.tar",
-      "code_sha256": "78f849624a1e9f278d4001b5dc2121e9f652ea5bf01e26080965e8648be146b7",
+      "code_sha256": "a0f9c903e23b85b3536ca6d88e1b3b7d195dbfba81badaebf5d2382eb03e133e",
       "dependencies": {},
       "name": "blobs",
-      "sha256": "72190c7bf87567ae5863ceae76e8f8207eb592918273a894af4ad5188a710833",
-      "size": 18432,
+      "sha256": "005d5e7e9952d77b71ee12414d2c839e25f2fd422c408592d5ce08d463b0e3f8",
+      "size": 18944,
       "version": "0.1.1"
     },
     {
