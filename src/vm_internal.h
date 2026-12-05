@@ -327,6 +327,9 @@ typedef struct StringBuilder {
      * keep their colon, and an Instance without its own inspect shows its
      * fields, so `["a", "b"]` and `["a, b"]` no longer print alike. */
     bool inspect;
+    /* The REPL's view of a result: like to_s, except that every Instance shows as inspect()
+     * shows it, so its fields are visible. */
+    bool display;
 } StringBuilder;
 
 /* Allocation and shared primitives that stay in vm.c (the garbage collector lives there). */

@@ -44,6 +44,8 @@ expect('comment inside an entry is input', ['def f()', '  # explains', '', '  3'
   equals('3'));
 expect('syntax error is reported', 'nope()', errorContaining('undefined function'));
 expect('unfinished input continues', 'def f(', (r) => r.kind === 'continue');
+expect('an object shows its fields', ['struct P(x: Int)', 'end', '[P.new(1), "s"]'],
+  equals('[#<P x=1>, s]'));
 expect('type annotation is checked', ['def d(n: Int) -> Int = n * 2', 'd("x")'],
   errorContaining('expected Int'));
 

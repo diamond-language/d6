@@ -16,7 +16,8 @@ as one program.
 - **Unfinished input** (an unclosed block, say) gets a `... ` prompt for another line instead
   of an error.
 - **After a successful compile**, the REPL prints the result and keeps the source, so later
-  rounds see earlier definitions and variables.
+  rounds see earlier definitions and variables. An object shows its fields, as `inspect` shows
+  them (`#<Point x=1, y=2>`), or its class's own `inspect`. Strings and Symbols print bare.
 - **A blank or comment-only line** at the prompt does nothing, and the prompt comes back.
   Inside an unfinished entry it's ordinary input.
 

@@ -574,6 +574,13 @@ bool builder_format_value(StringBuilder *builder,DiamondValue value) {
     }
     if(object->kind==DIAMOND_OBJECT_INSTANCE&&builder->inspect)
         return builder_inspect_instance(builder,value);
+    if(object->kind==DIAMOND_OBJECT_INSTANCE&&builder->display) {
+        /* Inside the instance, values print as inspect() prints them. */
+        builder->inspect=true;
+        const bool ok=builder_inspect_instance(builder,value);
+        builder->inspect=false;
+        return ok;
+    }
     if(object->kind==DIAMOND_OBJECT_SYMBOL) {
         /* Bare name, no leading ':' -- matches Ruby's to_s/puts/
          * interpolation convention (only inspect/p show the colon there,
@@ -845,6 +852,20 @@ DiamondVmStatus inspect_value(DiamondVm *vm,const DiamondChunk *chunk,
     free(builder.chars);
     if(string==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
     *out=DIAMOND_OBJECT(string);return DIAMOND_VM_OK;
+}
+
+char *diamond_vm_display(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue value) {
+    FormatContext context={.vm=vm,.chunk=chunk,.depth=0,.status=DIAMOND_VM_OK};
+    StringBuilder builder={.format_context=&context,.display=true};
+    if(!builder_format_value(&builder,value)||!builder_append(&builder,"",0)) {
+        free(builder.chars);
+        return nullptr;
+    }
+    if(builder.chars==nullptr)return strdup("");
+    char *text=realloc(builder.chars,builder.length+1);
+    if(text==nullptr){free(builder.chars);return nullptr;}
+    text[builder.length]='\0';
+    return text;
 }
 
 DiamondVmStatus stringify_value(DiamondVm *vm,const DiamondChunk *chunk,

@@ -88,7 +88,10 @@ WASM_EXPORT("diamond_wasm_eval") int diamond_wasm_eval(const char *source) {
         exit_code = 70;
     } else {
         fputc(0x1e, stdout);
-        diamond_value_fprint(stdout, result);
+        char *display = diamond_vm_display(&vm, &chunk, result);
+        if (display != nullptr) fputs(display, stdout);
+        else diamond_value_fprint(stdout, result);
+        free(display);
         fputc('\n', stdout);
     }
     diamond_vm_free(&vm);

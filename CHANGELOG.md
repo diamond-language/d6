@@ -7,6 +7,12 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Fixed
+
+- The REPL, in the terminal and in the browser, shows an object's fields, as `inspect` does
+  (`#<Point x=1, y=2>`), instead of only `#<Point>`. A class value shows its name. `Range#inspect`
+  and `p(1..10)` print `1..10` instead of the Range's fields.
+
 ## 1.9.1
 
 ### Added

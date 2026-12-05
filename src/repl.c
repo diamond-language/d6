@@ -565,7 +565,7 @@ static bool try_compile(const char *source, DiamondProgram *program,
  * whether the run itself succeeded; on failure `*out_error` is set to a
  * static status/message string, not owned by the caller. */
 static bool run_candidate(DiamondProgram *program, DiamondValue *out_result,
-                          DiamondVm *out_vm,
+                          DiamondVm *out_vm, char **out_display,
                           const char **out_error, char *error_buffer,
                           size_t error_buffer_size) {
     DiamondChunk chunk = diamond_program_chunk(program);
@@ -581,6 +581,8 @@ static bool run_candidate(DiamondProgram *program, DiamondValue *out_result,
         diamond_vm_free(&vm);
         return false;
     }
+    /* Formatted here, while the chunk is alive: an object's inspect runs its code. */
+    *out_display = diamond_vm_display(&vm, &chunk, *out_result);
     /* The result may point into this VM's managed heap. Keep the VM alive
      * until the caller has printed the result and committed the candidate. */
     *out_vm = vm;
@@ -663,7 +665,7 @@ static ReplLineResult read_line_piped(FILE *real_stdout, const char *prompt,
  * write it makes (through stdout) lands there, then restores fd 1. */
 static bool run_capturing_stdout(FILE *capture, int real_stdout_fd,
         DiamondProgram *program, DiamondValue *result, DiamondVm *result_vm,
-        const char **run_error, char *error_message, size_t error_size) {
+        char **display, const char **run_error, char *error_message, size_t error_size) {
     rewind(capture);
     /* The run writes through fd 1, which shares this file's kernel offset;
      * rewind() alone may only move capture's stdio buffer position and leave
@@ -690,7 +692,7 @@ static bool run_capturing_stdout(FILE *capture, int real_stdout_fd,
     if (dup2(fileno(capture), STDOUT_FILENO) < 0) {
         fprintf(stderr, "d6: cannot redirect stdout for output capture\n");
     }
-    const bool ran_ok = run_candidate(program, result, result_vm, run_error,
+    const bool ran_ok = run_candidate(program, result, result_vm, display, run_error,
                                       error_message, error_size);
 
     fflush(stdout);
@@ -879,15 +881,17 @@ static void run_repl_candidate(FILE *capture, int real_stdout_fd, FILE *real_std
     DiamondValue result = DIAMOND_NIL;
     DiamondVm result_vm;
     const char *run_error = nullptr;
+    char *display = nullptr;
     const bool ran_ok = run_capturing_stdout(capture, real_stdout_fd, program,
-        &result, &result_vm, &run_error, error_message, error_message_size);
+        &result, &result_vm, &display, &run_error, error_message, error_message_size);
     char *captured = read_capture(capture);
     const char *new_output = captured != nullptr ? captured : "";
     const size_t new_output_length = strlen(new_output);
     print_new_output(real_stdout, new_output, previous_output);
 
     if (ran_ok) {
-        diamond_value_fprint(real_stdout, result);
+        if (display != nullptr) fputs(display, real_stdout);
+        else diamond_value_fprint(real_stdout, result);
         fputc('\n', real_stdout);
         buffer_reset(previous_output);
         buffer_append(previous_output, new_output, new_output_length);
@@ -896,6 +900,7 @@ static void run_repl_candidate(FILE *capture, int real_stdout_fd, FILE *real_std
         fprintf(real_stdout, "%s\n", run_error != nullptr ? run_error : "unknown error");
     }
     if (ran_ok) diamond_vm_free(&result_vm);
+    free(display);
     free(captured);
 }
 

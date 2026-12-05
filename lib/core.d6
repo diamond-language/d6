@@ -1198,6 +1198,9 @@ class Range
     "#{@start}#{dots}#{@end}"
   end
 
+  # Ends are Ints, so inspect() is to_s(): `1..10`, not the fields.
+  def inspect() -> String = self.to_s()
+
   def length() -> Int
     raise RangeError.new("cannot get the length of an endless range") if @end == nil
     n = @end - @start
