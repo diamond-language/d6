@@ -63,7 +63,7 @@ package ecosystem are its own.
 New to d6? The [getting-started guide](docs/getting-started.md) goes from
 installing it to a tested project built into a standalone executable. Each
 [release](https://github.com/diamond-language/d6/releases) has `.deb`
-(Ubuntu 26.04) and `.rpm` (Fedora 44 and 45) packages and a tarball for mise or unpacking
+(Ubuntu 26.04 and 24.04, Debian 13) and `.rpm` (Fedora 44 and 45) packages and a tarball for mise or unpacking
 anywhere, each for x86-64 and arm64.
 
 `.d6` is the default and preferred extension for d6 source files; compiled bytecode
@@ -132,7 +132,7 @@ sandbox.
   project with `facet new`, tests, dependencies and `d6 build`, then a
   reading order for the rest of `docs/`
 - [CHANGELOG.md](CHANGELOG.md) -- completed capability milestones
-- [Compatibility](docs/compatibility.md) -- what stays stable across 1.x
+- [Compatibility](docs/compatibility.md) -- what patch, minor and major releases may change, and [upgrading to 2.0](docs/release-2.0.0.md)
 - [docs/roadmap.md](docs/roadmap.md) -- potential directions (not promises),
   explicitly deferred work, and known limitations
 - [Language reference](docs/syntax.md) -- [core syntax](docs/core-syntax.md),

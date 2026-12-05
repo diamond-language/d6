@@ -252,7 +252,7 @@ File.directory?(".")                 # => true
 File.directory?("README.md")         # => false
 File.directory?("/no/such/path")     # => false -- not an error
 
-File.delete("/tmp/scratch.txt")      # => true, or false if already gone
+File.delete("/tmp/scratch.txt")      # => "/tmp/scratch.txt", or nil if already gone
 
 Dir.entries("/tmp")                  # => ["a.txt", "b.txt", ...] -- excludes "." and ".."
 ```
@@ -263,8 +263,8 @@ These touch the filesystem, and `--sandbox` gates them under its `filesystem` ca
 - `File.exist?(path)` and `File.directory?(path)` call `stat()`. A failure (a missing path,
   permission denied) is `false`, not an error, as in Ruby, so they sit directly in a
   condition.
-- `File.delete(path)` removes a file and returns `true`. A file that is already gone returns
-  `false`; a real failure (permission denied, a non-empty directory) raises `IOError`.
+- `File.delete(path)` removes a file and returns the path. A file that is already gone returns
+  `nil`; a real failure (permission denied, a non-empty directory) raises `IOError`.
 - `Dir.entries(path)` lists one directory's entries as an `Array` of Strings, without `"."`
   and `".."` and without recursing. A directory that can't be opened raises `IOError`.
 - `Dir.glob("content/**/*.md")` searches a tree with a shell-style pattern and returns the
@@ -293,7 +293,7 @@ Directories:
   `mkdir -p`, and returns the path. An existing directory is fine; a file in the way raises
   `IOError`.
 - `Dir.delete(path)` removes an empty directory. `Dir.delete_tree(path)` removes a directory
-  and everything in it (`rm -r`, never following a symlink), and returns `false` when
+  and everything in it (`rm -r`, never following a symlink), and returns the path, or `nil` when
   nothing is there.
 - `Dir.sync(path)` flushes the directory itself to disk.
 - `Dir.mktmpdir(prefix = "d6-")` creates a private directory under `$TMPDIR` (or `/tmp`) and

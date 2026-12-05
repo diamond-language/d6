@@ -106,7 +106,7 @@ version: existing releases are never rewritten.
 
 - facet refuses to install a cut whose range excludes the running d6, naming both.
 - A prerelease d6 counts as the release it leads up to: 1.4.0-dev as 1.4.0.
-- Leave it out when the cut works with every d6 1.x.
+- Leave it out only when the cut works with every d6 release, 2.0 and later included.
 
 facet before 1.4.0 rejects a manifest with a `d6` key. Those versions also send no `?d6=`
 on metadata requests, so the registry hides releases that have a range from them, and they

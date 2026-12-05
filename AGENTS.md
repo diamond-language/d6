@@ -62,18 +62,17 @@ CI is slow (about 15 minutes) because it runs two distros times two compilers ti
 - Published registry releases are immutable. Never publish the taken-down cuts (`active_auth`, `active_discussion`, `active_karma`, `active_social`, `active_tagging`, `dials`). Publishing changed cuts is part of every release, so do not wait to be told; outside a release, publish only on request. Either way, take a verified backup first, use a short-lived scoped credential, revoke it afterwards and destroy local credential files. `tools/publish_registry_seed.d6`, `tools/verify_registry_launch.d6` and `applications/registry/deploy/PRODUCTION.md` (the publication record, which you update after each publish or deploy) describe the procedure; `docs/registry-release-plan.md` has the runbook.
 - Deploying the registry service: `tools/deploy_registry.sh` (`--dry-run` first). It needs the local build VM, which is off by default: start it with `qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 4G -drive file=disk.qcow2,if=virtio,format=qcow2 -drive file=seed.iso,if=virtio,format=raw,media=cdrom,readonly=on -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=n0 -display none -serial file:console.log` run from `../.vm-build`, wait about a minute for SSH on port 2222, and power it off afterwards (`ssh -p 2222 builder@127.0.0.1 sudo poweroff`, using `../.vm-build/known_hosts`). Then record the new runtime revision in `PRODUCTION.md`. Only deploy when asked.
 
-## State at the last hand-off (2026-11-14)
+## State at the last hand-off (updated 2026-12-05)
 
 Hosted documentation for every cut, with the `##` doc-comment patch releases of all
 20 public cuts, shipped in v1.0.0-rc6. See `docs/release-1.0.0-rc6-operations.md` for
 the verified package publication, cut publication, site deployment, checksums and
-rollback records. 1.0 is being locked down:
-`docs/compatibility.md` states the 1.x policy (patch releases are bug fixes
-and performance only, minor releases may add features, nothing in 1.x breaks
-compatibility), and `tools/self_host_survey.sh` runs weekly in the
-`selfhost-survey` workflow.
+rollback records. `docs/compatibility.md` states the release policy (patch releases are bug
+fixes and performance only, minor releases may add features and marked **Breaking** changes,
+major releases are announced and warned about in the release before), and
+`tools/self_host_survey.sh` runs weekly in the `selfhost-survey` workflow.
 
-The latest release is v1.0.0-rc6. v0.23.0 was the first under the d6 name (`d6` commands, `d6-lang` packages, `Cutfile`); since 2026-11-15 every production target (registry, SkindicateV3, Pheint) runs main `3d8eb74c` (the rc6 runtime) with the JIT (see `docs/release-1.0.0-rc6-operations.md` and `applications/registry/deploy/PRODUCTION.md`), and every public cut carries `Cutfile`. The site's canonical origin is rolld6.codes (the former site domains redirect; the marketing repository's `deploy/` holds the nginx config). The registry is at cuts.rolld6.codes (facet's default; the former address keeps answering for old Cutfiles and lockfiles), and the repository is diamond-language/d6. The GitHub org rename is the remaining rebrand step (`docs/roadmap.md`). CI runs the live database dialect tests (`make test-database-dialects`, through `tools/ci_database_dialects.sh`, in an `ubuntu:26.04` container beside the runner's docker) and the registry nginx drill with the full seed rehearsal (`test-registry-nginx` job). Open items:
+The latest release is v2.0.0 (2026-12-05, `docs/release-2.0.0.md`). v0.23.0 was the first under the d6 name (`d6` commands, `d6-lang` packages, `Cutfile`); the runtime each production target runs is recorded in `applications/registry/deploy/PRODUCTION.md` and each app's deploy log, and every public cut carries `Cutfile`. The site's canonical origin is rolld6.codes (the former site domains redirect; the marketing repository's `deploy/` holds the nginx config). The registry is at cuts.rolld6.codes (facet's default; the former address keeps answering for old Cutfiles and lockfiles), and the repository is diamond-language/d6. The GitHub org rename is the remaining rebrand step (`docs/roadmap.md`). CI runs the live database dialect tests (`make test-database-dialects`, through `tools/ci_database_dialects.sh`, in an `ubuntu:26.04` container beside the runner's docker) and the registry nginx drill with the full seed rehearsal (`test-registry-nginx` job). Open items:
 
 1. Needs an owner decision or a driving use case first: sandbox path and host allow-lists (`docs/sandbox.md` says why they were left out; a JSON policy of exact resolved-path prefixes and exact hostnames was proposed) and endless-def conversion of `packages/` (143 methods; a maybe: do it with the next release of each package, or when the owner asks). Supervisors that cross threads and literate programming were rejected outright (roadmap, "Explicitly deferred"); do not propose them again.
 
