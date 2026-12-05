@@ -7,6 +7,15 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- deploy 0.2.0: `[backup] directories` copies directories such as uploads into each backup
+  beside the databases; `[web] spa_paths` serves more single-page apps under the root
+  (`/developer/` with its own `index.html`); build steps get `DEPLOY_REVISION` and
+  `DEPLOY_REPOSITORY`; and the generated unit adds `PrivateDevices`, kernel and cgroup
+  protection, `RestrictSUIDSGID`, `LockPersonality` and `RestrictAddressFamilies`. Apps
+  move from `^0.1` by changing their range to `^0.2.0`.
+
 ### Fixed
 
 - deploy 0.1.1: backups are pruned only among the ones the cut made. 0.1.0 kept the 14 newest

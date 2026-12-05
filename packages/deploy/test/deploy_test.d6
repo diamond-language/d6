@@ -109,6 +109,39 @@ def run_tests()
     Minitest.assert_equal(["shop.service", "nginx.conf", "settings.sh", "shop-backup.service", "shop-backup.timer"], files.keys())
   end
 
+  suite.test("the unit hardens the service but leaves room for the JIT") do
+    unit = Deploy::Render.unit(Deploy::Config.parse(minimal()))
+    ["PrivateDevices=yes", "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectControlGroups=yes",
+     "RestrictSUIDSGID=yes", "LockPersonality=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6"].each() do |line|
+      Minitest.assert(unit.include?(line + "\n"), line)
+    end
+    Minitest.assert(!unit.include?("MemoryDenyWriteExecute"))
+  end
+
+  suite.test("spa_paths serve more single-page apps under the root") do
+    site = Deploy::Render.nginx(Deploy::Config.parse(minimal().sub("root = \"site\"", "root = \"site\"\nspa_paths = [\"/developer\"]")))
+    Minitest.assert(site.include?("    location = /developer {\n        return 301 /developer/;\n    }\n"))
+    Minitest.assert(site.include?("    location ^~ /developer/assets/ {\n        try_files $uri =404;\n"))
+    Minitest.assert(site.include?("    location ^~ /developer/ {\n        try_files $uri $uri/ /developer/index.html;\n"))
+    Minitest.assert(site.include?("    location / {\n        try_files $uri $uri/ /index.html;\n"))
+    Minitest.assert(site.include?("    location ^~ /assets/ {\n"))
+    Minitest.assert_equal("[web]: spa_paths entry \"/developer/\" must be a path such as /developer, without a trailing slash",
+      error_for(minimal().sub("root = \"site\"", "root = \"site\"\nspa_paths = [\"/developer/\"]")))
+    Minitest.assert_equal("[web]: spa_paths needs a static \"root\" served as a single-page app",
+      error_for(minimal().sub("root = \"site\"", "root = \"site\"\nspa = false\nspa_paths = [\"/developer\"]")))
+  end
+
+  suite.test("backups can hold directories beside the databases") do
+    config = Deploy::Config.parse(minimal() + "\n[backup]\ndirectories = [\"{state}/uploads/\"]\n")
+    Minitest.assert_equal(["/var/lib/shop/uploads"], config["backup"]["directories"])
+    Minitest.assert(config["backup"]["daily"])
+    Minitest.assert(Deploy::Render.settings(config).include?("SQLITE_FILES=()\nBACKUP_DIRECTORIES=('/var/lib/shop/uploads')\n"))
+    Minitest.assert_equal("[backup]: each database and directory needs a different file name",
+      error_for(minimal() + "\n[backup]\nsqlite = [\"{state}/data\"]\ndirectories = [\"/srv/data\"]\n"))
+    Minitest.assert_equal("[backup]: \"uploads\" must be an absolute path such as {state}/uploads",
+      error_for(minimal() + "\n[backup]\ndirectories = [\"uploads\"]\n"))
+  end
+
   suite.run!()
 end
 

@@ -24,6 +24,7 @@ stamp() { date -u +%Y%m%dT%H%M%SZ; }
 
 load_settings() { # release directory
     [[ -f "$1/deploy/settings.sh" ]] || stop "$1 is not a release made by the deploy cut"
+    BACKUP_DIRECTORIES=()   # absent from settings written by deploy 0.1
     # shellcheck source=/dev/null
     . "$1/deploy/settings.sh"
     base=$R/opt/$NAME
@@ -75,10 +76,19 @@ own_backups() {
 }
 
 backup_now() { # label
-    (( ${#SQLITE_FILES[@]} > 0 )) || { echo "no databases to back up"; return 0; }
-    local dir file copy check
+    (( ${#SQLITE_FILES[@]} + ${#BACKUP_DIRECTORIES[@]} > 0 )) || { echo "nothing to back up"; return 0; }
+    local dir file copy check directory
     dir=$backups/$(stamp)-$1
     install -d -m 0700 "$backups" "$dir"
+    # Full copies, never hard links, which would change with a file rewritten in place.
+    # --reflink shares blocks on file systems that copy on write.
+    for directory in "${BACKUP_DIRECTORIES[@]}"; do
+        if [[ ! -d "$R$directory" ]]; then
+            echo "skipped $directory: it doesn't exist yet"
+            continue
+        fi
+        cp -a --reflink=auto -- "$R$directory" "$dir/$(basename "$directory")"
+    done
     for file in "${SQLITE_FILES[@]}"; do
         if [[ ! -f "$R$file" ]]; then
             echo "skipped $file: it doesn't exist yet"
