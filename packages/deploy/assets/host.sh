@@ -75,6 +75,14 @@ own_backups() {
         done
 }
 
+# Whether any database or directory the backups cover exists yet.
+has_data() {
+    local path
+    for path in "${SQLITE_FILES[@]}"; do [[ -f "$R$path" ]] && return 0; done
+    for path in "${BACKUP_DIRECTORIES[@]}"; do [[ -d "$R$path" ]] && return 0; done
+    return 1
+}
+
 backup_now() { # label
     (( ${#SQLITE_FILES[@]} + ${#BACKUP_DIRECTORIES[@]} > 0 )) || { echo "nothing to back up"; return 0; }
     local dir file copy check directory
@@ -101,9 +109,12 @@ backup_now() { # label
         gzip -9 "$copy"
     done
     echo "backup: ${dir#"$R"}"
-    # Newest first; everything past BACKUP_KEEP goes.
+    # Newest first; everything past BACKUP_KEEP goes, but never the backup just made, which
+    # can sort below an older one taken in the same second.
     own_backups | tail -n +"$((BACKUP_KEEP + 1))" |
-        while read -r old; do rm -rf -- "${backups:?}/$old"; done
+        while read -r old; do
+            [[ "$old" == "$(basename "$dir")" ]] || rm -rf -- "${backups:?}/$old"
+        done
 }
 
 # Installs the release's unit files, keeping copies of the ones they replace in $1.
@@ -186,7 +197,9 @@ install_release() { # stage
 
     old=""
     if [[ -L "$current" ]]; then old=$(readlink "$current"); fi
-    if [[ -n "$old" ]] && systemctl is-active --quiet "$NAME"; then
+    # Back up whatever data is already there, including an app's first release from the cut
+    # when it ran before under another layout. A truly first install has nothing to save.
+    if has_data; then
         say "backup before switching"
         backup_now "before-${revision:0:12}"
     fi

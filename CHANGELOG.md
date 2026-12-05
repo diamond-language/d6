@@ -18,6 +18,10 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- deploy 0.2.1: the first `ship` of an app that already has data (one that ran before under
+  another layout) backs it up before switching; 0.2.0 skipped the backup when there was no
+  earlier release from the cut. A backup is never pruned by its own run when an older one
+  shares its timestamp.
 - deploy 0.1.1: backups are pruned only among the ones the cut made. 0.1.0 kept the 14 newest
   entries in `/var/backups/NAME` and deleted every other directory there, including copies made
   by hand before the app moved to the cut, and `deploy status` could name one of those as the
