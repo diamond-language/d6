@@ -177,4 +177,14 @@ grep -q "^current:  aaaaaaaaaaaa" "$work/out" && grep -q "^previous: bbbbbbbbbbb
 grep -qE -e '^backup:   [0-9]{8}T[0-9]{6}Z-nightly$' "$work/out" || { cat "$work/out"; fail "status names a directory the cut didn't make"; }
 pass "pruning keeps two releases and BACKUP_KEEP of the cut's own backups, never other directories; status reports both releases"
 
+# An app that ran under another layout has data but no release from the cut yet: its first
+# install still backs up before switching.
+rm -rf "$DEPLOY_ROOT/opt/shop"
+stage=$(make_release "$a")
+bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "first install over existing data"; }
+grep -q "== backup before switching" "$work/out" || { cat "$work/out"; fail "no backup on a first install over existing data"; }
+made=$(sed -n 's|^ *backup: ||p' "$work/out" | head -1)
+[[ -n "$made" && -f "$DEPLOY_ROOT$made/shop.sqlite3.gz" ]] || { cat "$work/out"; fail "the backup it reported is missing"; }
+pass "a first install over existing data backs it up first"
+
 echo "$passed host checks passed"
