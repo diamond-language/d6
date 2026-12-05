@@ -787,3 +787,10 @@ was published. `tools/verify_registry_launch.d6` passed for all 32 public cuts a
 `docs/registry-launch-inventory.json` and was trimmed to deploy (sha256 `095a56aa…c1fa`).
 Credential 70 (30 minutes, `publish:deploy`) was revoked afterwards and its local file shredded.
 `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+`deploy` 0.2.0 (directory backups, `spa_paths`, build-step source variables, unit hardening,
+#744) was published on 2026-12-05 UTC from main `a245c92c` after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-05-074553-pre-deploy-0.2.0`). The seed matched
+`docs/registry-launch-inventory.json` and was trimmed to deploy (sha256 `723e2594…f451`).
+Credential 71 (30 minutes, `publish:deploy`) was revoked afterwards and its local file shredded.
+`tools/verify_registry_launch.d6` passed for all 32 public cuts.
