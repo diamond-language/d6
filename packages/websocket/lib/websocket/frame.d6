@@ -61,15 +61,22 @@ def websocket_max_message_size() = 16 * 1024 * 1024
 
 # XOR-cycles `key` (always exactly 4 bytes) over `data`, byte by byte --
 # RFC 6455 section 5.3's masking algorithm. Its own inverse: masking and
-# unmasking are the identical operation.
+# unmasking are the identical operation. The bytes are packed 4 KB at a
+# time, so a large message never becomes one Int per byte.
 def websocket_mask(data, key)
+  key_bytes = key.bytes()
   sb = StringBuilder.new()
+  chunk = []
   index = 0
   while index < data.bytesize()
-    key_byte = key.getbyte(index % 4)
-    sb.append(chr(data.getbyte(index) ^ key_byte))
+    chunk.push(data.getbyte(index) ^ key_bytes[index % 4])
     index = index + 1
+    if chunk.length() == 4096
+      sb.append(chunk.pack("C*"))
+      chunk = []
+    end
   end
+  sb.append(chunk.pack("C*"))
   sb.to_s()
 end
 
@@ -93,23 +100,24 @@ def websocket_encode_frame(opcode, payload, masked = false, fin = true)
   fin_bit = if fin then 128 else 0 end
   byte0 = fin_bit | opcode
   length = payload.bytesize()
-  sb = StringBuilder.new()
-  sb.append(chr(byte0))
+  header = [byte0]
   mask_bit = if masked then 128 else 0 end
   if length <= 125
-    sb.append(chr(mask_bit | length))
+    header.push(mask_bit | length)
   elsif length <= 65535
-    sb.append(chr(mask_bit | 126))
-    sb.append(chr((length >> 8) & 255))
-    sb.append(chr(length & 255))
+    header.push(mask_bit | 126)
+    header.push((length >> 8) & 255)
+    header.push(length & 255)
   else
-    sb.append(chr(mask_bit | 127))
+    header.push(mask_bit | 127)
     shift = 56
     while shift >= 0
-      sb.append(chr((length >> shift) & 255))
+      header.push((length >> shift) & 255)
       shift = shift - 8
     end
   end
+  sb = StringBuilder.new()
+  sb.append(header.pack("C*"))
   if masked
     key = SecureRandom.bytes(4)
     sb.append(key)

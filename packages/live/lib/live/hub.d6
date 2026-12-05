@@ -70,7 +70,7 @@ module Live
     ## A policy-violation close frame (1008) with a reason.
     def refuse(ws, reason: String)
       begin
-        ws.send_frame(websocket_opcode_close(), "#{chr(3)}#{chr(240)}#{reason}")
+        ws.send_frame(websocket_opcode_close(), "#{[3, 240].pack("C*")}#{reason}")
       rescue error: StandardError
         nil
       end

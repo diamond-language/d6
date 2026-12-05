@@ -19,6 +19,16 @@ come only in minor releases, marked **Breaking** here.
   deprecated.
 - Compile warnings print again when a program runs from its bytecode cache, and up to 16
   are listed before the rest are counted (was 4).
+- Cuts that used a deprecated form now use the spelling that lasts into 2.0, so they
+  print no warnings: blobs 0.1.1, cookies 0.2.11 (keyword `HMAC.verify`, now needs d6
+  1.9.0), graphql 0.4.1, live 0.1.1, toml 0.1.5 and websocket 0.2.9 build bytes with
+  `pack("C*")`.
+
+### Performance
+
+- `pack("C")` and `pack("C*")` on an Array of Ints, the way to build bytes that means the
+  same in 1.x and 2.0, write the bytes directly instead of running the general `pack`
+  code a byte at a time: a million bytes take a few milliseconds.
 
 ### Fixed
 

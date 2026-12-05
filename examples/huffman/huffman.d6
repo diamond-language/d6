@@ -72,7 +72,7 @@ def encode(input_path: String, output_path: String) -> Int
   table = pack_u16(codes.length())
   codes.keys().each() do |byte|
     code = codes[byte]
-    table = table + byte.chr() + code.length().chr() + pack_bits(code)
+    table = table + [byte, code.length()].pack("C*") + pack_bits(code)
   end
 
   # Step 4: assemble and write. The ratio is the compressed size as a whole
@@ -146,12 +146,12 @@ def decode(input_path: String, output_path: String) -> Int
 
     # A complete code: emit its byte and start the next one.
     if codes_by_string.include_key?(current)
-      output.push(codes_by_string[current].chr())
+      output.push(codes_by_string[current])
       current = ""
     end
   end
 
-  File.write(output_path, output.join(""))
+  File.write(output_path, output.pack("C*"))
   puts("#{input_path}: decoded #{original_length} bytes")
   0
 end

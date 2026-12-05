@@ -535,6 +535,44 @@ static bool native_array_int_sum(const DiamondFunction *target,
     return true;
 }
 
+/* Array#pack("C") and pack("C*") with Int elements, the spelling for building
+ * bytes that means the same in 1.x and 2.0 (docs/compatibility.md). The
+ * prelude's diamond_array_pack builds every directive a byte at a time with
+ * several arrays per byte; this writes the bytes directly. Each element is
+ * taken modulo 256, as the prelude does. Anything else, including what the
+ * prelude would reject, takes the prelude call so errors stay its own. */
+static bool native_array_pack_bytes(DiamondVm *vm,const DiamondFunction *target,
+        const DiamondValue *registers,uint16_t recv,uint16_t base,uint8_t argc,
+        DiamondValue *result,DiamondVmStatus *status) {
+    if(argc!=1||strcmp(target->name,"diamond_array_pack")!=0)return false;
+    if(!value_is_native_kind(registers[base],DIAMOND_OBJECT_STRING))return false;
+    const DiamondString *format=(const DiamondString *)registers[base].as.object;
+    const bool every=format->length==2&&format->chars[0]=='C'&&format->chars[1]=='*';
+    if(!every&&!(format->length==1&&format->chars[0]=='C'))return false;
+    const DiamondArray *items=(const DiamondArray *)registers[recv].as.object;
+    const size_t count=every?items->count:1;
+    if(count>items->count)return false;
+    for(size_t index=0;index<count;index++)
+        if(items->values[index].kind!=DIAMOND_VALUE_INT)return false;
+    char small[256];
+    char *bytes=count<=sizeof small?small:malloc(count);
+    if(bytes==nullptr) {
+        *status=DIAMOND_VM_OUT_OF_MEMORY;
+        return true;
+    }
+    for(size_t index=0;index<count;index++)
+        bytes[index]=(char)(uint8_t)((uint64_t)items->values[index].as.integer&0xFF);
+    DiamondString *packed=allocate_string(vm,bytes,count);
+    if(bytes!=small)free(bytes);
+    if(packed==nullptr) {
+        *status=DIAMOND_VM_OUT_OF_MEMORY;
+        return true;
+    }
+    *result=DIAMOND_OBJECT(packed);
+    *status=DIAMOND_VM_OK;
+    return true;
+}
+
 /* Hash#key_at / Hash#value_at, and the undefined-method error for any other
  * Hash method that reached the end of collection_invoke_helper. */
 __attribute__((noinline))
@@ -842,6 +880,7 @@ DiamondVmStatus collection_invoke_helper(DiamondVm *vm,const DiamondChunk *chunk
             DiamondVmStatus status;
             if(receiver_kind!=DIAMOND_OBJECT_ARRAY||
                (!native_array_int_sum(target,registers,recv,argc,&call_result,&status)&&
+                !native_array_pack_bytes(vm,target,registers,recv,base,argc,&call_result,&status)&&
                 !native_array_map_select(vm,chunk,target,registers,recv,base,
                     argc,depth,&call_result,&status)))
                 status=forward_to_top_level_helper(

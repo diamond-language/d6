@@ -34,7 +34,7 @@ This installs the cut into `cuts/blobs/`; load it with `require_cut "blobs"`.
 require_cut "blobs"
 
 store = Blobs::Store.new(Dir.mktmpdir("uploads-"))
-bytes = chr(137) + "PNG\r\n" + chr(26) + "\n" + "pixels"
+bytes = [137].pack("C") + "PNG\r\n" + chr(26) + "\n" + "pixels"
 
 Blobs.refusal(bytes, 5 * 1024 * 1024, ["image/png", "image/jpeg"])   # => nil
 stored = store.put(bytes)

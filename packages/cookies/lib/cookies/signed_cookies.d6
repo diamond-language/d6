@@ -65,7 +65,7 @@ class SignedCookies
     if value == nil
       return nil
     end
-    if HMAC.verify(value, secret, signature)
+    if HMAC.verify(key: secret, data: value, signature: signature)
       value
     else
       nil
