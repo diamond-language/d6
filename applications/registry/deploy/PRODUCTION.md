@@ -768,3 +768,12 @@ taken first (`~/diamond-registry-backups/cutbackup-2026-12-04-092032-pre-arel-0.
 seed matched `docs/registry-launch-inventory.json` and was trimmed to arel. Credential 68
 (30 minutes, `publish:arel`) was revoked afterwards and its local file shredded.
 `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+Seven patch releases were published on 2026-12-05 UTC with the 1.9.1 release, from tag `v1.9.1`
+(main `76c1596e`): blobs 0.1.1, cookies 0.2.11, graphql 0.4.1, live 0.1.1, logger 0.6.3,
+toml 0.1.5 and websocket 0.2.9 (the spellings that last into 2.0; #737, #738, #739). A verified
+snapshot was taken first
+(`~/diamond-registry-backups/cutbackup-2026-12-05-040828-pre-1.9.1-cuts`). The seed matched
+`docs/registry-launch-inventory.json` and was trimmed to the seven cuts. Credential 69
+(30 minutes, the seven `publish:<name>` scopes) was revoked afterwards and its local file
+shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
