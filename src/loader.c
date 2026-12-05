@@ -164,6 +164,34 @@ static bool record_segment(Loader *loader,const char *path,size_t line,
     return true;
 }
 
+/* Appends one segment of `path`: the "#line 1" marker, then `length` bytes of
+ * its source that begin on `first_line`. The lexer restarts its line count
+ * at every marker, so a segment that resumes after a `require` line starts
+ * with first_line-1 blank lines: the line numbers it gives tokens, and so
+ * runtime traces and debugger stops, are then the file's own. The segment
+ * is recorded from line 1, its padding included, so mapping an offset back
+ * to a file line counts the same newlines. `where` is the "path" or
+ * "path:line" that prefixes an error. */
+static bool append_segment(Loader *loader,const char *path,const char *text,
+                           size_t length,size_t first_line,const char *where) {
+    const size_t start=loader->length;
+    bool appended=append(loader,"\n#line 1\n",9);
+    for(size_t line=1;appended&&length>0&&line<first_line;line++)
+        appended=append(loader,"\n",1);
+    if(!appended||!append(loader,text,length)) {
+        (void)snprintf(loader->error,loader->error_capacity,
+                       "%s: expanded source is too large",where);
+        return false;
+    }
+    if(!record_segment(loader,path,1,start+9,loader->length)) {
+        if(loader->error[0]=='\0')
+            (void)snprintf(loader->error,loader->error_capacity,
+                           "%s: source-file segment limit reached",where);
+        return false;
+    }
+    return true;
+}
+
 /* `__FILE__` and `__DIR__`: the absolute path of the source file they appear in and its
  * directory. `__dir__`, Ruby's spelling, works too. They are replaced here, in each file's own text before it is spliced into the
  * program, because only the loader knows which file a piece of source came from. A token-aware
@@ -459,21 +487,10 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
         }
         required=required&&(tail==line_end||source[tail]=='#');
         if(required) {
-            const size_t start=loader->length;
-            if(!append(loader,"\n#line 1\n",9)||
-               !append(loader,source+chunk,line_start-chunk)) {
-                (void)snprintf(loader->error,loader->error_capacity,
-                               "%s:%zu: expanded source is too large",
-                               path,line);
+            char where[DIAMOND_MAX_SOURCE_PATH+24];
+            (void)snprintf(where,sizeof where,"%s:%zu",path,line);
+            if(!append_segment(loader,path,source+chunk,line_start-chunk,chunk_line,where))
                 return false;
-            }
-            if(!record_segment(loader,path,chunk_line,start+9,loader->length)) {
-                if(loader->error[0]=='\0')
-                    (void)snprintf(loader->error,loader->error_capacity,
-                                   "%s:%zu: source-file segment limit reached",
-                                   path,line);
-                return false;
-            }
             char requested[DIAMOND_MAX_SOURCE_PATH];
             const size_t request_length=close-(quote+1);
             if(request_length+4>=sizeof requested) {
@@ -583,19 +600,7 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
         }
         line++;
     }
-    const size_t start=loader->length;
-    if(!append(loader,"\n#line 1\n",9)||
-       !append(loader,source+chunk,offset-chunk)) {
-        (void)snprintf(loader->error,loader->error_capacity,
-                       "%s: expanded source is too large",path);
-        return false;
-    }
-    if(!record_segment(loader,path,chunk_line,start+9,loader->length)) {
-        if(loader->error[0]=='\0')
-            (void)snprintf(loader->error,loader->error_capacity,
-                           "%s: source-file segment limit reached",path);
-        return false;
-    }
+    if(!append_segment(loader,path,source+chunk,offset-chunk,chunk_line,path))return false;
     loader->active_count--;return true;
 }
 
