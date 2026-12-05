@@ -39,8 +39,8 @@ end
 # The registry app files the bundle copies, read from the build script so the two cannot
 # drift. Falls back to the whole directory if that fails.
 def shipped_app_files(root)
-  script = File.read(root + "/tools/build_registry_vm.sh")
-  found = script.scan(Regexp.new("cp applications/registry/\\{[^}]+\\} payload/app/"))
+  script = File.read(root + "/applications/registry/deploy/assemble.sh")
+  found = script.scan(Regexp.new("cp applications/registry/\\{[^}]+\\} \"\\$out/\""))
   return ["applications/registry/"] if found.length() == 0
   list = found[0].split("{")[1].split("}")[0]
   list.split(",").map() do |name| "applications/registry/" + name end
@@ -82,11 +82,11 @@ end
 
 def deployed_revision(host)
   target = Process.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host,
-    "readlink /opt/diamond-registry/current"])
+    "cat /opt/diamond-registry/current/REVISION"])
   unless target.success?()
     fail_with("cannot read the deployed revision from #{host}: #{target.stderr().strip()}")
   end
-  revision = File.basename(target.stdout().strip())
+  revision = target.stdout().strip()
   unless Regexp.new("\\A[0-9a-f]{40}\\z").match?(revision)
     fail_with("unexpected deployed revision #{revision.inspect()}")
   end

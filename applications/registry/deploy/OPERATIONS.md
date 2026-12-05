@@ -122,7 +122,7 @@ thresholds, log rotation, retention, and an alert receiver in the host environme
 - Record takedown, ownership dispute, and credential compromise procedures. On an
   incident, restrict writes, preserve audit evidence, and rotate affected credentials.
 
-### When to upgrade, and the one-command routine
+### When to upgrade, and how
 
 The registry is one bundle built from a single repository revision, but most
 releases change nothing it runs, so it is **not upgraded on every release**.
@@ -136,18 +136,34 @@ target (default `HEAD`) and answers:
   security fix that affects the registry; otherwise wait for the next REQUIRED change.
 - **NONE** (exit 0): nothing relevant changed.
 
-`tools/deploy_registry.sh` runs the whole routine: the check above, swap in the build
-VM, a verified backup, the bundle build, upload and `upgrade.sh`, public verification
-(`verify_registry_launch.d6`), and pruning. It stops unless the verdict is REQUIRED;
-`--force` upgrades anyway, `--dry-run` prints every mutating command instead of
-running it, `--revision=REF` deploys a tag or commit already on `origin/main` (a release
-tag) instead of HEAD, and `--no-verify` skips the public verification when the bundled seed names
-versions you have not published yet (an upgrade never publishes; run
-`verify_registry_launch.d6` after publishing them). Backups and bundles live in `~/diamond-registry-backups/` (outside every
-checkout) and only the newest of each is kept. The VM builds the runtime with
-`-O3 -march=x86-64-v3` (and the usual profile-guided release build), and `DIAMOND_JIT=1` in
-`/etc/diamond-registry.env` turns the JIT on. Afterwards update the "Runtime
-revision" line in `PRODUCTION.md`.
+Production runs on the [deploy cut](../../../packages/deploy/README.md), configured by
+`applications/registry/deploy.toml`. `tools/deploy_registry.sh` runs the cut from this
+checkout's `packages/`:
+
+```sh
+tools/deploy_registry.sh build ~/diamond-registry-backups/release-REV   # from merged main
+tools/deploy_registry.sh ship ~/diamond-registry-backups/release-REV
+tools/deploy_registry.sh status       # also rollback, backup, check, render DIR
+```
+
+A release holds the app files and every cut in `packages/` (laid out by
+`deploy/assemble.sh`) and a d6 release tarball as its runtime, named in `deploy.toml`'s
+`[runtime] archive`. Put that tarball and a `SHA256SUMS` line for it in
+`~/diamond-registry-backups/runtime`. No build VM is needed. `ship` first takes a verified
+offline snapshot (`tools/fetch_registry_backup.sh`; the newest is kept), then the cut backs
+up `registry.db` and `blobs/` on the host before switching, and finally
+`verify_registry_launch.d6` checks every public cut. The service settings are under
+`[service.env]` in `deploy.toml`. Afterwards update the "Runtime revision" line in
+`PRODUCTION.md`.
+
+The service runs as a dynamic user, so its state sits under `/var/lib/private` and a plain
+shell can't reach it as that user. Run operator scripts in the release with
+`tools/deploy_registry.sh run`, for example
+`tools/deploy_registry.sh run REGISTRY_OPERATOR=you credentials.d6 list` or
+`tools/deploy_registry.sh run scrub.d6`.
+
+A restore must recreate an empty `staging/` directory beside `registry.db` and `blobs/`: the
+app refuses to start without it, and backups don't hold it.
 
 For upgrades, take a verified backup, stage the new version and its migrations,
 then restart and check health, auth, and a canary install. Do not assume old

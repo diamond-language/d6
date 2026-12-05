@@ -1121,7 +1121,6 @@ test-repl: debug
 	bash tests/repl_test.sh
 
 test-deploy-registry:
-	bash tests/deploy_registry_test.sh
 	bash tests/registry_upgrade_test.sh
 
 test-monitor: $(TARGET)
