@@ -25,6 +25,7 @@ stamp() { date -u +%Y%m%dT%H%M%SZ; }
 load_settings() { # release directory
     [[ -f "$1/deploy/settings.sh" ]] || stop "$1 is not a release made by the deploy cut"
     BACKUP_DIRECTORIES=()   # absent from settings written by deploy 0.1
+    ALIASES=()              # absent before deploy 0.3
     # shellcheck source=/dev/null
     . "$1/deploy/settings.sh"
     base=$R/opt/$NAME
@@ -35,6 +36,15 @@ load_settings() { # release directory
     site=$R/etc/nginx/conf.d/$NAME.conf
     backups=$R/var/backups/$NAME
     certificate=$R/etc/letsencrypt/live/$DOMAIN/fullchain.pem
+}
+
+# The site's names the existing certificate does not cover, one per line.
+uncovered_names() {
+    local names name
+    names=$(openssl x509 -in "$certificate" -noout -ext subjectAltName 2>/dev/null || true)
+    for name in "$DOMAIN" "${ALIASES[@]}"; do
+        [[ "$names" == *"DNS:$name"* ]] || echo "$name"
+    done
 }
 
 healthy() {
@@ -173,14 +183,21 @@ checks() { # release
         stop "something else listens on port $PORT"
     fi
     if [[ ! -f "$certificate" ]]; then
-        # Without a certificate, certbot needs $DOMAIN to reach this host's ACME webroot.
-        local token answer
+        # Without a certificate, certbot needs every name to reach this host's ACME webroot.
+        local token answer name
         token=deploy-probe-$RANDOM$RANDOM
         install -d "$R$ACME_WEBROOT/.well-known/acme-challenge"
         printf '%s' "$token" > "$R$ACME_WEBROOT/.well-known/acme-challenge/$token"
-        answer=$(curl -s --max-time 10 "http://$DOMAIN/.well-known/acme-challenge/$token" || true)
+        for name in "$DOMAIN" "${ALIASES[@]}"; do
+            answer=$(curl -s --max-time 10 "http://$name/.well-known/acme-challenge/$token" || true)
+            [[ "$answer" == "$token" ]] || { rm -f -- "$R$ACME_WEBROOT/.well-known/acme-challenge/$token"; stop "http://$name does not reach this host's ACME webroot yet: check its DNS"; }
+        done
         rm -f -- "$R$ACME_WEBROOT/.well-known/acme-challenge/$token"
-        [[ "$answer" == "$token" ]] || stop "http://$DOMAIN does not reach this host's ACME webroot yet: check its DNS"
+    elif (( ${#ALIASES[@]} )); then
+        # An existing certificate must already cover the aliases: expanding it is left to the operator.
+        local missing
+        missing=$(uncovered_names)
+        [[ -z "$missing" ]] || stop "the certificate for $DOMAIN does not cover: $(echo $missing); expand it first (certbot certonly --cert-name $DOMAIN --expand -d ...)"
     fi
     echo "ok"
 }
@@ -237,7 +254,9 @@ install_release() { # stage
         say "certificate"
         sed -n '/^server {/,/^}/p' "$release/deploy/nginx.conf" | sed -n '1,/^}/p' > "$work/http.conf"
         install_site "$work/http.conf"
-        certbot certonly --webroot -w "$R$ACME_WEBROOT" -d "$DOMAIN" --non-interactive --agree-tos \
+        local domains=(-d "$DOMAIN") alias
+        for alias in "${ALIASES[@]}"; do domains+=(-d "$alias"); done
+        certbot certonly --webroot -w "$R$ACME_WEBROOT" --cert-name "$DOMAIN" "${domains[@]}" --non-interactive --agree-tos \
             --register-unsafely-without-email --quiet
         [[ -f "$certificate" ]] || stop "certbot did not issue a certificate for $DOMAIN"
     fi
@@ -297,6 +316,33 @@ status() {
     fi
 }
 
+# Run the current release's d6 with the given arguments as the service runs: same user,
+# state directory, working directory, settings, credentials and sandbox, for operator
+# commands. The state directory of a dynamic user is not reachable from a plain shell.
+run_in_service() { # args...
+    local unit=$current/deploy/$NAME.service properties=() line in_service=false
+    [[ -f "$unit" ]] || stop "no current release of $NAME"
+    while IFS= read -r line; do
+        case "$line" in
+            "[Service]") in_service=true; continue ;;
+            "["*) in_service=false; continue ;;
+        esac
+        $in_service || continue
+        case "$line" in
+            ""|"#"*|ExecStart=*|Restart=*|RestartSec=*) ;;
+            *) properties+=(-p "$line") ;;
+        esac
+    done < "$unit"
+    # Leading NAME=value words set more environment variables, as in a shell.
+    while [[ $# -gt 0 && "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
+        properties+=(-E "$1")
+        shift
+    done
+    [[ $# -gt 0 ]] || stop "usage: host.sh run [NAME=value...] ARGS..."
+    systemd-run --quiet --wait --pipe --collect --service-type=exec "${properties[@]}" \
+        -- "/opt/$NAME/current/runtime/bin/d6" "$@"
+}
+
 [[ $EUID == 0 || -n "$R" ]] || stop "run host.sh as root"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -307,5 +353,8 @@ case "${1:-}" in
         load_settings "$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
         if [[ "${2:-}" == nightly ]]; then backup_now nightly; else backup_now manual; fi ;;
     status) status ;;
-    *) echo "usage: host.sh install STAGE | rollback | backup [nightly] | status" >&2; exit 64 ;;
+    run)
+        load_settings "$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
+        shift; run_in_service "$@" ;;
+    *) echo "usage: host.sh install STAGE | rollback | backup [nightly] | status | run ARGS..." >&2; exit 64 ;;
 esac

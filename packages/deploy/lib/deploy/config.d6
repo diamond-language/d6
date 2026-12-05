@@ -194,12 +194,24 @@ module Deploy
        "env": env, "credentials": credentials}
     end
 
+    # Raw nginx directives for what deploy.toml has no key for, such as rate limits or a
+    # log format. nginx -t checks them on the host before the site changes.
+    def self.snippet(parent, key, where)
+      value = parent[key]
+      return "" if value == nil
+      unless value.is_a?(String)
+        raise Deploy::ConfigError.new("#{where}: \"#{key}\" must be a string of nginx directives")
+      end
+      # Trailing space goes; leading blank lines go when rendered, keeping the indent.
+      value.rstrip()
+    end
+
     def self.proxy(entry, index)
       where = "[[web.proxy]] #{index + 1}"
       unless entry.is_a?(Hash)
         raise Deploy::ConfigError.new("#{where}: must be a table")
       end
-      Config.refuse_unknown(entry, ["location", "websocket", "body_limit", "timeout"], where)
+      Config.refuse_unknown(entry, ["location", "websocket", "body_limit", "timeout", "nginx"], where)
       location = Config.string(entry, "location", where)
       unless /^(= |\^~ )?\/[A-Za-z0-9._~\/-]*$/.match?(location)
         raise Deploy::ConfigError.new("#{where}: \"location\" must be a path, optionally after \"= \" or \"^~ \" (got \"#{location}\")")
@@ -209,13 +221,14 @@ module Deploy
         raise Deploy::ConfigError.new("#{where}: \"timeout\" must be a number of seconds from 1 to 3600")
       end
       {"location": location, "websocket": Config.flag(entry, "websocket", where, false),
-       "body_limit": Config.size(entry, "body_limit", where, "1M"), "timeout": timeout}
+       "body_limit": Config.size(entry, "body_limit", where, "1M"), "timeout": timeout,
+       "nginx": Config.snippet(entry, "nginx", where)}
     end
 
     def self.web(raw)
       where = "[web]"
       section = Config.table(raw, "web", where)
-      Config.refuse_unknown(section, ["root", "spa", "spa_paths", "proxy", "headers"], where)
+      Config.refuse_unknown(section, ["root", "spa", "spa_paths", "proxy", "headers", "nginx_http", "nginx_server"], where)
       root = section["root"]
       if root != nil
         root = Config.inner_path(Config.string(section, "root", where), where)
@@ -246,7 +259,8 @@ module Deploy
       if !spa_paths.empty?() && (root == nil || !spa)
         raise Deploy::ConfigError.new("#{where}: spa_paths needs a static \"root\" served as a single-page app")
       end
-      {"root": root, "spa": spa, "spa_paths": spa_paths, "proxies": proxies, "headers": headers}
+      {"root": root, "spa": spa, "spa_paths": spa_paths, "proxies": proxies, "headers": headers,
+       "nginx_http": Config.snippet(section, "nginx_http", where), "nginx_server": Config.snippet(section, "nginx_server", where)}
     end
 
     def self.backup(raw, vars)
@@ -308,7 +322,7 @@ module Deploy
     ## Checks a parsed deploy.toml and returns it with defaults filled in and placeholders
     ## expanded. Raises Deploy::ConfigError naming the table and key at fault.
     def self.from_hash(raw)
-      Config.refuse_unknown(raw, ["name", "host", "domain", "port", "acme_webroot", "runtime", "build", "service", "web", "backup", "check"], "deploy.toml")
+      Config.refuse_unknown(raw, ["name", "host", "domain", "aliases", "port", "acme_webroot", "runtime", "build", "service", "web", "backup", "check"], "deploy.toml")
       name = Config.string(raw, "name", "deploy.toml")
       unless /^[a-z][a-z0-9-]{0,30}$/.match?(name)
         raise Deploy::ConfigError.new("deploy.toml: \"name\" must be lower-case letters, digits and dashes, starting with a letter")
@@ -320,6 +334,14 @@ module Deploy
       domain = Config.string(raw, "domain", "deploy.toml")
       unless /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.match?(domain)
         raise Deploy::ConfigError.new("deploy.toml: \"domain\" must be a lower-case host name such as app.example.com")
+      end
+      # More names for the same site, served as they are rather than redirected (a client
+      # such as facet may not follow redirects), and covered by the same certificate.
+      aliases = Config.strings(raw, "aliases", "deploy.toml")
+      aliases.each() do |name|
+        unless /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.match?(name) && name != domain
+          raise Deploy::ConfigError.new("deploy.toml: alias \"#{name}\" must be a lower-case host name other than the domain")
+        end
       end
       port = raw["port"]
       unless port.is_a?(Int) && port >= 1024 && port <= 65535
@@ -335,7 +357,7 @@ module Deploy
       Config.list(raw, "check", "deploy.toml").each_with_index() do |entry, index|
         checks.push(Config.check(entry, index))
       end
-      {"name": name, "host": host, "domain": domain, "port": port, "acme_webroot": acme, "vars": vars,
+      {"name": name, "host": host, "domain": domain, "aliases": aliases, "port": port, "acme_webroot": acme, "vars": vars,
        "runtime": Config.runtime(raw), "build": Config.build(raw, vars), "service": Config.service(raw, vars),
        "web": Config.web(raw), "backup": Config.backup(raw, vars), "checks": checks}
     end

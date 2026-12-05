@@ -68,6 +68,23 @@ module Deploy
       config["web"]["headers"].map() do |header, value| "#{indent}add_header #{header} \"#{value}\" always;" end
     end
 
+    ## A snippet's lines indented for where it goes; no lines for an empty one.
+    def self.indented(snippet, indent)
+      return [] if snippet.strip() == ""
+      lines = snippet.split("\n").map() do |line| line.rstrip() end
+      while !lines.empty?() && lines[0] == ""
+        lines.shift()
+      end
+      # Keep the snippet's own nesting: only the indent all its lines share goes.
+      common = nil
+      lines.each() do |line|
+        next if line == ""
+        width = line.length() - line.lstrip().length()
+        common = width if common == nil || width < common
+      end
+      lines.map() do |line| line == "" ? "" : indent + line.slice(common, line.length() - common) end
+    end
+
     def self.proxy_block(config, proxy)
       lines = ["    location #{proxy["location"]} {",
                "        proxy_pass http://127.0.0.1:#{config["port"]};",
@@ -82,6 +99,7 @@ module Deploy
         lines.push("        proxy_set_header Upgrade $http_upgrade;")
         lines.push("        proxy_set_header Connection #{Render.upgrade_variable(config)};")
       end
+      lines += (Render.indented(proxy["nginx"], "        "))
       lines += (Render.header_lines(config, "        "))
       lines.push("    }")
       lines
@@ -121,18 +139,25 @@ module Deploy
       name = config["name"]
       domain = config["domain"]
       web = config["web"]
+      names = ([domain] + config["aliases"]).join(" ")
+      # Each name is redirected to itself over HTTPS; nginx has matched it against server_name.
+      target = config["aliases"].empty?() ? domain : "$host"
       lines = ["# Written by the deploy cut from deploy.toml; change that file, not this one."]
       if web["proxies"].any?() do |proxy| proxy["websocket"] end
         lines += (["map $http_upgrade #{Render.upgrade_variable(config)} {", "    default upgrade;", "    '' close;", "}", ""])
       end
-      lines += (["server {", "    listen 80;", "    listen [::]:80;", "    server_name #{domain};", "",
+      unless Render.indented(web["nginx_http"], "").empty?()
+        lines += (Render.indented(web["nginx_http"], "") + [""])
+      end
+      lines += (["server {", "    listen 80;", "    listen [::]:80;", "    server_name #{names};", "",
                     "    location ^~ /.well-known/acme-challenge/ {", "        root #{config["acme_webroot"]};",
                     "        default_type text/plain;", "    }", "",
-                    "    location / {", "        return 301 https://#{domain}$request_uri;", "    }", "}", "",
-                    "server {", "    listen 443 ssl;", "    listen [::]:443 ssl;", "    http2 on;", "    server_name #{domain};",
+                    "    location / {", "        return 301 https://#{target}$request_uri;", "    }", "}", "",
+                    "server {", "    listen 443 ssl;", "    listen [::]:443 ssl;", "    http2 on;", "    server_name #{names};",
                     "    ssl_certificate /etc/letsencrypt/live/#{domain}/fullchain.pem;",
                     "    ssl_certificate_key /etc/letsencrypt/live/#{domain}/privkey.pem;",
                     "    client_max_body_size 1M;"])
+      lines += (Render.indented(web["nginx_server"], "    "))
       if web["root"] != nil
         lines.push("    root /opt/#{name}/current/#{web["root"]};")
       end
@@ -155,6 +180,7 @@ module Deploy
       ["# Written by the deploy cut from deploy.toml; host.sh sources it.",
        "NAME=#{Render.shell_quote(config["name"])}",
        "DOMAIN=#{Render.shell_quote(config["domain"])}",
+       "ALIASES=#{Render.shell_array(config["aliases"])}",
        "PORT=#{config["port"]}",
        "HEALTH=#{Render.shell_quote(config["service"]["health"])}",
        "ACME_WEBROOT=#{Render.shell_quote(config["acme_webroot"])}",
