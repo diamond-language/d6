@@ -3172,6 +3172,7 @@ static uint16_t parse_hmac_verify_keywords(Compiler *compiler) {
  * same in both. Only reachable when `keyed` (i.e. only under 'HMAC.', not
  * 'Digest.') -- see parse_crypto_call below. */
 static uint16_t parse_hmac_verify_call(Compiler *compiler) {
+    const DiamondSpan name=compiler->previous.span;
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after 'HMAC.verify'");
         return 0;
@@ -3182,6 +3183,10 @@ static uint16_t parse_hmac_verify_call(Compiler *compiler) {
         if(diamond_lexer_next(&lookahead).kind==DIAMOND_TOKEN_COLON)
             return parse_hmac_verify_keywords(compiler);
     }
+    deprecate_at(compiler,name,
+        "HMAC.verify(data, key, signature) becomes HMAC.verify(key, data, signature) in "
+        "2.0, and the old order then returns false. Write "
+        "HMAC.verify(key: k, data: d, signature: s)");
     const uint16_t data_register=parse_expression(compiler);
     skip_newlines(compiler);
     if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {

@@ -2056,6 +2056,15 @@ DIAMOND_INTERNAL void diamond_resume_target_bounds(const DiamondFiber *fiber,
 /* vm_calls.c */
 DIAMOND_INTERNAL DiamondArray *install_backtrace(DiamondVm *vm,DiamondInstance *raised);
 DIAMOND_INTERNAL void backtrace_append_live_frames(DiamondVm *vm,DiamondArray *backtrace);
+/* Reports a deprecated use at the instruction the innermost frame is
+ * running, for a native operation that frame called. Warns once per call site, or with
+ * DIAMOND_DEPRECATIONS=error returns DIAMOND_VM_PROGRAM_ERROR with vm->error
+ * set; otherwise returns DIAMOND_VM_OK (src/vm_deprecation.c). */
+DIAMOND_INTERNAL DiamondVmStatus diamond_deprecated(DiamondVm *vm,const char *message);
+#define DIAMOND_CHR_DEPRECATION \
+    "chr with a code from 128 up builds one byte; in 2.0 it builds the character " \
+    "with that code point. Write [code].pack(\"C\") for the byte or " \
+    "[code].pack(\"U\") for the character"
 
 /* vm.c, used by vm_calls.c */
 DIAMOND_INTERNAL bool instance_is_exception(const DiamondVm *vm,const DiamondInstance *instance);

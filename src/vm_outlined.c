@@ -4349,6 +4349,10 @@ DiamondVmStatus outlined_chr(DiamondVm *vm,const DiamondChunk *chunk,DiamondValu
                  "chr argument must be between 0 and 255");
         VM_RETURN(DIAMOND_VM_INTEGER_OVERFLOW);
     }
+    if(code>=128) {
+        const DiamondVmStatus deprecated=diamond_deprecated(vm,DIAMOND_CHR_DEPRECATION);
+        if(deprecated!=DIAMOND_VM_OK)VM_RETURN(deprecated);
+    }
     const char byte=(char)code;
     DiamondString *string=allocate_string(vm,&byte,1);
     if(string==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);

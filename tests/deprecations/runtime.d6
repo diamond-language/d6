@@ -1,0 +1,15 @@
+# Uses that are deprecated depending on a value. tests/run.sh checks the lines.
+require "./runtime_lib"
+
+scores = {"a" => 1, "b" => -1}
+3.times() do
+  puts(positive_values(scores))
+end
+puts(accented().bytesize())
+puts(chr(200).bytesize())
+
+# Not reported: a code below 128, a (key, value) block, and pack, whose
+# prelude code uses chr on the program's behalf.
+puts(chr(65))
+puts(scores.select() do |key, score| score > 0 end)
+puts([200].pack("C").bytesize())

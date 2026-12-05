@@ -1077,7 +1077,7 @@ rm -rf "$project_dir" "$elsewhere_dir" "$project_error"
 
 # A line that only calls concat/sort/... on an Array, with more code after it,
 # does nothing: the compiler warns on stderr and the program still runs. A
-# bytecode-cache hit does not compile, so it does not warn again.
+# bytecode-cache hit prints the warnings the cache kept, as a compile would.
 warn_dir="$(mktemp -d)"
 printf 'found = [1]\nfound.concat([2])\nlist = [3, 1]\nlist.sort()\nputs(found.length())\n' >"$warn_dir/warns.d6"
 warn_output="$("$diamond_abs" "$warn_dir/warns.d6" 2>"$warn_dir/stderr")"
@@ -1087,7 +1087,7 @@ grep -q "warns.d6:4:1: warning: sort() returns a new Array" "$warn_dir/stderr"
 (unset DIAMOND_NO_CACHE; "$diamond_abs" "$warn_dir/warns.d6" >/dev/null 2>"$warn_dir/first")
 (unset DIAMOND_NO_CACHE; "$diamond_abs" "$warn_dir/warns.d6" >/dev/null 2>"$warn_dir/cached")
 grep -q "warning:" "$warn_dir/first"
-[[ ! -s "$warn_dir/cached" ]]
+cmp -s "$warn_dir/first" "$warn_dir/cached"
 # The call can also end an if body whose value is unused (more code follows the
 # if); when the if is itself the method's value, its last line is used.
 printf 'def rows(list: Array, more: Array, flag: Bool) -> Array\n  if flag\n    list.concat(more)\n  end\n  list\nend\ndef kept(list: Array, flag: Bool) -> Array\n  if flag\n    list.sort()\n  else\n    list\n  end\nend\nputs(rows([1], [2], true).length() + kept([1], true).length())\n' >"$warn_dir/nested.d6"
@@ -1125,6 +1125,44 @@ grep -q "reference.d6:9:20: warning: 'label' without parentheses is a method ref
 grep -q "reference.d6:10:13: warning: 'label' without parentheses is a method reference, which interpolates" "$warn_dir/reference_stderr"
 [[ "$(grep -c "warning:" "$warn_dir/reference_stderr")" == 3 ]]
 rm -rf "$warn_dir"
+
+# Deprecation warnings (docs/compatibility.md): the compiler reports uses it can
+# see, the VM reports value-dependent ones once per call site, with the file a
+# call is in. DIAMOND_DEPRECATIONS=off silences both and =error fails on the
+# first, also when the program comes from a bytecode cache.
+deprecation_dir="$(mktemp -d)"
+cp tests/deprecations/*.d6 "$deprecation_dir/"
+(cd "$deprecation_dir" && "$diamond_abs" compile.d6 >stdout 2>stderr)
+grep -q "compile.d6:6:21: deprecated: class() returns the class's name as a String" "$deprecation_dir/stderr"
+grep -q "compile.d6:7:21: deprecated: class() returns .* never equals a String" "$deprecation_dir/stderr"
+grep -q "compile.d6:9:11: deprecated: HMAC.verify(data, key, signature) becomes" "$deprecation_dir/stderr"
+[[ "$(grep -c "deprecated:" "$deprecation_dir/stderr")" == 3 ]]
+[[ "$(tr '\n' ' ' <"$deprecation_dir/stdout")" == "author true true author true true "* ]]
+(cd "$deprecation_dir" && "$diamond_abs" runtime.d6 >stdout 2>stderr)
+grep -q "runtime_lib.d6:3:40: deprecated: Hash#select with a one-parameter block" "$deprecation_dir/stderr"
+grep -q "runtime_lib.d6:6:26: deprecated: chr with a code from 128 up" "$deprecation_dir/stderr"
+grep -q "runtime.d6:9:13: deprecated: chr with a code from 128 up" "$deprecation_dir/stderr"
+[[ "$(grep -c "deprecated:" "$deprecation_dir/stderr")" == 3 ]]
+[[ "$(DIAMOND_JIT=1 "$diamond_abs" "$deprecation_dir/runtime.d6" 2>&1 >/dev/null | grep -c "deprecated:")" == 3 ]]
+[[ -z "$(DIAMOND_DEPRECATIONS=off "$diamond_abs" "$deprecation_dir/compile.d6" 2>&1 >/dev/null)" ]]
+[[ -z "$(DIAMOND_DEPRECATIONS=off "$diamond_abs" "$deprecation_dir/runtime.d6" 2>&1 >/dev/null)" ]]
+if DIAMOND_DEPRECATIONS=error "$diamond_abs" "$deprecation_dir/compile.d6" >/dev/null 2>"$deprecation_dir/error"; then
+    echo "DIAMOND_DEPRECATIONS=error ran compile.d6" >&2; exit 1
+fi
+grep -q "compile.d6:6:21: error: deprecated: class()" "$deprecation_dir/error"
+if DIAMOND_DEPRECATIONS=error "$diamond_abs" "$deprecation_dir/runtime.d6" >/dev/null 2>"$deprecation_dir/error"; then
+    echo "DIAMOND_DEPRECATIONS=error ran runtime.d6" >&2; exit 1
+fi
+grep -q "runtime error: deprecated: Hash#select" "$deprecation_dir/error"
+# From a cache written with DIAMOND_DEPRECATIONS=off: the compile-time ones
+# print again, and =error still fails.
+(unset DIAMOND_NO_CACHE; DIAMOND_DEPRECATIONS=off "$diamond_abs" "$deprecation_dir/compile.d6" >/dev/null 2>&1)
+[[ -s "$deprecation_dir/compile.d6c" ]]
+[[ "$(unset DIAMOND_NO_CACHE; "$diamond_abs" "$deprecation_dir/compile.d6" 2>&1 >/dev/null | grep -c "deprecated:")" == 3 ]]
+if (unset DIAMOND_NO_CACHE; DIAMOND_DEPRECATIONS=error "$diamond_abs" "$deprecation_dir/compile.d6" >/dev/null 2>&1); then
+    echo "DIAMOND_DEPRECATIONS=error ran compile.d6 from its cache" >&2; exit 1
+fi
+rm -rf "$deprecation_dir"
 
 manifest_dir="$(mktemp -d)"
 mkdir -p "$manifest_dir/cuts/greeter/lib"

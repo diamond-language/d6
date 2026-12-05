@@ -702,6 +702,7 @@ The positional form, `HMAC.verify(data, key, signature)`, puts `data` first; in
 2.0 its order becomes `(key, data, signature)`, to match `HMAC.sha256`. A swapped
 call returns `false` rather than raising, so plan to change positional calls
 when an app moves to 2.0, or use the keyword form, which reads the same in both.
+Since 1.9.1 a positional call gets a [deprecation warning](compatibility.md#deprecation-warnings).
 
 `Digest.sha1(data)` and `HMAC.sha1(key, data)` are the same pair with SHA-1, 40
 lowercase hex characters. SHA-1 is weak for new signing. It is here because TOTP

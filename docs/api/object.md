@@ -171,7 +171,9 @@ Through d6 1.x, `class()` returns the class's name as a String, so a class
 also equals its own name: `Square.new().class() == Square` is `true`. Hash
 keys keep the two apart (`Square` and `"Square"` are different keys). d6 2.0
 makes `class()` return the class itself; code that needs the name as a String
-should call `x.class().to_s()`, which gives it in both.
+should call `x.class().to_s()`, which gives it in both. Since 1.9.1 a method other
+than `to_s` called on `class()`, or a comparison with a String literal, gets a
+[deprecation warning](../compatibility.md#deprecation-warnings).
 
 ## Nil, Bool and Symbol
 

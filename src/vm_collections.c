@@ -138,6 +138,29 @@ static const char *collection_bridge_target(DiamondObjectKind receiver_kind,
     return nullptr;
 }
 
+/* Hash#select and Hash#filter with a block that does not take (key, value)
+ * return an Array of the values; 2.0 returns a Hash (docs/compatibility.md). */
+static DiamondVmStatus hash_select_deprecation(DiamondVm *vm,const DiamondChunk *chunk,
+        const DiamondFunction *target,DiamondValue block) {
+    const bool select=strcmp(target->name,"diamond_hash_select")==0;
+    if(!select&&strcmp(target->name,"diamond_hash_filter")!=0)return DIAMOND_VM_OK;
+    if(block.kind!=DIAMOND_VALUE_OBJECT||block.as.object->kind!=DIAMOND_OBJECT_CLOSURE)
+        return DIAMOND_VM_OK;
+    const DiamondClosure *callable=(const DiamondClosure *)block.as.object;
+    const DiamondChunk *owner=callable->foreign_chunk!=nullptr?callable->foreign_chunk:chunk;
+    if(callable->function_index>=owner->function_count)return DIAMOND_VM_OK;
+    const DiamondFunction *fn=owner->functions[callable->function_index];
+    const uint8_t declared=fn->has_variadic?fn->required_arity:fn->arity;
+    if((int)declared-(int)diamond_function_self_offset(fn)==2)return DIAMOND_VM_OK;
+    return diamond_deprecated(vm,select?
+        "Hash#select with a one-parameter block returns an Array of the values; in 2.0 "
+        "it returns a Hash. Write h.values().select() for the Array, or take "
+        "|key, value| for the Hash":
+        "Hash#filter with a one-parameter block returns an Array of the values; in 2.0 "
+        "it returns a Hash. Write h.values().filter() for the Array, or take "
+        "|key, value| for the Hash");
+}
+
 /* Array#map and Array#select, run here instead of in their prelude functions
  * (array_map, diamond_array_select in lib/core.d6). The prelude loop spends
  * about as much per element on its own length/index/push calls as the block
@@ -809,6 +832,11 @@ DiamondVmStatus collection_invoke_helper(DiamondVm *vm,const DiamondChunk *chunk
                     target_name);
                 return DIAMOND_VM_TYPE_ERROR;
         }
+        if(target!=nullptr&&receiver_kind==DIAMOND_OBJECT_HASH&&argc==1) {
+            const DiamondVmStatus deprecated=
+                hash_select_deprecation(vm,chunk,target,registers[base]);
+            if(deprecated!=DIAMOND_VM_OK)return deprecated;
+        }
         if(target!=nullptr) {
             DiamondValue call_result=DIAMOND_NIL;
             DiamondVmStatus status;
@@ -1001,6 +1029,10 @@ static DiamondVmStatus int_chr_method(DiamondVm *vm,DiamondValue *registers,uint
         snprintf(vm->error,sizeof vm->error,
             "Int#chr argument must be between 0 and 255");
         return DIAMOND_VM_INTEGER_OVERFLOW;
+    }
+    if(code>=128) {
+        const DiamondVmStatus deprecated=diamond_deprecated(vm,DIAMOND_CHR_DEPRECATION);
+        if(deprecated!=DIAMOND_VM_OK)return deprecated;
     }
     const char byte=(char)(unsigned char)code;
     DiamondString *chr_string=allocate_string(vm,&byte,1);

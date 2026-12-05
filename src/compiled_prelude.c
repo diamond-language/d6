@@ -344,6 +344,23 @@ static bool write_program_body(const DiamondProgram *program, size_t skip, FILE 
             program->namespace_constant_count * sizeof program->namespace_constants[0])) return false;
     if (!write_all(file, &program->range_class_index, sizeof program->range_class_index)) return false;
 
+    /* The compile warnings, so a run from a cache file prints them again
+     * (src/run_source.c): the count, then each kept one's span, kind and
+     * message. */
+    const uint64_t warning_count = (uint64_t)program->warning_count;
+    if (!write_all(file, &warning_count, sizeof warning_count)) return false;
+    const size_t kept = program->warning_count < DIAMOND_MAX_WARNINGS
+        ? program->warning_count : DIAMOND_MAX_WARNINGS;
+    for (size_t index = 0; index < kept; index++) {
+        const DiamondDiagnostic *warning = &program->warnings[index];
+        const uint8_t deprecated = warning->deprecated ? 1 : 0;
+        const uint32_t length = (uint32_t)strnlen(warning->message, sizeof warning->message - 1);
+        if (!write_all(file, &warning->span, sizeof warning->span) ||
+            !write_all(file, &deprecated, sizeof deprecated) ||
+            !write_all(file, &length, sizeof length) ||
+            !write_all(file, warning->message, length)) return false;
+    }
+
     return true;
 }
 
@@ -747,6 +764,24 @@ static bool read_program_body(const uint8_t *data, size_t size, DiamondProgram *
             (size_t)namespace_constant_count * sizeof out->namespace_constants[0])) return false;
     if (!read_bytes(&cursor, end, &out->range_class_index, sizeof out->range_class_index)) return false;
 
+    uint64_t warning_count = 0;
+    if (!read_u64(&cursor, end, &warning_count) || warning_count > SIZE_MAX) return false;
+    out->warning_count = (size_t)warning_count;
+    const size_t kept_warnings = out->warning_count < DIAMOND_MAX_WARNINGS
+        ? out->warning_count : DIAMOND_MAX_WARNINGS;
+    for (size_t index = 0; index < kept_warnings; index++) {
+        DiamondDiagnostic *warning = &out->warnings[index];
+        uint8_t deprecated = 0;
+        uint32_t length = 0;
+        if (!read_bytes(&cursor, end, &warning->span, sizeof warning->span) ||
+            !read_bytes(&cursor, end, &deprecated, sizeof deprecated) ||
+            !read_bytes(&cursor, end, &length, sizeof length) ||
+            deprecated > 1 || length >= sizeof warning->message ||
+            !read_bytes(&cursor, end, warning->message, length)) return false;
+        warning->message[length] = '\0';
+        warning->deprecated = deprecated == 1;
+    }
+
     /* Every class's own shapes[] (self-referential `shape->class`
      * back-pointers) must be recomputed here, not left as whatever the
      * raw classes[] dump carried over: those pointers were computed
@@ -971,8 +1006,9 @@ enum { DIAMOND_CACHE_MAGIC_LENGTH = 8 };
  * 10: NEW_TYPED constructs explicitly specialized generic instances.
  * 11: generic class methods bind method variables after the receiver slot.
  * 21: type sets are stored as their count, inferred flag and used members only.
- * 22: function images include the owner of variable-size in-memory metadata. */
-enum { DIAMOND_CACHE_FORMAT_VERSION = 24 };
+ * 22: function images include the owner of variable-size in-memory metadata.
+ * 25: the body ends with the compile warnings, so a cached run prints them. */
+enum { DIAMOND_CACHE_FORMAT_VERSION = 25 };
 
 /* A checksum of the compiler's own sources and prelude (every .c and .h
  * file under src/, plus lib/core.d6 and lib/core/), passed in by the

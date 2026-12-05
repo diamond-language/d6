@@ -52,6 +52,7 @@ unlike `HMAC.sha256(key, data)`. **In 2.0 the positional order becomes
 `(key, data, signature)`.** Swapped arguments don't raise; verification just
 returns `false`, so an app that calls it positionally needs its calls changed
 when it moves to 2.0. Use the keyword form, which means the same in 1.x and 2.0.
+Since 1.9.1 the positional form gets a [deprecation warning](../compatibility.md#deprecation-warnings).
 
 ## BCrypt
 
