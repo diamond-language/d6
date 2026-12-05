@@ -9,19 +9,19 @@ module Blobs
   ## require_cut "blobs"
   ##
   ## Blobs.sniff("GIF89a" + "rest of the image")   # => "image/gif"
-  ## Blobs.sniff("PK" + chr(3) + chr(4) + "...")    # => "application/zip"
+  ## Blobs.sniff("PK" + [3, 4].pack("C*") + "...")    # => "application/zip"
   ## Blobs.sniff("just some text")                  # => nil
   ## ```
   def self.sniff(bytes: String)
-    if bytes.start_with?(chr(137) + "PNG\r\n" + chr(26) + "\n") then return "image/png" end
-    if bytes.start_with?(chr(255) + chr(216) + chr(255)) then return "image/jpeg" end
+    if bytes.start_with?([137].pack("C") + "PNG\r\n" + [26].pack("C") + "\n") then return "image/png" end
+    if bytes.start_with?([255, 216, 255].pack("C*")) then return "image/jpeg" end
     if bytes.start_with?("GIF87a") || bytes.start_with?("GIF89a") then return "image/gif" end
     if bytes.bytesize() >= 12 && bytes.start_with?("RIFF") && bytes.byteslice(8, 4) == "WEBP" then return "image/webp" end
     if bytes.bytesize() >= 14 && bytes.start_with?("BM") then return "image/bmp" end
     if bytes.start_with?("%PDF-") then return "application/pdf" end
     # A local file header, or the end record of an empty archive.
-    if bytes.start_with?("PK" + chr(3) + chr(4)) || bytes.start_with?("PK" + chr(5) + chr(6)) then return "application/zip" end
-    if bytes.start_with?(chr(31) + chr(139)) then return "application/gzip" end
+    if bytes.start_with?("PK" + [3, 4].pack("C*")) || bytes.start_with?("PK" + [5, 6].pack("C*")) then return "application/zip" end
+    if bytes.start_with?([31, 139].pack("C*")) then return "application/gzip" end
     nil
   end
 
@@ -46,7 +46,7 @@ module Blobs
   ## ```ruby
   ## require_cut "blobs"
   ##
-  ## png = chr(137) + "PNG\r\n" + chr(26) + "\n" + "pixels"
+  ## png = [137].pack("C") + "PNG\r\n" + [26].pack("C") + "\n" + "pixels"
   ## Blobs.refusal(png, 1024, ["image/png", "image/jpeg"])   # => nil
   ## Blobs.refusal(png, 4, ["image/png"])                    # => "the file is larger than 4 bytes"
   ## Blobs.refusal("hello", 1024, ["image/png"])             # => "the file must be PNG"

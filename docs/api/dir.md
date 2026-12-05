@@ -11,7 +11,7 @@ Dir.mkdir_p("backups/2026")
 Dir.entries("backups")   # => ["2026"]
 
 scratch = Dir.mktmpdir()   # => "/tmp/d6-Xq3r9a"
-Dir.delete_tree(scratch)   # => true
+Dir.delete_tree(scratch)   # => true (the path in 2.0)
 ```
 
 ## Functions
@@ -25,7 +25,9 @@ Removes an empty directory and returns `path`.
 Removes a directory and everything under it, like `rm -r`, and returns `true`, or
 `false` when nothing is at `path`. Symlinks inside are removed as links; what they
 point at is never touched. A `path` that is not a directory (a file, or a symlink
-even to a directory) raises `IOError`.
+even to a directory) raises `IOError`. In 2.0 it returns `path`, or `nil` when
+nothing is there; since 1.9.1, comparing the result with `true` or `false` is a
+deprecation warning ([compatibility](../compatibility.md#deprecation-warnings)).
 
 ### `Dir.entries(path) -> Array[String]`
 

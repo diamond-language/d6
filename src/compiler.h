@@ -10,10 +10,14 @@ typedef struct DiamondDiagnostic {
     /* Stored inline so formatted diagnostics outlive the stack-local Compiler
      * that produced them and remain valid when this struct is copied. */
     char message[1024];
+    /* A warning about a deprecated use (deprecate_at, src/compiler.c),
+     * printed with the label "deprecated" instead of "warning". */
+    bool deprecated;
 } DiamondDiagnostic;
 
-/* How many compile warnings a program keeps; later ones are counted, not kept. */
-#define DIAMOND_MAX_WARNINGS 4
+/* How many compile warnings a program keeps; later ones are counted, not kept.
+ * Enough for a program moving off several deprecated forms to see them all. */
+#define DIAMOND_MAX_WARNINGS 16
 
 typedef struct DiamondProgram {
     /* REPL-only compatibility; ordinary source still rejects duplicates. */

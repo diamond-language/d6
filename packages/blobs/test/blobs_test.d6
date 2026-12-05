@@ -1,7 +1,7 @@
 require "../lib/blobs"
 require "../../../lib/minitest"
 
-def png() = chr(137) + "PNG\r\n" + chr(26) + "\n" + "pixels"
+def png() = [137].pack("C") + "PNG\r\n" + chr(26) + "\n" + "pixels"
 def zip() = "PK" + chr(3) + chr(4) + "archive"
 
 def fresh_store() = Blobs::Store.new(Dir.mktmpdir("blobs-test-"))
@@ -37,14 +37,14 @@ def run_tests()
 
   suite.test("sniffing names each supported format by its first bytes") do
     Minitest.assert_equal("image/png", Blobs.sniff(png()))
-    Minitest.assert_equal("image/jpeg", Blobs.sniff(chr(255) + chr(216) + chr(255) + chr(224)))
+    Minitest.assert_equal("image/jpeg", Blobs.sniff([255].pack("C") + [216].pack("C") + [255].pack("C") + [224].pack("C")))
     Minitest.assert_equal("image/gif", Blobs.sniff("GIF87a..."))
     Minitest.assert_equal("image/webp", Blobs.sniff("RIFF" + chr(0) * 4 + "WEBPVP8 "))
     Minitest.assert_equal("image/bmp", Blobs.sniff("BM" + chr(0) * 12))
     Minitest.assert_equal("application/pdf", Blobs.sniff("%PDF-1.7"))
     Minitest.assert_equal("application/zip", Blobs.sniff(zip()))
     Minitest.assert_equal("application/zip", Blobs.sniff("PK" + chr(5) + chr(6) + chr(0) * 18))
-    Minitest.assert_equal("application/gzip", Blobs.sniff(chr(31) + chr(139) + chr(8)))
+    Minitest.assert_equal("application/gzip", Blobs.sniff(chr(31) + [139].pack("C") + chr(8)))
     Minitest.assert_nil(Blobs.sniff(""))
     Minitest.assert_nil(Blobs.sniff("RIFF" + chr(0) * 4 + "WAVE"))
     Minitest.assert_nil(Blobs.sniff("BM"))

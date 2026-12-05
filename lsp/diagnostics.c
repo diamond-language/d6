@@ -228,8 +228,10 @@ static bool push_warnings(JsonValue *diagnostics,const DiamondProgram *program,
         size_t user_offset,const char *text,size_t length) {
     const size_t kept=program->warning_count<DIAMOND_MAX_WARNINGS?
         program->warning_count:DIAMOND_MAX_WARNINGS;
+    const bool show_deprecations=diamond_deprecation_mode()!=DIAMOND_DEPRECATIONS_OFF;
     for(size_t index=0;index<kept;index++) {
         const DiamondDiagnostic warning=program->warnings[index];
+        if(warning.deprecated&&!show_deprecations)continue;
         size_t line=warning.span.line,column=warning.span.column;
         if(bundle!=nullptr) {
             const DiamondResolvedLocation resolved=diamond_resolve_diagnostic_location(
@@ -239,6 +241,16 @@ static bool push_warnings(JsonValue *diagnostics,const DiamondProgram *program,
         }
         if(!push_entry(2,diagnostics,text,length,line,column,warning.span.length,warning.message))
             return false;
+        /* DiagnosticTag.Deprecated (2): editors strike the code through. */
+        if(warning.deprecated) {
+            JsonValue *entry=diagnostics->as.array.items[diagnostics->as.array.count-1];
+            JsonValue *tags=json_array();
+            if(tags==nullptr||!json_array_push(tags,json_number(2))) {
+                json_free(tags);
+                return false;
+            }
+            json_object_set(entry,"tags",tags);
+        }
     }
     return true;
 }

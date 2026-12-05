@@ -1528,6 +1528,19 @@ static void adopt_discovered_tables(DiamondProgram *program,DiamondProgram *disc
 
 /* After the discovery pass's tables reach `program`, marks the entries the real pass will declare
  * again so it resets them instead of merging. Part of diamond_compile_impl. */
+/* Flags the functions this compile declared before the program's own source
+ * begins, at the first "#line 1" marker the loader or run_source puts ahead
+ * of it, as prelude functions. A source with no marker is the prelude
+ * compiled on its own (tools/gen_compiled_prelude.c). Functions before
+ * `first` came from a template and keep its flags. */
+static void mark_prelude_functions(DiamondProgram *program,const char *source,size_t first) {
+    const char *marker=strstr(source,"\n#line 1\n");
+    const size_t user_start=marker!=nullptr?(size_t)(marker-source):SIZE_MAX;
+    for(size_t index=first;index<program->function_count;index++)
+        program->functions[index]->prelude=
+            program->functions[index]->declaration_start<user_start;
+}
+
 static void mark_discovered_declarations(DiamondProgram *program,const DiamondProgram *template) {
     /* Mark every *user* class/module entry just copied as "populated by
      * a pass other than the one about to run" -- compile_class/
@@ -1701,6 +1714,7 @@ bool diamond_compile_impl(const char *source, DiamondProgram *program,
         for(size_t index=0;index<program->function_count;index++)
             program->functions[index]->redefine_method_used_anywhere=
                 program->uses_redefine_method;
+        mark_prelude_functions(program,source,function_claim_start);
     }
     if(trace_compile) {
         clock_gettime(CLOCK_MONOTONIC,&trace_end);

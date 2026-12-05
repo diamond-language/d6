@@ -9,7 +9,7 @@ end
 # "0aff" -> the two bytes 0x0a 0xff.
 def hex_to_bytes(hex: String) -> String
   digits = "0123456789abcdef"
-  bytes = StringBuilder.new()
+  bytes = []
   index = 0
 
   # Two hex characters make one byte: look up each character's value (its
@@ -18,10 +18,10 @@ def hex_to_bytes(hex: String) -> String
     high = digits.index_of(hex[index])
     low = digits.index_of(hex[index + 1])
     raise VaultError.new("not hex: #{hex}") if high == nil || low == nil
-    bytes.append(chr(high * 16 + low))
+    bytes.push(high * 16 + low)
     index += 2
   end
-  bytes.to_s()
+  bytes.pack("C*")
 end
 
 # A 32-byte AES key from a password and salt: SHA-256 applied `rounds`

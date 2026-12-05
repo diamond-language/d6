@@ -53,9 +53,35 @@ void warn_at(Compiler *compiler, DiamondSpan span, const char *message) {
     if (program->warning_count < DIAMOND_MAX_WARNINGS) {
         DiamondDiagnostic *warning = &program->warnings[program->warning_count];
         warning->span = span;
+        warning->deprecated = false;
         snprintf(warning->message, sizeof warning->message, "%s", message);
     }
     program->warning_count++;
+}
+
+/* Reports a use of something that changes meaning in the next major release
+ * (docs/compatibility.md, "Deprecation warnings"): a warning labeled
+ * "deprecated", or a compile error with DIAMOND_DEPRECATIONS=error. With
+ * DIAMOND_DEPRECATIONS=off it is still recorded, and only not printed, so a
+ * bytecode cache written then still holds it for a later run that asks for
+ * warnings or errors (src/run_source.c). The prelude, everything before the
+ * first "#line 1" marker, may use deprecated forms on a program's behalf and
+ * is never reported. */
+void deprecate_at(Compiler *compiler, DiamondSpan span, const char *message) {
+    if (compiler->discovery_pass || compiler->failed) return;
+    const DiamondDeprecationMode mode = diamond_deprecation_mode();
+    const char *marker = strstr(compiler->source, "\n#line 1\n");
+    if (marker == nullptr || span.start < (size_t)(marker - compiler->source)) return;
+    if (mode == DIAMOND_DEPRECATIONS_ERROR) {
+        char text[sizeof ((DiamondDiagnostic *)0)->message];
+        snprintf(text, sizeof text, "deprecated: %s", message);
+        fail(compiler, span, text);
+        return;
+    }
+    const size_t before = compiler->program->warning_count;
+    warn_at(compiler, span, message);
+    if (compiler->program->warning_count > before && before < DIAMOND_MAX_WARNINGS)
+        compiler->program->warnings[before].deprecated = true;
 }
 
 const char *closed_type_name(const Compiler *compiler,uint16_t id) {

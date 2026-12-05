@@ -29,18 +29,16 @@ class Client
   def send(event: Hash)
     payload = JSON.stringify(event)
     mask = SecureRandom.bytes(4).bytes()
-    header = 0x81.chr()
+    header = [0x81]
     if payload.bytesize() < 126
-      header = header + (0x80 | payload.bytesize()).chr()
+      header.push(0x80 | payload.bytesize())
     else
-      header = header + (0x80 | 126).chr() + (payload.bytesize() >> 8).chr() + (payload.bytesize() & 255).chr()
+      header.push(0x80 | 126)
+      header.push(payload.bytesize() >> 8)
+      header.push(payload.bytesize() & 255)
     end
-    bytes = payload.bytes()
-    masked = ""
-    bytes.each_with_index() do |byte, index|
-      masked = masked + (byte ^ mask[index % 4]).chr()
-    end
-    @socket.write(header + mask.map() do |m| m.chr() end.join() + masked)
+    masked = payload.bytes().map_with_index() do |byte, index| byte ^ mask[index % 4] end
+    @socket.write(header.pack("C*") + mask.pack("C*") + masked.pack("C*"))
     @socket.flush()
   end
 

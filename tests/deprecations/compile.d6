@@ -1,0 +1,23 @@
+# Uses the compiler reports as deprecated. tests/run.sh checks the lines.
+class Author
+end
+
+author = Author.new()
+puts(author.class().downcase())
+puts(author.class() == "Author")
+signature = HMAC.sha256("key", "data")
+puts(HMAC.verify("data", "key", signature))
+
+# The spellings that mean the same in 2.0 are not reported.
+puts(author.class().to_s().downcase())
+puts(author.class() == Author)
+puts(HMAC.verify(key: "key", data: "data", signature: signature))
+
+# File.delete and Dir.delete_tree return the path in 2.0: a comparison with
+# true or false, or a method on the result, is reported; a truth test is not.
+scratch = Dir.mktmpdir("deprecations")
+File.write(scratch + "/a", "a")
+File.write(scratch + "/b", "b")
+puts(File.delete(scratch + "/a") == true)
+puts(File.delete(scratch + "/b").to_s().size() > 0)
+puts("deleted") if Dir.delete_tree(scratch)

@@ -35,15 +35,15 @@ def websocket_hex_digit_value(ch)
 end
 
 def websocket_hex_to_bytes(hex)
-  sb = StringBuilder.new()
+  bytes = []
   index = 0
   while index < hex.length()
     high = websocket_hex_digit_value(hex[index])
     low = websocket_hex_digit_value(hex[index + 1])
-    sb.append(chr(high * 16 + low))
+    bytes.push(high * 16 + low)
     index = index + 2
   end
-  sb.to_s()
+  bytes.pack("C*")
 end
 
 # RFC 6455 section 4.2.2, step 5.2: Base64(SHA1(key + GUID)).

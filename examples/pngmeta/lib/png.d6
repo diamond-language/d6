@@ -38,7 +38,7 @@ def read_u16(bytes: String, at: Int) -> Int = (bytes.getbyte(at) << 8) | bytes.g
 
 # The inverse: an integer as 4 big-endian bytes.
 def u32_bytes(n: Int) -> String
-  [(n >> 24) & 0xFF, (n >> 16) & 0xFF, (n >> 8) & 0xFF, n & 0xFF].map() do |b| b.chr() end.join("")
+  [(n >> 24) & 0xFF, (n >> 16) & 0xFF, (n >> 8) & 0xFF, n & 0xFF].pack("C*")
 end
 
 # A new chunk with its CRC computed (the CRC covers the type and data, not

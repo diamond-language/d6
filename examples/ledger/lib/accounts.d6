@@ -19,7 +19,7 @@ sealed class Account
   def to_s() -> String = "#{@name} (#{self.kind()})"
 
   # "asset", "liability", ...: the lowercased class name.
-  def kind() -> String = self.class().downcase()
+  def kind() -> String = self.class().to_s().downcase()
 end
 
 # The five kinds of account. They differ only in which side increases them

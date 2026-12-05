@@ -251,7 +251,7 @@ class WebSocketConnection
   ## ```
   def close(code = 1000, reason = "")
     unless @closed
-      payload = "#{chr((code >> 8) & 255)}#{chr(code & 255)}#{reason}"
+      payload = "#{[(code >> 8) & 255, code & 255].pack("C*")}#{reason}"
       self.send_frame(websocket_opcode_close(), payload)
       @closed = true
       begin

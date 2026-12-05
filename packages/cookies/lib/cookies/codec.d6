@@ -179,24 +179,24 @@ def base64url_decode(text)
     if c0 == nil || c1 == nil
       return nil
     end
-    bytes.push(chr(c0 * 4 + c1 / 16))
+    bytes.push(c0 * 4 + c1 / 16)
     if remaining >= 3
       c2 = alphabet.index_of(text.slice(index + 2, 1))
       if c2 == nil
         return nil
       end
-      bytes.push(chr(mod(c1, 16) * 16 + c2 / 4))
+      bytes.push(mod(c1, 16) * 16 + c2 / 4)
       if remaining >= 4
         c3 = alphabet.index_of(text.slice(index + 3, 1))
         if c3 == nil
           return nil
         end
-        bytes.push(chr(mod(c2, 4) * 64 + c3))
+        bytes.push(mod(c2, 4) * 64 + c3)
       end
     end
     index = index + 4
   end
-  bytes.join("")
+  bytes.pack("C*")
 end
 
 # Pairs of lowercase hex digits -> raw bytes -- pure Diamond, same
@@ -219,10 +219,10 @@ def hex_decode(hex)
     if high == nil || low == nil
       return nil
     end
-    bytes.push(chr(high * 16 + low))
+    bytes.push(high * 16 + low)
     index = index + 2
   end
-  bytes.join("")
+  bytes.pack("C*")
 end
 
 # Compares two Strings in constant time, for cases (Csrf) that need it
@@ -253,7 +253,7 @@ end
 ## ```
 def constant_time_equal(a, b)
   key = "cookies.constant_time_equal"
-  HMAC.verify(a, key, HMAC.sha256(key, b))
+  HMAC.verify(key: key, data: a, signature: HMAC.sha256(key, b))
 end
 
 

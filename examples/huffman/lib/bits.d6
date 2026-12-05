@@ -6,8 +6,7 @@
 # Writes a 32-bit integer as 4 bytes, most significant first: shift each byte
 # into the low 8 bits and mask the rest off with 0xFF.
 def pack_u32(value: Int) -> String
-  bytes = [(value >> 24) & 0xFF, (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
-  bytes.map() do |byte| byte.chr() end.join("")
+  [(value >> 24) & 0xFF, (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF].pack("C*")
 end
 
 # Reads 4 bytes back into an integer, as base-256 digits (16777216 = 256^3,
@@ -20,7 +19,7 @@ end
 
 # The same two operations for 16 bits.
 def pack_u16(value: Int) -> String
-  [(value >> 8) & 0xFF, value & 0xFF].map() do |byte| byte.chr() end.join("")
+  [(value >> 8) & 0xFF, value & 0xFF].pack("C*")
 end
 
 def unpack_u16(bytes: String, at: Int) -> Int = bytes.getbyte(at) * 256 + bytes.getbyte(at + 1)
@@ -45,10 +44,10 @@ def pack_bits(bits: String) -> String
       byte = byte * 2 + bit
       offset += 1
     end
-    out.push(byte.chr())
+    out.push(byte)
     index += 8
   end
-  out.join("")
+  out.pack("C*")
 end
 
 # The inverse: every byte becomes 8 characters of "0"/"1", high bit first.

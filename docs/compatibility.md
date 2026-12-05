@@ -91,12 +91,13 @@ working program does without an error. Each has a form that means the same in
   `HMAC.sha256(key, data)`; 1.x takes `(data, key, signature)`. A call with the
   old order returns `false` in 2.0 rather than raising, so verification quietly
   fails. Write `HMAC.verify(key: k, data: d, signature: s)`, available since 1.9.
-- **File and directory return values** may change so they agree. Today
-  `File.delete` and `Dir.delete_tree` return `true`, while `Dir.delete`,
-  `Dir.mkdir`, `Dir.mkdir_p`, `File.chmod`, `File.copy`, `File.rename`,
-  `File.touch` and `File.sync` return the path. Whatever they return in 2.0, a
-  successful call stays truthy, so `if File.delete(path)` keeps working. Code that
-  uses the returned path, or compares it with `true`, may need a change.
+- **`File.delete` and `Dir.delete_tree` return the path**, like every other
+  File and Dir call that changes the file system (`Dir.delete`, `Dir.mkdir`,
+  `Dir.mkdir_p`, `File.chmod`, `File.copy`, `File.rename`, `File.touch`,
+  `File.sync`), and `nil` when nothing was at the path; in 1.x they return
+  `true` and `false`. Truthiness is unchanged, so `if File.delete(path)` means
+  the same in both. Code that compares the result with `true` or `false`, or
+  calls a method on it, changes.
 - **`x.class()` returns the class** instead of its name as a String, now that
   classes are values (1.9). Through 1.x a class equals its own name, so
   `x.class() == Author` works in both, but code that treats the result as a
@@ -113,3 +114,48 @@ working program does without an error. Each has a form that means the same in
   `h.select() do |v| ... end` returns an Array of the chosen values. Write
   `h.values().select() do |v| ... end` for the Array, or a two-parameter block
   for the Hash.
+
+### Deprecation warnings
+
+Since 1.9.1, d6 warns about uses that change meaning in 2.0. A warning goes to
+stderr and names the file, line and column, like a compile warning:
+
+```
+app.d6:12:9: deprecated: HMAC.verify(data, key, signature) becomes HMAC.verify(key, data, signature) in 2.0, and the old order then returns false. Write HMAC.verify(key: k, data: d, signature: s)
+```
+
+The compiler reports what it can see in the source. These print when the
+program is compiled, and again when it runs from its bytecode cache:
+
+- `HMAC.verify` with positional arguments.
+- A method other than `to_s` called directly on `x.class()`, and `x.class()`
+  compared with a String literal. Other uses of the String that `class()`
+  returns, such as a Hash key, are not reported.
+- `File.delete(path)` or `Dir.delete_tree(path)` compared with `true` or
+  `false`, or with a method called on the result. A result stored in a variable
+  is not followed.
+
+The rest depend on a value, so they are reported while the program runs, once
+per call site:
+
+- `chr(code)` and `code.chr()` with a code from 128 up.
+- `Hash#select` and `Hash#filter` with a block that does not take
+  `|key, value|`.
+
+Code in the core library is never reported, and neither is the spelling each
+item above recommends, so `[200].pack("C")` is quiet even though it builds the
+byte with `chr`. Code in cuts is reported like your own, with the cut's path.
+The File and Directory return values above are not reported until 2.0 decides
+what they return.
+
+`DIAMOND_DEPRECATIONS` controls the warnings:
+
+| Value | Effect |
+|---|---|
+| unset or `warn` | print each warning |
+| `off` or `0` | print nothing |
+| `error` | the first one is an error: a compile error for a use the compiler sees, a `RuntimeError` for one found while running |
+
+Run your tests with `DIAMOND_DEPRECATIONS=error` to find every use the tests
+reach. A program that runs from a cache still fails then, even if the cache was
+written with the warnings off.

@@ -68,7 +68,7 @@ count=$((count + 1))
 # --- base64url: round-trips arbitrary bytes, including embedded NULs ---
 # --- and 0xff, using only the URL-safe alphabet (no '+', '/', '=') ---
 actual="$(run_case '
-data = "a" + 0.chr() + "b" + 255.chr()
+data = "a" + 0.chr() + "b" + [255].pack("C")
 encoded = base64url_encode(data)
 "#{encoded}|#{base64url_decode(encoded) == data}"
 ')"

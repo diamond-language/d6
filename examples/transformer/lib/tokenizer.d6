@@ -14,24 +14,8 @@ class ByteTokenizer
   def self.vocab_size() = 256
 
   # Text -> the code (0-255) of each byte.
-  def self.encode(text)
-    ids = []
-    i = 0
-    while i < text.length()
-      ids.push(text[i].ord())
-      i += 1
-    end
-    ids
-  end
+  def self.encode(text) = text.bytes()
 
-  # The inverse: each id back to its character.
-  def self.decode(ids)
-    text = ""
-    i = 0
-    while i < ids.length()
-      text = text + ids[i].chr()
-      i += 1
-    end
-    text
-  end
+  # The inverse: the ids back to their bytes.
+  def self.decode(ids) = ids.pack("C*")
 end

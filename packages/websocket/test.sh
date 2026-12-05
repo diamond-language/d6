@@ -195,12 +195,12 @@ check(unmasked_rejected, "expected an unmasked frame to be rejected")
 # websocket_encode_frame, since the whole point is never allocating a
 # payload this large in the first place.
 oversized_header = StringBuilder.new()
-oversized_header.append(chr(128 | websocket_opcode_text()))
-oversized_header.append(chr(128 | 127))
+oversized_header.append([128 | websocket_opcode_text()].pack("C"))
+oversized_header.append([128 | 127].pack("C"))
 big_length = 32 * 1024 * 1024
 shift = 56
 while shift >= 0
-  oversized_header.append(chr((big_length >> shift) & 255))
+  oversized_header.append([(big_length >> shift) & 255].pack("C"))
   shift = shift - 8
 end
 oversized_rejected = false
@@ -278,7 +278,7 @@ check(control_results == ["rejected", "rejected"], "expected oversized and fragm
 # Peer-initiated close (arrives via #receive): answered with this
 # side's own Close frame, #receive returns nil, and the underlying
 # connection is closed.
-close_payload = "#{chr(3)}#{chr(232)}bye"
+close_payload = "#{chr(3)}#{[232].pack("C")}bye"
 conn = FakeConn.new(websocket_encode_frame(websocket_opcode_close(), close_payload, true))
 ws = WebSocketConnection.new(conn)
 result = ws.receive()

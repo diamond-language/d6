@@ -67,7 +67,8 @@ either kind of number can round it.
 The one-byte `String` with this code, from `0` to `255`; anything else raises
 `RangeError`. `String#ord` is the inverse. In 2.0 it takes a code point instead
 ([compatibility](../compatibility.md#planned-for-20)): use `[code].pack("C")` for a
-byte and `[code].pack("U")` for a character.
+byte and `[code].pack("U")` for a character. Since 1.9.1 a code from 128 up gets a
+[deprecation warning](../compatibility.md#deprecation-warnings).
 
 ```ruby
 65.chr()   # => "A"

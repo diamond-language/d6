@@ -615,6 +615,31 @@ static uint16_t parse_file_open_arguments(Compiler *compiler) {
  * checkable outcome, not an exception to rescue around. A real error
  * (permission denied, path is a directory, etc.) still raises
  * IOError, matching File.open. */
+/* File.delete and Dir.delete_tree return true; in 2.0 they return the path,
+ * as the other File and Dir mutators already do (docs/compatibility.md). Both
+ * stay truthy, so `if File.delete(path)` means the same; deprecates the uses
+ * the next token shows to depend on the Bool: an == or != against true or
+ * false, and a method called on the result. `call` names the method; the
+ * current token is the one after its closing parenthesis. */
+static void warn_delete_result_as_bool(Compiler *compiler,const char *call) {
+    DiamondLexer lookahead=compiler->lexer;
+    const DiamondToken next=diamond_lexer_next(&lookahead);
+    char message[DIAMOND_MAX_FUNCTION_NAME+320];
+    if((compiler->current.kind==DIAMOND_TOKEN_EQUAL_EQUAL||
+        compiler->current.kind==DIAMOND_TOKEN_BANG_EQUAL)&&
+       (next.kind==DIAMOND_TOKEN_TRUE||next.kind==DIAMOND_TOKEN_FALSE)) {
+        snprintf(message,sizeof message,
+            "%s returns true; in 2.0 it returns the path, which never equals true or "
+            "false. Test the result itself: if %s(path)",call,call);
+        deprecate_at(compiler,compiler->current.span,message);
+    } else if(compiler->current.kind==DIAMOND_TOKEN_DOT&&next.kind==DIAMOND_TOKEN_IDENTIFIER) {
+        snprintf(message,sizeof message,
+            "%s returns true; in 2.0 it returns the path, so %.*s is called on the "
+            "path instead",call,(int)next.span.length,compiler->source+next.span.start);
+        deprecate_at(compiler,next.span,message);
+    }
+}
+
 static uint16_t parse_file_delete_arguments(Compiler *compiler) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after 'File.delete'");
@@ -629,6 +654,7 @@ static uint16_t parse_file_delete_arguments(Compiler *compiler) {
         return 0;
     }
     advance_token(compiler);
+    warn_delete_result_as_bool(compiler,"File.delete");
     const uint16_t dest=allocate_register(compiler);
     emit_opcode(compiler,DIAMOND_OP_FILE_DELETE);
     emit_register(compiler,dest);
@@ -784,7 +810,10 @@ uint16_t parse_dir_entries_call(Compiler *compiler) {
         }
         if(name_equals(compiler,"delete_tree",method,false)) {
             advance_token(compiler);
-            return parse_file_path_unary_call(compiler,DIAMOND_FILE_PATH_DELETE_TREE);
+            const uint16_t deleted=
+                parse_file_path_unary_call(compiler,DIAMOND_FILE_PATH_DELETE_TREE);
+            warn_delete_result_as_bool(compiler,"Dir.delete_tree");
+            return deleted;
         }
         if(name_equals(compiler,"mktmpdir",method,false)) {
             advance_token(compiler);
@@ -3172,6 +3201,7 @@ static uint16_t parse_hmac_verify_keywords(Compiler *compiler) {
  * same in both. Only reachable when `keyed` (i.e. only under 'HMAC.', not
  * 'Digest.') -- see parse_crypto_call below. */
 static uint16_t parse_hmac_verify_call(Compiler *compiler) {
+    const DiamondSpan name=compiler->previous.span;
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after 'HMAC.verify'");
         return 0;
@@ -3182,6 +3212,10 @@ static uint16_t parse_hmac_verify_call(Compiler *compiler) {
         if(diamond_lexer_next(&lookahead).kind==DIAMOND_TOKEN_COLON)
             return parse_hmac_verify_keywords(compiler);
     }
+    deprecate_at(compiler,name,
+        "HMAC.verify(data, key, signature) becomes HMAC.verify(key, data, signature) in "
+        "2.0, and the old order then returns false. Write "
+        "HMAC.verify(key: k, data: d, signature: s)");
     const uint16_t data_register=parse_expression(compiler);
     skip_newlines(compiler);
     if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {

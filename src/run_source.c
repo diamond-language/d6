@@ -111,17 +111,26 @@ static void print_diagnostic(const char *name, const char *source,
 }
 
 /* The warnings a successful compile recorded, in the error format, plus a count
- * of any past the ones the program keeps. */
+ * of any past the ones the program keeps. Afterwards their spans count from
+ * the start of the bundle's own source rather than from `source`, which may
+ * have the prelude in front: a bytecode cache written from this program
+ * keeps them, and a run that reads that cache prints them against the
+ * bundle alone. */
 static void print_warnings(const char *name, const char *source,
-                           const DiamondProgram *program,
+                           DiamondProgram *program,
                            const DiamondSourceBundle *bundle, size_t user_offset) {
     const size_t kept = program->warning_count < DIAMOND_MAX_WARNINGS
         ? program->warning_count : DIAMOND_MAX_WARNINGS;
+    const bool show_deprecations = diamond_deprecation_mode() != DIAMOND_DEPRECATIONS_OFF;
     for (size_t index = 0; index < kept; index++)
-        print_labeled_diagnostic(name,source,program->warnings[index],bundle,user_offset,
-            "warning");
+        if (show_deprecations || !program->warnings[index].deprecated)
+            print_labeled_diagnostic(name,source,program->warnings[index],bundle,user_offset,
+                program->warnings[index].deprecated?"deprecated":"warning");
     if (program->warning_count > kept)
         fprintf(stderr, "%s: %zu more warning(s)\n", name, program->warning_count - kept);
+    for (size_t index = 0; index < kept; index++)
+        if (program->warnings[index].span.start >= user_offset)
+            program->warnings[index].span.start -= user_offset;
 }
 
 /* Everything shared by diamond_run_source_with_program and
@@ -138,6 +147,39 @@ static void print_warnings(const char *name, const char *source,
  * the trace line's byte breakdown. A nonzero prelude size also locates
  * the user-source boundary for targeted dumps; template compiles pass
  * zero there and identify inherited functions by prelude_function_count. */
+/* What a running program's deprecation warnings need to name the file a
+ * call is in (diamond_set_deprecation_locator, src/vm.h). */
+typedef struct DeprecationSource {
+    const char *name;
+    const char *source;
+    const DiamondSourceBundle *bundle;
+    size_t user_offset;
+} DeprecationSource;
+
+/* A function's file is the one its declaration falls in; its line numbers
+ * are already that file's own. Top-level code is named after the entry file,
+ * which is right except for top-level statements in a required file. */
+static bool locate_deprecation(void *context, const DiamondChunk *chunk, size_t offset,
+        char *out, size_t capacity) {
+    const DeprecationSource *where = context;
+    if (offset >= chunk->code_count || chunk->lines == nullptr || chunk->columns == nullptr)
+        return false;
+    /* The bundle's last segment is the end of the entry file, spelled as
+     * every other resolved path is. */
+    const char *path = where->bundle != nullptr && where->bundle->segment_count > 0 ?
+        where->bundle->segments[where->bundle->segment_count - 1].path : where->name;
+    const DiamondFunction *function = diamond_chunk_function(chunk);
+    if (function != nullptr && where->bundle != nullptr && where->source != nullptr) {
+        const size_t start = function->declaration_start;
+        if (start < where->user_offset || start >= strlen(where->source)) return false;
+        DiamondDiagnostic declaration = {.span = {.start = start}};
+        path = diamond_resolve_diagnostic_location(where->name, where->source, declaration,
+            where->bundle, where->user_offset).path;
+    }
+    snprintf(out, capacity, "%s:%u:%u", path, chunk->lines[offset], chunk->columns[offset]);
+    return true;
+}
+
 static bool print_result_requested;
 
 void diamond_run_source_set_print_result(bool print) {
@@ -175,6 +217,14 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
      * long-running program starts. musl returns freed pages on its own. */
     malloc_trim(0);
 #endif
+    DeprecationSource deprecation_source = {
+        .name = name,
+        .source = owned_buffer != nullptr ? owned_buffer :
+            bundle != nullptr ? bundle->source : nullptr,
+        .bundle = bundle,
+        .user_offset = prelude_bytes == 0 ? 0 : prelude_bytes + sizeof(DIAMOND_USER_LINE_RESET) - 1,
+    };
+    diamond_set_deprecation_locator(locate_deprecation, &deprecation_source);
     DiamondVm vm;
     diamond_vm_init(&vm);
     diamond_vm_set_argv(&vm,script_argc,script_argv);
@@ -233,6 +283,7 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
                     detail != nullptr ? detail : diamond_vm_status_name(status));
         const int exit_status=pipe_closed?141:70;
         diamond_vm_exit_if_threads_running(exit_status);
+        diamond_set_deprecation_locator(nullptr, nullptr);
         diamond_vm_free(&vm);
         free(owned_buffer);
         diamond_source_bundle_free(bundle);
@@ -299,6 +350,7 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
             loaded_time-start_time,compiled_time-loaded_time,
             total_bytes,prelude_bytes,user_bytes,run_time-compiled_time,run_time-start_time);
     }
+    diamond_set_deprecation_locator(nullptr, nullptr);
     diamond_vm_free(&vm);
     free(owned_buffer);
     diamond_source_bundle_free(bundle);
@@ -566,7 +618,19 @@ int diamond_run_source(const char *name, const char *source, DiamondBytecodeDump
     }
 
     int status;
+    /* A cached program's compile warnings print again, as a fresh compile's
+     * would. With DIAMOND_DEPRECATIONS=error a deprecated use is a compile
+     * error, so compile it again to report one. */
+    if (used_cache && diamond_deprecation_mode() == DIAMOND_DEPRECATIONS_ERROR) {
+        const size_t kept = program->warning_count < DIAMOND_MAX_WARNINGS
+            ? program->warning_count : DIAMOND_MAX_WARNINGS;
+        for (size_t index = 0; index < kept; index++)
+            if (program->warnings[index].deprecated) used_cache = false;
+        /* Warnings past the kept ones are only counted, so any could be one. */
+        if (program->warning_count > kept) used_cache = false;
+    }
     if (used_cache) {
+        print_warnings(name, bundle.source, program, &bundle, 0);
         const double compiled_time=trace_startup ? diamond_monotonic_seconds() : 0;
         const size_t user_bytes=strlen(bundle.source);
         status=run_compiled_chunk(name, diamond_program_chunk(program), dump_bytecode,

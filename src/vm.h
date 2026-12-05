@@ -1497,6 +1497,10 @@ typedef struct DiamondFunction {
     bool has_block_parameter;
     uint16_t owner_class;
     bool nested;
+    /* Declared in the core prelude rather than the program's own source.
+     * Deprecation warnings (src/vm_deprecation.c) skip call sites in the
+     * prelude, which may use a deprecated form on the program's behalf. */
+    bool prelude;
     uint8_t capture_count;
     uint16_t return_type_set;
     /* `-> Self`, alone or in a union. return_type_set stays unset, so interfaces, Callable
@@ -2708,5 +2712,26 @@ size_t diamond_format_time_default(const DiamondTime *target, char *buffer, size
  * malloc'd string of *length bytes (not NUL-terminated), or nullptr when out
  * of memory. Shared by puts/to_s/interpolation and diamond_value_fprint. */
 char *diamond_regexp_inspect(const DiamondRegexp *regexp, size_t *length);
+
+/* Deprecation warnings (src/vm_deprecation.c, docs/compatibility.md): what
+ * DIAMOND_DEPRECATIONS asks for, read once per process. */
+typedef enum DiamondDeprecationMode {
+    DIAMOND_DEPRECATIONS_OFF,
+    DIAMOND_DEPRECATIONS_WARN,
+    DIAMOND_DEPRECATIONS_ERROR,
+} DiamondDeprecationMode;
+DiamondDeprecationMode diamond_deprecation_mode(void);
+
+/* Writes "path:line:column" for the instruction at `offset` of `chunk` into
+ * `out` and returns true, or returns false to fall back to the chunk's name.
+ * The host that loaded the program installs one, since only it can map a
+ * function back to the file it was written in. */
+enum { DIAMOND_MAX_SOURCE_LOCATION = 1100 };
+typedef bool (*DiamondDeprecationLocator)(void *context, const DiamondChunk *chunk,
+    size_t offset, char *out, size_t capacity);
+void diamond_set_deprecation_locator(DiamondDeprecationLocator locator, void *context);
+/* The function whose code `chunk` runs, found in chunk->functions, or nullptr
+ * for the top-level program. A linear search: for reporting, not dispatch. */
+const DiamondFunction *diamond_chunk_function(const DiamondChunk *chunk);
 
 #endif

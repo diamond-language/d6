@@ -64,9 +64,6 @@ class Machine
     pc + 1
   end
 
-  # The output as a string (each number becomes the character with that
-  # code).
-  def text() -> String
-    @output.map() do |code| chr(code) end.join("")
-  end
+  # The output as a string: each number becomes the byte with that code.
+  def text() -> String = @output.pack("C*")
 end
