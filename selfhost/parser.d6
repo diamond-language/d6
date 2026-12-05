@@ -7919,7 +7919,6 @@ class Parser
       self.advance_token()
       destination = self.allocate_register()
       self.emit_instruction2(Opcode::CLASS_NAME, destination, receiver)
-      self.set_type_fact(destination, Type::STRING)
       return destination
     end
     if name == "is_a?" && @current.kind() == :left_paren

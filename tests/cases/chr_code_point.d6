@@ -1,0 +1,17 @@
+# chr(code) and Int#chr build the character with that code point, the inverse of
+# String#ord; codes from 128 up are more than one byte. pack("C") builds one byte.
+puts(233.chr())
+puts(chr(233).bytesize())
+puts(chr(0x1F600).bytesize())
+puts(chr(1114111).bytesize())
+puts("ö".ord().chr() == "ö")
+puts([233].pack("C").bytesize())
+puts([233].pack("U") == 233.chr())
+[-1, 55296, 57343, 1114112].each() do |code|
+  begin
+    chr(code)
+    puts("no error for #{code}")
+  rescue error: RangeError
+    puts("RangeError for #{code}")
+  end
+end

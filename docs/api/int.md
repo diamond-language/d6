@@ -64,14 +64,15 @@ either kind of number can round it.
 
 ### `chr() -> String`
 
-The one-byte `String` with this code, from `0` to `255`; anything else raises
-`RangeError`. `String#ord` is the inverse. In 2.0 it takes a code point instead
-([compatibility](../compatibility.md#planned-for-20)): use `[code].pack("C")` for a
-byte and `[code].pack("U")` for a character. Since 1.9.1 a code from 128 up gets a
-[deprecation warning](../compatibility.md#deprecation-warnings).
+The character with this code point, the inverse of `String#ord`. A code from 128
+up is more than one byte. A code below `0`, above `1114111`, or a surrogate
+(`55296` to `57343`) raises `RangeError`. For a single byte, write
+`[code].pack("C")`. Before 2.0 it built one byte from `0` to `255`.
 
 ```ruby
-65.chr()   # => "A"
+65.chr()                # => "A"
+233.chr()               # => "é"
+233.chr().bytesize()    # => 2
 ```
 
 ### `clamp(min, max) -> Int`

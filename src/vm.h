@@ -911,6 +911,12 @@ bool diamond_builtin_class_index(const char *name, uint16_t *index);
 const char *diamond_builtin_class_name(uint16_t index);
 /* Whether `value` belongs to built-in class `index`. */
 bool diamond_builtin_class_matches(DiamondValue value, uint16_t index);
+/* `value.class()`: the class value `value` belongs to, its class index read against
+ * `chunk` (an instance's own chunk when it came from another program). Nil when the
+ * class has no value in `chunk`, which only an instance from another program can be. */
+DiamondValue diamond_value_class(const DiamondChunk *chunk, DiamondValue value);
+/* The name of class value `value` (a class of `chunk` or a built-in type), or nullptr. */
+const char *diamond_class_value_name(const DiamondChunk *chunk, DiamondValue value);
 
 /* The native types an annotation can name, and their object kinds. */
 bool diamond_native_type_kind(const char *name, uint8_t *kind);

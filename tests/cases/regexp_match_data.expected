@@ -1,7 +1,7 @@
 "(?<year>\\d+)-(?<month>\\d+)"
 0
 ["year", "month"]
-"MatchData"
+MatchData
 ["2026-11", "2026", "11", "2026", "11", nil]
 ["released ", " today", [9, 16], [9, 13]]
 ["2026-11", "2026", "11"]
@@ -13,7 +13,7 @@ nil
 "2"
 nil
 "42"
-["IndexError", "undefined group name reference: nope"]
+[IndexError, "undefined group name reference: nope"]
 []
 "undefined method 'frobnicate' for Regexp"
 ["2026-11", "2026", "11"]

@@ -421,18 +421,14 @@ The entries for which the block is false.
 
 ### `select() do |key, value| ... end -> Hash`
 
-### `select() do |value| ... end -> Array`
-
-With a two-parameter block, the entries for which it is true, as a `Hash`.
-With a one-parameter block, the matching values, as an `Array`. **In 2.0
-`select` always returns a `Hash`**, as `reject` already does: a one-parameter
-block gets the value and keeps its entry. Code that wants the values as an
-`Array` can write `hash.values().select(...)`, which means the same in 1.x and 2.0.
-Since 1.9.1 a one-parameter block gets a [deprecation warning](../compatibility.md#deprecation-warnings).
+The entries for which the block is true, as a `Hash`. A one-parameter block
+gets the value, as with `reject`. For the matching values as an `Array`, write
+`hash.values().select(...)`. Before 2.0 a one-parameter block returned that
+`Array`.
 
 ```ruby
 {"a": 1, "b": 2}.select() do |k, v| v > 1 end   # => {"b": 2}
-{"a": 1, "b": 2}.select() do |v| v > 1 end      # => [2]
+{"a": 1, "b": 2}.select() do |v| v > 1 end      # => {"b": 2}
 ```
 
 ### `size() -> Int`

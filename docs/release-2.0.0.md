@@ -42,6 +42,65 @@ returns it. To keep a Bool in code that runs on both versions, write
 1.9.1 warns when the result is compared with `true` or `false`, or has a method called on it.
 It can't see a result that is stored first, or returned from a function.
 
+## `chr` takes a code point
+
+`chr(code)` and `code.chr()` build the character with that code point, the inverse of
+`String#ord`, so `"é".ord().chr() == "é"`. A code from 128 up gives a character of two to
+four bytes. In 1.x they built a single byte from 0 to 255.
+
+```ruby
+233.chr()                          # => "é"
+233.chr().bytesize()               # => 2
+[233].pack("C").bytesize()         # => 1, in 1.x and 2.0
+[233].pack("U") == 233.chr()       # => true, in 1.x and 2.0
+```
+
+Codes below 128 give the same one-byte String as before. Code that builds binary data with
+`chr`, such as a protocol header or a file signature, needs `pack("C")` or `pack("C*")`. A code
+above 1114111 or a surrogate (55296 to 57343) raises `RangeError`; in 1.x anything above 255
+did.
+
+1.9.1 warns about each call with a code from 128 up, once per call site, as the program runs.
+Code that never runs during your tests isn't reported.
+
+## `x.class()` returns the class
+
+`x.class()` returns the class itself, a value like `Author` or `Int`, instead of its name as a
+String. A class prints as its name, so interpolation and `puts` read the same as before.
+
+```ruby
+5.class() == Int              # => true
+5.class() == "Int"            # => false
+5.class().to_s()              # => "Int"
+```
+
+What changes is code that treats the result as a String: a String method called on it
+(`x.class().downcase()`), a comparison with a String, a Hash keyed by it and looked up by
+name, or a value stored for JSON, which can't encode a class. Through 1.x a class equalled its
+own name, so `x.class() == Author` reads the same in both. Write `x.class().to_s()` where you
+need the name; it gives the String in every version.
+
+`f.class()` for a function value is `Callable`, which is now also usable as a value, like
+`Int`.
+
+1.9.1 warns about a method other than `to_s` called on `x.class()`, and about comparing it
+with a String literal. It can't see a result that is stored first.
+
+## `Hash#select` with a one-parameter block returns a Hash
+
+`select` and `filter` return a `Hash` whatever the block takes, as `reject` always has. A
+one-parameter block gets the value, and its entry is kept when the block is true. In 1.x such
+a block returned an Array of the chosen values.
+
+```ruby
+scores = {"ada" => 3, "bob" => 0}
+scores.select() do |score| score > 0 end            # => {"ada": 3}
+scores.values().select() do |score| score > 0 end   # => [3], in 1.x and 2.0
+```
+
+1.9.1 warns about each call with a block that doesn't take `|key, value|`, once per call
+site, as the program runs.
+
 ## Installing
 
 [Getting started](getting-started.md#1-install) compares the ways to install d6. Packages

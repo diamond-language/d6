@@ -321,8 +321,9 @@ Strip input before converting it, since leading whitespace gives `0`:
  the first character's code point as an `Int`; an empty String
 raises `IndexError`.
 
-`Int#chr()` returns a one-byte String, so it reverses `ord` only for ASCII. A
-code outside `0..255` raises `RangeError`. It is also the global `chr(code)`, which
+`Int#chr()` returns the character with that code point, so it reverses `ord`. A
+code that isn't a Unicode code point raises `RangeError`; `[code].pack("C")`
+builds a single byte. It is also the global `chr(code)`, which
 a local or top-level function of the same name can shadow, like `gets()`.
 
 ### Indexing
@@ -832,8 +833,7 @@ define its own `array_foo(values, ...)` (or `hash_`, `string_`, `integer_`,
   index (`a[-1]`) or `a[start, length]`.
 - **Hash**: a block that takes two parameters gets `(key, value)`, as in
   Ruby; a one-parameter block still gets the value, as Hash iteration always
-  has. `map`, `select`/`filter` and `reject` (a `Hash` for a two-parameter
-  block), `any?`, `all?`, `none?`, `count`, `find`, `sum`, `min_by`, `max_by`,
+  has. `map`, `select`/`filter` and `reject` (both a `Hash`), `any?`, `all?`, `none?`, `count`, `find`, `sum`, `min_by`, `max_by`,
   `sort_by`, `sort`, `group_by`, `partition`, `filter_map`,
   `each_with_object` (a three-parameter block gets `(key, value, memo)`),
   `each_with_index`, `first` / `first(n)` (`[key, value]` pairs),

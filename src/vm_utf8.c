@@ -278,6 +278,23 @@ size_t string_display_width(const DiamondString *string) {
     return width;
 }
 
+/* The inverse of String#ord, so a code from 128 up gives a character of more than one
+ * byte; 1.x built the single byte instead. Surrogates are not characters. */
+DiamondVmStatus diamond_chr(DiamondVm *vm,int64_t code,const char *call,DiamondValue *out) {
+    if(code<0||code>0x10FFFF||(code>=0xD800&&code<=0xDFFF)) {
+        snprintf(vm->error,sizeof vm->error,
+            "%s argument must be a code point from 0 to 1114111, outside the surrogates "
+            "55296 to 57343 (got %lld)",call,(long long)code);
+        return DIAMOND_VM_INTEGER_OVERFLOW;
+    }
+    char bytes[4];
+    const size_t length=utf8_encode((uint32_t)code,bytes);
+    DiamondString *string=allocate_string(vm,bytes,length);
+    if(string==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    *out=DIAMOND_OBJECT(string);
+    return DIAMOND_VM_OK;
+}
+
 /* Writes `point` as UTF-8 into `out` (room for 4) and returns the byte count. A value
  * 0x80-0xFF that came from a malformed byte cannot be told apart from U+0080-U+00FF
  * here, so it is written as that character. */

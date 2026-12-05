@@ -79,7 +79,17 @@ static void fprint_float(FILE *stream, double real) {
     if (!has_marker) fputs(".0", stream);
 }
 
+static void fprint_in(FILE *stream, const DiamondChunk *chunk, DiamondValue value);
+
 void diamond_value_fprint(FILE *stream, DiamondValue value) {
+    fprint_in(stream, nullptr, value);
+}
+
+void diamond_value_print_in(const DiamondChunk *chunk, DiamondValue value) {
+    fprint_in(stdout, chunk, value);
+}
+
+static void fprint_in(FILE *stream, const DiamondChunk *chunk, DiamondValue value) {
     switch (value.kind) {
         case DIAMOND_VALUE_NIL:
             fputs("nil", stream);
@@ -96,16 +106,16 @@ void diamond_value_fprint(FILE *stream, DiamondValue value) {
         case DIAMOND_VALUE_UNDEFINED:
             fputs("<undefined>",stream);
             break;
-        case DIAMOND_VALUE_CLASS:
-            /* No chunk/program context reaches this low-level, value-only
-             * print path, so this can't resolve class_index back to the
-             * class's real name (unlike DIAMOND_OBJECT_INSTANCE, a Class
-             * value stores no self-contained data of its own to print
-             * from) -- printing a Class value is a diagnostic nicety, not
-             * something normal program behavior depends on, so the index
-             * alone is an acceptable, deliberately narrow scope cut. */
-            fprintf(stream, "#<Class:%u>", value.as.class_index);
+        case DIAMOND_VALUE_CLASS: {
+            /* A class prints its name: a built-in type's always, a program's own class
+             * when the caller passed the chunk that defines it. Otherwise only the
+             * index is known. */
+            const char *name = chunk != nullptr ? diamond_class_value_name(chunk, value) :
+                diamond_builtin_class_name(value.as.class_index);
+            if (name != nullptr) fputs(name, stream);
+            else fprintf(stream, "#<Class:%u>", value.as.class_index);
             break;
+        }
         case DIAMOND_VALUE_OBJECT: {
             const DiamondString *string = (const DiamondString *)value.as.object;
             if (value.as.object->kind == DIAMOND_OBJECT_STRING) {
@@ -118,7 +128,7 @@ void diamond_value_fprint(FILE *stream, DiamondValue value) {
                 fputc('[',stream);
                 for(size_t index=0;index<array->count;index++) {
                     if(index>0) fputs(", ",stream);
-                    diamond_value_fprint(stream,array->values[index]);
+                    fprint_in(stream,chunk,array->values[index]);
                 }
                 fputc(']',stream);
             } else if(value.as.object->kind==DIAMOND_OBJECT_HASH) {
@@ -126,9 +136,9 @@ void diamond_value_fprint(FILE *stream, DiamondValue value) {
                 fputc('{',stream);
                 for(size_t index=0;index<hash->count;index++) {
                     if(index>0) fputs(", ",stream);
-                    diamond_value_fprint(stream,hash->entries[index].key);
+                    fprint_in(stream,chunk,hash->entries[index].key);
                     fputs(": ",stream);
-                    diamond_value_fprint(stream,hash->entries[index].value);
+                    fprint_in(stream,chunk,hash->entries[index].value);
                 }
                 fputc('}',stream);
             } else if(value.as.object->kind==DIAMOND_OBJECT_INSTANCE) {

@@ -1,15 +1,12 @@
-# Uses the compiler reports as deprecated. tests/run.sh checks the lines.
+# The forms 1.9.1 reported as deprecated, with their 2.0 meanings. Nothing here
+# is reported any more; tests/run.sh checks the output and an empty stderr.
 class Author
 end
 
 author = Author.new()
-puts(author.class().downcase())
+puts(author.class() == Author)
 puts(author.class() == "Author")
+puts(author.class().to_s().downcase())
 signature = HMAC.sha256("key", "data")
 puts(HMAC.verify("key", "data", signature))
-
-# The spellings that mean the same in 2.0 are not reported.
-puts(author.class().to_s().downcase())
-puts(author.class() == Author)
 puts(HMAC.verify(key: "key", data: "data", signature: signature))
-

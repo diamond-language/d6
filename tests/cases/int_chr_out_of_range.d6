@@ -1,5 +1,5 @@
 begin
-  256.chr()
+  1114112.chr()
 rescue error: RangeError
   42
 end

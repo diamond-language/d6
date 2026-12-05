@@ -15,6 +15,16 @@ come only in minor releases, marked **Breaking** here.
 - **Breaking:** `File.delete` and `Dir.delete_tree` return the path, or `nil` when nothing
   was there, like every other File and Dir call that changes the file system. They returned
   `true` and `false`; a truth test such as `if File.delete(path)` means the same.
+- **Breaking:** `chr(code)` and `Int#chr` build the character with that code point, the
+  inverse of `String#ord`: `233.chr()` is `"é"`, two bytes. They built one byte from 0 to 255.
+  A code that isn't a code point (above 1114111, or a surrogate) raises `RangeError`.
+  `[code].pack("C")` builds a byte in every version.
+- **Breaking:** `x.class()` returns the class itself instead of its name as a String, and a
+  class no longer equals its own name. A class prints as its name; `x.class().to_s()` gives
+  the String in every version. `Callable` is a class value like `Int`, for `f.class()`.
+- **Breaking:** `Hash#select` and `Hash#filter` with a one-parameter block return a Hash of
+  the chosen entries, as with a two-parameter block and as `reject` always has. They returned
+  an Array of the chosen values; `h.values().select()` gives that in every version.
 
 ### Fixed
 
@@ -80,7 +90,7 @@ come only in minor releases, marked **Breaking** here.
   The positional order, `(data, key, signature)`, becomes `(key, data, signature)` in 2.0 to
   match `HMAC.sha256(key, data)`; a swapped call returns `false` rather than raising, so apps
   that call it positionally should plan that change or move to the keyword form, which means
-  the same in both ([compatibility](docs/compatibility.md#planned-for-20)).
+  the same in both ([upgrading to 2.0](docs/release-2.0.0.md)).
 - Classes are values. A class name written where a value goes (`kind = Author`,
   `make(Author)`, `[Cat, Dog]`) is the class itself, of the new type `Class`. Calls on it
   dispatch at run time: `kind.new(...)`, its class methods (inherited ones too), and

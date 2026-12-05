@@ -3772,12 +3772,8 @@ DiamondVmStatus outlined_class_name(DiamondVm *vm,const DiamondChunk *chunk,Diam
         size_t depth,size_t *ip_ref) {
     size_t ip=*ip_ref;(void)depth;
     uint16_t destination=0,source=0;
-    READ_SHORT(destination);READ_SHORT(source);
-    char name[80];
-    diamond_format_value_type(name,sizeof name,registers[source]);
-    DiamondString *class_name=allocate_string(vm,name,strlen(name));
-    if(class_name==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    registers[destination]=DIAMOND_OBJECT(class_name);
+    READ_SHORT(destination);READ_SHORT(source);(void)vm;
+    registers[destination]=diamond_value_class(chunk,registers[source]);
     HELPER_DONE;
 }
 
@@ -4343,20 +4339,10 @@ DiamondVmStatus outlined_chr(DiamondVm *vm,const DiamondChunk *chunk,DiamondValu
         snprintf(vm->error,sizeof vm->error,"chr argument must be an Int");
         VM_RETURN(DIAMOND_VM_TYPE_ERROR);
     }
-    const int64_t code=registers[source].as.integer;
-    if(code<0||code>255) {
-        snprintf(vm->error,sizeof vm->error,
-                 "chr argument must be between 0 and 255");
-        VM_RETURN(DIAMOND_VM_INTEGER_OVERFLOW);
-    }
-    if(code>=128) {
-        const DiamondVmStatus deprecated=diamond_deprecated(vm,DIAMOND_CHR_DEPRECATION);
-        if(deprecated!=DIAMOND_VM_OK)VM_RETURN(deprecated);
-    }
-    const char byte=(char)code;
-    DiamondString *string=allocate_string(vm,&byte,1);
-    if(string==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    registers[dest]=DIAMOND_OBJECT(string);HELPER_DONE;
+    DiamondValue character;
+    const DiamondVmStatus status=diamond_chr(vm,registers[source].as.integer,"chr",&character);
+    if(status!=DIAMOND_VM_OK)VM_RETURN(status);
+    registers[dest]=character;HELPER_DONE;
 
 }
 

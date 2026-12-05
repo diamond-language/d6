@@ -59,7 +59,7 @@ module URI
     text.bytes().each() do |byte|
       if (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) ||
          byte == 45 || byte == 95 || byte == 46 || byte == 126
-        out.append(byte.chr())
+        out.append(diamond_byte(byte))
       elsif form && byte == 32
         out.append("+")
       else
@@ -86,10 +86,10 @@ module URI
       high = byte == 37 && index + 2 < bytes.length() ? URI.diamond_hex_value(bytes[index + 1]) : -1
       low = high >= 0 ? URI.diamond_hex_value(bytes[index + 2]) : -1
       if low >= 0
-        out.append((high * 16 + low).chr())
+        out.append(diamond_byte(high * 16 + low))
         index += 3
       else
-        out.append(form && byte == 43 ? " " : byte.chr())
+        out.append(form && byte == 43 ? " " : diamond_byte(byte))
         index += 1
       end
     end

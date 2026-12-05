@@ -151,6 +151,7 @@ static const struct {const char *name;uint16_t type;} builtin_plain_classes[]={
     {"Int",DIAMOND_TYPE_INT},{"Float",DIAMOND_TYPE_FLOAT},{"String",DIAMOND_TYPE_STRING},
     {"Bool",DIAMOND_TYPE_BOOL},{"Nil",DIAMOND_TYPE_NIL},{"Array",DIAMOND_TYPE_ARRAY},
     {"Hash",DIAMOND_TYPE_HASH},{"Symbol",DIAMOND_TYPE_SYMBOL},
+    {"Callable",DIAMOND_TYPE_CALLABLE},
 };
 
 bool diamond_builtin_class_index(const char *name, uint16_t *index) {
@@ -176,6 +177,45 @@ const char *diamond_builtin_class_name(uint16_t index) {
         return nullptr;
     const char *name=diamond_native_type_name((uint8_t)(index-DIAMOND_BUILTIN_CLASS_NATIVE_BASE));
     return strcmp(name,"<native>")==0?nullptr:name;
+}
+
+static DiamondValue plain_class(uint16_t type) {
+    return DIAMOND_CLASS(DIAMOND_BUILTIN_CLASS_PLAIN_BASE+type);
+}
+
+DiamondValue diamond_value_class(const DiamondChunk *chunk, DiamondValue value) {
+    switch(value.kind) {
+        case DIAMOND_VALUE_NIL: return plain_class(DIAMOND_TYPE_NIL);
+        case DIAMOND_VALUE_BOOL: return plain_class(DIAMOND_TYPE_BOOL);
+        case DIAMOND_VALUE_INT: return plain_class(DIAMOND_TYPE_INT);
+        case DIAMOND_VALUE_FLOAT: return plain_class(DIAMOND_TYPE_FLOAT);
+        case DIAMOND_VALUE_CLASS:
+            return DIAMOND_CLASS(DIAMOND_BUILTIN_CLASS_NATIVE_BASE+DIAMOND_NATIVE_KIND_CLASS);
+        case DIAMOND_VALUE_OBJECT: break;
+        default: return DIAMOND_NIL;
+    }
+    if(value.as.object==nullptr)return DIAMOND_NIL;
+    switch(value.as.object->kind) {
+        case DIAMOND_OBJECT_STRING: return plain_class(DIAMOND_TYPE_STRING);
+        case DIAMOND_OBJECT_SYMBOL: return plain_class(DIAMOND_TYPE_SYMBOL);
+        case DIAMOND_OBJECT_ARRAY: return plain_class(DIAMOND_TYPE_ARRAY);
+        case DIAMOND_OBJECT_HASH: return plain_class(DIAMOND_TYPE_HASH);
+        case DIAMOND_OBJECT_BIGNUM: return plain_class(DIAMOND_TYPE_INT);
+        case DIAMOND_OBJECT_CLOSURE: return plain_class(DIAMOND_TYPE_CALLABLE);
+        case DIAMOND_OBJECT_INSTANCE: {
+            const DiamondInstance *instance=(const DiamondInstance *)value.as.object;
+            const DiamondChunk *owner=instance->owner!=nullptr?instance->owner:chunk;
+            if(owner!=chunk)return DIAMOND_NIL;
+            for(size_t index=0;index<owner->class_count;index++)
+                if(owner->classes[index]==instance->class)return DIAMOND_CLASS(index);
+            return DIAMOND_NIL;
+        }
+        default: {
+            const uint16_t index=(uint16_t)(DIAMOND_BUILTIN_CLASS_NATIVE_BASE+
+                (uint8_t)value.as.object->kind);
+            return diamond_builtin_class_name(index)!=nullptr?DIAMOND_CLASS(index):DIAMOND_NIL;
+        }
+    }
 }
 
 bool diamond_builtin_class_matches(DiamondValue value, uint16_t index) {

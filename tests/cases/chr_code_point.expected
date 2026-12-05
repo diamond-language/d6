@@ -1,0 +1,12 @@
+é
+2
+4
+4
+true
+1
+true
+RangeError for -1
+RangeError for 55296
+RangeError for 57343
+RangeError for 1114112
+[-1, 55296, 57343, 1114112]
