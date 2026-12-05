@@ -5,7 +5,41 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime revision: `c09997c54d388f1febdabb5ee860450d9a28f234` (d6 main, deployed
+Runtime: the d6 2.0.0 release tarball (`d6-2.0.0-linux-x86_64.tar.gz`, sha256
+`cb8f3fcea7143dc546d47483e01863f0e156236c1c8b8ac672a6d4bb805ef412`, GitHub's asset digest),
+app and cuts from main `ff3c80c2f44e`, deployed 2026-12-05 17:56 UTC with the deploy cut
+(#748; `applications/registry/deploy.toml`) into
+`/opt/diamond-registry/releases/ff3c80c2f44e-20261205T175633Z`. This was the move from the
+VM bundle to the cut. Before the switch:
+- `tools/deploy_registry.sh ship` took a verified offline snapshot
+  (`~/diamond-registry-backups/cutbackup-2026-12-05-175507-pre-ship/snapshot`);
+- the old unit, `/etc/diamond-registry.env` and the nginx site were copied to
+  `/var/backups/diamond-registry/config-pre-deploy-cut`;
+- the cut backed up the data on the host (`20261205T175633Z-before-ff3c80c2f44e`:
+  `registry.db` integrity `ok`, 329 releases, all 19 MB of blobs).
+
+The generated nginx site keeps the old one's rate limits, URL-free JSON access log, timeouts
+and proxy settings, with cuts.dilang.tech as an alias; it passed `nginx -t` on the host
+beforehand. After the switch:
+- both names answered `/health`;
+- a burst of 80 reads drew 35 429s (and one 502, from the app's own 8-connection cap);
+- the outside checks and `verify_registry_launch.d6` (all 32 public cuts) passed, at 31 MB
+  resident;
+- `tools/deploy_registry.sh run REGISTRY_OPERATOR=... credentials.d6 list` read the database
+  from inside the service's sandbox.
+
+The service now runs as the `diamond-registry` user through `DynamicUser`, so systemd moved
+its state to `/var/lib/private/diamond-registry` behind the old path. Rehearsed beforehand: the
+release ran on its bundled d6 against a fresh snapshot and accepted a publish into that copy.
+
+Rollback: the old bundle release `c09997c5…` is the cut's `previous`, but it has no units
+from the cut, so `deploy rollback` can't restore it. To go back, restore the three files from
+`config-pre-deploy-cut`, point `current` at the old release, move the state back from
+`/var/lib/private/diamond-registry` to `/var/lib/diamond-registry` (owner `diamond-registry`,
+mode 0710), and restart. `/etc/diamond-registry.env` is no longer read; the settings are in
+`deploy.toml`'s `[service.env]`.
+
+Previous runtime revision: `c09997c54d388f1febdabb5ee860450d9a28f234` (d6 main, deployed
 2026-12-04 07:10 UTC: the `acf978ea` soak runtime plus the function-record memory work, #728
 and #729, for a final soak before 1.9.0). The upgrade check said OPTIONAL (runtime only), so
 `tools/deploy_registry.sh --force --revision=c09997c5` built the bundle in the Ubuntu 26.04
@@ -18,7 +52,7 @@ the inventory without it, all 31 published cuts resolved, digest-checked, loaded
 reinstalled from an unchanged lockfile. The verified pre-upgrade snapshot is
 `~/diamond-registry-backups/cutbackup-2026-12-03-230704-pre-c09997c5/snapshot`.
 
-Previous runtime revision: `acf978ea2d2bdc11d9bd6d0bda65fd76ffc64c80` (d6 main, deployed
+Earlier runtime revision: `acf978ea2d2bdc11d9bd6d0bda65fd76ffc64c80` (d6 main, deployed
 2026-12-03 02:23 UTC for an overnight soak before 1.9.0). `tools/deploy_registry.sh
 --revision=acf978ea` built the bundle in the Ubuntu 26.04 build VM. The running binary
 matched SHA-256 `40e1967149e0a867a3195259bd10c14e0aee7f58fcfd2ff9952f033007544036` with
@@ -797,3 +831,16 @@ Credential 70 (30 minutes, `publish:deploy`) was revoked afterwards and its loca
 `docs/registry-launch-inventory.json` and was trimmed to deploy (sha256 `723e2594…f451`).
 Credential 71 (30 minutes, `publish:deploy`) was revoked afterwards and its local file shredded.
 `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+`deploy` 0.3.0 (`aliases`, `deploy run`, raw nginx snippets, #747; it also carries 0.2.1's
+first-ship backup fix from #746, which was not published on its own) was published on
+2026-12-05 UTC from main `b5b36472`. The seed matched the inventory and was trimmed to deploy
+(sha256 `3daa995f…939d`). The first attempt (credential 72, revoked) got HTTP 500 from nginx:
+`open() "/var/lib/nginx/body/…" failed (13: Permission denied)`. The workers run as
+`www-data`, but `body/`, `fastcgi/`, `scgi/`, `uwsgi/` and the top of `proxy/` still belonged
+to `nobody`, the package's default. That broke large request bodies on every site on the host.
+They were given to `www-data`, after which a 200 KB upload reached Pheint. The retry, after a
+fresh verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-05-174008-pre-deploy-0.3.0-retry`), used
+credential 73 (30 minutes, `publish:deploy`, revoked afterwards, local file shredded) and
+published. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
