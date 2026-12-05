@@ -264,7 +264,10 @@ status() {
     load_settings "$here"
     echo "current:  $(basename "$(readlink "$current")") ($(systemctl is-active "$NAME" 2>/dev/null || true), $(resident_memory))"
     if [[ -L "$previous" ]]; then echo "previous: $(basename "$(readlink "$previous")")"; else echo "previous: none"; fi
-    backup=$(own_backups | head -1)
+    # The whole list, then its first line: head would close the pipe early, and under
+    # pipefail the writer's SIGPIPE would fail the script.
+    backup=$(own_backups)
+    backup=${backup%%$'\n'*}
     echo "backup:   ${backup:-none}"
     if [[ -f "$certificate" ]]; then
         echo "certificate: $(openssl x509 -enddate -noout -in "$certificate" | cut -d= -f2)"

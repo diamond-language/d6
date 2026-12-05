@@ -78,13 +78,13 @@
     },
     {
       "archive": "deploy.tar",
-      "code_sha256": "2b9b4af71afb4460ea77b24d1e8df34633686f1ddea3ff5d65bb874295f6bf73",
+      "code_sha256": "4303f77d9daf276843e7ba19d25b248563afb2c0970b509d3cd625a5abf91f20",
       "dependencies": {
         "toml": "^0.1.4"
       },
       "name": "deploy",
-      "sha256": "97ed66967be1c1f5cf9fa41ae5d4ddc9e32c1f18003aee2be32bcaf3afb36181",
-      "size": 66048,
+      "sha256": "095a56aa3c00e20a7df3b274edb5f934ea36dda35ba68a73b012affeff8cc1fa",
+      "size": 66560,
       "version": "0.1.1"
     },
     {

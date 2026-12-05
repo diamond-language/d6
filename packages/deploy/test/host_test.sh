@@ -164,7 +164,8 @@ backups=$(ls "$DEPLOY_ROOT/var/backups/shop" | grep -cE -e '-(before-[0-9a-f]{12
 [[ -d "$DEPLOY_ROOT/var/backups/shop/20200101T000000Z-pre-1.0" && -d "$DEPLOY_ROOT/var/backups/shop/config-old" ]] ||
     fail "pruning removed directories the cut didn't make"
 bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" backup nightly > /dev/null
-ls "$DEPLOY_ROOT/var/backups/shop" | grep -qE -e '-nightly$' || fail "no nightly backup"
+nightly=$(ls "$DEPLOY_ROOT/var/backups/shop" | grep -cE -e '-nightly$' || true)
+[[ "$nightly" == 1 ]] || fail "no nightly backup"
 bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" status > "$work/out"
 grep -q "^current:  aaaaaaaaaaaa" "$work/out" && grep -q "^previous: bbbbbbbbbbbb" "$work/out" && grep -q "^certificate: Mar  1" "$work/out" || { cat "$work/out"; fail "status"; }
 grep -qE -e '^backup:   [0-9]{8}T[0-9]{6}Z-nightly$' "$work/out" || { cat "$work/out"; fail "status names a directory the cut didn't make"; }
