@@ -101,6 +101,12 @@ scores.values().select() do |score| score > 0 end   # => [3], in 1.x and 2.0
 1.9.1 warns about each call with a block that doesn't take `|key, value|`, once per call
 site, as the program runs.
 
+## Also in 2.0.0
+
+- **The REPL shows fields.** In the terminal and in the browser, an object prints with its
+  fields, as `inspect` does (`#<Point x=1, y=2>`), instead of only `#<Point>`. A class value
+  shows its name, and `p(1..10)` prints `1..10`.
+
 ## Installing
 
 [Getting started](getting-started.md#1-install) compares the ways to install d6. Packages
