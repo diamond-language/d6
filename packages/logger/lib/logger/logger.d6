@@ -194,7 +194,7 @@ class Logger
   ## begin
   ##   JSON.parse("{not json")
   ## rescue error: JSONError
-  ##   log.error("import failed", {"file": "orders.json", "error_class": error.class(), "error": error.message()})
+  ##   log.error("import failed", {"file": "orders.json", "error_class": error.class().to_s(), "error": error.message()})
   ## end
   ## ```
   def error(message, fields: Hash = {}) = self.emit("ERROR", 3, message, fields)
