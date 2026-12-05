@@ -11,9 +11,11 @@ come only in minor releases, marked **Breaking** here.
 
 - Deprecation warnings for the changes [planned for 2.0](docs/compatibility.md#deprecation-warnings):
   positional `HMAC.verify`, String methods on `x.class()` and comparing it with a String
-  literal, `chr` with a code from 128 up, and `Hash#select`/`filter` with a one-parameter
-  block. Each prints `file:line:column: deprecated: ...` on stderr with the spelling that
-  means the same in 1.x and 2.0; value-dependent ones print once per call site while the
+  literal, `chr` with a code from 128 up, `Hash#select`/`filter` with a one-parameter
+  block, and comparing `File.delete` or `Dir.delete_tree` with `true` or `false` (they
+  return the path, or `nil` when nothing was there, in 2.0). Each prints
+  `file:line:column: deprecated: ...` on stderr with the spelling that means the same in
+  1.x and 2.0; value-dependent ones print once per call site while the
   program runs. `DIAMOND_DEPRECATIONS=off` silences them, and `=error` makes the first one
   an error, for finding every use in a test run. The language server tags them as
   deprecated.

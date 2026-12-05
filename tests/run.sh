@@ -1136,7 +1136,9 @@ cp tests/deprecations/*.d6 "$deprecation_dir/"
 grep -q "compile.d6:6:21: deprecated: class() returns the class's name as a String" "$deprecation_dir/stderr"
 grep -q "compile.d6:7:21: deprecated: class() returns .* never equals a String" "$deprecation_dir/stderr"
 grep -q "compile.d6:9:11: deprecated: HMAC.verify(data, key, signature) becomes" "$deprecation_dir/stderr"
-[[ "$(grep -c "deprecated:" "$deprecation_dir/stderr")" == 3 ]]
+grep -q "compile.d6:21:34: deprecated: File.delete returns true; in 2.0 it returns the path, which never equals" "$deprecation_dir/stderr"
+grep -q "compile.d6:22:34: deprecated: File.delete returns true; .* so to_s is called on the path" "$deprecation_dir/stderr"
+[[ "$(grep -c "deprecated:" "$deprecation_dir/stderr")" == 5 ]]
 [[ "$(tr '\n' ' ' <"$deprecation_dir/stdout")" == "author true true author true true "* ]]
 (cd "$deprecation_dir" && "$diamond_abs" runtime.d6 >stdout 2>stderr)
 grep -q "runtime_lib.d6:3:40: deprecated: Hash#select with a one-parameter block" "$deprecation_dir/stderr"
@@ -1158,7 +1160,7 @@ grep -q "runtime error: deprecated: Hash#select" "$deprecation_dir/error"
 # print again, and =error still fails.
 (unset DIAMOND_NO_CACHE; DIAMOND_DEPRECATIONS=off "$diamond_abs" "$deprecation_dir/compile.d6" >/dev/null 2>&1)
 [[ -s "$deprecation_dir/compile.d6c" ]]
-[[ "$(unset DIAMOND_NO_CACHE; "$diamond_abs" "$deprecation_dir/compile.d6" 2>&1 >/dev/null | grep -c "deprecated:")" == 3 ]]
+[[ "$(unset DIAMOND_NO_CACHE; "$diamond_abs" "$deprecation_dir/compile.d6" 2>&1 >/dev/null | grep -c "deprecated:")" == 5 ]]
 if (unset DIAMOND_NO_CACHE; DIAMOND_DEPRECATIONS=error "$diamond_abs" "$deprecation_dir/compile.d6" >/dev/null 2>&1); then
     echo "DIAMOND_DEPRECATIONS=error ran compile.d6 from its cache" >&2; exit 1
 fi

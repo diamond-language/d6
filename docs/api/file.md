@@ -214,7 +214,11 @@ Copies a regular file to a new path, keeping its permission bits, and returns
 
 ### `File.delete(path) -> Bool`
 
-Removes a file. Returns `false` when it was already gone.
+Removes a file. Returns `true`, or `false` when it was already gone. In 2.0 it
+returns `path`, or `nil` when the file was already gone; since 1.9.1, comparing
+the result with `true` or `false` is a deprecation warning
+([compatibility](../compatibility.md#deprecation-warnings)). `if File.delete(path)`
+means the same in both.
 
 ### `File.publish(path, text) -> String`
 
