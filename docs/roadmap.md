@@ -113,7 +113,8 @@ New package work should be driven by a concrete application or interoperability 
 
 Collections are stop-the-world within each isolated VM.
 
-- Measure pause distributions on long-lived application workloads.
+- Measure pause distributions on long-lived application workloads (`DIAMOND_GC_LOG`,
+  [runtime reference](runtime-reference.md)).
 - Tune promotion and collection thresholds using evidence.
 - Investigate incremental marking only if pause measurements justify the added barrier
   and state-machine complexity.

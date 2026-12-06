@@ -116,6 +116,26 @@ jit_off_count() { env "$1" DIAMOND_TRACE_JIT=1 "$diamond" -e "$loop_program" 2>&
 [[ "$(DIAMOND_PRINT_RESULT=0 "$diamond" tests/cases/flag_probe_value.d6)" == "" ]]
 [[ "$(DIAMOND_PRINT_RESULT=1 "$diamond" tests/cases/flag_probe_value.d6)" == 7 ]]
 [[ "$(DIAMOND_PRINT_RESULT=0 DIAMOND_TRACE_GC=0 "$diamond" tests/cases/flag_probe_value.d6 2>&1)" == "" ]]
+# DIAMOND_GC_LOG: one "<ms> <thread> <major|minor> <µs> <before> <after>" line per
+# collection, from the main VM and from each thread's VM.
+gc_log_dir="$(mktemp -d)"
+cat > "$gc_log_dir/churn.d6" <<'D6'
+def churn(tag: String, n: Int) -> Int
+  items = []
+  n.times() do |i| items.push("#{tag}#{i}") end
+  items.length()
+end
+worker = Thread.new(churn, "w", 100000)
+churn("m", 100000)
+worker.join()
+D6
+DIAMOND_PRINT_RESULT=0 DIAMOND_GC_LOG="$gc_log_dir/gc.log" "$diamond" "$gc_log_dir/churn.d6"
+[[ -s "$gc_log_dir/gc.log" ]]
+[[ "$(awk 'NF!=6 || ($3!="major" && $3!="minor") || $4 !~ /^[0-9]+$/' "$gc_log_dir/gc.log")" == "" ]]
+[[ "$(awk '{print $2}' "$gc_log_dir/gc.log" | sort -u | wc -l)" -eq 2 ]]
+# An unwritable path turns the log off; the program still runs.
+DIAMOND_PRINT_RESULT=0 DIAMOND_GC_LOG="$gc_log_dir/missing/gc.log" "$diamond" "$gc_log_dir/churn.d6"
+rm -rf "$gc_log_dir"
 # DIAMOND_SANDBOX: only an explicit 0 is off, and --sandbox overrides it.
 sandbox_probe='puts(File.read("Makefile").length() > 0)'
 [[ "$(DIAMOND_SANDBOX=0 "$diamond" -e "$sandbox_probe" 2>&1 | head -1)" == true ]]

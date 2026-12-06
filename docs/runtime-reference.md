@@ -310,6 +310,12 @@ and `DIAMOND_TRACE_JIT` ([deployment](deployment.md)); `DIAMOND_NO_CACHE` and
   that emits bytecode (see "No AST" above).
 - `DIAMOND_TRACE_GC` -- `GC: M major (Xs), m minor (Xs)`: collection counts and
   total pause time.
+- `DIAMOND_GC_LOG=PATH` -- appends one line per collection to `PATH`:
+  `<unix ms> <thread> <major|minor> <pause µs> <bytes before> <bytes after>`. Every VM in
+  the process writes to it, the main program and each thread, so a server stopped by a
+  signal still leaves a record; `DIAMOND_TRACE_GC` prints only at a normal exit.
+  `<thread>` numbers OS threads in the order they first collect, from 1. A path that
+  cannot be opened turns the log off.
 - `DIAMOND_TRACE_TAIL_CALLS` -- `tail calls: N optimized in place`: how many
   tail calls ran as a jump rather than a nested call ([callables](callables.md)). `0` for a
   program whose recursion did not qualify.
