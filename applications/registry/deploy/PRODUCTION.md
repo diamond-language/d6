@@ -844,3 +844,6 @@ fresh verified snapshot
 (`~/diamond-registry-backups/cutbackup-2026-12-05-174008-pre-deploy-0.3.0-retry`), used
 credential 73 (30 minutes, `publish:deploy`, revoked afterwards, local file shredded) and
 published. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+The 2.0.1 release (tag `v2.0.1`, main `0c3bac8c`, 2026-12-06 UTC) changed no cut, so nothing
+was published. `tools/verify_registry_launch.d6` passed for all 32 public cuts afterwards.
