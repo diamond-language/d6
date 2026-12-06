@@ -2140,13 +2140,9 @@ struct DiamondVm {
      * conflates request-handling timing, OS scheduling, and page-cache
      * behavior with the collector's own cost (see bench/burn_in's
      * "A follow-up push" section for the investigation this was built
-     * for). Only observable today via the normal print-at-process-exit
-     * path an ordinary (non-daemon) Diamond program takes -- a long-
-     * running server killed by signal (gremlin_serve, as bench/burn_in
-     * runs it) never reaches that path, so these counters aren't yet
-     * wired up to anything a live burn-in run can read; that's a
-     * separate, not-yet-designed follow-up, not something this addition
-     * attempts. */
+     * for). DIAMOND_TRACE_GC prints them at a normal exit; DIAMOND_GC_LOG
+     * (src/vm_gc.c) logs every collection as it happens, which is what a
+     * long-running server stopped by a signal needs. */
     size_t gc_major_collection_count;
     double gc_major_total_seconds;
     size_t gc_minor_collection_count;

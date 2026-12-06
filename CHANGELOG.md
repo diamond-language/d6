@@ -7,6 +7,12 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- `DIAMOND_GC_LOG=PATH` appends a line per garbage collection (time, thread, major or minor,
+  pause in microseconds, heap bytes before and after) from every VM in the process, so a
+  long-running server's pause times can be measured.
+
 ## 2.0.1
 
 ### Added

@@ -795,24 +795,69 @@ static void diamond_vm_collect_minor_impl(DiamondVm *vm) {
     vm->bytes_allocated_at_last_minor_gc = vm->bytes_allocated;
 }
 
-/* Timing wrapper around diamond_vm_collect_impl (the major collector)
- * -- see vm.h's own comment on gc_major_collection_count/
- * gc_major_total_seconds for why this exists (DIAMOND_TRACE_GC,
- * src/run_source.c). CLOCK_MONOTONIC, matching every other wall-time
- * measurement in this file (Time.monotonic(), the TCP/TLS/UDP retry-
- * loop deadline checks) -- immune to wall-clock adjustments, which a
- * long-running collection-heavy process is exactly the kind of thing
- * that could otherwise run across. */
+/* DIAMOND_GC_LOG=PATH appends one line per collection to PATH, from every
+ * VM in the process (the main program and each thread's own VM):
+ *
+ *   <unix ms> <thread> <major|minor> <pause µs> <bytes before> <bytes after>
+ *
+ * DIAMOND_TRACE_GC only prints totals when a program exits normally, which
+ * a server stopped by a signal never does, and totals hide the pause
+ * distribution the roadmap's "Bound pause time further" item needs. The
+ * file is opened once per process with O_APPEND, and each line goes out in
+ * one write(2), so lines from different threads do not interleave. A path
+ * that cannot be opened turns the log off silently. <thread> numbers each
+ * OS thread in the order it first collects, starting at 1. */
+static pthread_once_t gc_log_once = PTHREAD_ONCE_INIT;
+static int gc_log_fd = -1;
+static atomic_uint gc_log_next_thread = 1;
+static _Thread_local unsigned gc_log_thread;
+
+static void gc_log_open(void) {
+    const char *path = getenv("DIAMOND_GC_LOG");
+    if (path == nullptr || path[0] == '\0') return;
+    gc_log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+}
+
+static double gc_seconds_between(struct timespec start, struct timespec end) {
+    return (double)(end.tv_sec - start.tv_sec) +
+        (double)(end.tv_nsec - start.tv_nsec) / 1e9;
+}
+
+static void gc_log_collection(const char *kind, double seconds,
+        size_t bytes_before, size_t bytes_after) {
+    pthread_once(&gc_log_once, gc_log_open);
+    if (gc_log_fd < 0) return;
+    if (gc_log_thread == 0)
+        gc_log_thread = atomic_fetch_add(&gc_log_next_thread, 1);
+    struct timespec now = {};
+    clock_gettime(CLOCK_REALTIME, &now);
+    const long long unix_ms = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    const long long pause_us = (long long)(seconds * 1e6 + 0.5);
+    char line[160];
+    const int length = snprintf(line, sizeof line, "%lld %u %s %lld %zu %zu\n",
+        unix_ms, gc_log_thread, kind, pause_us, bytes_before, bytes_after);
+    if (length > 0 && (size_t)length < sizeof line) {
+        const ssize_t written = write(gc_log_fd, line, (size_t)length);
+        (void)written;
+    }
+}
+
+/* Timing wrapper around diamond_vm_collect_impl (the major collector).
+ * vm.h's comment on gc_major_collection_count/gc_major_total_seconds says
+ * why it exists (DIAMOND_TRACE_GC, src/run_source.c); DIAMOND_GC_LOG above
+ * records each pause. CLOCK_MONOTONIC, like every other wall-time
+ * measurement in this file, so wall-clock adjustments don't skew it. */
 void diamond_vm_collect(DiamondVm *vm) {
+    const size_t bytes_before = vm->bytes_allocated;
     struct timespec start={};
     clock_gettime(CLOCK_MONOTONIC,&start);
     diamond_vm_collect_impl(vm);
     struct timespec end={};
     clock_gettime(CLOCK_MONOTONIC,&end);
+    const double seconds = gc_seconds_between(start, end);
     vm->gc_major_collection_count++;
-    vm->gc_major_total_seconds+=
-        (double)(end.tv_sec-start.tv_sec)+
-        (double)(end.tv_nsec-start.tv_nsec)/1e9;
+    vm->gc_major_total_seconds+=seconds;
+    gc_log_collection("major", seconds, bytes_before, vm->bytes_allocated);
 }
 
 /* Same timing wrapper, over diamond_vm_collect_minor_impl instead --
@@ -822,13 +867,14 @@ void diamond_vm_collect(DiamondVm *vm) {
  * deterministic minor collection directly the same way several existing
  * tests already call diamond_vm_collect (tests/fiber_run.c). */
 void diamond_vm_collect_minor(DiamondVm *vm) {
+    const size_t bytes_before = vm->bytes_allocated;
     struct timespec start={};
     clock_gettime(CLOCK_MONOTONIC,&start);
     diamond_vm_collect_minor_impl(vm);
     struct timespec end={};
     clock_gettime(CLOCK_MONOTONIC,&end);
+    const double seconds = gc_seconds_between(start, end);
     vm->gc_minor_collection_count++;
-    vm->gc_minor_total_seconds+=
-        (double)(end.tv_sec-start.tv_sec)+
-        (double)(end.tv_nsec-start.tv_nsec)/1e9;
+    vm->gc_minor_total_seconds+=seconds;
+    gc_log_collection("minor", seconds, bytes_before, vm->bytes_allocated);
 }
