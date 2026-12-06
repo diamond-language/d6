@@ -1075,6 +1075,26 @@ fi
 grep -q "declares name 'not_greeter', expected 'greeter'" "$project_error"
 rm -rf "$project_dir" "$elsewhere_dir" "$project_error"
 
+# A cut's own require_cut finds the cuts facet installed beside it (PREFIX/cuts/DEP/ for a file in PREFIX/cuts/NAME/),
+# so a cut's tool works when run from outside the project that installed it (#745).
+sibling_dir="$(mktemp -d)"
+sibling_error="$(mktemp)"
+mkdir -p "$sibling_dir/tools/cuts/alpha/lib" "$sibling_dir/tools/cuts/alpha/bin" "$sibling_dir/tools/cuts/beta/lib"
+printf '{"name": "alpha", "version": "0.1.0", "dependencies": {"beta": "^0.1.0"}}\n' >"$sibling_dir/tools/cuts/alpha/Cutfile"
+printf '{"name": "beta", "version": "0.1.0"}\n' >"$sibling_dir/tools/cuts/beta/Cutfile"
+printf 'require_cut "beta"\ndef alpha() = "alpha with " + beta()\n' >"$sibling_dir/tools/cuts/alpha/lib/alpha.d6"
+printf 'def beta() = "beta"\n' >"$sibling_dir/tools/cuts/beta/lib/beta.d6"
+printf 'require "../lib/alpha"\nalpha()\n' >"$sibling_dir/tools/cuts/alpha/bin/alpha"
+[[ "$(cd "$sibling_dir" && "$diamond_abs" tools/cuts/alpha/bin/alpha)" == "alpha with beta" ]]
+[[ "$(cd / && "$diamond_abs" "$sibling_dir/tools/cuts/alpha/bin/alpha")" == "alpha with beta" ]]
+printf 'require_cut "gamma"\nputs("never")\n' >"$sibling_dir/tools/cuts/alpha/bin/missing"
+if (cd "$sibling_dir" && "$diamond_abs" tools/cuts/alpha/bin/missing) >/dev/null 2>"$sibling_error"; then
+    echo "a cut missing beside the requiring cut unexpectedly resolved" >&2
+    exit 1
+fi
+grep -q "no cuts/gamma/lib/gamma.d6 here or in .* or .*/tools/" "$sibling_error"
+rm -rf "$sibling_dir" "$sibling_error"
+
 # A line that only calls concat/sort/... on an Array, with more code after it,
 # does nothing: the compiler warns on stderr and the program still runs. A
 # bytecode-cache hit prints the warnings the cache kept, as a compile would.

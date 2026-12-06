@@ -512,7 +512,10 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
                  * a fixed-size path buffer in every frame is enough to overflow
                  * the stack at that depth. */
                 char *cut_path=malloc(DIAMOND_MAX_SOURCE_PATH);
-                if(cut_path==nullptr) {
+                char *sibling_base=calloc(1,DIAMOND_MAX_SOURCE_PATH);
+                if(cut_path==nullptr||sibling_base==nullptr) {
+                    free(cut_path);
+                    free(sibling_base);
                     (void)snprintf(loader->error,loader->error_capacity,
                         "%s:%zu: out of memory resolving require_cut '%s'",
                         path,line,requested);
@@ -520,9 +523,21 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
                 }
                 const char *entries[]={"%scuts/%.*s/lib/%.*s.d6","%scuts/%.*s/%.*s.d6",
                     "%scuts/%.*s/lib/%.*s.di","%scuts/%.*s/%.*s.di"};
-                /* The working directory's cuts/ first, then the entry file's project's. */
-                const char *bases[]={"",loader->project_root};
-                const size_t base_count=loader->project_root[0]=='\0'?1:2;
+                /* The working directory's cuts/ first, then the entry file's project's, then -- when the requiring file is
+                 * itself inside an installed cut, PREFIX/cuts/NAME/... -- PREFIX/cuts/, where facet put that cut's own
+                 * dependencies beside it. Without the last, a cut's tool run from outside the project that installed it
+                 * (tools/cuts/deploy/bin/deploy from the repository root) could not find its sibling cuts. */
+                const char *cuts_segment=nullptr;
+                if(strncmp(path,"cuts/",5)==0)cuts_segment=path;
+                for(const char *at=strstr(path,"/cuts/");at!=nullptr;at=strstr(at+1,"/cuts/"))
+                    cuts_segment=at+1;
+                /* Only a file below cuts/NAME/, not cuts/ itself. The prefix is shorter than path, so it fits. */
+                const bool inside_cut=cuts_segment!=nullptr&&strchr(cuts_segment+5,'/')!=nullptr;
+                if(inside_cut)memcpy(sibling_base,path,(size_t)(cuts_segment-path));
+                const char *bases[3]={""};
+                size_t base_count=1;
+                if(loader->project_root[0]!='\0')bases[base_count++]=loader->project_root;
+                if(inside_cut)bases[base_count++]=sibling_base;
                 const char *base="";
                 bool resolved=false;
                 for(size_t which=0;which<base_count&&!resolved;which++) {
@@ -536,16 +551,20 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
                 }
                 free(cut_path);
                 if(!resolved) {
+                    const bool rooted=loader->project_root[0]!='\0';
                     (void)snprintf(loader->error,loader->error_capacity,
-                        "%s:%zu: cannot require_cut '%s': no cuts/%.*s/lib/%.*s.d6%s%s%s",
+                        "%s:%zu: cannot require_cut '%s': no cuts/%.*s/lib/%.*s.d6%s%s%s%s%s",
                         path,line,requested,
                         (int)request_length,requested,(int)request_length,requested,
-                        base_count==2?" here or in ":"",base_count==2?loader->project_root:"",
-                        base_count==2?" (run facet install there)":"");
+                        rooted||inside_cut?" here or in ":"",rooted?loader->project_root:"",
+                        rooted&&inside_cut?" or ":"",inside_cut?sibling_base:"",
+                        rooted?" (run facet install there)":"");
+                    free(sibling_base);
                     return false;
                 }
-                if(!validate_cut_manifest(loader,base,requested,request_length,path,line))
-                    return false;
+                const bool cut_manifest_valid=validate_cut_manifest(loader,base,requested,request_length,path,line);
+                free(sibling_base);
+                if(!cut_manifest_valid)return false;
             } else {
                 const bool implicit_extension=request_length<3||
                     (strcmp(requested+request_length-3,".d6")!=0&&

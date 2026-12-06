@@ -1,0 +1,47 @@
+# A bare name means the nearest definition: one nested in the enclosing modules comes ahead of an unrelated top-level
+# one of the same name, whether each is a class or a module, and whichever was declared first.
+module Cost
+  def self.who() = "top-level module Cost"
+end
+
+module Graph
+  class Cost
+    def initialize(points: Int)
+      @points = points
+    end
+
+    def points() = @points
+
+    def self.who() = "Graph::Cost class"
+  end
+
+  module Inner
+    def self.who() = Cost.who()
+    def self.build() = Cost.new(7).points()
+  end
+
+  def self.who() = Cost.who()
+  def self.build() = Cost.new(3).points()
+end
+
+class Shape
+  def self.who() = "top-level class Shape"
+end
+
+module Graph
+  module Shape
+    def self.who() = "Graph::Shape module"
+  end
+
+  def self.shape() = Shape.who()
+end
+
+puts(Graph.who())
+puts(Graph.build())
+puts(Graph::Inner.who())
+puts(Graph::Inner.build())
+puts(Graph.shape())
+# Outside the module, the bare names are the top-level ones.
+puts(Cost.who())
+puts(Shape.who())
+puts(Graph::Cost.who())

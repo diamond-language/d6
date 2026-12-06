@@ -828,6 +828,13 @@ static bool specialized_constructor_ahead(Compiler *compiler) {
         name_equals(compiler,"new",member.span,false);
 }
 
+/* How many modules qualify a stored class or module name: 0 for `Name`, 2 for `A::B::Name`. */
+static size_t namespace_depth(const char *stored) {
+    size_t depth=0;
+    for(const char *cursor=strstr(stored,"::");cursor!=nullptr;cursor=strstr(cursor+2,"::"))depth++;
+    return depth;
+}
+
 static bool generic_self_call_ahead(Compiler *compiler) {
     DiamondLexer lexer=compiler->lexer;
     size_t brackets=1;
@@ -844,6 +851,16 @@ uint16_t parse_name(Compiler *compiler) {
     const DiamondSpan name = compiler->previous.span;
     int class_index=find_class(compiler,name);
     int module_index=find_module(compiler,name);
+    /* Both lookups walk the enclosing modules outward and then fall back to the bare name, so a class nested here and an
+     * unrelated top-level module of the same name can both match. The nearer one is meant, as for any other name: inside
+     * `module GraphQL`, `QueryCost` is `GraphQL::QueryCost` even when the program also has a top-level `QueryCost`. A
+     * nearer match is the one qualified by more enclosing modules. */
+    if(class_index>=0&&module_index>=0) {
+        const size_t class_depth=namespace_depth(compiler->program->classes[(size_t)class_index]->name);
+        const size_t module_depth=namespace_depth(compiler->program->modules[(size_t)module_index]->name);
+        if(class_depth>module_depth)module_index=-1;
+        else if(module_depth>class_depth)class_index=-1;
+    }
     if(compiler->current.kind==DIAMOND_TOKEN_DOUBLE_COLON) {
         char qualified[DIAMOND_MAX_FUNCTION_NAME]={};
         if(!append_span_name(compiler,qualified,sizeof qualified,name)) {
