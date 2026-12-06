@@ -24,6 +24,12 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- A bare name inside a module finds a class nested there ahead of a top-level module of the
+  same name. Before, the module won, so `QueryCost.pick` inside `module GraphQL` called an
+  application's own top-level `QueryCost` instead of `GraphQL::QueryCost`.
+- `require_cut` in a cut finds the cuts installed beside it, so a cut's tool run from outside
+  the project that installed it (`tools/cuts/deploy/bin/deploy` from the repository root)
+  no longer fails with "cannot require_cut" (#745).
 - deploy 0.2.1: the first `ship` of an app that already has data (one that ran before under
   another layout) backs it up before switching; 0.2.0 skipped the backup when there was no
   earlier release from the cut. A backup is never pruned by its own run when an older one

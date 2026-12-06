@@ -1003,6 +1003,12 @@ method. Call it as `Name.name(...)`, or as a bare `name(...)` inside the module.
 A bare call from outside never reaches it, so `module Geometry ... def self.sqrt(x)`
 doesn't hide the global `sqrt`.
 
+A bare class or module name inside a module means the nearest one: a class or module
+nested in the enclosing modules comes ahead of a top-level one with the same name, whether
+each is a class or a module. Inside `module GraphQL`, `QueryCost` is `GraphQL::QueryCost`
+even when the program also has a top-level `QueryCost`. Write `::`-qualified names
+(`Other::QueryCost`) to reach another.
+
 A module can be reopened like a class (see [Reopening](#reopening)). That is the
 usual way to split a module's classes across files while keeping one entry point
 for `require`.
