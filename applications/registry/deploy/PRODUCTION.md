@@ -847,3 +847,11 @@ published. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
 
 The 2.0.1 release (tag `v2.0.1`, main `0c3bac8c`, 2026-12-06 UTC) changed no cut, so nothing
 was published. `tools/verify_registry_launch.d6` passed for all 32 public cuts afterwards.
+
+`deploy` 0.4.0 (#754: `ship` stops on secrets or `/etc/NAME/NAME.env` readable by others,
+group-writable or not root's; whole-name certificate checks; one-line unit and nginx values; no
+`@` at the start of a `[[check]] post` body) was published on 2026-12-07 UTC from main `ce0155f0` after a
+verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-06-203322-pre-deploy-0.4.0`). The
+seed matched the inventory and was trimmed to deploy (sha256 `f971ea21…4bc4`). Credential 74
+(30 minutes, `publish:deploy`) was revoked afterwards and its local file shredded.
+`tools/verify_registry_launch.d6` passed for all 32 public cuts.
