@@ -62,6 +62,20 @@ def run_tests()
       error_for(minimal() + "\n[service.env]\nX = \"a\\\"b\"\n"))
   end
 
+  suite.test("values that go into unit files and nginx stay on one line") do
+    Minitest.assert_equal("[service]: \"command\" must be one line, without control characters",
+      error_for(minimal().sub("command = \"main.d6\"", "command = \"main.d6\\nExecStartPre=+/bin/true\"")))
+    Minitest.assert_equal("[service]: \"directory\" must be one line, without control characters",
+      error_for(minimal().sub("command = \"main.d6\"", "command = \"main.d6\"\ndirectory = \"app\\nUser=root\"")))
+    Minitest.assert_equal("[web]: \"root\" must be one line, without control characters",
+      error_for(minimal().sub("root = \"site\"", "root = \"site;\\tdeny all\"")))
+  end
+
+  suite.test("a check's body is never read from a local file") do
+    Minitest.assert_equal("[[check]] 1: \"post\" must be a JSON body, not start with @",
+      error_for(minimal() + "\n[[check]]\npath = \"/graphql\"\npost = \"@/etc/passwd\"\n"))
+  end
+
   suite.test("exec runs a program from the release") do
     config = Deploy::Config.parse(minimal().sub("command = \"main.d6\"", "exec = \"bin/server\"\ndirectory = \"app\""))
     Minitest.assert_equal("/opt/shop/current/bin/server", config["service"]["start"])

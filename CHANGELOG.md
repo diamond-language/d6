@@ -12,6 +12,36 @@ come only in minor releases, marked **Breaking** here.
 - `DIAMOND_GC_LOG=PATH` appends a line per garbage collection (time, thread, major or minor,
   pause in microseconds, heap bytes before and after) from every VM in the process, so a
   long-running server's pause times can be measured.
+- `d6 cache path [SOURCE...]` prints the cache directory, or where each script's cache goes.
+
+### Security
+
+- **Breaking:** bytecode caches move from beside each script (`app.d6c`) to one cache
+  directory: `DIAMOND_CACHE_DIR`, else `$XDG_CACHE_HOME/d6`, else `~/.cache/d6` (created
+  0700), each file named after the SHA-256 of the script's real path. A sibling cache was
+  trusted by its source hash alone, so anyone who could create a file in a script's
+  directory (a shared `/tmp`, a group-writable directory, a `.d6c` committed beside a
+  reviewed script) could make the script run other bytecode. Caches are now read only from
+  a directory owned by you or root that nobody else can write, only as regular files (never
+  symbolic links) with the same rule. Sibling `.d6c`/`.dic` files are ignored; `d6 cache
+  clear DIR` removes them. `d6 cache clear` with no path now empties the cache directory,
+  and `cache warm` for images needs the same `DIAMOND_CACHE_DIR` at build and run time
+  (docs/caching.md).
+- deploy 0.4.0: `ship` stops before changing anything when a secret, or
+  `/etc/NAME/NAME.env`, is not owned by root or is readable or writable by others or
+  writable by its group. Certificate names are compared whole (`DNS:app.example.com` no
+  longer covers an alias `app.example.co`). Every deploy.toml value that goes into a unit
+  file or the nginx site must be one line, so a newline cannot add a directive, and a
+  `[[check]]` `post` body may not start with `@`, which curl reads as a local file to send.
+
+### Fixed
+
+- `pack("U")` raises RangeError for a negative code point, one past 1114111 or a surrogate,
+  as `chr` does. It wrote invalid UTF-8 for the last two and failed with an index error
+  from inside the core library for a negative one.
+- `tests/forge_cache.d6` wrote its mutated caches with `chr`, which builds UTF-8 characters
+  since 2.0, so every mutant was malformed and rejected and the test checked nothing. It
+  writes raw bytes again and stops if the untouched cache is not read back.
 
 ## 2.0.1
 

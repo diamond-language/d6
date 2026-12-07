@@ -20,7 +20,7 @@ bash tests/collection_relay_contracts.sh
 # runs through build/run_cases -- diamond_run_source_with_template,
 # structurally never touching the bytecode cache at all, see src/
 # run_source.h). diamond_run_source's own auto-dispatch *does* cache by
-# default, and a .d6c file left behind in tests/cases/ from one of these
+# default, and a cache left behind from one of these
 # direct invocations could silently mask a real compiler regression on a
 # later run (see docs/caching.md) -- this is exactly the test suite's own
 # job to catch, so every invocation in this file must always compile

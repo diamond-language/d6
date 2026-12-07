@@ -54,6 +54,9 @@
 #include "disassemble.h"
 
 #include <assert.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -1083,11 +1086,32 @@ bool diamond_cache_file_is_cache(const char *path) {
     return is_cache;
 }
 
+bool diamond_cache_owner_trusted(const struct stat *info) {
+#ifdef __wasi__
+    (void)info;
+    return false;
+#else
+    const bool owner = info->st_uid == geteuid() || info->st_uid == 0;
+    return owner && (info->st_mode & (S_IWGRP | S_IWOTH)) == 0;
+#endif
+}
+
 bool diamond_program_read_cache_file(const char *path,
         const uint8_t source_hash[32], DiamondProgram *program,
         const DiamondProgram *prelude_template) {
-    FILE *file = fopen(path, "rb");
-    if (file == nullptr) return false;
+    /* A cache runs whatever bytecode it holds, so only a regular file owned by
+     * this user or root that nobody else can write is read; a symbolic link is
+     * never followed. The source hash below only matches a file to a program:
+     * it is not a signature, and anyone who could write the file could set it. */
+    const int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || !diamond_cache_owner_trusted(&info)) {
+        close(fd);
+        return false;
+    }
+    FILE *file = fdopen(fd, "rb");
+    if (file == nullptr) { close(fd); return false; }
     if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return false; }
     const long file_size = ftell(file);
     if (file_size < 0) { fclose(file); return false; }
@@ -1281,6 +1305,10 @@ void diamond_program_write_cache_file(const char *path,
         free(temp_path);
         return;
     }
+    /* Readable by others, never writable: the cache directory decides who can
+     * see it (the default one is private), and a warmed cache in a shared
+     * DIAMOND_CACHE_DIR has to be readable by the service's user. */
+    (void)fchmod(fd, 0644);
     FILE *file = fdopen(fd, "wb");
     if (file == nullptr) {
         close(fd);

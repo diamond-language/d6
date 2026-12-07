@@ -3,6 +3,7 @@ set -euo pipefail
 diamond="${DIAMOND_BIN:-$PWD/build/diamond}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+export DIAMOND_CACHE_DIR="$work/cache-dir"
 trap 'echo "dump-bytecode test failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 # Template-backed compilation and script arguments.
@@ -41,12 +42,13 @@ DI
 env -u DIAMOND_NO_CACHE "$diamond" --dump-bytecode "$work/main.d6" hello > "$work/all"
 env -u DIAMOND_NO_CACHE DIAMOND_TRACE_CACHE=1 "$diamond" --dump-bytecode=all "$work/main.d6" hello > "$work/all-alias" 2> "$work/cache-log"
 grep -q 'cache: hit' "$work/cache-log"
-cp "$work/main.d6c" "$work/cache-before"
+main_cache="$("$diamond" cache path "$work/main.d6")"
+cp "$main_cache" "$work/cache-before"
 cmp "$work/all" "$work/all-alias"
 env -u DIAMOND_NO_CACHE "$diamond" --dump-bytecode=user "$work/main.d6" hello > "$work/file-user"
 env -u DIAMOND_NO_CACHE "$diamond" --dump-bytecode=user "$work/main.d6" hello > "$work/file-user-again"
 cmp "$work/file-user" "$work/file-user-again"
-cmp "$work/main.d6c" "$work/cache-before"
+cmp "$main_cache" "$work/cache-before"
 for name in imported value app; do grep -q "^== $name ==$" "$work/file-user"; done
 [[ "$(grep -c '^== ' "$work/file-user")" == 4 ]]
 [[ "$(tail -2 "$work/file-user")" == $'hello\n42' ]]

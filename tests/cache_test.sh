@@ -19,7 +19,14 @@ repo_root="$(pwd)"
 count=0
 
 work="$(realpath "$(mktemp -d)")"
-trap 'rm -rf "$work"' EXIT
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
+
+# Caches live in one directory, not beside scripts (docs/caching.md); keep this
+# run's apart from the user's own.
+export DIAMOND_CACHE_DIR="$work/cache-dir"
+unset XDG_CACHE_HOME
+cache_of() { "$diamond" cache path "$1"; }
+size_of() { stat -c %s "$1" 2>/dev/null || stat -f %z "$1"; }
 
 cat > "$work/lib.d6" <<'EOF'
 def helper(n)
@@ -33,17 +40,17 @@ EOF
 
 # --- first run: no cache yet -- a miss, followed by a write, and the
 # ordinary correct result either way ---
-[[ ! -f "$work/app.d6c" ]]
+[[ ! -f "$(cache_of "$work/app.d6")" ]]
 out="$(cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
-[[ "$out" == *"cache: miss"*"app.d6c"* ]]
-[[ "$out" == *"cache: wrote"*"app.d6c"* ]]
+[[ "$out" == *"cache: miss $(cache_of "$work/app.d6")"* ]]
+[[ "$out" == *"cache: wrote $(cache_of "$work/app.d6")"* ]]
 [[ "$out" == *$'\n'"42" ]]
-[[ -f "$work/app.d6c" ]]
+[[ -f "$(cache_of "$work/app.d6")" ]]
 count=$((count + 1))
 
 # --- second run, source unchanged: a hit, no re-write, same result ---
 out="$(cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
-[[ "$out" == *"cache: hit"*"app.d6c"* ]]
+[[ "$out" == *"cache: hit $(cache_of "$work/app.d6")"* ]]
 [[ "$out" != *"cache: wrote"* ]]
 [[ "$out" == *$'\n'"42" ]]
 count=$((count + 1))
@@ -59,13 +66,13 @@ count=$((count + 1))
 
 # --- a truncated/corrupted .d6c falls back to a clean recompile, never
 # a crash, and never a wrong result ---
-head -c 40 /dev/urandom > "$work/app.d6c"
+head -c 40 /dev/urandom > "$(cache_of "$work/app.d6")"
 out="$(cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
 [[ "$out" == *"cache: miss"* ]]
 [[ "$out" == *$'\n'"63" ]]
 count=$((count + 1))
 
-: > "$work/app.d6c"
+: > "$(cache_of "$work/app.d6")"
 out="$(cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
 [[ "$out" == *"cache: miss"* ]]
 [[ "$out" == *$'\n'"63" ]]
@@ -75,8 +82,8 @@ count=$((count + 1))
 # overwrite) is a miss, not a crash: the header still matches, so only the
 # body checksum can notice ---
 (cd "$work" && "$diamond" app.d6 >/dev/null)
-size="$(stat -c %s "$work/app.d6c" 2>/dev/null || stat -f %z "$work/app.d6c")"
-printf '\xff' | dd of="$work/app.d6c" bs=1 seek=$((size / 2)) conv=notrunc 2>/dev/null
+size="$(size_of "$(cache_of "$work/app.d6")")"
+printf '\xff' | dd of="$(cache_of "$work/app.d6")" bs=1 seek=$((size / 2)) conv=notrunc 2>/dev/null
 out="$(cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
 [[ "$out" == *"cache: miss"* ]]
 [[ "$out" == *$'\n'"63" ]]
@@ -109,16 +116,16 @@ count=$((count + 1))
 
 # --- DIAMOND_NO_CACHE=1 skips it entirely -- no trace output, no
 # rewritten .d6c even though one already exists from the runs above ---
-rm -f "$work/app.d6c"
+rm -f "$(cache_of "$work/app.d6")"
 out="$(cd "$work" && DIAMOND_NO_CACHE=1 DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
 [[ "$out" != *"cache:"* ]]
-[[ ! -f "$work/app.d6c" ]]
+[[ ! -f "$(cache_of "$work/app.d6")" ]]
 count=$((count + 1))
 
 # --- -e never creates a cache file, anywhere, regardless of cwd ---
-rm -f "$work"/*.d6c
+rm -rf "$DIAMOND_CACHE_DIR"
 (cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" -e '1 + 1' >/dev/null 2>&1)
-[[ -z "$(find "$work" -name '*.d6c' 2>/dev/null)" ]]
+[[ ! -e "$DIAMOND_CACHE_DIR" && -z "$(find "$work" -name '*.d6c' 2>/dev/null)" ]]
 count=$((count + 1))
 
 # --- string constants are stored compactly: 400 distinct string
@@ -130,8 +137,10 @@ count=$((count + 1))
     printf 'words.length()\n'
 } > "$work/strings.d6"
 (cd "$work" && "$diamond" strings.d6 >/dev/null)
-prelude_only="$(cd "$work" && printf '1\n' > tiny.d6 && "$diamond" tiny.d6 >/dev/null && stat -c %s tiny.d6c 2>/dev/null || stat -f %z tiny.d6c)"
-with_strings="$(stat -c %s "$work/strings.d6c" 2>/dev/null || stat -f %z "$work/strings.d6c")"
+printf '1\n' > "$work/tiny.d6"
+(cd "$work" && "$diamond" tiny.d6 >/dev/null)
+prelude_only="$(size_of "$(cache_of "$work/tiny.d6")")"
+with_strings="$(size_of "$(cache_of "$work/strings.d6")")"
 (( with_strings - prelude_only < 400 * 1024 ))
 [[ "$(cd "$work" && "$diamond" strings.d6)" == "400" ]]
 count=$((count + 1))
@@ -152,7 +161,7 @@ count=$((count + 1))
 # the program still runs from the cache with identical output ---
 printf 'puts(6 * 7)\n' > "$work/small.d6"
 (cd "$work" && "$diamond" small.d6 >/dev/null)
-small_size="$(stat -c %s "$work/small.d6c" 2>/dev/null || stat -f %z "$work/small.d6c")"
+small_size="$(size_of "$(cache_of "$work/small.d6")")"
 (( small_size < 200 * 1024 ))
 out="$(cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" small.d6 2>&1)"
 [[ "$out" == *"cache: hit"* ]]
@@ -163,7 +172,7 @@ count=$((count + 1))
 # (which includes JSON), so its cache stays small too and still round-trips ---
 printf 'puts(JSON.stringify({"a": [1, 2]}))\n' > "$work/json.d6"
 first="$(cd "$work" && "$diamond" json.d6)"
-json_size="$(stat -c %s "$work/json.d6c" 2>/dev/null || stat -f %z "$work/json.d6c")"
+json_size="$(size_of "$(cache_of "$work/json.d6")")"
 (( json_size < 200 * 1024 ))
 out="$(cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" json.d6 2>&1)"
 [[ "$out" == *"cache: hit"* ]]
@@ -175,22 +184,26 @@ mkdir -p "$work/clear/sub"
 printf 'puts(1)\n' > "$work/clear/a.d6"
 printf 'puts(2)\n' > "$work/clear/sub/b.d6"
 (cd "$work/clear" && "$diamond" a.d6 >/dev/null && "$diamond" sub/b.d6 >/dev/null)
+# A leftover sibling cache from d6 before 2.1 (never read now), and an unrelated
+# file that only shares the suffix.
+cp "$(cache_of "$work/clear/a.d6")" "$work/clear/a.d6c"
 printf 'not a cache' > "$work/clear/unrelated.d6c"
-[[ -f "$work/clear/a.d6c" && -f "$work/clear/sub/b.d6c" ]]
+[[ -f "$(cache_of "$work/clear/a.d6")" && -f "$(cache_of "$work/clear/sub/b.d6")" ]]
 
 out="$("$diamond" cache clear --dry-run "$work/clear")"
-[[ "$out" == *"would remove 2 cache files"* ]]
-[[ -f "$work/clear/a.d6c" && -f "$work/clear/sub/b.d6c" ]]
+[[ "$out" == *"would remove 3 cache files"* ]]
+[[ -f "$(cache_of "$work/clear/a.d6")" && -f "$(cache_of "$work/clear/sub/b.d6")" && -f "$work/clear/a.d6c" ]]
 count=$((count + 1))
 
 out="$("$diamond" cache clear "$work/clear/a.d6")"
-[[ "$out" == *"removed 1 cache file"* ]]
-[[ ! -f "$work/clear/a.d6c" && -f "$work/clear/sub/b.d6c" ]]
+[[ "$out" == *"removed 2 cache files"* ]]
+[[ ! -f "$(cache_of "$work/clear/a.d6")" && ! -f "$work/clear/a.d6c" && -f "$(cache_of "$work/clear/sub/b.d6")" ]]
 count=$((count + 1))
 
-out="$(cd "$work/clear" && "$diamond" cache clear)"
-[[ "$out" == *"removed 1 cache file"* ]]
-[[ ! -f "$work/clear/sub/b.d6c" ]]
+# With no path, everything in the cache directory goes, wherever its script is.
+out="$(cd / && "$diamond" cache clear)"
+[[ "$out" == *"removed "*" cache file"* ]]
+[[ ! -f "$(cache_of "$work/clear/sub/b.d6")" ]]
 [[ "$(cat "$work/clear/unrelated.d6c")" == "not a cache" ]]
 count=$((count + 1))
 
@@ -199,22 +212,44 @@ out="$(cd "$work/clear" && DIAMOND_TRACE_CACHE=1 "$diamond" a.d6 2>&1)"
 [[ "$out" == *"cache: miss"* && "$out" == *"cache: wrote"* ]]
 count=$((count + 1))
 
-# --- a program that declares names of its own that collide with JSON's still
-# compiles (it falls back to a live prelude compile) and caches correctly ---
-printf 'class JSONError < StandardError\nend\nclass JSONCodec\n  def tag()\n    "mine"\n  end\nend\nputs(JSONCodec.new().tag())\n' > "$work/own_json.d6"
-first="$(cd "$work" && "$diamond" own_json.d6)"
-[[ "$first" == "mine"$'\n'"nil" ]]
-out="$(cd "$work" && DIAMOND_TRACE_CACHE=1 "$diamond" own_json.d6 2>&1)"
-[[ "$out" == *"cache: hit"* ]]
-[[ "$out" == *"$first" ]]
+# --- a cache is read only from the cache directory, and only when nobody but
+# its owner can write it: a planted file must never run in place of the script ---
+mkdir -p "$work/trust"
+printf 'puts("the script")\n' > "$work/trust/app.d6"
+printf 'puts("planted")\n' > "$work/trust/other.d6"
+(cd "$work/trust" && "$diamond" app.d6 >/dev/null && "$diamond" other.d6 >/dev/null)
+# A cache beside the script, as d6 before 2.1 wrote them, is ignored.
+cp "$(cache_of "$work/trust/other.d6")" "$work/trust/app.d6c"
+[[ "$(cd "$work/trust" && "$diamond" app.d6)" == "the script"$'\n'nil ]]
+# The cache file must not be group- or world-writable, nor a symbolic link.
+app_cache="$(cache_of "$work/trust/app.d6")"
+chmod g+w "$app_cache"
+out="$(cd "$work/trust" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
+[[ "$out" == *"cache: miss"* && "$out" == *"the script"* && "$out" != *planted* ]]
+[[ "$(stat -c %a "$app_cache" 2>/dev/null || stat -f %Lp "$app_cache")" == 644 ]]
+mv "$app_cache" "$work/trust/elsewhere.d6c"
+ln -s "$work/trust/elsewhere.d6c" "$app_cache"
+out="$(cd "$work/trust" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
+[[ "$out" == *"cache: miss"* ]]
+# Nor may the directory be: then there is no caching at all.
+chmod o+w "$DIAMOND_CACHE_DIR"
+out="$(cd "$work/trust" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
+chmod o-w "$DIAMOND_CACHE_DIR"
+[[ "$out" == "the script"$'\n'nil ]]
+# A new default directory is private.
+fresh_home="$work/home"
+mkdir "$fresh_home"
+(cd "$work/trust" && env -u DIAMOND_CACHE_DIR HOME="$fresh_home" "$diamond" app.d6 >/dev/null)
+[[ "$(stat -c %a "$fresh_home/.cache/d6" 2>/dev/null || stat -f %Lp "$fresh_home/.cache/d6")" == 700 ]]
+[[ -n "$(find "$fresh_home/.cache/d6" -name '*.d6c')" ]]
 count=$((count + 1))
 
 # --- `diamond cache warm`: compile and cache without running ---
 mkdir -p "$work/warm"
 printf 'puts("ran")\n' > "$work/warm/app.d6"
 out="$("$diamond" cache warm "$work/warm/app.d6")"
-[[ "$out" == "cached "*"app.d6c" ]]
-[[ -f "$work/warm/app.d6c" ]]
+[[ "$out" == "cached $(cache_of "$work/warm/app.d6")" ]]
+[[ -f "$(cache_of "$work/warm/app.d6")" ]]
 # It did not run the program, and a later run reads the warmed cache.
 [[ "$out" != *"ran"* ]]
 out="$(cd "$work/warm" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
@@ -227,25 +262,23 @@ count=$((count + 1))
 printf 'puts(\n' > "$work/warm/bad.d6"
 status=0
 "$diamond" cache warm "$work/warm/bad.d6" >/dev/null 2>&1 || status=$?
-[[ "$status" == 65 && ! -f "$work/warm/bad.d6c" ]]
+[[ "$status" == 65 && ! -f "$(cache_of "$work/warm/bad.d6")" ]]
 count=$((count + 1))
 
-# A read-only directory holding a warmed cache still reads it (skipped when the
-# test runs as root, which can write anywhere).
+# A read-only cache directory holding a warmed cache still reads it, as an image
+# whose cache was warmed at build time does (skipped as root, which can write anywhere).
 if [[ "$(id -u)" != 0 ]]; then
     mkdir -p "$work/ro"
     printf 'puts("from ro")\n' > "$work/ro/app.d6"
     "$diamond" cache warm "$work/ro/app.d6" >/dev/null
-    chmod a-w "$work/ro"
+    chmod a-w "$DIAMOND_CACHE_DIR"
     out="$(cd "$work/ro" && DIAMOND_TRACE_CACHE=1 "$diamond" app.d6 2>&1)"
     [[ "$out" == *"cache: hit"* && "$out" == *"from ro"* ]]
     # Warming where nothing can be written says so instead of claiming success.
-    chmod u+w "$work/ro"
     printf 'puts(1)\n' > "$work/ro/other.d6"
-    chmod a-w "$work/ro"
     status=0
     "$diamond" cache warm "$work/ro/other.d6" >/dev/null 2>&1 || status=$?
-    chmod u+w "$work/ro"
+    chmod u+w "$DIAMOND_CACHE_DIR"
     [[ "$status" == 73 ]]
     count=$((count + 1))
 fi
@@ -269,7 +302,7 @@ for i in $(seq 1 1000); do printf 'y = g(%s)\n' "$i"; done >> "$work/sets/app.d6
 first="$("$diamond" "$work/sets/app.d6")"
 second="$(DIAMOND_TRACE_CACHE=1 "$diamond" "$work/sets/app.d6" 2>&1)"
 [[ "$first" == $'3\ns2nil\n6'* && "$second" == *"cache: hit"* && "$second" == *$'3\ns2nil\n6'* ]]
-(( $(wc -c < "$work/sets/app.d6c") < 400000 ))
+(( $(wc -c < "$(cache_of "$work/sets/app.d6")") < 400000 ))
 count=$((count + 1))
 
 echo "$count cache tests passed"

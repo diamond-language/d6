@@ -949,10 +949,12 @@ static int handle_build_command(int argc, char **argv) {
 }
 
 /* `diamond cache clear [--dry-run] [PATH...]`: removes bytecode caches
- * (docs/caching.md). A PATH that is a file names that script's own cache; a
- * directory is searched recursively for `.d6c` and legacy `.dic` files; with no PATH it is the
- * current directory. Only files that start with a cache's magic bytes are
- * removed, and symbolic links are never followed. */
+ * (docs/caching.md). With no PATH, every cache in the cache directory. A PATH
+ * that is a file names that script's cache; a directory names the caches of
+ * every .d6 and .di script under it. Both also remove the `.d6c` and `.dic`
+ * files that d6 before 2.1 wrote beside scripts, which are never read now.
+ * Only files that start with a cache's magic bytes are removed, and symbolic
+ * links are never followed. */
 typedef struct CacheClearTotals {
     size_t files;
     uint64_t bytes;
@@ -972,6 +974,30 @@ static void cache_clear_file(const char *path, CacheClearTotals *totals) {
     printf("%s %s\n", totals->dry_run ? "would remove" : "removed", path);
     totals->files++;
     totals->bytes += (uint64_t)info.st_size;
+}
+
+static bool has_suffix(const char *name, const char *suffix) {
+    const size_t name_length = strlen(name), suffix_length = strlen(suffix);
+    return name_length > suffix_length && strcmp(name + name_length - suffix_length, suffix) == 0;
+}
+
+/* A script's cache in the cache directory, and the one d6 before 2.1 wrote
+ * beside it (`app.d6` -> `app.d6c`, `app.di` -> `app.dic`, else `.d6c` appended). */
+static void cache_clear_script(const char *script, bool legacy_too, CacheClearTotals *totals) {
+    char *path = diamond_cache_path_for(script, false);
+    if (path != nullptr) {
+        cache_clear_file(path, totals);
+        free(path);
+    }
+    if (!legacy_too) return;
+    const size_t length = strlen(script);
+    char *legacy = malloc(length + 5);
+    if (legacy == nullptr) return;
+    memcpy(legacy, script, length + 1);
+    if (has_suffix(script, ".d6") || has_suffix(script, ".di")) strcat(legacy, "c");
+    else strcat(legacy, ".d6c");
+    cache_clear_file(legacy, totals);
+    free(legacy);
 }
 
 static void cache_clear_directory(const char *directory, CacheClearTotals *totals) {
@@ -997,15 +1023,37 @@ static void cache_clear_directory(const char *directory, CacheClearTotals *total
         if (lstat(path, &info) == 0) {
             if (S_ISDIR(info.st_mode)) {
                 cache_clear_directory(path, totals);
-            } else if (name_length > 4 &&
-                       (strcmp(name + name_length - 4, ".d6c") == 0 ||
-                        strcmp(name + name_length - 4, ".dic") == 0)) {
+            } else if (S_ISREG(info.st_mode) && (has_suffix(name, ".d6") || has_suffix(name, ".di"))) {
+                cache_clear_script(path, false, totals);
+            } else if (has_suffix(name, ".d6c") || has_suffix(name, ".dic")) {
+                /* A leftover from d6 before 2.1, whether or not its script is still here. */
                 cache_clear_file(path, totals);
             }
         }
         free(path);
     }
     closedir(handle);
+}
+
+/* Every cache file directly inside the cache directory. */
+static void cache_clear_all(CacheClearTotals *totals) {
+    char *directory = diamond_cache_directory(false);
+    if (directory == nullptr) return;
+    DIR *handle = opendir(directory);
+    if (handle != nullptr) {
+        const struct dirent *entry;
+        while ((entry = readdir(handle)) != nullptr) {
+            if (!has_suffix(entry->d_name, ".d6c")) continue;
+            const size_t length = strlen(directory) + strlen(entry->d_name) + 2;
+            char *path = malloc(length);
+            if (path == nullptr) continue;
+            (void)snprintf(path, length, "%s/%s", directory, entry->d_name);
+            cache_clear_file(path, totals);
+            free(path);
+        }
+        closedir(handle);
+    }
+    free(directory);
 }
 
 /* `diamond cache warm SOURCE...`: compiles each script and writes its cache
@@ -1029,11 +1077,40 @@ static int handle_cache_warm(int argc, char **argv) {
     return worst;
 }
 
+/* `diamond cache path [SOURCE...]`: the cache directory, or where each
+ * script's cache lives (whether or not it exists yet). */
+static int handle_cache_path(int argc, char **argv) {
+    if (argc < 4) {
+        char *directory = diamond_cache_directory(false);
+        if (directory == nullptr) {
+            fprintf(stderr, "d6: no usable cache directory\n");
+            return 1;
+        }
+        printf("%s\n", directory);
+        free(directory);
+        return 0;
+    }
+    int status = 0;
+    for (int index = 3; index < argc; index++) {
+        char *path = diamond_cache_path_for(argv[index], false);
+        if (path == nullptr) {
+            fprintf(stderr, "d6: no cache for %s\n", argv[index]);
+            status = 1;
+            continue;
+        }
+        printf("%s\n", path);
+        free(path);
+    }
+    return status;
+}
+
 static int handle_cache_command(int argc, char **argv) {
     if (argc >= 3 && strcmp(argv[2], "warm") == 0) return handle_cache_warm(argc, argv);
+    if (argc >= 3 && strcmp(argv[2], "path") == 0) return handle_cache_path(argc, argv);
     if (argc < 3 || strcmp(argv[2], "clear") != 0) {
         fprintf(stderr, "usage: d6 cache clear [--dry-run] [PATH...]\n"
-                        "       d6 cache warm SOURCE...\n");
+                        "       d6 cache warm SOURCE...\n"
+                        "       d6 cache path [SOURCE...]\n");
         return 64;
     }
     CacheClearTotals totals = {0};
@@ -1043,7 +1120,7 @@ static int handle_cache_command(int argc, char **argv) {
         first_path++;
     }
     if (first_path >= argc) {
-        cache_clear_directory(".", &totals);
+        cache_clear_all(&totals);
     }
     for (int index = first_path; index < argc; index++) {
         struct stat info;
@@ -1053,11 +1130,7 @@ static int handle_cache_command(int argc, char **argv) {
         } else if (S_ISDIR(info.st_mode)) {
             cache_clear_directory(argv[index], &totals);
         } else {
-            char *path = diamond_cache_path_for(argv[index]);
-            if (path != nullptr) {
-                cache_clear_file(path, &totals);
-                free(path);
-            }
+            cache_clear_script(argv[index], true, &totals);
         }
     }
     const bool megabytes = totals.bytes >= 1000000;
@@ -1075,6 +1148,7 @@ static void print_usage(FILE *stream) {
           "                [--app-name=NAME] [--app-version=VERSION]\n"
           "       d6 cache clear [--dry-run] [PATH...]\n"
           "       d6 cache warm SOURCE...\n"
+          "       d6 cache path [SOURCE...]\n"
           "\n"
           "Run a d6 program, evaluate source, or start the REPL when no\n"
           "arguments are given and standard input is a terminal.\n"
@@ -1098,11 +1172,13 @@ static void print_usage(FILE *stream) {
           "SOURCE, else the binary's name and SOURCE's git revision, unless\n"
           "--app-name or --app-version say otherwise.\n"
           "\n"
-          "'d6 cache clear' removes the bytecode caches (.d6c files) next to\n"
-          "scripts: those of the given files, every one under the given\n"
-          "directories, or under the current directory. 'd6 cache warm'\n"
+          "'d6 cache clear' removes bytecode caches from the cache directory\n"
+          "(~/.cache/d6 unless DIAMOND_CACHE_DIR or XDG_CACHE_HOME says otherwise):\n"
+          "those of the given scripts, of every script under the given\n"
+          "directories, or all of them. 'd6 cache warm'\n"
           "compiles scripts and writes their caches without running them, for\n"
-          "image builds -- see docs/caching.md.\n"
+          "image builds. 'd6 cache path' prints the cache directory, or where the\n"
+          "given scripts' caches go -- see docs/caching.md.\n"
           "\n"
           "ARGS after FILE or CODE are available to the program through ARGV.\n",
           stream);

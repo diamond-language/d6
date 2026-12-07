@@ -101,6 +101,19 @@ pass "a missing secret stops the install before any change"
 mkdir -p "$DEPLOY_ROOT/etc/shop"
 echo key > "$DEPLOY_ROOT/etc/shop/api-key"
 
+# A secret others can read, or a settings file its group can write, stops it too.
+chmod 644 "$DEPLOY_ROOT/etc/shop/api-key"
+if bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1; then fail "installed with a world-readable secret"; fi
+grep -q "STOP: the secret /etc/shop/api-key must be owned by root and unreadable by others" "$work/out" || { cat "$work/out"; fail "readable secret message"; }
+chmod 600 "$DEPLOY_ROOT/etc/shop/api-key"
+echo "A=1" > "$DEPLOY_ROOT/etc/shop/shop.env"
+chmod 660 "$DEPLOY_ROOT/etc/shop/shop.env"
+if bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1; then fail "installed with a group-writable settings file"; fi
+grep -q "STOP: /etc/shop/shop.env holds the service's settings" "$work/out" || { cat "$work/out"; fail "writable settings message"; }
+[[ ! -e "$DEPLOY_ROOT/opt/shop/current" && -d "$stage" ]] || fail "a refused install changed something"
+chmod 640 "$DEPLOY_ROOT/etc/shop/shop.env"
+pass "secrets others can read or write stop the install before any change"
+
 # The first install: no backup (nothing runs yet), a certificate, then the site.
 bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "first install"; }
 [[ "$(current)" == aaaaaaaaaaaa ]] || fail "current is $(current)"
@@ -208,5 +221,13 @@ grep -q "does not cover: shop.example.org" "$work/out" || { cat "$work/out"; fai
 printf ', DNS:shop.example.org' > "$STUB/san"
 bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work/out"; fail "an alias the certificate covers"; }
 pass "an alias must be covered by the existing certificate"
+
+# Names are compared whole: DNS:shop.example.com does not cover shop.example.co.
+stage=$(make_release "$c")
+echo "ALIASES=('shop.example.co')" >> "$stage/deploy/settings.sh"
+(cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+if bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1; then cat "$work/out"; fail "a name prefix counted as covered"; fi
+grep -q "does not cover: shop.example.co;" "$work/out" || { cat "$work/out"; fail "no message for the prefix alias"; }
+pass "certificate names are compared whole"
 
 echo "$passed host checks passed"

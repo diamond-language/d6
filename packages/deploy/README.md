@@ -45,7 +45,9 @@ cuts/deploy/bin/deploy ship ../releases/shop-1
 `ship` uploads the release and runs its `deploy/host.sh install` as root. The install:
 
 1. Checks the host before changing anything: nginx, certbot, the ACME webroot, secrets,
-   a free port, and DNS (when there is no certificate yet).
+   a free port, and DNS (when there is no certificate yet). Each secret, and
+   `/etc/NAME/NAME.env` when it exists, must be owned by root and neither readable nor
+   writable by others, nor writable by its group (`chmod 600` does it).
 2. Backs up the databases, then installs the release and its units.
 3. Switches `current` and restarts the service.
 4. Waits up to 30 seconds for the health check to pass. If it never does, it puts the
@@ -204,6 +206,9 @@ Each table and its keys:
     counted and removed: other files and directories in `/var/backups/NAME` are left alone.
   - `daily` turns the nightly timer off when set to false.
 - `[[check]]` takes a `path`, an optional `post` JSON body, an expected `status` (default
-  200) and text the answer must contain.
+  200) and text the answer must contain. A `post` body may not start with `@`, which curl
+  would read as a file name.
 
-An unknown key is an error, so a misspelt setting can't be silently ignored.
+An unknown key is an error, so a misspelt setting can't be silently ignored. Every
+value that ends up in a unit file or the nginx site (all but the raw `nginx` snippets and
+the build steps) must be one line, without control characters.
