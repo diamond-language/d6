@@ -28,8 +28,9 @@ typedef struct Loader {
     DiamondSourceOverride override;
     void *override_data;
     /* The entry file's project directory (the nearest ancestor holding a Cutfile),
-     * with a trailing slash, or "" when there is none. require_cut looks in
-     * cuts/ under the working directory first, then under this. */
+     * with a trailing slash, or "" when there is none. require_cut looks in a
+     * requiring cut's sibling cuts/ first, then cuts/ under this, then under the
+     * working directory. */
     char project_root[DIAMOND_MAX_SOURCE_PATH];
 } Loader;
 
@@ -523,10 +524,12 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
                 }
                 const char *entries[]={"%scuts/%.*s/lib/%.*s.d6","%scuts/%.*s/%.*s.d6",
                     "%scuts/%.*s/lib/%.*s.di","%scuts/%.*s/%.*s.di"};
-                /* The working directory's cuts/ first, then the entry file's project's, then -- when the requiring file is
-                 * itself inside an installed cut, PREFIX/cuts/NAME/... -- PREFIX/cuts/, where facet put that cut's own
-                 * dependencies beside it. Without the last, a cut's tool run from outside the project that installed it
-                 * (tools/cuts/deploy/bin/deploy from the repository root) could not find its sibling cuts. */
+                /* Nearest first. When the requiring file is itself inside an installed cut, PREFIX/cuts/NAME/..., PREFIX/cuts/
+                 * holds the dependencies facet resolved for it, so a cut's tool finds them wherever it is run from. Then the
+                 * entry file's project (the nearest ancestor holding a Cutfile). The working directory comes last, for -e
+                 * and for a script whose project has no cuts installed (a package's tests run from a scratch project): it
+                 * can add a cut neither of the others has, but never replace one, so running a tool from inside a
+                 * downloaded directory cannot swap its dependencies for that directory's. */
                 const char *cuts_segment=nullptr;
                 if(strncmp(path,"cuts/",5)==0)cuts_segment=path;
                 for(const char *at=strstr(path,"/cuts/");at!=nullptr;at=strstr(at+1,"/cuts/"))
@@ -534,10 +537,11 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
                 /* Only a file below cuts/NAME/, not cuts/ itself. The prefix is shorter than path, so it fits. */
                 const bool inside_cut=cuts_segment!=nullptr&&strchr(cuts_segment+5,'/')!=nullptr;
                 if(inside_cut)memcpy(sibling_base,path,(size_t)(cuts_segment-path));
-                const char *bases[3]={""};
-                size_t base_count=1;
-                if(loader->project_root[0]!='\0')bases[base_count++]=loader->project_root;
+                const char *bases[3]={nullptr};
+                size_t base_count=0;
                 if(inside_cut)bases[base_count++]=sibling_base;
+                if(loader->project_root[0]!='\0')bases[base_count++]=loader->project_root;
+                bases[base_count++]="";
                 const char *base="";
                 bool resolved=false;
                 for(size_t which=0;which<base_count&&!resolved;which++) {
@@ -552,13 +556,14 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
                 free(cut_path);
                 if(!resolved) {
                     const bool rooted=loader->project_root[0]!='\0';
+                    /* Where it looked, nearest first: "in A, B or the working directory". */
                     (void)snprintf(loader->error,loader->error_capacity,
-                        "%s:%zu: cannot require_cut '%s': no cuts/%.*s/lib/%.*s.d6%s%s%s%s%s",
+                        "%s:%zu: cannot require_cut '%s': no cuts/%.*s/lib/%.*s.d6 in %s%s%s%s%sthe working directory",
                         path,line,requested,
                         (int)request_length,requested,(int)request_length,requested,
-                        rooted||inside_cut?" here or in ":"",rooted?loader->project_root:"",
-                        rooted&&inside_cut?" or ":"",inside_cut?sibling_base:"",
-                        rooted?" (run facet install there)":"");
+                        inside_cut?sibling_base:"",inside_cut&&rooted?", ":inside_cut?" or ":"",
+                        rooted?loader->project_root:"",rooted?" (run facet install there)":"",
+                        rooted?" or ":"");
                     free(sibling_base);
                     return false;
                 }
@@ -658,12 +663,7 @@ static void find_project_root(const char *entry,char *root,size_t capacity) {
         char manifest[DIAMOND_MAX_SOURCE_PATH];
         const int written=snprintf(manifest,sizeof manifest,"%s" DIAMOND_CUT_MANIFEST,directory);
         if(written>0&&(size_t)written<sizeof manifest&&access(manifest,F_OK)==0) {
-            /* The usual case, the working directory itself, needs no fallback. */
-            char working[DIAMOND_MAX_SOURCE_PATH];
-            const bool here=getcwd(working,sizeof working)!=nullptr&&
-                strlen(working)+1==strlen(directory)&&
-                strncmp(working,directory,strlen(working))==0;
-            if(!here)(void)snprintf(root,capacity,"%s",directory);
+            (void)snprintf(root,capacity,"%s",directory);
             return;
         }
         if(slash==directory)return;
