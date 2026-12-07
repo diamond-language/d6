@@ -67,7 +67,8 @@ installing it to a tested project built into a standalone executable. Each
 anywhere, each for x86-64 and arm64.
 
 `.d6` is the default and preferred extension for d6 source files; compiled bytecode
-caches use `.d6c`. Backward compatibility with `.di` source files is retained
+caches use `.d6c` and live in `~/.cache/d6` (docs/caching.md). Backward
+compatibility with `.di` source files is retained
 for existing projects and published cuts. Use `.d6` for new files to avoid
 colliding with D interface files and to get automatic editor recognition.
 When both `helper.d6` and `helper.di` exist, `require "helper"` loads

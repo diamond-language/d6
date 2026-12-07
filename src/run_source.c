@@ -18,7 +18,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <time.h>
+#include <sys/stat.h>
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -37,27 +39,96 @@ static void diamond_hash_source(const char *source, uint8_t out[32]) {
     EVP_Digest(source, strlen(source), out, &digest_length, EVP_sha256(), nullptr);
 }
 
-/* `app.d6` -> `app.d6c`; legacy `app.di` -> `app.dic`. Other names get
- * ".d6c" appended. Returns nullptr for `-e`
- * (no real file to sit a cache file next to) or on allocation failure --
- * both are treated identically by every caller: no cache path means no
- * caching for this run, silently. */
-char *diamond_cache_path_for(const char *name) {
-    if (strcmp(name, "-e") == 0) return nullptr;
-    const size_t name_length = strlen(name);
-    const bool has_source_extension = name_length >= 3 &&
-        (strcmp(name + name_length - 3, ".d6") == 0 ||
-         strcmp(name + name_length - 3, ".di") == 0);
-    char *path = malloc(name_length + 5);
-    if (path == nullptr) return nullptr;
-    memcpy(path, name, name_length);
-    if (has_source_extension) {
-        path[name_length] = 'c';
-        path[name_length + 1] = '\0';
-    } else {
-        memcpy(path + name_length, ".d6c", 5);
+#ifndef __wasi__
+/* Creates every missing directory along `path`, each with mode 0700. */
+static void make_private_directories(char *path) {
+    for (char *slash = strchr(path + 1, '/'); ; slash = strchr(slash + 1, '/')) {
+        if (slash != nullptr) *slash = '\0';
+        if (path[0] != '\0') (void)mkdir(path, 0700);
+        if (slash == nullptr) break;
+        *slash = '/';
     }
+}
+#endif
+
+/* The cache directory (docs/caching.md): DIAMOND_CACHE_DIR, else
+ * $XDG_CACHE_HOME/d6, else $HOME/.cache/d6. Caches used to sit beside each
+ * script, where anyone who could create a file in the script's directory could
+ * plant bytecode that ran in place of the script. Now they live in one place
+ * that only this user (or root) controls: the directory must be owned by the
+ * effective user or root and not writable by group or others, or there is no
+ * caching. `create` makes missing directories (mode 0700); without it, a
+ * directory that does not exist yet is still returned. nullptr when there is no
+ * usable directory. */
+char *diamond_cache_directory(bool create) {
+#ifdef __wasi__
+    (void)create;
+    return nullptr;
+#else
+    const char *configured = getenv("DIAMOND_CACHE_DIR");
+    const char *xdg = getenv("XDG_CACHE_HOME");
+    const char *home = getenv("HOME");
+    const char *base = nullptr, *suffix = "";
+    if (configured != nullptr && configured[0] != '\0') {
+        base = configured;
+    } else if (xdg != nullptr && xdg[0] == '/') {
+        base = xdg; suffix = "/d6";
+    } else if (home != nullptr && home[0] == '/') {
+        base = home; suffix = "/.cache/d6";
+    } else {
+        return nullptr;
+    }
+    const size_t length = strlen(base) + strlen(suffix);
+    char *directory = malloc(length + 1);
+    if (directory == nullptr) return nullptr;
+    (void)snprintf(directory, length + 1, "%s%s", base, suffix);
+    if (create) make_private_directories(directory);
+    struct stat info;
+    if (stat(directory, &info) != 0) {
+        /* Not made yet: still where caches will go, for `cache path`. */
+        if (!create && errno == ENOENT) return directory;
+        free(directory);
+        return nullptr;
+    }
+    if (!S_ISDIR(info.st_mode) || !diamond_cache_owner_trusted(&info)) {
+        free(directory);
+        return nullptr;
+    }
+    return directory;
+#endif
+}
+
+/* DIRECTORY/HASH.d6c, where HASH is the SHA-256 of the script's real path, so
+ * each script has one slot however it is named on the command line. nullptr
+ * for `-e` (no file), a path that does not resolve, no cache directory, or an
+ * allocation failure: every caller treats that as no caching for this run. */
+char *diamond_cache_path_for(const char *name, bool create) {
+#ifdef __wasi__
+    (void)name;
+    (void)create;
+    return nullptr;
+#else
+    if (strcmp(name, "-e") == 0) return nullptr;
+    char *real = realpath(name, nullptr);
+    if (real == nullptr) return nullptr;
+    uint8_t digest[32];
+    unsigned int digest_length = 0;
+    const bool hashed = EVP_Digest(real, strlen(real), digest, &digest_length, EVP_sha256(), nullptr) == 1;
+    free(real);
+    if (!hashed) return nullptr;
+    char *directory = diamond_cache_directory(create);
+    if (directory == nullptr) return nullptr;
+    const size_t length = strlen(directory) + 1 + 64 + 4;
+    char *path = malloc(length + 1);
+    if (path != nullptr) {
+        int offset = snprintf(path, length + 1, "%s/", directory);
+        for (size_t index = 0; index < sizeof digest; index++)
+            offset += snprintf(path + offset, length + 1 - (size_t)offset, "%02x", digest[index]);
+        memcpy(path + offset, ".d6c", 5);
+    }
+    free(directory);
     return path;
+#endif
 }
 
 /* DIAMOND_TRACE_STARTUP=1 reports where process time actually goes,
@@ -597,7 +668,7 @@ int diamond_run_source(const char *name, const char *source, DiamondBytecodeDump
      * instead of guessing whether a cached program came from a template. */
     char *cache_path = (dump_bytecode != DIAMOND_DUMP_USER &&
         !debug_mode && !diamond_env_flag("DIAMOND_NO_CACHE")) ?
-        diamond_cache_path_for(name) : nullptr;
+        diamond_cache_path_for(name, true) : nullptr;
     uint8_t source_hash[32];
     bool used_cache = false;
     /* The embedded prelude, built once: a cache file leaves the prelude's own
@@ -734,10 +805,10 @@ bool diamond_compile_source(const char *name, const char *source, DiamondProgram
 }
 
 int diamond_warm_cache(const char *name, const char *source) {
-    char *cache_path=diamond_cache_path_for(name);
+    char *cache_path=diamond_cache_path_for(name,true);
     if(cache_path==nullptr) {
-        fprintf(stderr,"d6: cannot cache '%s'\n",name);
-        return 64;
+        fprintf(stderr,"d6: cannot cache '%s': no cache directory owned by you or root that only its owner can write (see DIAMOND_CACHE_DIR in docs/caching.md)\n",name);
+        return 73;
     }
     DiamondSourceBundle bundle;char load_error[768];
     if(!diamond_load_program(name,source,&bundle,load_error,sizeof load_error)) {

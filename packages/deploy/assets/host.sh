@@ -38,13 +38,24 @@ load_settings() { # release directory
     certificate=$R/etc/letsencrypt/live/$DOMAIN/fullchain.pem
 }
 
-# The site's names the existing certificate does not cover, one per line.
+# The site's names the existing certificate does not cover, one per line. Names are
+# compared whole: app.example.co is not covered by DNS:app.example.com.
 uncovered_names() {
     local names name
-    names=$(openssl x509 -in "$certificate" -noout -ext subjectAltName 2>/dev/null || true)
+    names=$(openssl x509 -in "$certificate" -noout -ext subjectAltName 2>/dev/null |
+        tr ',' '\n' | sed -n 's/^[[:space:]]*DNS://p' || true)
     for name in "$DOMAIN" "${ALIASES[@]}"; do
-        [[ "$names" == *"DNS:$name"* ]] || echo "$name"
+        grep -qxF -- "$name" <<< "$names" || echo "$name"
     done
+}
+
+# Whether a secret is safe to hand the service: owned by root (on a real host) and neither
+# readable nor writable by others, nor writable by its group.
+secret_guarded() { # path
+    local mode owner
+    mode=$(stat -c %a "$1")
+    owner=$(stat -c %u "$1")
+    (( (8#$mode & 8#027) == 0 )) && { [[ -n "$R" ]] || [[ "$owner" == 0 ]]; }
 }
 
 healthy() {
@@ -175,7 +186,12 @@ checks() { # release
     local file
     for file in "${CREDENTIAL_FILES[@]}"; do
         [[ -f "$R$file" ]] || stop "the service reads the secret $file: create it (root-owned, mode 0600) and ship again"
+        secret_guarded "$R$file" || stop "the secret $file must be owned by root and unreadable by others: chown root:root $file && chmod 600 $file"
     done
+    file=/etc/$NAME/$NAME.env
+    if [[ -e "$R$file" ]]; then
+        secret_guarded "$R$file" || stop "$file holds the service's settings and must be owned by root and unreadable by others: chown root:root $file && chmod 600 $file"
+    fi
     if [[ -x "$1/runtime/bin/d6" ]]; then
         "$1/runtime/bin/d6" --version > /dev/null || stop "the release's d6 does not run on this host"
     fi

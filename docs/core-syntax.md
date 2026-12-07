@@ -48,7 +48,8 @@ runs its cases that way.
 ## Source files and imports
 
 `.d6` is the source extension. `.di` files still work for backward
-compatibility, but use `.d6` for new files. Compiled caches use `.d6c`.
+compatibility, but use `.d6` for new files. Compiled caches (`.d6c`) live in a per-user cache
+directory, not beside the source ([caching](caching.md)).
 
 An extensionless `require` tries `.d6` first and falls back to `.di` only when
 the `.d6` file is missing. For example, with these three files in one directory:

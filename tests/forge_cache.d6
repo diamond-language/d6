@@ -2,7 +2,7 @@
 #
 #   diamond forge_cache.d6 DIAMOND PROGRAM.d6 ROUNDS
 #
-# Run from the directory holding PROGRAM.d6 and the PROGRAM.d6c its first run produced. The
+# Run from the directory holding PROGRAM.d6, after a first run has written its cache. The
 # cache checksum only catches accidents, so each round corrupts a few bytes and then recomputes
 # the checksum, which leaves the structural and bytecode validation as the only thing standing
 # between the mutant and the VM. A mutant may be rejected (and recompiled), run to a normal
@@ -45,7 +45,8 @@ def next_random(state: Int) -> Int = (state * 1103515245 + 12345) % 2147483648
 diamond = ARGV[0]
 program = ARGV[1]
 rounds = ARGV[2].to_i()
-cache_path = program[0, program.length() - 3] + ".d6c"
+# The cache sits in the cache directory, named by the script's real path.
+cache_path = Process.run([diamond, "cache", "path", program]).stdout().strip()
 base = File.read(cache_path).bytes()
 
 checksum_at = 8 + 11 * 4 + 32
@@ -57,6 +58,22 @@ stored = 0
 end
 if body_checksum(base, body_at) != stored
   puts("forge_cache: the cache header layout no longer matches this program")
+  exit(2)
+end
+
+# Raw bytes (chr builds a UTF-8 character since 2.0), and mode 0644: d6 reads only a cache
+# that nobody but its owner can write, and a umask of 002 would leave this group-writable.
+def write_cache(path: String, bytes: Array)
+  File.write(path, bytes.pack("C*"))
+  File.chmod(path, 0o644)
+end
+
+# The untouched cache, written back the same way, must be a hit, or every mutant below would
+# be a plain miss and the run would test nothing.
+write_cache(cache_path, base)
+check = Process.run([diamond, program], {"env": {"DIAMOND_TRACE_CACHE": "1"}})
+unless check.stderr().include?("cache: hit")
+  puts("forge_cache: the rewritten cache is not read back; nothing would be tested")
   exit(2)
 end
 
@@ -84,7 +101,7 @@ rounds.times() do |round|
   8.times() do |k|
     mutant[checksum_at + k] = (sum >> (8 * k)) & 255
   end
-  File.write(cache_path, mutant.map() do |byte| byte.chr() end.join())
+  write_cache(cache_path, mutant)
 
   handle = Process.spawn([diamond, program])
   waited = 0

@@ -275,7 +275,7 @@ preamble.
 - Instruction offsets, registers, function IDs and jump targets keep their values from the
   complete program.
 - The program still runs afterwards, with its usual output and exit status.
-- It recompiles rather than reading or updating the `.d6c` cache, so the preamble boundary
+- It recompiles rather than reading or updating the bytecode cache, so the preamble boundary
   is known even for a cached program.
 - It filters out the preamble; it doesn't select one file or function.
 
@@ -293,7 +293,7 @@ These switches report what the interpreter did; none changes what a program mean
 - They apply to the `d6` command.
 
 Documented with their features instead: `DIAMOND_JIT`, `DIAMOND_JIT_THRESHOLD`
-and `DIAMOND_TRACE_JIT` ([deployment](deployment.md)); `DIAMOND_NO_CACHE` and
+and `DIAMOND_TRACE_JIT` ([deployment](deployment.md)); `DIAMOND_CACHE_DIR`, `DIAMOND_NO_CACHE` and
 `DIAMOND_TRACE_CACHE` ([caching](caching.md)); `DIAMOND_SANDBOX`,
 `DIAMOND_SANDBOX_ALLOW` and the three `DIAMOND_MAX_*` budgets
 ([sandbox](sandbox.md)); `DIAMOND_DEBUG_FD`, `DIAMOND_DEBUG_BREAKPOINTS` and

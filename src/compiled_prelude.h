@@ -93,9 +93,16 @@ DiamondCacheFingerprint diamond_cache_fingerprint(void);
  * `.d6c` alone. */
 bool diamond_cache_file_is_cache(const char *path);
 
+/* Whether a cache file or cache directory with this owner and mode may be
+ * trusted: owned by the effective user or root, and not writable by group or
+ * others. Always false on WASI, which has no users. */
+struct stat;
+bool diamond_cache_owner_trusted(const struct stat *info);
+
 /* Reads a cache file previously written by diamond_program_write_cache_
  * file at `path`. Returns false -- a plain cache miss, never an error
- * the caller needs to report -- if the file doesn't exist, its magic/
+ * the caller needs to report -- if the file doesn't exist, is a symbolic
+ * link, fails diamond_cache_owner_trusted, its magic/
  * fingerprint/source_hash don't match exactly, or its contents are
  * truncated/malformed in any way; `program` is left completely untouched
  * on any false return. Bounds-checked throughout, the same discipline

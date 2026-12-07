@@ -1,21 +1,37 @@
 # Bytecode caching
 
-`d6 script.d6` caches the compiled program in a sibling `.d6c` file next to the
-source, so a second, unchanged run skips compilation entirely. No flag, no separate
-command -- it's on by default for the ordinary CLI.
-
-Legacy `.di` sources retain their `.dic` sibling caches. Files with any other
-suffix (or none) receive an appended `.d6c`. `cache clear` recognizes both
-cache suffixes and still removes only files containing a valid cache header.
+`d6 script.d6` caches the compiled program, so a second, unchanged run skips compilation
+entirely. No flag, no separate command -- it's on by default for the ordinary CLI.
 
 ```sh
-d6 app.d6   # first run: compiles, writes app.d6c
-d6 app.d6   # second run: reads app.d6c, skips straight to running
+d6 app.d6   # first run: compiles, writes the cache
+d6 app.d6   # second run: reads the cache, skips straight to running
 ```
 
 On a real, substantial multi-file application (skindicate.dia's own `app.d6`),
 this took startup from ~1.35s to ~0.11s on a second run -- roughly 13x, with byte-
 identical behavior.
+
+## Where caches live
+
+Every cache sits in one directory, named after the SHA-256 of the script's real path
+(`d6 cache path app.d6` prints it):
+
+1. `DIAMOND_CACHE_DIR`, when set;
+2. otherwise `$XDG_CACHE_HOME/d6`, when `XDG_CACHE_HOME` is an absolute path;
+3. otherwise `~/.cache/d6`.
+
+d6 creates missing directories with mode 0700. It uses the directory only when it is owned
+by you or by root and nobody else can write to it, and it reads a cache file only when the
+file is a regular file (not a symbolic link) with the same owner rule and no group or other
+write permission. Anything else is a cache miss, or no caching at all, never an error. New
+cache files are written with mode 0644, so a private directory keeps them private and a
+shared, read-only `DIAMOND_CACHE_DIR` can serve them to another user.
+
+Before 2.1, d6 wrote each cache beside its script (`app.d6c` next to `app.d6`, `app.dic`
+next to a legacy `app.di`). Anyone who could create a file in the script's directory could
+plant bytecode there that ran in place of the script, so those files are no longer read.
+`d6 cache clear DIR` removes the ones left in a tree.
 
 ## What gets cached, and how a change invalidates it
 
@@ -37,7 +53,7 @@ Caching only ever skips the **compile** step (lexing, parsing, bytecode generati
 is no way around that without caching the load step separately, which this doesn't
 attempt.
 
-A `.d6c` file that's missing, truncated, damaged, hand-edited, or was written by a
+A cache file that's missing, truncated, damaged, hand-edited, or was written by a
 different build of `d6` is treated exactly like a cache miss: `d6` falls back
 to a clean recompile and, on success, overwrites the stale file. This never crashes and
 never affects a script's own observable behavior -- caching is a pure optimization.
@@ -55,16 +71,16 @@ Every read checks, in order:
    program gets. This layer does not trust the checksum: it is not cryptographic, so a
    file deliberately re-signed after editing still has to pass it.
 
-A `.d6c` is still not a distribution format. A file that passes every check runs
-whatever bytecode it contains, so anyone who can write one next to a script can change
-what that script does without touching its source -- the same trust you already give the
-directory's `.d6` files. Set `DIAMOND_NO_CACHE=1` where that isn't true. Validation
-guarantees memory safety, not that the bytecode matches the source. Cache format
+A cache is still not a distribution format. A file that passes every check runs whatever
+bytecode it contains: the source hash only says which program a file belongs to, and anyone
+who can write the file can set it. That is why d6 reads caches only from a directory that you
+or root control (see "Where caches live"); point `DIAMOND_CACHE_DIR` only at such a
+directory. Validation guarantees memory safety, not that the bytecode matches the source. Cache format
 version 4 added the body checksum; older files are ignored and rebuilt.
 
 ## Size
 
-A `.d6c` holds the program's own bytecode, not the prelude: the binary already embeds a
+A cache holds the program's own bytecode, not the prelude: the binary already embeds a
 compiled copy, and a cache file leaves out the prelude's functions and rebuilds them from
 that copy on load. A three-line script's cache is about 20 KB. Each function is stored as
 its used bytes, not its full in-memory record (under 1 KB plus its bytecode and tables).
@@ -93,13 +109,16 @@ older caches rebuild automatically.
 ## Removing caches
 
 ```sh
-d6 cache clear app.d6        # app.d6c only
-d6 cache clear src/ lib/     # every .d6c under those directories
-d6 cache clear               # every .d6c under the current directory
+d6 cache clear app.d6        # app.d6's cache only
+d6 cache clear src/ lib/     # the caches of every .d6 and .di script under those directories
+d6 cache clear               # every cache in the cache directory
 d6 cache clear --dry-run     # list what would go, remove nothing
+d6 cache path app.d6         # where app.d6's cache goes
+d6 cache path                # the cache directory
 ```
 
-It removes only files that start with a d6 cache's magic bytes, so an unrelated file
+A script or directory argument also removes the `.d6c` and `.dic` files that d6 before 2.1
+wrote beside scripts. It removes only files that start with a d6 cache's magic bytes, so an unrelated file
 that happens to end in `.d6c` is left alone, and it never follows symbolic links or enters
 `.git`. A script whose cache was removed just recompiles and writes a new one on its next
 run, so clearing is always safe.
@@ -112,8 +131,11 @@ d6 cache warm app.d6 lib/worker.d6
 ```
 
 compiles each script and writes its cache without running it, which is what an image or
-package build wants: run it once while the directory is still writable, and a read-only
-deployment (a container image, a system-wide install) then reads the cache on every start.
+package build wants. Give the build and the deployment the same `DIAMOND_CACHE_DIR`: warm
+as root (or the image's owner) at build time, leave the directory readable by the service's
+user (`chmod 755`), and a read-only deployment (a container image, a system-wide install)
+then reads the cache on every start. The directory must stay unwritable by anyone but its
+owner, or d6 ignores it.
 It prints `cached PATH`, or `up to date PATH` when a valid cache is already there, and exits
 65 if a script does not compile or 73 if the cache could not be written. A cache is only valid
 for the `d6` binary that wrote it, so warm with the binary the deployment runs.
@@ -121,13 +143,13 @@ for the `d6` binary that wrote it, so warm with the binary the deployment runs.
 ## Disabling it
 
 `DIAMOND_NO_CACHE=1` (any value except an empty one or `0`) turns
-caching off entirely for that invocation -- no `.d6c` file is read or written.
+caching off entirely for that invocation -- no cache is read or written.
 `DIAMOND_TRACE_CACHE=1` prints a `cache: hit`/`cache: miss`/`cache: wrote` line to
 stderr, useful for confirming the feature is actually doing something.
 
 ## What's explicitly not covered
 
-- **`-e`/the REPL.** Neither has a stable on-disk path a cache file could sit next to
+- **`-e`/the REPL.** Neither has a stable on-disk path a cache could be named after
   -- `-e`'s own display name is always the literal string `"-e"` regardless of what
   code was actually passed. Not worth a content-addressed store either: a one-liner
   compiles in milliseconds against the embedded prelude, so there is little to save.
@@ -143,5 +165,5 @@ stderr, useful for confirming the feature is actually doing something.
   into. This is deliberate: a stale-but-fingerprint-compatible cache surviving between two
   test runs could otherwise mask a real compiler regression the test suite exists to
   catch. `DIAMOND_CASE_RUNNER=subprocess` runs every case through the real CLI instead,
-  which does write caches next to the test sources (`d6 cache clear tests/cases`
-  removes them).
+  which does write caches for the test sources (`d6 cache clear tests/cases` removes
+  them).

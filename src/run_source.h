@@ -32,9 +32,15 @@ typedef enum {
  * process per case) -- both stay behaviorally identical to each other,
  * and to every already-recorded `.expected` file under tests/cases/,
  * which was originally captured by running the CLI itself. */
-/* `app.d6` -> `app.d6c`, or nullptr for `-e`/on allocation failure. The caller
- * frees the result. */
-char *diamond_cache_path_for(const char *name);
+/* The bytecode cache directory (docs/caching.md), checked to be owned by this
+ * user or root and writable only by its owner; `create` makes it if missing.
+ * nullptr when there is none. The caller frees the result. */
+char *diamond_cache_directory(bool create);
+
+/* The cache file for script `name` inside diamond_cache_directory, named by
+ * the SHA-256 of the script's real path; nullptr for `-e`, an unresolvable
+ * path or no cache directory. The caller frees the result. */
+char *diamond_cache_path_for(const char *name, bool create);
 
 int diamond_run_source(const char *name, const char *source, DiamondBytecodeDump dump_bytecode,
     int script_argc, char *const *script_argv);
@@ -54,7 +60,7 @@ bool diamond_run_source_prints_result(void);
  * one zero-initialized DiamondProgram can safely be reused across many calls;
  * each call releases and rebuilds its dynamically sized function storage.
  *
- * Never touches the sibling-.d6c bytecode cache (docs/caching.md) --
+ * Never touches the bytecode cache (docs/caching.md) --
  * that only exists inside diamond_run_source's own auto-dispatch, keyed
  * by one real on-disk script path per process. A caller here (tests/
  * run_cases.c) runs many programs per process against no single stable
@@ -99,8 +105,8 @@ int diamond_run_source_with_template(const char *name, const char *source,
 bool diamond_compile_source(const char *name, const char *source,
     DiamondProgram *program);
 
-/* Compiles `source` (without running it) and writes its bytecode cache next
- * to `name`, the file diamond_run_source would write on a first run -- for
+/* Compiles `source` (without running it) and writes its bytecode cache for
+ * `name`, the file diamond_run_source would write on a first run -- for
  * warming caches at image-build time so a read-only deployment can read them.
  * Prints "cached PATH" or "up to date PATH". Returns an exit status: 0 on
  * success, 65 if the program does not compile, 73 if the cache could not be

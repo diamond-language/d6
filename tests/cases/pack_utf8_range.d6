@@ -1,0 +1,11 @@
+# pack("U") encodes code points as UTF-8, and refuses the ones chr refuses: negative, past
+# 1114111, or a surrogate (UTF-8 cannot carry one).
+puts([65, 233, 8364, 128512].pack("U*").bytes().to_s())
+[-1, 55296, 57343, 1114112].each() do |code|
+  begin
+    [code].pack("U")
+    puts("#{code}: packed")
+  rescue error: RangeError
+    puts("#{code}: #{error.message()}")
+  end
+end

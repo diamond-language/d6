@@ -1,10 +1,10 @@
 # diamond_run_source's own auto-dispatch (src/run_source.c) caches
-# compiled bytecode next to a script's real on-disk path by default (see
+# compiled bytecode per script (in the cache directory) by default (see
 # docs/caching.md) -- every test-* target here eventually runs the real
 # `diamond` binary against tests/cases/*.d6 (directly from a shell
 # script, not just through build/run_cases's own diamond_run_source_
 # with_template, which never touches the cache at all regardless). A
-# .d6c file left behind in tests/cases/ from one test run could silently
+# cache left behind from one test run could silently
 # serve stale bytecode to a *later* run whose compiler changed in some
 # way the cache's own build fingerprint doesn't happen to catch --
 # exactly the kind of regression this whole test suite exists to catch,
