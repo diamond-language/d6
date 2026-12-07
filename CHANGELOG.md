@@ -16,6 +16,13 @@ come only in minor releases, marked **Breaking** here.
 
 ### Security
 
+- **Breaking:** `require_cut` searches the working directory's `cuts/` last instead of
+  first: a requiring cut's sibling `cuts/`, then the entry file's project, then the working
+  directory. The working directory can still supply a cut neither of the others has (`-e`,
+  a script outside any project, a cut's tests run from a scratch project), but no longer
+  replaces one, so running a tool from inside a downloaded directory cannot swap its
+  dependencies for that directory's. A project whose own `cuts/` and the working
+  directory's held different versions of a cut now gets its own (docs/packages.md).
 - **Breaking:** bytecode caches move from beside each script (`app.d6c`) to one cache
   directory: `DIAMOND_CACHE_DIR`, else `$XDG_CACHE_HOME/d6`, else `~/.cache/d6` (created
   0700), each file named after the SHA-256 of the script's real path. A sibling cache was

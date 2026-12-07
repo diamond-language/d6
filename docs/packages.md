@@ -39,14 +39,17 @@ greet("world")
 `require_cut` looks for the cut in the project, not next to the requiring file, because
 cuts belong to the project:
 
-1. `cuts/name/lib/name.d6` under the working directory.
-2. If the working directory has no such cut, the `cuts/` of the entry file's project: the
-   nearest directory above the entry file that holds a `Cutfile`. So
-   `d6 ~/tools/report/main.d6` works from anywhere once `facet install` has run in
-   `~/tools/report`.
-3. When the requiring file is itself inside an installed cut (`PREFIX/cuts/NAME/...`), the
+1. When the requiring file is itself inside an installed cut (`PREFIX/cuts/NAME/...`), the
    `PREFIX/cuts/` it sits in, where facet put that cut's own dependencies beside it. So
    `tools/cuts/deploy/bin/deploy` works from the repository root, not only from `tools/`.
+2. The `cuts/` of the entry file's project: the nearest directory above the entry file that
+   holds a `Cutfile`. So `d6 ~/tools/report/main.d6` works from anywhere once
+   `facet install` has run in `~/tools/report`.
+3. `cuts/name/lib/name.d6` under the working directory, last: for `-e`, for a script with
+   no project, and for one whose project lacks the cut (a cut's tests run from a scratch
+   project that installed its dependencies). It can only add a cut the first two don't
+   have, never replace one, so running a tool from inside a downloaded directory cannot
+   swap its dependencies for that directory's.
 
 In each place it also accepts the flat `cuts/name/name.d6` layout and the legacy `.di`
 paths. When nothing matches, it fails with a "cannot require_cut" error.
