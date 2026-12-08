@@ -149,12 +149,12 @@
     },
     {
       "archive": "mjolnir.tar",
-      "code_sha256": "f8fe0b2132518f873aa3e4acc02fed22595097b4f845f68a0f82f1d6d9b9f29a",
+      "code_sha256": "4a0c3c0a413b231997520f5c523e96fefd9fe686f665d9677d2aec3be55bd9ad",
       "dependencies": {
         "arel": "^0.35.12"
       },
       "name": "mjolnir",
-      "sha256": "d356bd67cb4ed81486647adfb62b4817dc72b0415d294b3aae7b9eb54b61b7d7",
+      "sha256": "37c7af0dcfccb5a9acc49d6f6a5d17c75e353f0984983ddc5d8aa8c12fdce0a2",
       "size": 95232,
       "version": "0.5.1"
     },

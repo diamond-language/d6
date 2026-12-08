@@ -82,7 +82,7 @@ module Mjolnir
 
     ## The versions recorded so far, in the order they were applied.
     def self.applied(db, table: String = "schema_migrations", column: String = "version") -> Array
-      Migrations.ensure_table(db, table, column)
+      Mjolnir::Migrations.ensure_table(db, table, column)
       db.query("SELECT #{column} FROM #{table}").map() do |row| row[column] end
     end
 
@@ -91,11 +91,11 @@ module Mjolnir
     end
 
     def self.apply(db, migration: Array, visitor, table: String, column: String) -> Bool
-      Transactions.open(db, visitor)
+      Mjolnir::Transactions.open(db, visitor)
       applied = false
       begin
         # Another worker may have applied it while this one waited for the lock.
-        unless Migrations.recorded?(db, migration[0], table, column)
+        unless Mjolnir::Migrations.recorded?(db, migration[0], table, column)
           migration[1].each() do |step|
             if step is String
               db.execute(step)
@@ -107,10 +107,10 @@ module Mjolnir
           applied = true
         end
       rescue error: StandardError
-        Transactions.close(db, visitor, false)
+        Mjolnir::Transactions.close(db, visitor, false)
         raise error
       end
-      Transactions.close(db, visitor, true)
+      Mjolnir::Transactions.close(db, visitor, true)
       applied
     end
 
@@ -119,12 +119,12 @@ module Mjolnir
     ## `Repo.new`. `table` and `column` name the bookkeeping table for an app that already
     ## keeps one under other names.
     def self.run(db, migrations: Array, visitor = nil, table: String = "schema_migrations", column: String = "version") -> Array
-      Migrations.check!(migrations)
-      done = Migrations.applied(db, table, column)
+      Mjolnir::Migrations.check!(migrations)
+      done = Mjolnir::Migrations.applied(db, table, column)
       ran = []
       migrations.each() do |migration|
         unless done.include?(migration[0])
-          if Migrations.apply(db, migration, visitor, table, column) then ran.push(migration[0]) end
+          if Mjolnir::Migrations.apply(db, migration, visitor, table, column) then ran.push(migration[0]) end
         end
       end
       ran

@@ -460,16 +460,16 @@ module Mjolnir
     ## repo.count(users.query())   # => 1
     ## ```
     def transaction(callback: Callable[1])
-      Transactions.open(@db, @visitor)
+      Mjolnir::Transactions.open(@db, @visitor)
       result = nil
       begin
         result = callback(self)
       rescue error: StandardError
-        Transactions.close(@db, @visitor, false)
+        Mjolnir::Transactions.close(@db, @visitor, false)
         raise error
       end
       committed = !(result is Err)
-      Transactions.close(@db, @visitor, committed)
+      Mjolnir::Transactions.close(@db, @visitor, committed)
       result
     end
 

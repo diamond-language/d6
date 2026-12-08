@@ -16,7 +16,7 @@ module Mjolnir
     def self.open(db, visitor)
       if visitor == nil || visitor.is_a?(Arel::SQLiteVisitor)
         db.execute("BEGIN IMMEDIATE")
-      elsif Transactions.mysql?(visitor)
+      elsif Mjolnir::Transactions.mysql?(visitor)
         db.execute("SET autocommit = 0")
       else
         db.execute("BEGIN")
@@ -25,7 +25,7 @@ module Mjolnir
 
     def self.close(db, visitor, commit: Bool)
       finish = if commit then "COMMIT" else "ROLLBACK" end
-      unless Transactions.mysql?(visitor)
+      unless Mjolnir::Transactions.mysql?(visitor)
         db.execute(finish)
         return nil
       end
