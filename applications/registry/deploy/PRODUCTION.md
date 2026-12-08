@@ -855,3 +855,13 @@ verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-06-203322-pre-d
 seed matched the inventory and was trimmed to deploy (sha256 `f971ea21…4bc4`). Credential 74
 (30 minutes, `publish:deploy`) was revoked afterwards and its local file shredded.
 `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+`arel` 0.35.12 and `mjolnir` 0.5.1 (#756: transactions and migrations on MySQL and MariaDB turn
+autocommit off and on instead of preparing `BEGIN`; arel's `count` names its derived table; mjolnir
+names its own `Migrations` and `Transactions` in full, so apps with top-level modules of those names
+work on d6 2.0.0) were published on 2026-12-07 UTC from main `1dd3aadb`, arel first. No snapshot was
+taken first: the publish only added versions. Credential 75 (30 minutes, `publish:arel` and
+`publish:mjolnir`) was issued with `systemd-run` inside the unit's `DynamicUser` sandbox, because
+`/var/lib/diamond-registry` is a StateDirectory symlink into the root-only `/var/lib/private`, which
+`runuser` cannot reach. It was revoked afterwards and its local file shredded.
+`tools/verify_registry_launch.d6` passed for all 32 public cuts.
