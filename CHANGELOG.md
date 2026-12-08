@@ -43,6 +43,14 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- mjolnir 0.5.1: `Repo#transaction` and `Migrations.run` work on MySQL and MariaDB. Both
+  began with `BEGIN`, which those servers refuse to prepare ("not supported in the prepared
+  statement protocol"), so every transaction and every migration failed there. They now turn
+  autocommit off for the transaction and back on afterwards. `test_dialects.sh` covers
+  commit, rollback and migrations on live MySQL, MariaDB and PostgreSQL.
+- arel 0.35.12: `Query#count` names its subquery (`AS counted_rows`). MySQL and MariaDB,
+  and PostgreSQL before 16, reject a derived table without an alias, so `count` (and
+  mjolnir's `Repo#count`) failed on them.
 - `pack("U")` raises RangeError for a negative code point, one past 1114111 or a surrogate,
   as `chr` does. It wrote invalid UTF-8 for the last two and failed with an index error
   from inside the core library for a negative one.

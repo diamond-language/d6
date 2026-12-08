@@ -494,7 +494,8 @@ module Arel
     ## ```
     def count(db, visitor = nil) -> Int
       sql, params = self.to_sql(visitor)
-      count_sql = "SELECT COUNT(*) AS count FROM (#{sql})"
+      # MySQL and MariaDB (and PostgreSQL before 16) require an alias for a derived table.
+      count_sql = "SELECT COUNT(*) AS count FROM (#{sql}) AS counted_rows"
       rows = PreparedStatements.for(db, count_sql).query(params)
       rows[0]["count"]
     end

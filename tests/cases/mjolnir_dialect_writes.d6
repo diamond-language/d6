@@ -46,7 +46,7 @@ def w_connect()
     key = "INT AUTO_INCREMENT PRIMARY KEY"
     text = "VARCHAR(100)"
   end
-  ["authors", "notes", "seen"].each() do |table| db.execute("DROP TABLE IF EXISTS #{table}") end
+  ["authors", "notes", "seen", "w_migrated", "w_migrations"].each() do |table| db.execute("DROP TABLE IF EXISTS #{table}") end
   db.execute("CREATE TABLE authors (id #{key}, name #{text} NOT NULL, email #{text} UNIQUE, created_at BIGINT, updated_at BIGINT)")
   db.execute("CREATE TABLE notes (id #{key}, body #{text} NOT NULL)")
   db.execute("CREATE TABLE seen (game_id INT NOT NULL, player_id INT NOT NULL, hits INT NOT NULL, PRIMARY KEY (game_id, player_id))")
@@ -154,6 +154,62 @@ def run_tests()
     more = repo.update!(Mjolnir::Changeset.cast(w_seen(), seen, {"hits": 9}, ["hits"]))
     Minitest.assert_equal(9, more.hits())
     Minitest.assert_equal(9, repo.get(w_seen(), [1, 2]).hits())
+  end
+
+  # MySQL and MariaDB can't prepare BEGIN, so these cover the autocommit path there.
+  suite.test("a transaction commits its writes") do
+    repo = w_repo()
+    repo.transaction() do |tx|
+      w_author(tx, "kept")
+    end
+    Minitest.assert_equal(1, repo.count(w_authors().query()))
+  end
+
+  suite.test("a raise inside a transaction rolls its writes back") do
+    repo = w_repo()
+    failed = false
+    begin
+      repo.transaction() do |tx|
+        w_author(tx, "dropped")
+        raise ArgumentError.new("stop")
+      end
+    rescue error: ArgumentError
+      failed = true
+    end
+    Minitest.assert(failed, "the error reaches the caller")
+    Minitest.assert_equal(0, repo.count(w_authors().query()))
+    # The connection is usable, and writing outside a transaction commits on its own.
+    w_author(repo, "after")
+    Minitest.assert_equal(1, repo.count(w_authors().query()))
+  end
+
+  suite.test("migrations apply once and record each version") do
+    connected = w_connect()
+    db = connected[0]
+    visitor = connected[1]
+    migrations = [["001", ["CREATE TABLE w_migrated (id INT PRIMARY KEY)"]], ["002", ["INSERT INTO w_migrated (id) VALUES (1)"]]]
+    first = Mjolnir::Migrations.run(db, migrations, visitor, table: "w_migrations")
+    again = Mjolnir::Migrations.run(db, migrations, visitor, table: "w_migrations")
+    Minitest.assert_equal(["001", "002"], first)
+    Minitest.assert_equal([], again)
+    Minitest.assert_equal(1, db.query("SELECT COUNT(*) AS n FROM w_migrated")[0]["n"])
+  end
+
+  suite.test("a failing migration rolls back its own steps and keeps the earlier ones") do
+    connected = w_connect()
+    db = connected[0]
+    visitor = connected[1]
+    db.execute("CREATE TABLE w_migrated (id INT PRIMARY KEY)")
+    migrations = [["001", ["INSERT INTO w_migrated (id) VALUES (1)"]], ["002", ["INSERT INTO w_migrated (id) VALUES (2)", "INSERT INTO w_migrated (id) VALUES (1)"]]]
+    failed = false
+    begin
+      Mjolnir::Migrations.run(db, migrations, visitor, table: "w_migrations")
+    rescue error: StandardError
+      failed = true
+    end
+    Minitest.assert(failed, "the duplicate key fails 002")
+    Minitest.assert_equal(["001"], Mjolnir::Migrations.applied(db, table: "w_migrations"))
+    Minitest.assert_equal(1, db.query("SELECT COUNT(*) AS n FROM w_migrated")[0]["n"])
   end
 
   suite.run!()
