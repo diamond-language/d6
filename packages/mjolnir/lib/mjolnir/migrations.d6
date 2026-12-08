@@ -82,7 +82,7 @@ module Mjolnir
 
     ## The versions recorded so far, in the order they were applied.
     def self.applied(db, table: String = "schema_migrations", column: String = "version") -> Array
-      Migrations.ensure_table(db, table, column)
+      Mjolnir::Migrations.ensure_table(db, table, column)
       db.query("SELECT #{column} FROM #{table}").map() do |row| row[column] end
     end
 
@@ -90,28 +90,28 @@ module Mjolnir
       db.query("SELECT #{column} FROM #{table} WHERE #{column} = ?", [version]).length() > 0
     end
 
-    def self.apply(db, migration: Array, begin_sql: String, table: String, column: String) -> Bool
-      db.execute(begin_sql)
+    def self.apply(db, migration: Array, visitor, table: String, column: String) -> Bool
+      Mjolnir::Transactions.open(db, visitor)
+      applied = false
       begin
         # Another worker may have applied it while this one waited for the lock.
-        if Migrations.recorded?(db, migration[0], table, column)
-          db.execute("COMMIT")
-          return false
-        end
-        migration[1].each() do |step|
-          if step is String
-            db.execute(step)
-          else
-            step(db)
+        unless Mjolnir::Migrations.recorded?(db, migration[0], table, column)
+          migration[1].each() do |step|
+            if step is String
+              db.execute(step)
+            else
+              step(db)
+            end
           end
+          db.execute("INSERT INTO #{table} (#{column}) VALUES (?)", [migration[0]])
+          applied = true
         end
-        db.execute("INSERT INTO #{table} (#{column}) VALUES (?)", [migration[0]])
-        db.execute("COMMIT")
-        true
       rescue error: StandardError
-        db.execute("ROLLBACK")
+        Mjolnir::Transactions.close(db, visitor, false)
         raise error
       end
+      Mjolnir::Transactions.close(db, visitor, true)
+      applied
     end
 
     ## Applies every migration not yet recorded, in list order, and returns the versions
@@ -119,14 +119,12 @@ module Mjolnir
     ## `Repo.new`. `table` and `column` name the bookkeeping table for an app that already
     ## keeps one under other names.
     def self.run(db, migrations: Array, visitor = nil, table: String = "schema_migrations", column: String = "version") -> Array
-      Migrations.check!(migrations)
-      sqlite = visitor == nil || visitor.is_a?(Arel::SQLiteVisitor)
-      begin_sql = if sqlite then "BEGIN IMMEDIATE" else "BEGIN" end
-      done = Migrations.applied(db, table, column)
+      Mjolnir::Migrations.check!(migrations)
+      done = Mjolnir::Migrations.applied(db, table, column)
       ran = []
       migrations.each() do |migration|
         unless done.include?(migration[0])
-          if Migrations.apply(db, migration, begin_sql, table, column) then ran.push(migration[0]) end
+          if Mjolnir::Migrations.apply(db, migration, visitor, table, column) then ran.push(migration[0]) end
         end
       end
       ran

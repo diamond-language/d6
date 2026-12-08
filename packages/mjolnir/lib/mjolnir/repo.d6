@@ -424,7 +424,8 @@ module Mjolnir
     ## Runs the block with a repo inside one transaction and returns the block's value. A
     ## raised error, or a returned `Err`, rolls everything back; anything else commits. On
     ## SQLite it starts with `BEGIN IMMEDIATE`, taking the write lock at once, so a read then a
-    ## write can't fail because another connection wrote in between.
+    ## write can't fail because another connection wrote in between. On MySQL and MariaDB,
+    ## which can't prepare `BEGIN`, it turns autocommit off for the block and back on after.
     ##
     ## ```ruby
     ## require_cut "mjolnir"
@@ -459,20 +460,17 @@ module Mjolnir
     ## repo.count(users.query())   # => 1
     ## ```
     def transaction(callback: Callable[1])
-      sqlite = @visitor == nil || @visitor.is_a?(Arel::SQLiteVisitor)
-      @db.execute(if sqlite then "BEGIN IMMEDIATE" else "BEGIN" end)
+      Mjolnir::Transactions.open(@db, @visitor)
+      result = nil
       begin
         result = callback(self)
-        if result is Err
-          @db.execute("ROLLBACK")
-        else
-          @db.execute("COMMIT")
-        end
-        result
       rescue error: StandardError
-        @db.execute("ROLLBACK")
+        Mjolnir::Transactions.close(@db, @visitor, false)
         raise error
       end
+      committed = !(result is Err)
+      Mjolnir::Transactions.close(@db, @visitor, committed)
+      result
     end
 
     def unwrap(result)

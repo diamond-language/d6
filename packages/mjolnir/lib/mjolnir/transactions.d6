@@ -1,0 +1,44 @@
+module Mjolnir
+
+  # Begins and ends a transaction in the form each database accepts. Repo#transaction and
+  # Migrations.run share it.
+  #
+  # d6 sends every statement as a prepared statement. MySQL and MariaDB refuse to prepare
+  # BEGIN and START TRANSACTION ("not supported in the prepared statement protocol"), so a
+  # transaction there starts by turning autocommit off and ends by turning it back on.
+  # SQLite begins with BEGIN IMMEDIATE, which takes the write lock at once, so two writers
+  # never both read and then fail to upgrade. Everything else uses BEGIN.
+  class Transactions
+    def self.mysql?(visitor) -> Bool
+      visitor.is_a?(Arel::MySQLVisitor) || visitor.is_a?(Arel::MariaDBVisitor)
+    end
+
+    def self.open(db, visitor)
+      if visitor == nil || visitor.is_a?(Arel::SQLiteVisitor)
+        db.execute("BEGIN IMMEDIATE")
+      elsif Mjolnir::Transactions.mysql?(visitor)
+        db.execute("SET autocommit = 0")
+      else
+        db.execute("BEGIN")
+      end
+    end
+
+    def self.close(db, visitor, commit: Bool)
+      finish = if commit then "COMMIT" else "ROLLBACK" end
+      unless Mjolnir::Transactions.mysql?(visitor)
+        db.execute(finish)
+        return nil
+      end
+      begin
+        db.execute(finish)
+        db.execute("SET autocommit = 1")
+      rescue error: StandardError
+        # Turning autocommit back on would commit whatever a failed ROLLBACK left open,
+        # so the connection is closed instead.
+        db.close()
+        raise error
+      end
+      nil
+    end
+  end
+end

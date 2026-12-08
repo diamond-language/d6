@@ -2,12 +2,12 @@
   "cuts": [
     {
       "archive": "arel.tar",
-      "code_sha256": "53c3b52cce65bf9164e31882423513c11f2d2ac1cadaae5637f5d1da56fd818b",
+      "code_sha256": "fd1cd7d1fd2e023feac66ec0cc1269ab1d2bf3567c384b7e1e868d6fd36fc60a",
       "dependencies": {},
       "name": "arel",
-      "sha256": "49e053ae935f39c4f6f0cae17a41c9011628c7a9af370085a549c390992be6f6",
+      "sha256": "7a61e9f9dfbc71d7629401e6e69907ec49b31dc1412b7c6dc146e66bc0f1f8d2",
       "size": 215040,
-      "version": "0.35.11"
+      "version": "0.35.12"
     },
     {
       "archive": "active_record.tar",
@@ -149,16 +149,14 @@
     },
     {
       "archive": "mjolnir.tar",
-      "code_sha256": "595960fc867936f17010139d30dd2c67e9bfece45207457c3fbf4a4fd32407ed",
+      "code_sha256": "4a0c3c0a413b231997520f5c523e96fefd9fe686f665d9677d2aec3be55bd9ad",
       "dependencies": {
-        "arel": "^0.35.0"
+        "arel": "^0.35.12"
       },
       "name": "mjolnir",
-      "published_sha256": "c777d454275ad8424389afdcff4ce24506fe479f32f72b280ffd07fdc53dcac6",
-      "published_size": 91648,
-      "sha256": "7160f982386979385cdc00f057e7c46a2287aeb00da39cf9d8b87906de2111ed",
-      "size": 93184,
-      "version": "0.5.0"
+      "sha256": "37c7af0dcfccb5a9acc49d6f6a5d17c75e353f0984983ddc5d8aa8c12fdce0a2",
+      "size": 95232,
+      "version": "0.5.1"
     },
     {
       "archive": "heimdall.tar",
