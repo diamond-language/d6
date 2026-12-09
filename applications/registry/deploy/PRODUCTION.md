@@ -5,7 +5,17 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime: the d6 2.0.0 release tarball (`d6-2.0.0-linux-x86_64.tar.gz`, sha256
+Runtime: d6 main `f9aea004` (2.1.0-dev), the soak before 2.1.0. The tarball is
+`packaging/ci.sh tar` from that commit (`d6-2.1.0-dev-linux-x86_64.tar.gz`, sha256
+`c7e49f8b9821c3595bd9f3bef1b1b2e6e2cd3c2c6c6649c730be1e6583bca3fc`, smoke-tested in the build),
+and the app and cuts come from the same commit. Deployed 2026-12-09 17:33 UTC into
+`/opt/diamond-registry/releases/f9aea0044094-20261209T173346Z`. `tools/deploy_registry.sh ship` took a
+verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-09-172955-pre-ship/snapshot`), and the
+cut backed up the host data (`20261209T173346Z-before-f9aea0044094`). It came up healthy at 31 MB
+resident. The outside checks passed, and `verify_registry_launch.d6` resolved, digest-checked and
+reinstalled all 32 public cuts.
+
+Previously: the d6 2.0.0 release tarball (`d6-2.0.0-linux-x86_64.tar.gz`, sha256
 `cb8f3fcea7143dc546d47483e01863f0e156236c1c8b8ac672a6d4bb805ef412`, GitHub's asset digest),
 app and cuts from main `ff3c80c2f44e`, deployed 2026-12-05 17:56 UTC with the deploy cut
 (#748; `applications/registry/deploy.toml`) into
