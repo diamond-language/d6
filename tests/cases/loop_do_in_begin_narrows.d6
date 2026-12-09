@@ -57,4 +57,4 @@ end
 
 puts(guarded())
 puts(checked())
-p(with_block())
+with_block()
