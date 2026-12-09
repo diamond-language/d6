@@ -1,0 +1,118 @@
+# Router: matches a request's method and path against route patterns and
+# calls the first matching handler with "params" and "query" filled in.
+# Routes are tried in the order added. A Router holds handlers, so build it
+# per worker (in the chain builder, or memoized in a class variable), as
+# with every other piece of per-worker state.
+## Matches requests to handlers by method and path.
+##
+## A pattern is split on `/`. Each segment is literal, or holds one `:name` that
+## captures the rest of the segment after an optional literal prefix:
+## `/posts/:id` captures `id` from `/posts/42`, and `/@:handle` captures `handle`
+## from `/@ada`. Captures are percent-decoded into `request["params"]`, and the
+## query string is decoded into `request["query"]` with `URI.decode_form`.
+##
+## ```ruby
+## require_cut "rack"
+##
+## class Pages
+##   def self.post(request, context) = [200, {}, "post #{request["params"]["id"]} page #{request["query"]["page"]}"]
+##   def self.profile(request, context) = [200, {}, "profile of #{request["params"]["handle"]}"]
+## end
+##
+## router = Router.new().get("/posts/:id", Pages.post).get("/@:handle", Pages.profile)
+## router.dispatch({"method": "GET", "path": "/posts/7?page=2", "headers": {}}, {})[2]   # => "post 7 page 2"
+## router.dispatch({"method": "GET", "path": "/@ada", "headers": {}}, {})[2]            # => "profile of ada"
+## router.dispatch({"method": "POST", "path": "/posts/7", "headers": {}}, {})          # => nil
+## ```
+class Router
+  def initialize()
+    @routes = []
+  end
+
+  ## Adds a `GET` route and returns the router, so calls chain.
+  def get(pattern: String, handler) -> Router = self.add("GET", pattern, handler)
+
+  ## Adds a `POST` route.
+  def post(pattern: String, handler) -> Router = self.add("POST", pattern, handler)
+
+  ## Adds a `PUT` route.
+  def put(pattern: String, handler) -> Router = self.add("PUT", pattern, handler)
+
+  ## Adds a `PATCH` route.
+  def patch(pattern: String, handler) -> Router = self.add("PATCH", pattern, handler)
+
+  ## Adds a `DELETE` route.
+  def delete(pattern: String, handler) -> Router = self.add("DELETE", pattern, handler)
+
+  ## Adds a route for any method. The handler takes `(request, context)`.
+  def add(method: String, pattern: String, handler) -> Router
+    @routes.push([method, pattern.split("/"), handler])
+    self
+  end
+
+  ## The first matching handler's response, or `nil` when no route matches, so the
+  ## caller answers 404 its own way. Put `HeadAsGet` first in the chain to let `GET`
+  ## routes answer `HEAD`.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## class App
+  ##   def self.home(request, context) = [200, {"Content-Type": "text/plain"}, "home"]
+  ##   def self.route(request, context)
+  ##     response = Router.new().get("/", App.home).dispatch(request, context)
+  ##     response == nil ? [404, {"Content-Type": "text/plain"}, "not found"] : response
+  ##   end
+  ## end
+  ##
+  ## App.route({"method": "GET", "path": "/", "headers": {}}, {})[0]        # => 200
+  ## App.route({"method": "GET", "path": "/missing", "headers": {}}, {})[0]   # => 404
+  ## ```
+  def dispatch(request: Hash, context)
+    target = request["path"]
+    mark = target.index_of("?")
+    path = mark == nil ? target : target.slice(0, mark)
+    query = mark == nil ? "" : target.slice(mark + 1, target.length() - mark - 1)
+    segments = path.split("/")
+    found = nil
+    @routes.each() do |route|
+      next if found != nil || route[0] != request["method"]
+      params = Router.match(route[1], segments)
+      found = [route[2], params] if params != nil
+    end
+    return nil if found == nil
+    request["params"] = found[1]
+    request["query"] = URI.decode_form(query)
+    found[0](request, context)
+  end
+
+  ## The captures when `segments` fit `pattern` (both split on `/`), or `nil`.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ##
+  ## Router.match("/posts/:id".split("/"), "/posts/a%20b".split("/"))   # => {"id": "a b"}
+  ## Router.match("/@:handle".split("/"), "/@".split("/"))               # => nil
+  ## ```
+  def self.match(pattern: Array, segments: Array) -> Hash | Nil
+    return nil if pattern.length() != segments.length()
+    params = {}
+    matched = true
+    pattern.each_with_index() do |part, index|
+      segment = segments[index]
+      colon = part.index_of(":")
+      if colon == nil
+        matched = false if part != segment
+      else
+        prefix = part.slice(0, colon)
+        name = part.slice(colon + 1, part.length() - colon - 1)
+        if segment.start_with?(prefix) && segment.length() > prefix.length()
+          params[name] = URI.decode_component(segment.slice(prefix.length(), segment.length() - prefix.length()))
+        else
+          matched = false
+        end
+      end
+    end
+    matched ? params : nil
+  end
+end

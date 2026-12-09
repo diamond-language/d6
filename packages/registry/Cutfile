@@ -1,1 +1,1 @@
-{"name": "registry", "version": "0.3.7", "summary": "Cut registry storage primitives", "license": "MIT", "d6": ">=1.4.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}], "dependencies": {"mjolnir": ">=0.4.0 <0.6.0"}}
+{"name": "registry", "version": "0.3.8", "summary": "Cut registry storage primitives", "license": "MIT", "d6": ">=1.4.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}], "dependencies": {"mjolnir": ">=0.4.0 <0.7.0"}}

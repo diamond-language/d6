@@ -313,7 +313,9 @@ The project's module is the name in CamelCase (`my_app` becomes `MyApp`), so `fa
 refuses a name whose module would collide with:
 
 - a built-in such as `File`, `Time` or `StandardError`, or minitest's classes;
-- for `web` and `graphql`, a dependency cut or one of its classes;
+- for `web` and `graphql`, a dependency cut or one of its classes (such as rack's
+  `Router`);
+- for `web`, the `Pages` class its template defines;
 - for `graphql`, the classes its template defines (`note` would collide with
   `struct Note`) and, with or without `--auth`, `heimdall`, `mjolnir`, `arel` or the
   `--auth` template's classes.

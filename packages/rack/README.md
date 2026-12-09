@@ -98,6 +98,37 @@ Class methods such as `RequestLogging.call` and `Pages.visits` can be passed as
 middleware and handlers; a plain top-level `def` can be passed from top-level code
 but not by name from inside another `def`, which is why `Pages` is a class.
 
+## Routing
+
+`Router` matches a request's method and path to a handler. A `:name` segment captures
+one path segment, after an optional literal prefix: `/posts/:id` matches `/posts/42`,
+and `/@:handle` matches `/@ada`. The handler finds the captures, percent-decoded, in
+`request["params"]` and the decoded query string in `request["query"]`. Routes are tried
+in the order added, and `dispatch` returns `nil` when none matches, so you choose the
+404:
+
+```ruby
+class Pages
+  def self.post(request, context) = [200, {"Content-Type": "text/plain"}, "post #{request["params"]["id"]}"]
+  def self.search(request, context) = [200, {"Content-Type": "text/plain"}, "q=#{request["query"]["q"]}"]
+end
+
+class App
+  @@router = nil
+
+  def self.route(request, context)
+    @@router = Router.new().get("/posts/:id", Pages.post).get("/search", Pages.search) if @@router == nil
+    response = @@router.dispatch(request, context)
+    response == nil ? [404, {"Content-Type": "text/plain"}, "not found"] : response
+  end
+end
+```
+
+Build the router per worker, as above or in the chain builder, since each `gremlin_serve`
+worker has its own VM. `get`, `post`, `put`, `patch` and `delete` add routes and return
+the router, and `add(method, pattern, handler)` takes any method. Put `HeadAsGet` first in
+the chain so `GET` routes answer `HEAD`.
+
 ## Included middleware
 
 Each is configured once per worker in your chain builder, then passed to

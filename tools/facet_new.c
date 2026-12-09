@@ -399,13 +399,13 @@ static const NewFile LIB_FILES[] = {
     {"test/{{name}}_test.d6", LIB_TEST, false, false}, COMMON_FILES,
 };
 
-/* Names a web project cannot take: its dependency cuts, and the classes
- * they define. */
+/* Names a web project cannot take: its dependency cuts, the classes
+ * they define, and the class its template defines (`Pages`). */
 static const char *const WEB_RESERVED[] = {
     "gremlin", "rack", "http", "logger",
     "GremlinShutdown", "NonblockingConnection", "ContentNegotiation", "Cors",
     "RackChain", "RackHeaders", "RateLimit", "SecurityHeaders", "StaticFiles", "HeadAsGet",
-    "HttpRequestError", "HttpSession", "Logger", "RequestLogging", nullptr,
+    "HttpRequestError", "HttpSession", "Logger", "RequestLogging", "Router", "Pages", nullptr,
 };
 
 /* A GraphQL project adds the graphql cut and the classes its template
@@ -415,7 +415,7 @@ static const char *const GRAPHQL_RESERVED[] = {
     "gremlin", "rack", "http", "logger", "graphql",
     "GremlinShutdown", "NonblockingConnection", "ContentNegotiation", "Cors",
     "RackChain", "RackHeaders", "RateLimit", "SecurityHeaders", "StaticFiles", "HeadAsGet",
-    "HttpRequestError", "HttpSession", "Logger", "RequestLogging",
+    "HttpRequestError", "HttpSession", "Logger", "RequestLogging", "Router",
     "GraphQL", "Note", "NoteStore", "QueryResolvers", "MutationResolvers",
     /* --auth adds heimdall, mjolnir and arel, and these classes of its own. */
     "heimdall", "mjolnir", "arel", "Heimdall", "Mjolnir", "Arel",

@@ -103,8 +103,58 @@ module Mjolnir
       self.one(query)
     end
 
-    ## How many rows `query` matches, counted by the database. Limits and offsets are ignored.
-    def count(query: Query) -> Int = query.arel().count(@db, @visitor)
+    ## How many rows `query` matches, counted by the database. Orderings, limits and offsets
+    ## are ignored, so a paged query counts every row its conditions match.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct Note(id: Int, body: String)
+    ## end
+    ## def build_note(row) = Note.new(row["id"], row["body"])
+    ##
+    ## notes = Mjolnir::Schema.new("notes", {"id": :int, "body": :string}, build_note)
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_notes", ["CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)"]]])
+    ## repo = Mjolnir::Repo.new(db)
+    ## ["a", "b", "c"].each() do |body| db.execute("INSERT INTO notes (body) VALUES (?)", [body]) end
+    ##
+    ## page = notes.query().order_by("id").limit(2)
+    ## repo.all(page).length()   # => 2
+    ## repo.count(page)          # => 3
+    ## ```
+    def count(query: Query) -> Int = query.conditions_arel().count(@db, @visitor)
+
+    ## How many rows `query` matches for each value of `field`, as a Hash from value to
+    ## count, in one `GROUP BY`. Values with no rows are absent. Orderings, limits and
+    ## offsets are ignored. Use it to count likes or replies for a page of posts:
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct Like(id: Int, post_id: Int)
+    ## end
+    ## def build_like(row) = Like.new(row["id"], row["post_id"])
+    ##
+    ## likes = Mjolnir::Schema.new("likes", {"id": :int, "post_id": :int}, build_like)
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_likes", ["CREATE TABLE likes (id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL)"]]])
+    ## repo = Mjolnir::Repo.new(db)
+    ## [1, 1, 2].each() do |post_id| db.execute("INSERT INTO likes (post_id) VALUES (?)", [post_id]) end
+    ##
+    ## repo.count_by(likes.query().where({"post_id": [1, 2, 3]}), "post_id")   # => {1: 2, 2: 1}
+    ## ```
+    def count_by(query: Query, field: String) -> Hash
+      column = query.schema().column(field)
+      grouped = query.conditions_arel()
+        .project([column.as("group_value"), Arel.count(Arel.sql("*")).as("group_count")])
+        .group([column])
+      counts = {}
+      grouped.to_a(@db, @visitor).each() do |row|
+        counts[row["group_value"]] = row["group_count"]
+      end
+      counts
+    end
 
     ## Whether `query` matches any row. Cheaper than `count` for a yes-or-no check.
     ##
@@ -590,7 +640,11 @@ module Mjolnir
         by_postgres = message.include?("Key (#{names.join(", ")})=")
         first = names[0]
         by_mysql = message.include?("Duplicate entry") && (message.include?("for key '#{first}'") || message.include?("for key '#{table}.#{first}'"))
-        by_column || by_name || by_postgres || by_mysql
+        # MySQL and MariaDB call the primary key's index PRIMARY, so a constraint over exactly the key's columns matches that.
+        on_key = names == changeset.schema().primary_keys()
+        by_mysql_key = on_key && message.include?("Duplicate entry") &&
+          (message.include?("for key 'PRIMARY'") || message.include?("for key '#{table}.PRIMARY'"))
+        by_column || by_name || by_postgres || by_mysql || by_mysql_key
       end
     end
   end

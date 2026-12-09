@@ -1,19 +1,35 @@
 # {{name}}: the web application. Each request goes through the middleware
-# chain from build_chain and ends at route, which returns
-# [status, headers, body].
+# chain from build_chain and ends at route, which hands it to the handler
+# whose pattern matches. A handler returns [status, headers, body].
 require_cut "rack"
 
+class Pages
+  def self.home(request, context) =
+    [200, {"Content-Type": "text/plain; charset=utf-8"}, "Hello from {{name}}!\n"]
+
+  def self.health(request, context) =
+    [200, {"Content-Type": "application/json"}, "{\"status\": \"ok\"}\n"]
+
+  # request["params"] holds the :name captures, request["query"] the query string.
+  def self.greet(request, context) =
+    [200, {"Content-Type": "text/plain; charset=utf-8"}, "Hello, #{request["params"]["name"]}!\n"]
+end
+
 class {{Name}}
+  # Built once per worker, the first time it routes a request.
+  @@router = nil
+
+  def self.router() =
+    Router.new()
+      .get("/", Pages.home)
+      .get("/health", Pages.health)
+      .get("/hello/:name", Pages.greet)
+
   def self.route(request, context)
-    method = request["method"]
-    path = request["path"]
-    if method == "GET" && path == "/"
-      [200, {"Content-Type": "text/plain; charset=utf-8"}, "Hello from {{name}}!\n"]
-    elsif method == "GET" && path == "/health"
-      [200, {"Content-Type": "application/json"}, "{\"status\": \"ok\"}\n"]
-    else
-      [404, {"Content-Type": "text/plain; charset=utf-8"}, "Not found\n"]
-    end
+    @@router = {{Name}}.router() if @@router == nil
+    response = @@router.dispatch(request, context)
+    return response if response != nil
+    [404, {"Content-Type": "text/plain; charset=utf-8"}, "Not found\n"]
   end
 
   # Middleware runs in the order listed, outermost first. HeadAsGet answers

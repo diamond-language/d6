@@ -15,7 +15,7 @@ this machine; use `HOST=0.0.0.0` to accept outside connections, or put the app b
 reverse proxy.
 
 - `main.d6` starts the server.
-- `lib/{{name}}.d6` holds the routes (`{{Name}}.route`) and the middleware chain
+- `lib/{{name}}.d6` holds the handlers (`Pages`), the routes (`{{Name}}.router`) and the middleware chain
   (`{{Name}}.build_chain`).
 - `test/{{name}}_test.d6` calls the handler with request hashes, so the tests start no
   server. It uses minitest, which `Cutfile.dev` lists because only the tests need it.

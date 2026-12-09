@@ -717,4 +717,27 @@ request = {"method": "HEAD", "path": "/"}
 [[ "$actual" == "200|got true|HEAD|405|POST" ]]
 count=$((count + 1))
 
+
+# --- Router: literal and :param routes, prefixed captures, percent-decoding,
+# --- the query string, method matching, first match wins, nil on a miss ---
+actual="$(run_case '
+class R
+  def self.post(request, context) = [200, {}, "post #{request["params"]["id"]} q=#{request["query"]["q"]}"]
+  def self.user(request, context) = [200, {}, "user #{request["params"]["handle"]}"]
+  def self.new_post(request, context) = [201, {}, "new"]
+  def self.first(request, context) = [200, {}, "first"]
+  def self.second(request, context) = [200, {}, "second"]
+end
+router = Router.new().get("/posts/new", R.first).get("/posts/:id", R.post).get("/posts/:id", R.second)
+  .get("/@:handle", R.user).post("/posts", R.new_post)
+def body(router, method, path)
+  response = router.dispatch({"method": method, "path": path, "headers": {}}, {})
+  response == nil ? "nil" : response[2]
+end
+[body(router, "GET", "/posts/a%20b?q=x+y"), body(router, "GET", "/posts/new"), body(router, "GET", "/@ada"),
+ body(router, "GET", "/@"), body(router, "POST", "/posts"), body(router, "GET", "/posts"),
+ body(router, "DELETE", "/posts/1"), body(router, "GET", "/posts/1/extra")].join("|")
+')"
+[[ "$actual" == "post a b q=x y|first|user ada|nil|new|nil|nil|nil" ]]
+count=$((count + 1))
 echo "$count rack tests passed"

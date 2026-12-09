@@ -229,6 +229,11 @@ for dep in $web_deps; do
     done
 done
 
+# And the classes the web template defines next to the project's own.
+for name in $(grep -oE '^(class|module|struct) [A-Z][A-Za-z0-9]*' "$root/tools/new_templates/web/lib.d6" | awk '{print $2}'); do
+    check_reserved web "$name"
+done
+
 # A graphql project reserves what a web one does, plus the graphql cut and the classes its
 # template defines next to the project's own.
 graphql_deps="$web_deps graphql"

@@ -156,6 +156,30 @@ def run_tests()
     Minitest.assert_equal(9, repo.get(w_seen(), [1, 2]).hits())
   end
 
+  # MySQL and MariaDB name the primary key's index PRIMARY; SQLite and PostgreSQL name its columns.
+  suite.test("a duplicate composite primary key is a field error when the constraint covers the key") do
+    repo = w_repo()
+    attrs = {"game_id": 4, "player_id": 5, "hits": 1}
+    changeset = Mjolnir::Changeset.cast(w_seen(), nil, attrs, ["game_id", "player_id", "hits"])
+      .unique_constraint("player_id", columns: ["game_id", "player_id"])
+    repo.insert!(changeset)
+    again = repo.insert(changeset)
+    Minitest.assert_equal({"player_id": ["has already been taken"]}, again.error().errors())
+  end
+
+  suite.test("count ignores paging, and count_by counts each value in one query") do
+    repo = w_repo()
+    [[1, 1, 5], [1, 2, 3], [2, 1, 9]].each() do |row|
+      attrs = {"game_id": row[0], "player_id": row[1], "hits": row[2]}
+      repo.insert!(Mjolnir::Changeset.cast(w_seen(), nil, attrs, ["game_id", "player_id", "hits"]))
+    end
+    paged = w_seen().query().order_by("hits", :desc).limit(1).offset(1)
+    Minitest.assert_equal(1, repo.all(paged).length())
+    Minitest.assert_equal(3, repo.count(paged))
+    Minitest.assert_equal({1: 2, 2: 1}, repo.count_by(paged, "game_id"))
+    Minitest.assert_equal({1: 1}, repo.count_by(w_seen().query().where({"hits": 9}), "player_id"))
+  end
+
   # MySQL and MariaDB can't prepare BEGIN, so these cover the autocommit path there.
   suite.test("a transaction commits its writes") do
     repo = w_repo()

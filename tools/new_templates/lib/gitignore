@@ -1,6 +1,6 @@
 # Installed cuts; `facet install` recreates them from Cutfile.lock.
 cuts/
-# Bytecode caches d6 writes next to each script.
+# Bytecode caches that d6 before 2.1 wrote next to each script.
 *.d6c
 # A library leaves version selection to the application that uses it.
 Cutfile.lock
