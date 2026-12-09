@@ -800,6 +800,9 @@ typedef enum {
     DIAMOND_FILE_PATH_PWD,
     DIAMOND_FILE_PATH_GLOB_HIDDEN,
     DIAMOND_FILE_PATH_TOUCH,
+    /* Process.hostname(): this machine's host name (gethostname), as a String. Both
+     * operands are nil. */
+    DIAMOND_FILE_PATH_HOSTNAME,
 } DiamondFilePathFunction;
 
 typedef enum DiamondMathFunction : uint8_t {

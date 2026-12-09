@@ -1,0 +1,7 @@
+# Process.hostname() is the machine's host name: a non-empty String with no
+# newline, the same on every call.
+name = Process.hostname()
+puts(name.is_a?(String))
+puts(name.length() > 0)
+puts(name.include?("\n"))
+puts(name == Process.hostname())

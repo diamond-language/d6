@@ -869,6 +869,23 @@ DiamondVmStatus outlined_file_path(DiamondVm *vm,const DiamondChunk *chunk,Diamo
         registers[dest]=DIAMOND_OBJECT(text);
         HELPER_DONE;
     }
+    if(selector==DIAMOND_FILE_PATH_HOSTNAME) {
+        VM_SANDBOX_GUARD("Process.hostname", "network");
+#if defined(__wasi__)
+        const char *found="localhost";
+#else
+        char found[256];
+        if(gethostname(found,sizeof found)!=0) {
+            snprintf(vm->error,sizeof vm->error,"cannot read the host name: %s",strerror(errno));
+            VM_RETURN(DIAMOND_VM_IO_ERROR);
+        }
+        found[sizeof found-1]='\0';
+#endif
+        DiamondString *text=allocate_string(vm,found,strlen(found));
+        if(text==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
+        registers[dest]=DIAMOND_OBJECT(text);
+        HELPER_DONE;
+    }
     if(selector==DIAMOND_FILE_PATH_PWD) {
         VM_SANDBOX_GUARD("Dir.pwd", "filesystem");
         char here[PATH_MAX];
