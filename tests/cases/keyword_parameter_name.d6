@@ -1,0 +1,6 @@
+# A keyword where a parameter name belongs is named in the error, not just
+# "expected parameter name".
+def schedule(job: String, retry: Bool = true) -> String
+  job
+end
+puts(schedule("x"))

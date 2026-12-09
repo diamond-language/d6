@@ -738,6 +738,7 @@ typedef struct DestructureNode {
 
 
 DIAMOND_INTERNAL void fail(Compiler *compiler, DiamondSpan span, const char *message);
+DIAMOND_INTERNAL void fail_expected_name(Compiler *compiler,const char *what);
 DIAMOND_INTERNAL void warn_at(Compiler *compiler, DiamondSpan span, const char *message);
 DIAMOND_INTERNAL void deprecate_at(Compiler *compiler, DiamondSpan span, const char *message);
 DIAMOND_INTERNAL void warn_method_reference_use(Compiler *compiler, uint16_t value,

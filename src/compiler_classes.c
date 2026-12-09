@@ -634,7 +634,7 @@ static bool parse_delegate_signature(Compiler *compiler, DiamondSpan *method_nam
             variadic=true;advance_token(compiler);
         }
         if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER) {
-            fail(compiler,compiler->current.span,"expected parameter name");return false;
+            fail_expected_name(compiler,"parameter name");return false;
         }
         if(parameter_count==DIAMOND_MAX_DECLARED_PARAMETERS) {
             fail(compiler,compiler->current.span,"too many parameters");return false;

@@ -957,6 +957,18 @@ class Parser
 
   def fail(message) = self.fail_at(@current.start(), @current.line(), @current.column(), message)
 
+  # Fails for a missing name (`what`: "parameter name", ...), saying so when the
+  # token is a keyword written where a name belongs. Mirrors compiler.c's
+  # fail_expected_name.
+  def fail_expected_name(what)
+    text = self.token_text(@current)
+    if @current.kind() != :identifier && text.match?(Regexp.new("^[a-z][a-z_]{0,30}$"))
+      self.fail("'#{text}' is a keyword and can't be a #{what}; call it something else")
+    else
+      self.fail("expected #{what}")
+    end
+  end
+
   # Like fail, but reporting a previously-saved token's position instead
   # of wherever @current has since advanced to -- needed for the handful
   # of diagnostics compiler.c itself anchors to a token other than the
@@ -1747,7 +1759,7 @@ class Parser
         more = true
         while more
           if @current.kind() != :identifier
-            self.fail("expected block parameter name")
+            self.fail_expected_name("block parameter name")
             return 0
           end
           parameter_names.push(self.token_text(@current))
@@ -2186,7 +2198,7 @@ class Parser
           self.advance_token()
         end
         if @current.kind() != :identifier
-          self.fail("expected parameter name")
+          self.fail_expected_name("parameter name")
           more = false
         elsif variadic
           # Only a `&block` may follow `*name`.
