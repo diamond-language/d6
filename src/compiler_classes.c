@@ -1300,6 +1300,12 @@ static void refresh_struct_subclass_methods(Compiler *compiler,DiamondClass *cla
         int index,DiamondSpan name);
 
 uint16_t compile_class(Compiler *compiler) {
+    /* Inside a def or block, the methods would compile as that function's local closures
+     * and lose their parameters (issue #752), so reject it as modules and interfaces do. */
+    if(compiler->function!=&compiler->program->entry) {
+        fail(compiler,compiler->current.span,
+             "classes must be declared at top level");return 0;
+    }
     const bool this_declaration_sealed=compiler->current.kind==DIAMOND_TOKEN_SEALED;
     advance_token(compiler);
     if(this_declaration_sealed&&compiler->current.kind!=DIAMOND_TOKEN_CLASS) {
@@ -2184,6 +2190,10 @@ static void refresh_struct_subclass_methods(Compiler *compiler,DiamondClass *cla
  * additional body -- see docs/classes-and-modules.md's own "struct
  * declarations" section for the reasoning. */
 uint16_t compile_struct(Compiler *compiler) {
+    if(compiler->function!=&compiler->program->entry) {
+        fail(compiler,compiler->current.span,
+             "structs must be declared at top level");return 0;
+    }
     advance_token(compiler);
     if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER) {
         fail(compiler,compiler->current.span,"expected valid struct name");

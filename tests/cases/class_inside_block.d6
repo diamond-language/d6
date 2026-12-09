@@ -1,0 +1,8 @@
+[1].each() do |i|
+  class Box
+    def initialize(a)
+      @a = a
+    end
+  end
+  puts(Box.new(i))
+end

@@ -1,0 +1,10 @@
+def run()
+  class Box
+    def initialize(a)
+      @a = a
+    end
+    def size() = @a.length()
+  end
+  puts(Box.new([1, 2]).size())
+end
+run()

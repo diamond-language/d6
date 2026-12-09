@@ -1,0 +1,5 @@
+def run()
+  struct Point(x: Int)
+  puts(Point.new(3).x())
+end
+run()

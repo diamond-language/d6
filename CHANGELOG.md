@@ -43,6 +43,11 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- A `class` or `struct` declared inside a `def` or a block is now a compile error
+  ("classes must be declared at top level"), as modules and interfaces already were. Before,
+  it compiled, but its methods were built as local closures of the enclosing function.
+  `initialize` lost its parameters, so `.new` with arguments failed with "wrong number of
+  arguments", and other methods were missing (#752).
 - mjolnir 0.5.1: `Repo#transaction` and `Migrations.run` work on MySQL and MariaDB. Both
   began with `BEGIN`, which those servers refuse to prepare ("not supported in the prepared
   statement protocol"), so every transaction and every migration failed there. They now turn
