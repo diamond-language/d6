@@ -865,3 +865,13 @@ taken first: the publish only added versions. Credential 75 (30 minutes, `publis
 `/var/lib/diamond-registry` is a StateDirectory symlink into the root-only `/var/lib/private`, which
 `runuser` cannot reach. It was revoked afterwards and its local file shredded.
 `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+`mjolnir` 0.6.0, `heimdall` 0.1.5, `rack` 0.3.0 and `registry` 0.3.8 (#758, gaps found building the
+Bitter dogfood app: rack's `Router`; mjolnir's `Repo#count_by`, `count` ignoring limit and offset,
+and primary-key constraints matched on MySQL and MariaDB; heimdall and registry accept mjolnir 0.6)
+were published on 2026-12-09 UTC from main `04586097`, in that order, after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-09-052453-pre-rack-0.3.0`). The seed matched the
+inventory and was trimmed to those four cuts. Credential 76 (30 minutes, `publish:mjolnir`,
+`publish:heimdall`, `publish:rack` and `publish:registry`) was issued with
+`tools/deploy_registry.sh run`, which worked this time without `systemd-run`. It was revoked
+afterwards and its local file shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
