@@ -85,6 +85,9 @@ end
 Classes have `@ivar` instance fields, `initialize` as the constructor, single
 inheritance with `<`, and `super(...)`.
 
+Declare classes, structs, modules and interfaces at the top level, or inside another
+class or module. Declaring one inside a `def` or a block is a compile error.
+
 Inside an instance method, `self.` is optional when calling another method of
 the same object. `render_row(item)` means `self.render_row(item)` when the class,
 a superclass, or an included module has a `render_row` method, private ones
