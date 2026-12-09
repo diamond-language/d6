@@ -29,13 +29,37 @@ module Mjolnir
   ## repo.count(users.query())                          # => 3
   ## ```
   class Query[T]
-    def initialize(schema: Schema[T], arel)
+    # The conditions live in @arel; the orderings, limit and offset are kept
+    # apart and applied by arel(), so count and count_by can read the
+    # conditions alone.
+    def initialize(schema: Schema[T], arel, orderings: Array = [], limit_value: Int | Nil = nil,
+                   offset_value: Int | Nil = nil)
       @schema = schema
       @arel = arel
+      @orderings = orderings
+      @limit_value = limit_value
+      @offset_value = offset_value
     end
 
     def schema() -> Schema[T] = @schema
-    def arel() = @arel
+
+    ## The whole query as an `Arel::Query`: its conditions, orderings, limit and offset.
+    def arel()
+      result = @arel
+      @orderings.each() do |ordering|
+        result = result.order(ordering)
+      end
+      result = result.take(@limit_value) if @limit_value != nil
+      result = result.skip(@offset_value) if @offset_value != nil
+      result
+    end
+
+    ## The query's conditions alone, without its orderings, limit or offset, as an
+    ## `Arel::Query`. `Repo#count` and `Repo#count_by` count over it.
+    def conditions_arel() = @arel
+
+    # A copy with new conditions, keeping the orderings and paging.
+    def with_conditions(arel) -> Query[T] = Query.new(@schema, arel, @orderings, @limit_value, @offset_value)
 
     ## Adds a condition, ANDed with any before it. `condition` is either:
     ##
@@ -71,7 +95,7 @@ module Mjolnir
     ## ```
     def where(condition) -> Query[T]
       unless condition is Hash
-        return Query.new(@schema, @arel.where(condition))
+        return self.with_conditions(@arel.where(condition))
       end
       result = @arel
       condition.keys().each() do |name|
@@ -79,7 +103,7 @@ module Mjolnir
         column = @schema.column(name)
         result = result.where(if value is Array then column.in_list(value) else column.eq(value) end)
       end
-      Query.new(@schema, result)
+      self.with_conditions(result)
     end
 
     ## Adds a sort on `field`, `:asc` (default) or `:desc`. Later calls sort ties. A raw Arel
@@ -109,11 +133,11 @@ module Mjolnir
     ## ```
     def order_by(field, direction = :asc) -> Query[T]
       unless field is String || field is Symbol
-        return Query.new(@schema, @arel.order(field))
+        return Query.new(@schema, @arel, @orderings + [field], @limit_value, @offset_value)
       end
       column = @schema.column(field)
       ordering = if direction == :desc then column.desc() else column.asc() end
-      Query.new(@schema, @arel.order(ordering))
+      Query.new(@schema, @arel, @orderings + [ordering], @limit_value, @offset_value)
     end
 
     ## Returns at most `n` rows. With `offset`, it pages through results:
@@ -144,9 +168,15 @@ module Mjolnir
     ##
     ## page(repo, users, 2, 2).map() do |user| user.name() end   # => ["Cy"]
     ## ```
-    def limit(n: Int) -> Query[T] = Query.new(@schema, @arel.take(n))
+    def limit(n: Int) -> Query[T]
+      raise ArgumentError.new("limit must be non-negative") if n < 0
+      Query.new(@schema, @arel, @orderings, n, @offset_value)
+    end
     ## Skips the first `n` rows. Always order a paged query, or pages can overlap.
-    def offset(n: Int) -> Query[T] = Query.new(@schema, @arel.skip(n))
+    def offset(n: Int) -> Query[T]
+      raise ArgumentError.new("offset must be non-negative") if n < 0
+      Query.new(@schema, @arel, @orderings, @limit_value, n)
+    end
     ## `[sql, binds]` for the query, using `visitor` (SQLite's by default). For logging and
     ## tests; `Repo` runs queries itself.
     ##
@@ -163,7 +193,7 @@ module Mjolnir
     ## repo = Mjolnir::Repo.new(db)
     ## users.query().where({"email": "ada@example.com"}).limit(1).to_sql()   # => ["SELECT * FROM \"users\" WHERE \"users\".\"email\" = ? LIMIT ?", ["ada@example.com", 1]]
     ## ```
-    def to_sql(visitor = nil) -> Array = @arel.to_sql(visitor)
+    def to_sql(visitor = nil) -> Array = self.arel().to_sql(visitor)
   end
 
 end

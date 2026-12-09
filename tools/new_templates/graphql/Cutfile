@@ -4,6 +4,6 @@
   "dependencies": {
     "graphql": {"registry": "https://cuts.rolld6.codes", "version": "^0.4.0"},
     "gremlin": {"registry": "https://cuts.rolld6.codes", "version": "^0.5.7"},
-    "rack": {"registry": "https://cuts.rolld6.codes", "version": "^0.2.5"}
+    "rack": {"registry": "https://cuts.rolld6.codes", "version": "^0.3.0"}
   }
 }

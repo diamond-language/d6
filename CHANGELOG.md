@@ -13,6 +13,14 @@ come only in minor releases, marked **Breaking** here.
   pause in microseconds, heap bytes before and after) from every VM in the process, so a
   long-running server's pause times can be measured.
 - `d6 cache path [SOURCE...]` prints the cache directory, or where each script's cache goes.
+- rack 0.3.0: `Router` matches method and path, with `:name` captures (also after a literal
+  prefix, as in `/@:handle`) in `request["params"]` and the decoded query string in
+  `request["query"]`. `facet new web` projects route with it.
+- mjolnir 0.6.0: `Repo#count_by(query, field)` counts the rows for each value of a field in
+  one `GROUP BY`, for example the likes on a page of posts. A `unique_constraint` over
+  exactly a table's primary-key columns now matches MySQL's and MariaDB's `PRIMARY` index,
+  so inserting a composite key that already exists is a field error on every database.
+  heimdall 0.1.5 and registry 0.3.8 accept it.
 
 ### Security
 
@@ -43,6 +51,11 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- mjolnir 0.6.0: `Repo#count` ignores a query's limit and offset, as its documentation
+  said. It counted the limited query, so `repo.count(query.limit(20))` was at most 20 and a
+  "page N of M" total came out wrong.
+- `facet new` projects' `.gitignore` no longer says d6 writes bytecode caches beside each
+  script; since 2.1 they live in the cache directory. The `*.d6c` line stays for older d6.
 - A `class` or `struct` declared inside a `def` or a block is now a compile error
   ("classes must be declared at top level"), as modules and interfaces already were. Before,
   it compiled, but its methods were built as local closures of the enclosing function.

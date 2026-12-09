@@ -91,8 +91,10 @@ adults = users.query().where(users.column("age").gteq(18)).order_by("name").limi
 repo.all(adults)                         # Array of User
 repo.one(users.query().where({"email": "ada@example.com"}))
 repo.get(users, 1)
-repo.count(adults)
+repo.count(adults)                       # every adult: the order and limit are ignored
 ```
+
+`count` and `count_by` ignore a query's orderings, limit and offset, so the count of a page is the count of everything its conditions match. `count_by` leaves out values with no rows.
 
 Queries are immutable: every method returns a new one. `where` takes a Hash (ANDed equality; `nil` means `IS NULL`) or any Arel predicate from `users.column(name)`. `query.arel()` is the underlying `Arel::Query` for anything else Arel can express. A misspelled field raises `Mjolnir::UnknownFieldError` instead of generating bad SQL.
 
@@ -105,6 +107,7 @@ users.query().where({"id": [1, 2, 3]})              # an Array is IN (an empty o
 users.query().order_by(Arel.sql("RANDOM()"))        # a raw Arel expression orders as is
 repo.update_all(users.query().where({"role": "guest"}), {"role": "user"})   # rows changed
 repo.delete_all(users.query().where({"age": 0}))                             # rows removed
+repo.count_by(posts.query().where({"user_id": [1, 2, 3]}), "user_id")      # {1: 4, 3: 1}: rows per value, one GROUP BY
 ```
 
 `update!` finds the row by the loaded entity's own primary key, so a permitted `id` field that a form submits cannot aim the UPDATE at another row; changing the key itself updates the loaded row to the new value. `update_all` raises `Mjolnir::UnknownFieldError` for a column the schema does not declare.
@@ -145,7 +148,7 @@ repo.get(seen, [1, 2])
 repo.delete(seen, [1, 2])
 ```
 
-There is no autoincrement, so every part is supplied on insert. `schema.primary_key()` raises for a composite key (use `primary_keys()`), and `preload` does not support composite keys.
+There is no autoincrement, so every part is supplied on insert. To turn inserting a key that already exists into a field error, declare a `unique_constraint` over exactly the key's columns: `.unique_constraint("player_id", columns: ["game_id", "player_id"])`. It matches on every database, including MySQL and MariaDB, which name the key's index `PRIMARY`. `schema.primary_key()` raises for a composite key (use `primary_keys()`), and `preload` does not support composite keys.
 
 ### Transactions
 

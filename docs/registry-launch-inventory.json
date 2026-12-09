@@ -149,28 +149,26 @@
     },
     {
       "archive": "mjolnir.tar",
-      "code_sha256": "4a0c3c0a413b231997520f5c523e96fefd9fe686f665d9677d2aec3be55bd9ad",
+      "code_sha256": "e97b5b4e666ade2be7cdfc8301bb6a322ee7cf0778be189a7734871f391e13a2",
       "dependencies": {
         "arel": "^0.35.12"
       },
       "name": "mjolnir",
-      "sha256": "37c7af0dcfccb5a9acc49d6f6a5d17c75e353f0984983ddc5d8aa8c12fdce0a2",
-      "size": 95232,
-      "version": "0.5.1"
+      "sha256": "1b471bd4118e27a1577578bdc9f767d5cb7954bcc87c3efd078dd99fc3046d1e",
+      "size": 99840,
+      "version": "0.6.0"
     },
     {
       "archive": "heimdall.tar",
-      "code_sha256": "d2424a163dcb9239f5ffd6ff242daea3c2fce7166d24a4fa9eb1dad9b4e61a3e",
+      "code_sha256": "772e3fb1f0fd54d0ae87a69835c7a3b2d1afa414554b4a641e538e204700167a",
       "dependencies": {
         "graphql": ">=0.3.7 <0.5.0",
-        "mjolnir": ">=0.4.4 <0.6.0"
+        "mjolnir": ">=0.4.4 <0.7.0"
       },
       "name": "heimdall",
-      "published_sha256": "643789c3272204dadd60a4d37c16985af09baa7511a01e814014b8ad949db859",
-      "published_size": 95744,
-      "sha256": "9893be3d804bee415a03055290dcca0447c494b35c5bd3fa263724caa078d901",
+      "sha256": "a02177f9f7ea1de0d3c5b359a944aa7e40ed6f56b52b2ee58797b6e9069670a3",
       "size": 96768,
-      "version": "0.1.4"
+      "version": "0.1.5"
     },
     {
       "archive": "html.tar",
@@ -268,12 +266,12 @@
     },
     {
       "archive": "rack.tar",
-      "code_sha256": "966ed4b0b8b61713f84994db96fae49fc83f0e0700b49968ba445a8721f17412",
+      "code_sha256": "add09bd22ff5dab4b0abe49ea7b100e9024809c3c88a8d03eecf8bc917f5b9ed",
       "dependencies": {},
       "name": "rack",
-      "sha256": "f0333ff71b4fbbb07d16cf69fa4791622b731b8714b6f95600fc420ad03a1356",
-      "size": 76288,
-      "version": "0.2.7"
+      "sha256": "b85c90146b1bead0a9d88c9a866b7ac3f26f9d2b8bd3483eab6a3f6c0925a418",
+      "size": 82944,
+      "version": "0.3.0"
     },
     {
       "archive": "redis.tar",
@@ -286,14 +284,14 @@
     },
     {
       "archive": "registry.tar",
-      "code_sha256": "40d01e4fe8b97a20fe698decbe4b49334171aef93c2f899bd907e8f536ffec7a",
+      "code_sha256": "ffae43b0746763ec630910f6181664c741e5ddc727509d27d9d2cb4c497b45fd",
       "dependencies": {
-        "mjolnir": ">=0.4.0 <0.6.0"
+        "mjolnir": ">=0.4.0 <0.7.0"
       },
       "name": "registry",
-      "sha256": "8466d7144838b61c0c00a448204c5ec2181cb52a2f4ee0830dbff162ad651f83",
+      "sha256": "471e80f56e4f1196cc9c1de38b0aee0e842a01d760c725fe77e04b26e63b1c02",
       "size": 71168,
-      "version": "0.3.7"
+      "version": "0.3.8"
     },
     {
       "archive": "resend.tar",
