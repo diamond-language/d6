@@ -355,8 +355,18 @@ run_in_service() { # args...
         shift
     done
     [[ $# -gt 0 ]] || stop "usage: host.sh run [NAME=value...] ARGS..."
+    local program=("/opt/$NAME/current/runtime/bin/d6")
+    if [[ ! -x "$R/opt/$NAME/current/runtime/bin/d6" ]]; then
+        # A release without a runtime runs one of its own programs: run bin/tool ARGS.
+        case "$1" in
+            /*|*..*|"") stop "this release has no d6; name a program in it, such as bin/tool" ;;
+        esac
+        [[ -f "$R/opt/$NAME/current/$1" && -x "$R/opt/$NAME/current/$1" ]] || stop "the release has no program $1"
+        program=("/opt/$NAME/current/$1")
+        shift
+    fi
     systemd-run --quiet --wait --pipe --collect --service-type=exec "${properties[@]}" \
-        -- "/opt/$NAME/current/runtime/bin/d6" "$@"
+        -- "${program[@]}" "$@"
 }
 
 [[ $EUID == 0 || -n "$R" ]] || stop "run host.sh as root"

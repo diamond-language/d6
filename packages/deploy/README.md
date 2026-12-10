@@ -1,8 +1,8 @@
 # deploy
 
 Ship a d6 web app to a Linux host from one `deploy.toml`. A release is a directory built
-from a commit: the d6 runtime, your app, its static site and the host files generated
-from the config. `deploy ship` uploads it and switches to it on the host. If the new
+from a commit: your app (standalone `d6 build` binaries, or the d6 runtime with your
+sources), its static site and the host files generated from the config. `deploy ship` uploads it and switches to it on the host. If the new
 release fails its health check, the host goes back to the previous one by itself.
 
 The host needs systemd, nginx reading `/etc/nginx/conf.d`, certbot, `sqlite3` for backups,
@@ -36,11 +36,13 @@ cuts/deploy/bin/deploy ship ../releases/shop-1
 `build` uses the committed `HEAD`, which must be on the main branch unless you pass
 `--allow-unmerged`. It does these steps in order:
 
-1. Checks the runtime tarball against the `SHA256SUMS` in the `--runtime` directory. Those
-   are the files a d6 release attaches; `packaging/ci.sh tar` makes them for a main build.
-2. Exports the commit to a temporary directory. Runs each build step there with the
-   release's `d6` and `facet` first on `PATH`.
-3. Copies the listed paths into the release and writes `deploy/` and a `SHA256SUMS`.
+1. Checks the runtime tarball or the `[binary]` package against the `SHA256SUMS` in the
+   `--runtime` directory. Those are the files a d6 release attaches; `packaging/ci.sh tar`
+   makes a tarball for a main build.
+2. Exports the commit to a temporary directory. Runs each build step there, with the
+   release's `d6` and `facet` first on `PATH` when there is a runtime tarball.
+3. Copies the listed paths into the release, builds the `[binary]` programs, and writes
+   `deploy/` and a `SHA256SUMS`.
 
 `ship` uploads the release and runs its `deploy/host.sh install` as root. The install:
 
@@ -64,7 +66,7 @@ stays. Last, `ship` requests each `[[check]]` over HTTPS from your machine.
 | `deploy backup` | Backs up the databases now. |
 | `deploy check` | Runs the `[[check]]` list again. |
 | `deploy render DIR` | Writes the generated unit, nginx site and settings to `DIR`, so you can review them. |
-| `deploy run [NAME=value...] ARGS...` | Runs the current release's `d6` with `ARGS`, after setting any leading `NAME=value` variables, on the host as the service runs: its user, state, settings, credentials and sandbox (so `/tmp` is private). Use it for operator scripts in the release; a plain shell can't reach a dynamic user's state. Exits with the script's status. |
+| `deploy run [NAME=value...] ARGS...` | Runs the current release's `d6` with `ARGS` (in a `[binary]` release, the program the first of `ARGS` names, such as `bin/backup`), after setting any leading `NAME=value` variables, on the host as the service runs: its user, state, settings, credentials and sandbox (so `/tmp` is private). Use it for operator scripts in the release; a plain shell can't reach a dynamic user's state. Exits with the script's status. |
 
 ## deploy.toml
 
@@ -75,26 +77,27 @@ domain = "shop.example.com"
 aliases = ["shop.example.org"]  # optional: more names served the same, on the same certificate
 port = 18300                  # the service listens on 127.0.0.1:port
 
-[runtime]
-archive = "d6-1.9.0-linux-x86_64.tar.gz"
+[binary]                      # or [runtime] archive = "d6-2.1.0-linux-x86_64.tar.gz"
+package = "d6-lang_2.1.0-1_amd64.deb"
+image = "docker.io/library/ubuntu:26.04"
+
+[binary.programs]             # release path = entry file in the exported commit
+server = "backend/main.d6"
 
 [build]
 steps = [
   "cd backend && facet install && bash test.sh",
   "cd frontend && npm ci && npm run build",
 ]
-remove = ["app/test", "app/test.sh", "app/cuts/minitest"]
 
 [build.env]
 VITE_PUBLIC_URL = "https://{domain}"
 
 [build.copy]                  # release path = path in the exported commit
-app = "backend"
 site = "frontend/dist"
 
 [service]
-directory = "app"
-command = "main.d6"           # run by the release's d6; or exec = "bin/server"
+exec = "server"               # or command = "main.d6", run by the release's d6
 memory = "192M"
 health = "/health"
 
@@ -150,6 +153,27 @@ Each table and its keys:
     client that won't follow a redirect still works. A new certificate covers them all.
     An existing certificate must already cover them: `ship` stops before switching if it
     doesn't, and expanding it is up to you.
+- `[runtime]`
+  - `archive` names the d6 runtime tarball (`d6-VERSION-linux-ARCH.tar.gz`) to put in the
+    release, for a `command` service. `--archive` on the command line overrides it. A
+    `[binary]` release doesn't need one.
+- `[binary]` builds standalone programs with `d6 build`, so the host needs no d6 and the
+  release carries none of your sources:
+  - `package` is the d6 release's `.deb` for the host's distribution, such as
+    `d6-lang_2.1.0-1_amd64.deb` (Ubuntu 26.04) or `d6-lang_2.1.0-1.debian13_amd64.deb`. It is
+    checked against the `SHA256SUMS` in the `--runtime` directory.
+  - `image` is a container image of the host's distribution, such as
+    `docker.io/library/ubuntu:26.04`. A binary links the build machine's shared libraries, so
+    building on the same distribution is what makes it run on the host.
+  - `programs` maps release paths to `.d6` entry files in the export, built after the build
+    steps (so cuts `facet install` fetched are there): `server = "backend/main.d6"`.
+  - `tools` copies programs the package ships into the release, such as
+    `"bin/facet" = "facet"`.
+  - The build runs in `podman` (`DEPLOY_CONTAINER=docker` picks docker), installs the
+    package and the libraries `d6 build` links against, and runs each result with
+    `--version` before copying it out. `RUNTIME` records the d6 version and the package's
+    SHA-256. Start the service with `exec`, and point anything that ran a d6 script at a
+    program instead, such as `MAIL_COMMAND = "{current}/bin/sendmail -i -t"`.
 - `[build]`
   - `steps` are shell commands, run with `bash -euo pipefail` in the exported commit.
     `$DEPLOY_RELEASE` names the release directory being built, `$DEPLOY_REVISION` the
