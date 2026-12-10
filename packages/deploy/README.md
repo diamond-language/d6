@@ -155,8 +155,9 @@ Each table and its keys:
     doesn't, and expanding it is up to you.
 - `[runtime]`
   - `archive` names the d6 runtime tarball (`d6-VERSION-linux-ARCH.tar.gz`) to put in the
-    release, for a `command` service. `--archive` on the command line overrides it. A
-    `[binary]` release doesn't need one.
+    release, for a `command` service. `--archive` on the command line overrides it. An
+    `exec` service needs none: `[binary]` builds its programs, or a build step puts one in the
+    release (then `build` needs no `--runtime` either).
 - `[binary]` builds standalone programs with `d6 build`, so the host needs no d6 and the
   release carries none of your sources:
   - `package` is the d6 release's `.deb` for the host's distribution, such as

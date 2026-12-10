@@ -68,6 +68,9 @@ module Deploy
 
     # The runtime tarball, checked against the SHA256SUMS beside it.
     def self.runtime_archive(directory, archive)
+      if directory == nil
+        Local.fail("pass --runtime DIR: the directory holding #{archive} and the SHA256SUMS listing it")
+      end
       sums = File.join(directory, "SHA256SUMS")
       path = File.join(directory, archive)
       unless File.exist?(sums) && File.exist?(path)
@@ -161,9 +164,6 @@ module Deploy
       config = Deploy::Config.load(config_path)
       archive = archive || config["runtime"]["archive"]
       binary = config["binary"]
-      if archive == nil && binary == nil
-        Local.fail("name the runtime tarball with --archive or [runtime] archive")
-      end
       project = File.dirname(File.expand_path(config_path))
       if File.exist?(output)
         Local.fail("#{output} already exists; a build writes a new directory")
@@ -177,7 +177,8 @@ module Deploy
       top = Local.capture(["git", "rev-parse", "--show-toplevel"], {"cwd": project}).strip()
       inside = project.delete_prefix(top).delete_prefix("/")
 
-      Local.say("build #{config["name"]} #{revision.slice(0, 12)} with #{archive || binary["package"]}")
+      source_of_d6 = archive || (binary == nil ? "no d6 in the release" : binary["package"])
+      Local.say("build #{config["name"]} #{revision.slice(0, 12)} with #{source_of_d6}")
       release = File.expand_path(output)
       Dir.mkdir_p(release)
       path = ENV["PATH"]
@@ -235,6 +236,8 @@ module Deploy
       if tarball != nil
         version = Local.capture([File.join(release, "runtime", "bin", "d6"), "--version"]).strip()
         File.write(File.join(release, "RUNTIME"), "#{version}\n#{File.sha256(tarball)}  #{archive}\n")
+      elsif binary == nil
+        File.write(File.join(release, "RUNTIME"), "none: the build steps put the service's program in the release\n")
       else
         File.write(File.join(release, "RUNTIME"),
           "#{built_version} (built into the programs, in #{binary["image"]})\n#{File.sha256(package)}  #{binary["package"]}\n")
