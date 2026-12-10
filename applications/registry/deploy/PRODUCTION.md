@@ -896,3 +896,11 @@ inventory and was trimmed to redis. Credential 77 (30 minutes, `publish:redis`) 
 
 The 2.1.0 release (tag `v2.1.0`, main `6e9639ce`, 2026-12-10 UTC) published redis 0.3.0 (above);
 its other cut releases since 2.0.1 were published earlier.
+
+`deploy` 0.5.0 (#761, `[binary]`: backends shipped as standalone `d6 build` programs, with no d6
+on the host) was published on 2026-12-10 UTC from main `e05d3c89` (archive sha256
+`c525e58cce50a93d1ad1fa0fee4e82d1eb84a95e70abeaee3bab9e67966027e6`), after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-10-013722-pre-deploy-0.5.0`). The seed matched the
+inventory and was trimmed to deploy. Credential 78 (30 minutes, `publish:deploy`) was issued with
+the deploy cut's `run`, revoked afterwards, and its local file shredded.
+`tools/verify_registry_launch.d6` passed for all 32 public cuts.
