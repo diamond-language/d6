@@ -103,6 +103,10 @@ workflow doesn't rerun the test matrix. To retry a failed run, use the workflow'
 dispatch with the tag; the release is updated in place, replacing files of the same name.
 Tags before 0.20 have no `packaging/` and can't be published this way.
 
+The release also publishes the VS Code extension to the Marketplace and, with the
+`OVSX_PAT` secret, to Open VSX. To publish a tag's extension to Open VSX alone, without
+rebuilding the release's packages, run `gh workflow run openvsx.yml -f tag=vX.Y.Z`.
+
 Between releases `main` carries the next minor version with a `-dev` suffix: right
 after tagging `vX.Y.0`, `src/main.c` (and the version `tests/run.sh` expects) moves
 to `X.(Y+1).0-dev`, and the release PR drops the suffix. Packages built from a
