@@ -137,6 +137,43 @@ module Deploy
       {"archive": archive}
     end
 
+    # [binary]: programs compiled with `d6 build` inside a container of the host's
+    # distribution, from the d6 package named here, so the release carries no d6 at all.
+    def self.binary(raw)
+      where = "[binary]"
+      section = Config.table(raw, "binary", where)
+      if section.empty?()
+        return nil
+      end
+      Config.refuse_unknown(section, ["package", "image", "programs", "tools"], where)
+      package = Config.string(section, "package", where)
+      unless /^d6-lang_[0-9][0-9A-Za-z.~+-]*_(amd64|arm64)\.deb$/.match?(package)
+        raise Deploy::ConfigError.new("#{where}: \"package\" must be a d6-lang .deb file name from a d6 release, such as d6-lang_2.1.0-1_amd64.deb")
+      end
+      image = Config.string(section, "image", where)
+      unless /^[a-z0-9][a-z0-9._\/-]*:[A-Za-z0-9._-]+$/.match?(image)
+        raise Deploy::ConfigError.new("#{where}: \"image\" must be a container image with a tag, such as docker.io/library/ubuntu:26.04")
+      end
+      programs = {}
+      Config.table(section, "programs", where).each() do |target, source|
+        unless source.is_a?(String) && source.end_with?(".d6")
+          raise Deploy::ConfigError.new("[binary.programs]: \"#{target}\" must name a .d6 source file")
+        end
+        programs[Config.inner_path(target, "[binary.programs]")] = Config.inner_path(source, "[binary.programs]")
+      end
+      if programs.empty?()
+        raise Deploy::ConfigError.new("[binary.programs]: list at least one program to build")
+      end
+      tools = {}
+      Config.table(section, "tools", where).each() do |target, tool|
+        unless tool.is_a?(String) && ["facet"].include?(tool)
+          raise Deploy::ConfigError.new("[binary.tools]: \"#{target}\" must name a tool the d6 package ships: facet")
+        end
+        tools[Config.inner_path(target, "[binary.tools]")] = tool
+      end
+      {"package": package, "image": image, "programs": programs, "tools": tools}
+    end
+
     def self.build(raw, vars)
       section = Config.table(raw, "build", "[build]")
       Config.refuse_unknown(section, ["steps", "env", "copy", "remove"], "[build]")
@@ -149,9 +186,6 @@ module Deploy
           raise Deploy::ConfigError.new("[build.copy]: \"#{target}\" is reserved for the release's own files")
         end
         copy[Config.inner_path(target, "[build.copy]")] = Config.inner_path(source, "[build.copy]")
-      end
-      if copy.empty?()
-        raise Deploy::ConfigError.new("[build.copy]: list at least one path to put in the release")
       end
       remove = Config.strings(section, "remove", "[build]").map() do |path| Config.inner_path(path, "[build] remove") end
       {"steps": Config.strings(section, "steps", "[build]"),
@@ -198,7 +232,7 @@ module Deploy
           raise Deploy::ConfigError.new("[service.env]: \"#{key}\" may not contain a newline, quote or backslash")
         end
       end
-      {"start": start, "directory": directory,
+      {"start": start, "script": command != nil, "directory": directory,
        "memory": Config.size(section, "memory", where, "256M"), "health": health,
        "env": env, "credentials": credentials}
     end
@@ -335,7 +369,7 @@ module Deploy
     ## Checks a parsed deploy.toml and returns it with defaults filled in and placeholders
     ## expanded. Raises Deploy::ConfigError naming the table and key at fault.
     def self.from_hash(raw)
-      Config.refuse_unknown(raw, ["name", "host", "domain", "aliases", "port", "acme_webroot", "runtime", "build", "service", "web", "backup", "check"], "deploy.toml")
+      Config.refuse_unknown(raw, ["name", "host", "domain", "aliases", "port", "acme_webroot", "runtime", "binary", "build", "service", "web", "backup", "check"], "deploy.toml")
       name = Config.string(raw, "name", "deploy.toml")
       unless /^[a-z][a-z0-9-]{0,30}$/.match?(name)
         raise Deploy::ConfigError.new("deploy.toml: \"name\" must be lower-case letters, digits and dashes, starting with a letter")
@@ -370,8 +404,22 @@ module Deploy
       Config.list(raw, "check", "deploy.toml").each_with_index() do |entry, index|
         checks.push(Config.check(entry, index))
       end
+      runtime = Config.runtime(raw)
+      binary = Config.binary(raw)
+      build = Config.build(raw, vars)
+      if build["copy"].empty?() && binary == nil
+        raise Deploy::ConfigError.new("[build.copy]: list at least one path to put in the release")
+      end
+      service = Config.service(raw, vars)
+      if binary != nil
+        (binary["programs"].keys() + binary["tools"].keys()).each() do |target|
+          if ["runtime", "deploy", "REVISION", "RUNTIME", "SHA256SUMS"].include?(target.split("/")[0]) || build["copy"].has_key?(target)
+            raise Deploy::ConfigError.new("[binary]: \"#{target}\" is reserved for the release's own files or already in [build.copy]")
+          end
+        end
+      end
       {"name": name, "host": host, "domain": domain, "aliases": aliases, "port": port, "acme_webroot": acme, "vars": vars,
-       "runtime": Config.runtime(raw), "build": Config.build(raw, vars), "service": Config.service(raw, vars),
+       "runtime": runtime, "binary": binary, "build": build, "service": service,
        "web": Config.web(raw), "backup": Config.backup(raw, vars), "checks": checks}
     end
 

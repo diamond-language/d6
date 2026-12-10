@@ -210,6 +210,19 @@ expected=$(printf '%s\n' --quiet --wait --pipe --collect --service-type=exec -p 
 [[ "$(cat "$STUB/run")" == "$expected" ]] || { diff <(echo "$expected") "$STUB/run"; fail "run passed the wrong properties"; }
 pass "run starts the release's d6 with the service's settings"
 
+# A release without a runtime runs a program of its own, and only one inside the release.
+current=$(readlink -f "$DEPLOY_ROOT/opt/shop/current")
+mv "$current/runtime" "$work/runtime-aside"
+mkdir -p "$current/bin" && printf '#!/bin/sh\n' > "$current/bin/tool" && chmod 755 "$current/bin/tool"
+bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" run OPERATOR=me bin/tool list > "$work/out" 2>&1 || { cat "$work/out"; fail "run without a runtime"; }
+expected=$(printf '%s\n' --quiet --wait --pipe --collect --service-type=exec -p DynamicUser=yes -p User=shop -p 'Environment="A=b c"' -p LoadCredential=key:/etc/shop/api-key -E OPERATOR=me -- /opt/shop/current/bin/tool list)
+[[ "$(cat "$STUB/run")" == "$expected" ]] || { diff <(echo "$expected") "$STUB/run"; fail "run started the wrong program"; }
+for bad in ../etc/passwd /bin/sh bin/missing; do
+    if bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" run "$bad" > "$work/out" 2>&1; then fail "run accepted $bad"; fi
+done
+mv "$work/runtime-aside" "$current/runtime"
+pass "a release without d6 runs its own programs, and nothing outside the release"
+
 # An alias the existing certificate does not cover stops the install before anything changes.
 stage=$(make_release "$b")
 echo "ALIASES=('shop.example.org')" >> "$stage/deploy/settings.sh"

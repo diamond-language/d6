@@ -19,7 +19,8 @@ d6 build            # builds main.d6 into ./greeter
 
 To run a web app on a server (a systemd service behind nginx, with releases, health checks,
 backups and a certificate), the [`deploy` cut](https://rolld6.codes/docs/cuts/deploy.html) does it
-from one `deploy.toml`, using the d6 runtime tarball rather than `d6 build`.
+from one `deploy.toml`. Its `[binary]` section runs `d6 build` in a container of the host's
+distribution, so the host needs no d6.
 
 ## Command line
 

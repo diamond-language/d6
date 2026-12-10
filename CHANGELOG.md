@@ -7,6 +7,15 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- deploy 0.5.0: `[binary]` ships a backend as standalone `d6 build` programs, so the host
+  needs no d6 and the release carries no sources. `deploy build` compiles each program in a
+  container of the host's distribution (`image`) from the d6 release's `.deb` (`package`,
+  checked against `SHA256SUMS`), and `tools` copies programs such as `facet` out of the
+  package. `[runtime]` is optional when the service starts with `exec`, and `deploy run`
+  runs a program in such a release (`deploy run bin/backup`).
+
 ## 2.1.0
 
 ### Added

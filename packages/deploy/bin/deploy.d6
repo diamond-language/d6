@@ -1,6 +1,6 @@
 # The deploy command. Run from a project with a deploy.toml:
 #
-#   cuts/deploy/bin/deploy build OUT --runtime DIR [--archive NAME] [--allow-unmerged]
+#   cuts/deploy/bin/deploy build OUT [--runtime DIR] [--archive NAME] [--allow-unmerged]
 #   cuts/deploy/bin/deploy ship RELEASE
 #   cuts/deploy/bin/deploy rollback | status | backup | check
 #   cuts/deploy/bin/deploy render DIR
@@ -10,7 +10,7 @@
 require "../lib/deploy"
 
 def usage()
-  warn("usage: deploy [--config FILE] build OUT --runtime DIR [--archive NAME] [--allow-unmerged]")
+  warn("usage: deploy [--config FILE] build OUT [--runtime DIR] [--archive NAME] [--allow-unmerged]")
   warn("       deploy [--config FILE] ship RELEASE")
   warn("       deploy [--config FILE] rollback | status | backup | check")
   warn("       deploy [--config FILE] render DIR")
@@ -64,7 +64,7 @@ def main()
   command = words[0]
   host_script = File.join(__dir__, "..", "assets", "host.sh")
   begin
-    if command == "build" && words.length() == 2 && runtime != nil
+    if command == "build" && words.length() == 2
       Deploy::Local.build(config, words[1], runtime, archive, allow_unmerged, host_script)
     elsif command == "ship" && words.length() == 2
       Deploy::Local.ship(config, words[1])

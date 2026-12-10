@@ -68,6 +68,9 @@ module Deploy
 
     # The runtime tarball, checked against the SHA256SUMS beside it.
     def self.runtime_archive(directory, archive)
+      if directory == nil
+        Local.fail("pass --runtime DIR: the directory holding #{archive} and the SHA256SUMS listing it")
+      end
       sums = File.join(directory, "SHA256SUMS")
       path = File.join(directory, archive)
       unless File.exist?(sums) && File.exist?(path)
@@ -89,6 +92,66 @@ module Deploy
       path
     end
 
+    # Inside the container: install the d6 package and what `d6 build` links against, copy the
+    # read-only source, build each program, copy each tool, and run every result once.
+    BINARY_SCRIPT = <<~'SH'
+      set -euo pipefail
+      export DEBIAN_FRONTEND=noninteractive DIAMOND_NO_CACHE=1
+      apt-get update -qq > /dev/null
+      apt-get install -y -qq --no-install-recommends gcc libc6-dev libsqlite3-dev libpq-dev \
+          libmariadb-dev libssl-dev libcrypt-dev zlib1g-dev "/package/$PACKAGE" > /dev/null
+      d6 --version > /out/.version
+      cp -a /source /tmp/source
+      while IFS=$'\t' read -r kind target from; do
+          mkdir -p "/out/$(dirname "$target")"
+          if [[ $kind == program ]]; then
+              (cd "/tmp/source/$(dirname "$from")" &&
+                  d6 build "$(basename "$from")" -o "/out/$target" --app-name="$APP" --app-version="$REVISION" > /dev/null)
+              "/out/$target" --version > /dev/null
+          else
+              cp "$(command -v "$from")" "/out/$target"
+          fi
+          echo "  $target"
+      done < /package/programs
+    SH
+
+    # Builds [binary] programs into the release with the d6 package, in a container of the
+    # host's distribution (DEPLOY_CONTAINER picks podman or docker). Returns the d6 version.
+    def self.build_binaries(config, binary, package, source, release, revision)
+      Local.say("d6 build in #{binary["image"]}")
+      lines = []
+      binary["programs"].each() do |target, from|
+        unless File.file?(File.join(source, from))
+          Local.fail("[binary.programs] #{target}: #{from} does not exist after the build steps")
+        end
+        lines.push("program\t#{target}\t#{from}")
+      end
+      binary["tools"].each() do |target, tool| lines.push("tool\t#{target}\t#{tool}") end
+      inputs = Dir.mktmpdir("deploy-package-")
+      out = Dir.mktmpdir("deploy-binaries-")
+      begin
+        File.copy(package, File.join(inputs, binary["package"]))
+        File.write(File.join(inputs, "programs"), lines.join("\n") + "\n")
+        container = ENV["DEPLOY_CONTAINER"] || "podman"
+        code = Local.stream([container, "run", "--rm", "--network", "host",
+          "-e", "PACKAGE=#{binary["package"]}", "-e", "APP=#{config["name"]}", "-e", "REVISION=#{revision.slice(0, 12)}",
+          "-v", "#{inputs}:/package:ro,Z", "-v", "#{source}:/source:ro,Z", "-v", "#{out}:/out:Z",
+          binary["image"], "bash", "-c", BINARY_SCRIPT])
+        unless code == 0
+          Local.fail("d6 build in #{binary["image"]} failed (exit #{code})")
+        end
+        version = File.read(File.join(out, ".version")).strip()
+        (binary["programs"].keys() + binary["tools"].keys()).each() do |target|
+          Dir.mkdir_p(File.dirname(File.join(release, target)))
+          Local.capture(["cp", File.join(out, target), File.join(release, target)])
+        end
+        version
+      ensure
+        Dir.delete_tree(inputs)
+        Dir.delete_tree(out)
+      end
+    end
+
     def self.write_manifest(release)
       Local.capture(["sh", "-c", "find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS"],
         {"cwd": release})
@@ -100,29 +163,38 @@ module Deploy
     def self.build(config_path, output, runtime_dir, archive, allow_unmerged, host_script)
       config = Deploy::Config.load(config_path)
       archive = archive || config["runtime"]["archive"]
-      if archive == nil
-        Local.fail("name the runtime tarball with --archive or [runtime] archive")
-      end
+      binary = config["binary"]
       project = File.dirname(File.expand_path(config_path))
       if File.exist?(output)
         Local.fail("#{output} already exists; a build writes a new directory")
       end
       revision = Local.revision(project, allow_unmerged)
-      tarball = Local.runtime_archive(runtime_dir, archive)
+      if config["service"]["script"] && archive == nil
+        Local.fail("[service] \"command\" runs a d6 script with the release's d6, which needs a runtime tarball; a [binary] release starts its program with \"exec\"")
+      end
+      tarball = archive == nil ? nil : Local.runtime_archive(runtime_dir, archive)
+      package = binary == nil ? nil : Local.runtime_archive(runtime_dir, binary["package"])
       top = Local.capture(["git", "rev-parse", "--show-toplevel"], {"cwd": project}).strip()
       inside = project.delete_prefix(top).delete_prefix("/")
 
-      Local.say("build #{config["name"]} #{revision.slice(0, 12)} with #{archive}")
+      source_of_d6 = archive || (binary == nil ? "no d6 in the release" : binary["package"])
+      Local.say("build #{config["name"]} #{revision.slice(0, 12)} with #{source_of_d6}")
       release = File.expand_path(output)
-      Dir.mkdir_p(File.join(release, "runtime"))
-      Local.capture(["tar", "-xzf", tarball, "--strip-components=1", "-C", File.join(release, "runtime")])
+      Dir.mkdir_p(release)
+      path = ENV["PATH"]
+      if tarball != nil
+        Dir.mkdir_p(File.join(release, "runtime"))
+        Local.capture(["tar", "-xzf", tarball, "--strip-components=1", "-C", File.join(release, "runtime")])
+        path = "#{release}/runtime/bin:#{path}"
+      end
+      built_version = nil
       work = Dir.mktmpdir("deploy-build-")
       begin
         Local.capture(["sh", "-c", "git archive --format=tar \"$1\" | tar -xf - -C \"$2\"", "sh", revision, work], {"cwd": top})
         source = inside == "" ? work : File.join(work, inside)
         # Steps that need the history, such as one that hands the commit to a build machine,
         # find the repository and the commit being built in DEPLOY_REPOSITORY and DEPLOY_REVISION.
-        env = {"PATH": "#{release}/runtime/bin:#{ENV["PATH"]}", "DIAMOND_NO_CACHE": "1", "DEPLOY_RELEASE": release,
+        env = {"PATH": path, "DIAMOND_NO_CACHE": "1", "DEPLOY_RELEASE": release,
                "DEPLOY_REPOSITORY": top, "DEPLOY_REVISION": revision}.merge(config["build"]["env"])
         config["build"]["steps"].each() do |step|
           Local.say(step)
@@ -146,6 +218,9 @@ module Deploy
           end
           Local.capture(["rm", "-rf", "--", File.join(release, path)])
         end
+        if binary != nil
+          built_version = Local.build_binaries(config, binary, package, source, release, revision)
+        end
       ensure
         Local.capture(["chmod", "-R", "u+w", work])
         Dir.delete_tree(work)
@@ -158,8 +233,15 @@ module Deploy
       end
       File.copy(host_script, File.join(deploy, "host.sh"))
       File.write(File.join(release, "REVISION"), revision + "\n")
-      version = Local.capture([File.join(release, "runtime", "bin", "d6"), "--version"]).strip()
-      File.write(File.join(release, "RUNTIME"), "#{version}\n#{File.sha256(tarball)}  #{archive}\n")
+      if tarball != nil
+        version = Local.capture([File.join(release, "runtime", "bin", "d6"), "--version"]).strip()
+        File.write(File.join(release, "RUNTIME"), "#{version}\n#{File.sha256(tarball)}  #{archive}\n")
+      elsif binary == nil
+        File.write(File.join(release, "RUNTIME"), "none: the build steps put the service's program in the release\n")
+      else
+        File.write(File.join(release, "RUNTIME"),
+          "#{built_version} (built into the programs, in #{binary["image"]})\n#{File.sha256(package)}  #{binary["package"]}\n")
+      end
       Local.capture(["chmod", "-R", "u+rwX,go+rX,go-w", release])
       Local.write_manifest(release)
       puts("built #{release}")
@@ -237,7 +319,8 @@ module Deploy
       puts("#{name} #{revision.slice(0, 12)} is live at https://#{config["domain"]}")
     end
 
-    ## Runs the current release's d6 on the host inside the service's sandbox; returns its exit code.
+    ## Runs the current release's d6 (or, in a release without one, a program of its own) on the
+    ## host inside the service's sandbox; returns its exit code.
     def self.run(config_path, arguments)
       config = Deploy::Config.load(config_path)
       quoted = arguments.map() do |argument| Deploy::Render.shell_quote(argument) end.join(" ")
