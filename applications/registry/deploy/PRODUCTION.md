@@ -885,3 +885,11 @@ inventory and was trimmed to those four cuts. Credential 76 (30 minutes, `publis
 `publish:heimdall`, `publish:rack` and `publish:registry`) was issued with
 `tools/deploy_registry.sh run`, which worked this time without `systemd-run`. It was revoked
 afterwards and its local file shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+`redis` 0.3.0 (#759, `lmove`, `blmove`, `blpop` and `brpop`, found building the sluice job-queue
+example app) was published on 2026-12-10 UTC from main `e1c47fab` (archive sha256
+`af1a1871b21846e029aac82a17b98f40292895406ee7646534e4056ee3e72b83`), after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-10-000952-pre-redis-0.3.0`). The seed matched the
+inventory and was trimmed to redis. Credential 77 (30 minutes, `publish:redis`) was issued with
+`tools/deploy_registry.sh run`, revoked afterwards, and its local file shredded.
+`tools/verify_registry_launch.d6` passed for all 32 public cuts.
