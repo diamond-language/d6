@@ -468,7 +468,7 @@ StaticFiles.configure({\"root\": \"$static_root\"})
 [s6, h6, b6] = StaticFiles.call({\"method\": \"POST\", \"path\": \"/app.js\"}, {}, app)
 \"#{s1}|#{h1[\"Content-Type\"]}|#{b1}|#{s2}|#{h2[\"Content-Type\"]}|#{s3}|#{b3}|#{s4}|#{s5}|#{s6}\"
 ")"
-[[ "$actual" == "200|text/javascript|console.log('hi');|200|text/css|404|app-fallback|404|404|404" ]]
+[[ "$actual" == "200|text/javascript; charset=utf-8|console.log('hi');|200|text/css; charset=utf-8|404|app-fallback|404|404|404" ]]
 count=$((count + 1))
 
 actual="$(run_case "

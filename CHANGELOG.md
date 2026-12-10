@@ -15,6 +15,28 @@ come only in minor releases, marked **Breaking** here.
   checked against `SHA256SUMS`), and `tools` copies programs such as `facet` out of the
   package. `[runtime]` is optional when the service starts with `exec`, and `deploy run`
   runs a program in such a release (`deploy run bin/backup`).
+- mjolnir 0.7.0: `Repo#upsert(changeset, conflict, update = nil)` inserts a row or, when
+  one with the same `conflict` columns exists, updates it in one statement (`created_at`
+  stays, `updated_at` moves), on SQLite, PostgreSQL, MySQL and MariaDB. heimdall 0.1.6
+  and registry 0.3.9 accept it.
+- redis 0.4.0: `watch(keys)` and `unwatch()`. After `watch`, `multi` returns `nil` and
+  runs nothing if another client changed a watched key, for read-decide-write retries.
+- live 0.2.0: `Live::Revisions` works on MySQL and MariaDB connections as well as SQLite
+  and PostgreSQL.
+
+### Changed
+
+- rack 0.4.0 and div 0.4.0 send `charset=utf-8` with text content types (`text/html`,
+  `text/css`, `text/javascript`, `text/plain`) from `Div.html_response`, static files and
+  content negotiation, so browsers never guess a legacy encoding.
+
+### Fixed
+
+- `while cond do` and `until cond do`: a `do` ending the header line opens the loop, so a
+  condition ending in a call (`while items.any?() do`) no longer takes it as that call's
+  block. Inside `begin`, such a loop also keeps `nil` narrowing for the locals it uses.
+- Calling a method a built-in class value doesn't answer (`Socket.gethostname()`) says what
+  such a value does answer, instead of advising the call that was just made.
 
 ## 2.1.0
 

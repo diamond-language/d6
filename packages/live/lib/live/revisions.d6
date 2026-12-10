@@ -6,7 +6,8 @@ module Live
   ## reads the revisions its sockets watch.
   ##
   ## Scopes are Strings the app chooses, such as `"project:12"` or `"room:lobby"`. The SQL
-  ## uses `?` placeholders and `INSERT ... ON CONFLICT`, which SQLite and PostgreSQL accept.
+  ## uses `?` placeholders. It works on SQLite, PostgreSQL, MySQL and MariaDB connections:
+  ## the increment is `ON CONFLICT` on the first two and `ON DUPLICATE KEY` on MySQL.
   ##
   ## ```ruby
   ## require_cut "live"
@@ -37,8 +38,12 @@ module Live
     ## socket never hears of a change it can't yet read.
     def self.bump(db, scope: String, table: String = "live_revisions")
       Revisions.check_table!(table)
-      db.execute("INSERT INTO #{table} (scope, revision) VALUES (?, 1) " +
-        "ON CONFLICT (scope) DO UPDATE SET revision = #{table}.revision + 1", [scope])
+      insert = "INSERT INTO #{table} (scope, revision) VALUES (?, 1) "
+      if db is MySQL
+        db.execute(insert + "ON DUPLICATE KEY UPDATE revision = revision + 1", [scope])
+      else
+        db.execute(insert + "ON CONFLICT (scope) DO UPDATE SET revision = #{table}.revision + 1", [scope])
+      end
       nil
     end
 

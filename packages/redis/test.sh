@@ -366,6 +366,24 @@ check(tx_error_raised, "expected the block's own exception to propagate out of #
 check(conn.get("never_committed") == nil, "a block that raises must DISCARD, not partially commit")
 check(conn.command("PING") == "PONG", "the connection must still work normally after a DISCARDed transaction")
 
+# WATCH: another client's write to a watched key makes EXEC run nothing.
+other = Redis.connect("127.0.0.1", $host_port)
+conn.set("watched", "1")
+check(conn.watch(["watched"]) == "OK", "WATCH replies OK")
+other.set("watched", "2")
+aborted = conn.multi() do |tx| tx.set("watched", "from-tx") end
+check(aborted == nil, "a transaction whose watched key changed returns nil, got #{aborted}")
+check(conn.get("watched") == "2", "an aborted transaction applied nothing")
+conn.watch(["watched"])
+applied = conn.multi() do |tx| tx.set("watched", "from-tx") end
+check(applied == ["OK"], "an untouched watched key lets EXEC run, got #{applied}")
+conn.watch(["watched"])
+check(conn.unwatch() == "OK", "UNWATCH replies OK")
+other.set("watched", "3")
+after_unwatch = conn.multi() do |tx| tx.get("watched") end
+check(after_unwatch == ["3"], "after UNWATCH another client's write no longer aborts, got #{after_unwatch}")
+other.close()
+
 # --- RESP3 ---
 conn3 = Redis.connect("127.0.0.1", $host_port, nil, true)
 check(conn3.resp3?(), "expected a resp3: true connection to report resp3?() == true")
