@@ -4,13 +4,13 @@
 #   tools/deploy_registry.sh build OUT [--runtime DIR]
 #   tools/deploy_registry.sh ship RELEASE
 #   tools/deploy_registry.sh status | rollback | backup | check | render DIR
-#   tools/deploy_registry.sh run [NAME=value...] ARGS...   e.g. run credentials.d6 list
+#   tools/deploy_registry.sh run [NAME=value...] PROGRAM ARGS...   e.g. run bin/credentials list
 #
 # The deploy cut and its dependencies come from this checkout's packages/, installed
 # through facet's checks into a temporary directory, so the tool matches the code it
-# deploys. build reads the runtime tarball from --runtime (default
-# ~/diamond-registry-backups/runtime; download the release's d6-*-linux-x86_64.tar.gz and
-# its SHA256SUMS there). ship first takes a verified offline snapshot with
+# deploys. build reads the d6 package named in deploy.toml's [binary] from --runtime (default
+# ~/diamond-registry-backups/runtime; download the release's d6-lang .deb there with a
+# SHA256SUMS listing its digest). ship first takes a verified offline snapshot with
 # tools/fetch_registry_backup.sh (the newest one is kept) and runs
 # tools/verify_registry_launch.d6 afterwards. tools/registry_needs_upgrade.d6 says whether
 # a new revision needs shipping at all.

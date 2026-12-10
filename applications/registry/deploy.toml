@@ -6,24 +6,33 @@ domain = "cuts.rolld6.codes"
 aliases = ["cuts.dilang.tech"]
 port = 18120
 
-[runtime]
-archive = "d6-2.0.0-linux-x86_64.tar.gz"
+# The server, its host-side operator programs and facet (the archive verifier) are
+# standalone programs: d6 build runs in a container of the host's distribution from this
+# d6 package, and the release carries no d6 and no sources.
+[binary]
+package = "d6-lang_2.1.0-1_amd64.deb"
+image = "docker.io/library/ubuntu:26.04"
+
+[binary.programs]
+"bin/registry" = "release-app/app.d6"
+"bin/credentials" = "release-app/credentials.d6"
+"bin/backup" = "release-app/backup.d6"
+"bin/scrub" = "release-app/scrub.d6"
+
+[binary.tools]
+"bin/facet" = "facet"
 
 [build]
 # The app files and every cut in packages/, installed by this commit's facet checks.
 steps = ["cd ../.. && applications/registry/deploy/assemble.sh applications/registry/release-app"]
 
-[build.copy]
-app = "release-app"
-
 [service]
-command = "app.d6"
-directory = "app"
+exec = "bin/registry"
 health = "/health"
 
 [service.env]
 REGISTRY_ROOT = "{state}"
-REGISTRY_FACET = "{current}/runtime/bin/facet"
+REGISTRY_FACET = "{current}/bin/facet"
 REGISTRY_PORT = "{port}"
 REGISTRY_BASE = ""
 REGISTRY_MAX_BODY_BYTES = "26214400"

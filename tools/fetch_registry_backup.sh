@@ -45,12 +45,16 @@ trap cleanup EXIT
 
 app_dir="${app%/}"
 quote() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
-# The server's own d6 runs backup.d6: in runtime/bin/ beside the app directory in a release
-# from the deploy cut, in bin/ in the older bundle layout.
+# The release's own bin/backup program takes the snapshot when it has one (a release of
+# d6 build binaries). Otherwise the server's own d6 runs backup.d6: in runtime/bin/ beside the
+# app directory in a release from the deploy cut, in bin/ in the older bundle layout.
 remote_command="set -eu; work=\$(mktemp -d /tmp/diamond-registry-backup.XXXXXXXX); trap 'rm -rf -- \"\$work\"' EXIT; "
 remote_command+="backup_script=$(quote "$app_dir/backup.d6"); [ -f \"\$backup_script\" ] || backup_script=$(quote "$app_dir/backup.di"); "
 remote_command+="d6=$(quote "$app_dir/../runtime/bin/d6"); [ -x \"\$d6\" ] || d6=$(quote "$app_dir/../bin/diamond"); "
+remote_command+="backup_bin=$(quote "${app_dir%/*}/bin/backup"); "
+remote_command+="if [ -x \"\$backup_bin\" ]; then \"\$backup_bin\" backup $(quote "$data") \"\$work/snapshot\" >/dev/null; else "
 remote_command+="DIAMOND_NO_CACHE=1 \"\$d6\" \"\$backup_script\" backup $(quote "$data") \"\$work/snapshot\" >/dev/null; "
+remote_command+="fi; "
 remote_command+="tar -C \"\$work\" -cf - snapshot"
 
 archive="$destination/.transfer.tar"
