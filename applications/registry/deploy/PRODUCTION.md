@@ -917,3 +917,21 @@ on the host) was published on 2026-12-10 UTC from main `e05d3c89` (archive sha25
 inventory and was trimmed to deploy. Credential 78 (30 minutes, `publish:deploy`) was issued with
 the deploy cut's `run`, revoked afterwards, and its local file shredded.
 `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+`mjolnir` 0.7.0, `heimdall` 0.1.6, `registry` 0.3.9, `rack` 0.4.0, `div` 0.4.0, `redis` 0.4.0 and
+`live` 0.2.0 (#763, gaps found building the Bitter, sluice and ballot example apps: mjolnir's
+`Repo#upsert`, redis `watch`/`unwatch`, live on MySQL and MariaDB, `charset=utf-8` on text
+responses from rack and div; heimdall and registry accept mjolnir 0.7) were published on
+2026-12-10 UTC from main `e87e6e1d`, after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-10-153953-pre-pr763-cuts`). The seed matched the
+inventory and was trimmed to those seven cuts. Credential 79 (30 minutes, `publish:` scopes for
+the seven cuts) was issued with `tools/deploy_registry.sh run`, revoked afterwards, and its local
+file shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts. Archive sha256:
+
+- mjolnir 0.7.0 `5a605b6f1d9b9002dc605ccb0d9ec9cc81e4c34a6d2409323e532a3e49d2ff1a`
+- heimdall 0.1.6 `9179e2e303990ff46689c4b3210983e374cf7cb91e469eec5efefbaca618e6cb`
+- registry 0.3.9 `320a4fe1937b747d4245aabdbce3466ed44aa32fe4926d1e058fff765e9f09cd`
+- rack 0.4.0 `91ffaae5ac90646a691b92817cd2959918d772de9411d0c116328c07764b1010`
+- div 0.4.0 `8ab18cd4a53e6e31de7817bea2d9451754d9860bc49e3925db92f8e44df5702d`
+- redis 0.4.0 `149ea4588bdb8abc1e64bf9fadbff99ea35cf03848abfb3435be80aeba568fce`
+- live 0.2.0 `0397e78b42868b1116a16763d758b754c365bf246906ce17cb31b81f4683a3e7`
