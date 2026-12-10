@@ -107,10 +107,10 @@ module Deploy
           if [[ $kind == program ]]; then
               (cd "/tmp/source/$(dirname "$from")" &&
                   d6 build "$(basename "$from")" -o "/out/$target" --app-name="$APP" --app-version="$REVISION" > /dev/null)
+              "/out/$target" --version > /dev/null
           else
               cp "$(command -v "$from")" "/out/$target"
           fi
-          "/out/$target" --version > /dev/null
           echo "  $target"
       done < /package/programs
     SH

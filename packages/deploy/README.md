@@ -171,8 +171,8 @@ Each table and its keys:
   - `tools` copies programs the package ships into the release, such as
     `"bin/facet" = "facet"`.
   - The build runs in `podman` (`DEPLOY_CONTAINER=docker` picks docker), installs the
-    package and the libraries `d6 build` links against, and runs each result with
-    `--version` before copying it out. `RUNTIME` records the d6 version and the package's
+    package and the libraries `d6 build` links against, and runs each built program
+    with `--version` before copying it out. `RUNTIME` records the d6 version and the package's
     SHA-256. Start the service with `exec`, and point anything that ran a d6 script at a
     program instead, such as `MAIL_COMMAND = "{current}/bin/sendmail -i -t"`.
 - `[build]`
