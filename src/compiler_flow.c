@@ -407,6 +407,45 @@ bool loop_local_captured(const Compiler *compiler,size_t index) {
     return (compiler->loop_capture_mask[index/64]>>(index%64)&1u)!=0;
 }
 
+/* Whether the token after the lexer's position ends the line: a `do` there opens a loop
+ * body in a while/until header, where Ruby reads it the same way. */
+static bool next_ends_line(DiamondLexer lookahead) {
+    const DiamondTokenKind kind=diamond_lexer_next(&lookahead).kind;
+    return kind==DIAMOND_TOKEN_NEWLINE||kind==DIAMOND_TOKEN_EOF;
+}
+
+/* A `do` at the current token that starts a block for the call before it: any `do`
+ * except the one that ends a while/until header line. */
+bool at_block_do(const Compiler *compiler) {
+    return compiler->current.kind==DIAMOND_TOKEN_DO&&
+        compiler->current.span.start+1!=compiler->loop_header_do;
+}
+
+/* Where the header line starting at the current token ends in `do`, one past that `do`'s
+ * offset; 0 when it doesn't. Brackets are tracked so a multi-line condition counts as one
+ * line, and a `do` followed by block parameters (`|x|`) is a block, not the loop's. */
+static size_t header_line_do(const Compiler *compiler) {
+    DiamondLexer lookahead=compiler->lexer;
+    DiamondToken token=compiler->current;
+    size_t depth=0;
+    while(token.kind!=DIAMOND_TOKEN_EOF) {
+        if(token.kind==DIAMOND_TOKEN_LEFT_PAREN||token.kind==DIAMOND_TOKEN_LEFT_BRACKET||
+           token.kind==DIAMOND_TOKEN_LEFT_BRACE) {
+            depth++;
+        } else if(token.kind==DIAMOND_TOKEN_RIGHT_PAREN||token.kind==DIAMOND_TOKEN_RIGHT_BRACKET||
+                  token.kind==DIAMOND_TOKEN_RIGHT_BRACE) {
+            if(depth==0)return 0;
+            depth--;
+        } else if(token.kind==DIAMOND_TOKEN_NEWLINE) {
+            if(depth==0)return 0;
+        } else if(token.kind==DIAMOND_TOKEN_DO&&depth==0&&next_ends_line(lookahead)) {
+            return token.span.start+1;
+        }
+        token=diamond_lexer_next(&lookahead);
+    }
+    return 0;
+}
+
 /* mask collects which locals the loop's blocks read (add_block_capture_mask);
  * a def or closure in the loop marks them all. */
 static bool loop_body_may_capture(const Compiler *compiler,uint64_t *mask) {
@@ -416,6 +455,9 @@ static bool loop_body_may_capture(const Compiler *compiler,uint64_t *mask) {
     bool found=false;
     /* The scan starts at the loop's condition, just after while/until. */
     DiamondTokenKind previous=DIAMOND_TOKEN_WHILE;
+    /* In a while/until header, the `do` that ends the line opens that loop. */
+    bool header=compiler->scanning_loop_header;
+    size_t brackets=0;
     for(size_t word=0;word<4;word++)mask[word]=0;
     while(token.kind!=DIAMOND_TOKEN_EOF) {
         /* A trailing modifier (`return x if done`) has no `end`; counting it
@@ -423,8 +465,16 @@ static bool loop_body_may_capture(const Compiler *compiler,uint64_t *mask) {
         const bool modifier=token_ends_value(previous)&&
             (token.kind==DIAMOND_TOKEN_IF||token.kind==DIAMOND_TOKEN_UNLESS||
              token.kind==DIAMOND_TOKEN_WHILE||token.kind==DIAMOND_TOKEN_UNTIL);
-        /* `loop do`: the `do` opens the loop counted at `loop`, not a block. */
-        const bool loop_do=token.kind==DIAMOND_TOKEN_DO&&previous==DIAMOND_TOKEN_LOOP;
+        /* `loop do`, or the `do` ending a while/until header line: it opens the loop counted
+         * at `loop`/`while`, not a block. */
+        const bool loop_do=(token.kind==DIAMOND_TOKEN_DO&&previous==DIAMOND_TOKEN_LOOP)||
+            (token.kind==DIAMOND_TOKEN_DO&&header&&brackets==0&&next_ends_line(lookahead));
+        if(token.kind==DIAMOND_TOKEN_LEFT_PAREN||token.kind==DIAMOND_TOKEN_LEFT_BRACKET||
+           token.kind==DIAMOND_TOKEN_LEFT_BRACE)brackets++;
+        else if((token.kind==DIAMOND_TOKEN_RIGHT_PAREN||token.kind==DIAMOND_TOKEN_RIGHT_BRACKET||
+                 token.kind==DIAMOND_TOKEN_RIGHT_BRACE)&&brackets>0)brackets--;
+        if((token.kind==DIAMOND_TOKEN_WHILE||token.kind==DIAMOND_TOKEN_UNTIL)&&!modifier)header=true;
+        else if((token.kind==DIAMOND_TOKEN_NEWLINE&&brackets==0)||loop_do)header=false;
         previous=token.kind;
         if(modifier||loop_do) {
             token=diamond_lexer_next(&lookahead);
@@ -528,6 +578,8 @@ static bool skip_block_body(DiamondLexer *lookahead) {
 bool statement_may_capture(const Compiler *compiler,uint64_t *mask) {
     DiamondLexer lookahead=compiler->lexer;
     DiamondToken token=compiler->current;
+    /* A while/until statement: the `do` ending its header line opens the loop. */
+    const bool loop_header=token.kind==DIAMOND_TOKEN_WHILE||token.kind==DIAMOND_TOKEN_UNTIL;
     size_t depth=0;
     bool found=false;
     DiamondTokenKind previous=DIAMOND_TOKEN_NEWLINE;
@@ -539,7 +591,7 @@ bool statement_may_capture(const Compiler *compiler,uint64_t *mask) {
         case DIAMOND_TOKEN_DO:
             /* `loop do` starts a loop, whose body prepares its own captures
              * (prepare_reentered_body_captures); the statement ends here. */
-            if(before==DIAMOND_TOKEN_LOOP)return found;
+            if(before==DIAMOND_TOKEN_LOOP||(loop_header&&depth==0&&next_ends_line(lookahead)))return found;
             /* Every block in the statement counts, not just the first, so
              * step over this one's body (it may span lines) to its `end`. */
             found=true;
@@ -580,7 +632,15 @@ static uint16_t parse_while_core(Compiler *compiler,bool inverted,const PostfixL
     const size_t loop_start = compiler->function->code_count;
     const bool outer_loop_captures_pending=compiler->loop_captures_pending;
     /* A postfix loop's statement was already checked for blocks by compile_sequence. */
-    if(postfix==nullptr)prepare_reentered_body_captures(compiler);
+    if(postfix==nullptr) {
+        compiler->scanning_loop_header=true;
+        prepare_reentered_body_captures(compiler);
+        compiler->scanning_loop_header=false;
+    }
+    /* A `do` ending the header line is the loop's (consume_loop_start), never a block for
+     * a call at the end of the condition. */
+    const size_t outer_header_do=compiler->loop_header_do;
+    compiler->loop_header_do=postfix==nullptr?header_line_do(compiler):0;
     DiamondLexer body_lexer={},end_lexer={};
     DiamondToken body_current={},body_previous={},end_current={},end_previous={};
     if(postfix!=nullptr) {
@@ -591,6 +651,7 @@ static uint16_t parse_while_core(Compiler *compiler,bool inverted,const PostfixL
     }
     const uint16_t condition = parse_expression(compiler);
     warn_method_reference_use(compiler,condition,"which is always true as a condition");
+    compiler->loop_header_do=outer_header_do;
     if(postfix!=nullptr) {
         end_lexer=compiler->lexer;end_current=compiler->current;
         end_previous=compiler->previous;

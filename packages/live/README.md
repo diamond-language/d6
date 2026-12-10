@@ -118,4 +118,4 @@ function watch(scope, token, onChange) {
   origin, and 503 when the worker already holds `max_connections` sockets.
 - Sends never wait on a slow client: a socket whose buffer is full is closed (see
   `websocket_try_send_text` in the websocket cut), and the client reconnects.
-- `Live::Revisions` uses `INSERT ... ON CONFLICT`, which SQLite and PostgreSQL accept.
+- `Live::Revisions` works on SQLite, PostgreSQL, MySQL and MariaDB connections.

@@ -49,6 +49,13 @@ class ContentNegotiation
     end
   end
 
+  # The Content-Type header for a format: text types say they are UTF-8, so a browser
+  # never falls back to a legacy encoding for a page without a <meta charset>.
+  def self.content_type_for(format)
+    mime = ContentNegotiation.mime_type_for(format)
+    mime.start_with?("text/") ? "#{mime}; charset=utf-8" : mime
+  end
+
   # request["path"]'s own trailing ".<ext>", downcased, or nil if there
   # isn't one -- also nil for a dot with nothing on one side of it
   # ("/.json" with no resource, or a path ending in a bare "."), so
@@ -187,7 +194,7 @@ end
   ##
   ## browser = {"method": "GET", "path": "/orders/7", "headers": {"accept": "text/html,*/*;q=0.8"}}
   ## [status, headers, body] = Orders.show(browser, {})
-  ## headers["Content-Type"]   # => "text/html"
+  ## headers["Content-Type"]   # => "text/html; charset=utf-8"
   ##
   ## script = {"method": "GET", "path": "/orders/7.json", "headers": {}}
   ## [status, headers, body] = Orders.show(script, {})
@@ -206,7 +213,7 @@ end
     if builder == nil
       return [406, {"Content-Type": "text/plain"}, "not acceptable"]
     end
-    headers = {"Content-Type": ContentNegotiation.mime_type_for(format)}.merge(extra_headers)
+    headers = {"Content-Type": ContentNegotiation.content_type_for(format)}.merge(extra_headers)
     # The representation depends on the Accept header, so a shared cache must key on it.
     [status, RackHeaders.add_vary(headers, "Accept"), builder()]
   end

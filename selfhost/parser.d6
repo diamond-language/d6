@@ -731,6 +731,10 @@ class Parser
     # Inside a loop whose body may capture (loop_body_may_capture?): new
     # locals start captured. Mirrors compiler.c's loop_captures_pending.
     @loop_captures_pending = false
+    # One past the offset of the `do` ending a while/until header line while its condition is
+    # parsed (0 otherwise): it opens the loop, not a block. Mirrors compiler_flow.c.
+    @loop_header_do = 0
+    @scanning_loop_header = false
     # The name of the enclosing method's `&block` parameter, which `yield`
     # calls; nil outside one, where `yield` is Fiber.yield. Mirrors
     # compiler.c's has_current_block/current_block_register.
@@ -1432,6 +1436,41 @@ class Parser
       Regexp.new("(^|[^A-Za-z0-9_])do($|[^A-Za-z0-9_?!])").match(text) != nil
   end
 
+  # Whether the token after `lookahead`'s position ends the line. Mirrors compiler_flow.c.
+  def next_ends_line?(lookahead)
+    kind = lookahead.clone().next_token().kind()
+    kind == :newline || kind == :eof
+  end
+
+  # A `do` here that starts a block for the call before it: any but the one ending a
+  # while/until header line. Mirrors compiler_flow.c's at_block_do.
+  def at_block_do?()
+    @current.kind() == :do && @current.start() + 1 != @loop_header_do
+  end
+
+  # One past the offset of the `do` ending the header line that starts here, or 0.
+  # Mirrors compiler_flow.c's header_line_do.
+  def header_line_do()
+    lookahead = @lexer.clone()
+    token = @current
+    depth = 0
+    while token.kind() != :eof
+      kind = token.kind()
+      if kind == :left_paren || kind == :left_bracket || kind == :left_brace
+        depth = depth + 1
+      elsif kind == :right_paren || kind == :right_bracket || kind == :right_brace
+        return 0 if depth == 0
+        depth = depth - 1
+      elsif kind == :newline
+        return 0 if depth == 0
+      elsif kind == :do && depth == 0 && self.next_ends_line?(lookahead)
+        return token.start() + 1
+      end
+      token = lookahead.next_token()
+    end
+    0
+  end
+
   # Does the statement starting at @current contain a `do` block or a def
   # before its first line ends (brackets let it span lines)? Mirrors
   # compiler.c's statement_may_capture. A block boxes every visible local
@@ -1443,9 +1482,12 @@ class Parser
     kind = token.kind()
     depth = 0
     previous = :newline
+    loop_header = kind == :while || kind == :until
     while kind != :eof
       # `loop do` starts a loop, whose body prepares its own captures.
       return false if kind == :do && previous == :loop
+      # So does the `do` ending a while/until header line.
+      return false if kind == :do && loop_header && depth == 0 && self.next_ends_line?(lookahead)
       previous = kind
       return true if kind == :do || kind == :def || kind == :closure
       return true if self.string_may_hold_block?(token)
@@ -1495,15 +1537,27 @@ class Parser
     depth = 0
     # The scan starts at the loop's condition, just after while/until.
     previous = :while
+    header = @scanning_loop_header
+    brackets = 0
     while kind != :eof
-      # `loop do`: the `do` opens the loop counted at `loop`, not a block.
-      loop_do = kind == :do && previous == :loop
+      # `loop do`, or the `do` ending a while/until header line: it opens that loop, not a block.
+      loop_do = kind == :do && (previous == :loop || (header && brackets == 0 && self.next_ends_line?(lookahead)))
+      if kind == :left_paren || kind == :left_bracket || kind == :left_brace
+        brackets = brackets + 1
+      elsif (kind == :right_paren || kind == :right_bracket || kind == :right_brace) && brackets > 0
+        brackets = brackets - 1
+      end
       return true if (kind == :def || kind == :closure || kind == :do) && !loop_do
       return true if self.string_may_hold_block?(token)
       # A trailing modifier (`return x if done`) has no `end`; counting it
       # would carry the scan past the loop's own `end`.
       modifier = TOKENS_ENDING_VALUES.include?(previous) &&
         (kind == :if || kind == :unless || kind == :while || kind == :until)
+      if (kind == :while || kind == :until) && !modifier
+        header = true
+      elsif (kind == :newline && brackets == 0) || loop_do
+        header = false
+      end
       previous = kind
       if modifier
         # nothing to pair up
@@ -4815,7 +4869,7 @@ class Parser
       return nil
     end
     self.advance_token()
-    if @current.kind() == :do
+    if self.at_block_do?()
       arguments.push(self.compile_block())
       trailing_block = true
     end
@@ -5902,7 +5956,7 @@ class Parser
       self.set_type_fact(array, Type::ARRAY)
     end
     block = nil
-    if @current.kind() == :do
+    if self.at_block_do?()
       # Snapshot the values so the block's own registers can't disturb them.
       index = 0
       while index < keywords.length()
@@ -6059,7 +6113,7 @@ class Parser
     else
       self.emit_build_spread_arguments(prefix, spread, suffix, optional_block)
     end
-    if @current.kind() == :do
+    if self.at_block_do?()
       @block_context = keywords[2] if keywords != nil && keywords.length() > 2
       block = self.compile_block()
       # With keywords the block fills the last parameter by slot, as in
@@ -6494,7 +6548,7 @@ class Parser
     # highest filled one must be filled" check below).
     # With a `&block` parameter (entry[8]) the block fills that last slot,
     # leaving defaulted parameters before it to their defaults.
-    if @current.kind() == :do
+    if self.at_block_do?()
       block_slot = argument_count
       block_slot = arity - 1 if function_entry.length() > 8 && function_entry[8] &&
         !self.variadic_function?(function_entry[1]) && arity - 1 > argument_count
@@ -6596,7 +6650,7 @@ class Parser
     # to their defaults: the block then goes by CALL_CLOSURE_KEYWORDS' block
     # flag (compiler.c's compile_callable_value_block).
     declaration = self.declared_type(callable)
-    if @current.kind() == :do && declaration != nil && declaration.length() == 1 &&
+    if self.at_block_do?() && declaration != nil && declaration.length() == 1 &&
        declaration[0][0] == "Callable" && declaration[0][5] != nil && declaration[0][5].length() > 0
       slot = declaration[0][5].length() - 1
       @block_context = contextual_block_member([nil, nil, nil, nil, nil, nil, nil, declaration[0][5]], slot)
@@ -6612,7 +6666,7 @@ class Parser
         return destination
       end
     end
-    if @current.kind() == :do && declaration != nil && declaration.length() > 1
+    if self.at_block_do?() && declaration != nil && declaration.length() > 1
       @block_context = self.callable_union_block_context(declaration)
     end
     argument_count = self.append_trailing_block(parsed)[1]
@@ -8105,7 +8159,7 @@ class Parser
       end
       argument_count = argument_count + 1
     end
-    if @current.kind() == :do
+    if self.at_block_do?()
       # Fewer arguments than a statically known method's block slot leave
       # its defaulted parameters out, and so does a receiver with no known
       # signature: the block goes by INVOKE_KEYWORDS' block flag instead, as
@@ -9516,8 +9570,14 @@ class Parser
     destination = self.allocate_register()
     self.emit_instruction1(Opcode::NIL, destination)
     loop_start = @code_count
+    @scanning_loop_header = true
     outer_loop_captures_pending = self.enter_capturing_loop()
+    @scanning_loop_header = false
+    # The `do` ending the header line is the loop's, never a block for the condition.
+    outer_header_do = @loop_header_do
+    @loop_header_do = self.header_line_do()
     condition = self.parse_expression()
+    @loop_header_do = outer_header_do
     unless self.consume_block_start_or(:do)
       @loop_captures_pending = outer_loop_captures_pending
       return 0
@@ -11245,7 +11305,7 @@ class Parser
     parsed = self.parse_call_arguments(expectation)
     return 0 if parsed == nil
     # A block for initialize goes by NEW_KEYWORDS' block flag.
-    if @current.kind() == :do
+    if self.at_block_do?()
       array = self.allocate_register()
       self.emit_instruction3(Opcode::ARRAY, array, parsed[0], parsed[1])
       self.set_type_fact(array, Type::ARRAY)
@@ -11389,7 +11449,7 @@ class Parser
       return 0
     end
     self.advance_token()
-    if @current.kind() == :do
+    if self.at_block_do?()
       # Array.new(n) do |i| ... end, through the prelude's integer_diamond_array_new.
       if fill_given
         self.fail("Array.new takes a fill value or a block, not both")
@@ -11441,7 +11501,7 @@ class Parser
       return 0
     end
     self.advance_token()
-    if @current.kind() == :do || @current.kind() == :left_brace
+    if self.at_block_do?() || @current.kind() == :left_brace
       self.fail("Hash.new does not take a block; pass a default value")
       return 0
     end

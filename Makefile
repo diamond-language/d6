@@ -818,6 +818,7 @@ test-database-dialects:
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/arel/test_postgres_dialect.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/active_record/test_postgres.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/mjolnir/test_dialects.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/live/test_dialects.sh
 
 test-pheint-application: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash applications/pheint.dia/test.sh

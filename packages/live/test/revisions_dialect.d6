@@ -1,0 +1,24 @@
+# Live::Revisions against a live database server. packages/live/test_dialects.sh starts the server and
+# sets DIAMOND_LIVE_DIALECT (mariadb, mysql or postgres) plus the connection variables.
+require_cut "live"
+
+# Opens a connection to the server the script started.
+def open_db(dialect)
+  if dialect == "postgres"
+    return PostgreSQL.open(ENV["DIAMOND_PG_TEST_CONNINFO"])
+  end
+  port = ENV["DIAMOND_MYSQL_TEST_PORT"].to_i()
+  MySQL.open(ENV["DIAMOND_MYSQL_TEST_HOST"], ENV["DIAMOND_MYSQL_TEST_USER"], ENV["DIAMOND_MYSQL_TEST_PASSWORD"],
+    ENV["DIAMOND_MYSQL_TEST_DATABASE"], port)
+end
+
+db = open_db(ENV["DIAMOND_LIVE_DIALECT"])
+
+# A fresh table each run, then the same checks test.sh makes on SQLite.
+db.execute("DROP TABLE IF EXISTS live_revisions")
+Live::Revisions.statements().each() do |sql| db.execute(sql) end
+Live::Revisions.bump(db, "a")
+Live::Revisions.bump(db, "a")
+Live::Revisions.bump(db, "b")
+puts(JSON.stringify(Live::Revisions.read(db, ["a", "b", "c"])))
+db.close()

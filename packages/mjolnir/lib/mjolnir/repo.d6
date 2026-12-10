@@ -363,6 +363,83 @@ module Mjolnir
     ## Like `insert`, but returns the entity, and raises `InvalidChangesetError` instead of
     ## returning `Err`. Use it where invalid input is a bug, such as seeds and tests.
     def insert!(changeset: Changeset) = self.unwrap(self.insert(changeset))
+
+    ## Inserts a new record's changeset, or, when a row with the same `conflict` columns
+    ## already exists, updates that row's `update` fields to the changeset's values, in one
+    ## statement. Returns `Ok` with the row as it now is, or `Err` with an invalid changeset.
+    ## `conflict` names a primary key or unique index; `update` defaults to every changed
+    ## field outside it. With timestamps, `updated_at` moves and `created_at` stays.
+    ##
+    ## Changing a vote: one per voter per poll, replaced when the voter votes again.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## struct Vote(poll_id: Int, voter: String, choice: Int)
+    ## end
+    ## def build_vote(row) = Vote.new(row["poll_id"], row["voter"], row["choice"])
+    ##
+    ## votes = Mjolnir::Schema.new("votes", {"poll_id": :int, "voter": :string, "choice": :int}, build_vote,
+    ##   primary_key: ["poll_id", "voter"])
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_votes", ["CREATE TABLE votes (poll_id INTEGER, voter TEXT, choice INTEGER, PRIMARY KEY (poll_id, voter))"]]])
+    ## repo = Mjolnir::Repo.new(db)
+    ## def vote(repo, votes, choice)
+    ##   changeset = Mjolnir::Changeset.cast(votes, nil, {"poll_id": 1, "voter": "ada", "choice": choice}, ["poll_id", "voter", "choice"])
+    ##   repo.upsert(changeset, ["poll_id", "voter"]).value()
+    ## end
+    ##
+    ## vote(repo, votes, 2).choice()      # => 2
+    ## vote(repo, votes, 3).choice()      # => 3
+    ## repo.count(votes.query())          # => 1
+    ## ```
+    def upsert(changeset: Changeset, conflict: Array, update: Array | Nil = nil)
+      unless changeset.valid?()
+        return Err.new(changeset)
+      end
+      if conflict.empty?()
+        raise ArgumentError.new("upsert needs the conflict columns: a primary key or unique index")
+      end
+      schema = changeset.schema()
+      values = self.stamped(changeset, true)
+      conflict.each() do |column|
+        unless values.has_key?(column)
+          raise ArgumentError.new("upsert: the changeset must set the conflict column #{column}")
+        end
+      end
+      fields = update
+      if fields == nil
+        fields = values.keys().reject() do |field|
+          conflict.include?(field) || field == "created_at" || field == "updated_at"
+        end
+      end
+      assignments = {}
+      fields.each() do |field|
+        unless values.has_key?(field)
+          raise ArgumentError.new("upsert: #{field} is not set by the changeset, so there is nothing to update it to")
+        end
+        assignments[field] = Arel.excluded(field)
+      end
+      if schema.timestamps?()
+        assignments["updated_at"] = Arel.excluded("updated_at")
+      end
+      if assignments.empty?()
+        # Nothing to change on a conflict: keep the row, still report it.
+        conflict.each() do |column| assignments[column] = Arel.excluded(column) end
+      end
+      statement = Arel.insert_into(schema.table()).values(values).on_conflict_do_update(conflict, assignments)
+      if self.supports_returning?(false)
+        return self.write(changeset, statement.returning(["*"]))
+      end
+      begin
+        statement.execute(@db, @visitor)
+        key = {}
+        conflict.each() do |column| key[column] = values[column] end
+        Ok.new(self.get_by(schema, key))
+      rescue error: StandardError
+        self.constraint_failure(changeset, error)
+      end
+    end
     ## Like `update`, but returns the entity, and raises `InvalidChangesetError` instead of
     ## returning `Err`.
     def update!(changeset: Changeset) = self.unwrap(self.update(changeset))

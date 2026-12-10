@@ -180,6 +180,30 @@ def run_tests()
     Minitest.assert_equal({1: 1}, repo.count_by(w_seen().query().where({"hits": 9}), "player_id"))
   end
 
+  suite.test("upsert inserts, then updates the same row on a unique conflict") do
+    repo = w_repo()
+    first = repo.upsert(Mjolnir::Changeset.cast(w_authors(), nil, {"name": "Ada", "email": "ada@example.com"}, ["name", "email"]), ["email"]).value()
+    second = repo.upsert(Mjolnir::Changeset.cast(w_authors(), nil, {"name": "Ada Lovelace", "email": "ada@example.com"}, ["name", "email"]), ["email"]).value()
+    Minitest.assert_equal(first.id(), second.id())
+    Minitest.assert_equal("Ada Lovelace", second.name())
+    Minitest.assert_equal(first.created_at(), second.created_at())
+    Minitest.assert(second.updated_at() >= first.updated_at())
+    Minitest.assert_equal(1, repo.count(w_authors().query()))
+  end
+
+  suite.test("upsert on a composite key updates only the fields named") do
+    repo = w_repo()
+    seen = w_seen()
+    attrs = {"game_id": 1, "player_id": 2, "hits": 5}
+    repo.upsert(Mjolnir::Changeset.cast(seen, nil, attrs, ["game_id", "player_id", "hits"]), ["game_id", "player_id"], ["hits"])
+    attrs["hits"] = 7
+    row = repo.upsert(Mjolnir::Changeset.cast(seen, nil, attrs, ["game_id", "player_id", "hits"]), ["game_id", "player_id"], ["hits"]).value()
+    Minitest.assert_equal(7, row.hits())
+    Minitest.assert_equal(1, repo.count(seen.query()))
+    invalid = Mjolnir::Changeset.cast(seen, nil, {"game_id": 1}, ["game_id", "player_id", "hits"]).validate_required(["player_id"])
+    Minitest.assert(repo.upsert(invalid, ["game_id", "player_id"]) is Mjolnir::Err)
+  end
+
   # MySQL and MariaDB can't prepare BEGIN, so these cover the autocommit path there.
   suite.test("a transaction commits its writes") do
     repo = w_repo()

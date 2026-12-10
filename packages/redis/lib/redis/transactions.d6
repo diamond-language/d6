@@ -12,13 +12,39 @@
 # value; only #multi's own return value (EXEC's reply) has the real
 # ones.
 #
-# WATCH (optimistic locking -- abort the transaction if a watched key
-# changed before EXEC) is not implemented; this is plain MULTI/EXEC
-# only.
+# WATCH adds optimistic locking: after `watch(keys)`, EXEC runs nothing
+# and replies nil if another client changed a watched key first. EXEC,
+# DISCARD and UNWATCH all end the watch.
 class RedisConnection
+  ## Watches `keys` for the next `multi`: if another client changes one before `EXEC`, the
+  ## transaction runs nothing and `multi` returns `nil`, so read again and retry. Returns
+  ## `"OK"`. A withdrawal that only goes through if the balance it read is still current:
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## def withdraw(redis, account, amount)
+  ##   key = "balance:#{account}"
+  ##   loop do
+  ##     redis.watch([key])
+  ##     balance = (redis.get(key) || "0").to_i()
+  ##     if balance < amount
+  ##       redis.unwatch()
+  ##       return false
+  ##     end
+  ##     replies = redis.multi() do |tx| tx.decrby(key, amount) end
+  ##     if replies != nil then return true end
+  ##   end
+  ## end
+  ## ```
+  def watch(keys: Array) = self.command("WATCH", *keys)
+
+  ## Forgets every key `watch` named, for a transaction you decided not to run. Returns `"OK"`.
+  def unwatch() = self.command("UNWATCH")
+
   ## Runs the block's commands as one `MULTI`/`EXEC` transaction: nothing else runs in
   ## between. Inside the block, commands return `"QUEUED"`; `multi` returns the Array of their
-  ## raw replies, so `expire` gives `1` here rather than `true`.
+  ## raw replies, so `expire` gives `1` here rather than `true`. After `watch`, it returns
+  ## `nil` instead when a watched key changed first.
   ##
   ## <!-- doc-check: skip -->
   ## ```ruby
@@ -39,5 +65,3 @@ class RedisConnection
     self.command("EXEC")
   end
 end
-
-

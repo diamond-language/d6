@@ -73,7 +73,7 @@ class StaticFiles
   ##
   ## css = {"method": "GET", "path": "/assets/css/site.css?v=2", "headers": {}}
   ## [status, headers, body] = rack_run_chain(chain, 0, css, {})
-  ## headers["Content-Type"]   # => "text/css"
+  ## headers["Content-Type"]   # => "text/css; charset=utf-8"
   ## body                      # => "body { font-family: sans-serif }"
   ##
   ## page = {"method": "GET", "path": "/", "headers": {}}
@@ -140,9 +140,9 @@ class StaticFiles
     end
     extension = path.slice(path.length() - dot_from_end, dot_from_end).downcase()
     case extension
-    when "html", "htm" then "text/html"
-    when "css" then "text/css"
-    when "js", "mjs" then "text/javascript"
+    when "html", "htm" then "text/html; charset=utf-8"
+    when "css" then "text/css; charset=utf-8"
+    when "js", "mjs" then "text/javascript; charset=utf-8"
     when "json" then "application/json"
     when "svg" then "image/svg+xml"
     when "png" then "image/png"
@@ -151,7 +151,7 @@ class StaticFiles
     when "ico" then "image/x-icon"
     when "woff" then "font/woff"
     when "woff2" then "font/woff2"
-    when "txt" then "text/plain"
+    when "txt" then "text/plain; charset=utf-8"
     when "pdf" then "application/pdf"
     else "application/octet-stream"
     end

@@ -1,0 +1,54 @@
+# In a while/until header, a `do` that ends the line opens the loop, as in Ruby:
+# a call at the end of the condition doesn't take it as a block, and the loop's
+# locals aren't treated as captured (which lost narrowing inside a begin body).
+def take(text: String) -> Int = text.length()
+
+def lookup(index: Int) -> String | Nil = index.odd?() ? "x" * index : nil
+
+items = [1, 2, 3]
+popped = 0
+while items.any?() do
+  items.pop()
+  popped += 1
+end
+puts(popped)
+
+until items.length() == 2 do
+  items.push(0)
+end
+puts(items.length())
+
+def guarded() -> Int
+  total = 0
+  index = 0
+  begin
+    while index < 5 do
+      index += 1
+      found = lookup(index)
+      next if found == nil
+      total += take(found)
+    end
+  ensure
+    total += 100
+  end
+  total
+end
+puts(guarded())
+
+# A block in the condition, written on the header line with parameters, is still a block.
+values = [3, 1, 2]
+rounds = 0
+while values.select() do |value| value > 0 end.length() > 0
+  values = values.map() do |value| value - 1 end
+  rounds += 1
+end
+puts(rounds)
+
+# A block in the body still captures the loop's locals.
+seen = []
+step = 0
+while step < 3 do
+  [step].each() do |value| seen.push(value * 10) end
+  step += 1
+end
+seen

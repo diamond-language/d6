@@ -1,1 +1,1 @@
-{"name": "rack", "version": "0.3.0", "summary": "Compose HTTP request middleware", "license": "MIT", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}
+{"name": "rack", "version": "0.4.0", "summary": "Compose HTTP request middleware", "license": "MIT", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}
