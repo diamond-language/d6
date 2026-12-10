@@ -338,7 +338,7 @@ static void parse_block_parameters(Compiler *compiler,DiamondFunction *function,
             size_t parameter_count=0;
             do {
                 if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER) {
-                    fail(compiler,compiler->current.span,"expected block parameter name");
+                    fail_expected_name(compiler,"block parameter name");
                     break;
                 }
                 if(function->arity==UINT8_MAX||parameter_count==DIAMOND_MAX_DECLARED_PARAMETERS) {
@@ -1030,7 +1030,7 @@ static void parse_definition_parameters(Compiler *compiler,DiamondFunction *func
                 advance_token(compiler);
             }
             if (compiler->current.kind != DIAMOND_TOKEN_IDENTIFIER) {
-                fail(compiler, compiler->current.span, "expected parameter name");
+                fail_expected_name(compiler,"parameter name");
                 break;
             }
             if (function->arity == UINT8_MAX) {

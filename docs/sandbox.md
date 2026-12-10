@@ -27,6 +27,7 @@ anything:
 - `Dir.entries`, `Dir.glob`, `Dir.mkdir`, `Dir.mkdir_p`, `Dir.mktmpdir`, `Dir.delete`, `Dir.delete_tree`, `Dir.sync`
 - `Process.executable`
 - `ProgramBuilder#expand_source` (it resolves `require` by reading files and returns the text)
+- `Process.hostname`
 - `TCPSocket.connect`, `TCPServer.listen`/`listen_nonblocking`
 - `UDPSocket.bind`/`.open`
 - `TLSSocket.connect`, `TLSServer.listen`

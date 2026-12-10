@@ -45,6 +45,57 @@ class RedisConnection
   ## redis.lrange("queue", 0, 1)   # => ["a", "b"]
   ## ```
   def lrange(key, start = 0, stop = -1) = self.command("LRANGE", key, start, stop)
+
+  ## Removes the first element of the list at `source`, adds it to the end of `destination`
+  ## and returns it, all in one step; `nil` when `source` is empty. `from` and `to` pick the
+  ## ends, `"LEFT"` or `"RIGHT"`. With a per-worker `destination` it is a reliable queue:
+  ## a job is never only in a crashed worker's memory, because it stays in that worker's
+  ## list until the worker removes it with `lrem` (needs Redis 6.2).
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.rpush("jobs", "resize:7")
+  ## job = redis.lmove("jobs", "jobs:worker-1")   # => "resize:7"
+  ## # ...do the work, then:
+  ## redis.lrem("jobs:worker-1", 1, job)          # => 1
+  ## ```
+  def lmove(source, destination, from = "LEFT", to = "RIGHT")
+    self.command("LMOVE", source, destination, from, to)
+  end
+
+  ## `lmove` that waits up to `timeout` seconds (a Float, `0` forever) for `source` to have
+  ## an element, and returns `nil` if none arrives. A connection opened with a
+  ## `read_timeout_ms` shorter than `timeout` raises `IOError` first.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## job = redis.blmove("jobs", "jobs:worker-1", 1.0)
+  ## puts("idle") if job == nil
+  ## ```
+  def blmove(source, destination, timeout, from = "LEFT", to = "RIGHT")
+    self.command("BLMOVE", source, destination, from, to, timeout)
+  end
+
+  ## Waits up to `timeout` seconds (a Float, `0` forever) for one of the lists in `keys` (a
+  ## String or an Array of them, checked in order) to have an element, removes the first one
+  ## and returns `[key, element]`, or `nil` at the timeout. A connection opened with a
+  ## `read_timeout_ms` shorter than `timeout` raises `IOError` first.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## redis.rpush("emails:urgent", "reset-password:7")
+  ## redis.blpop(["emails:urgent", "emails"], 5.0)   # => ["emails:urgent", "reset-password:7"]
+  ## redis.blpop("emails", 0.1)                      # => nil
+  ## ```
+  def blpop(keys, timeout) = self.blocking_pop("BLPOP", keys, timeout)
+
+  ## `blpop` taking from the end of the list instead.
+  def brpop(keys, timeout) = self.blocking_pop("BRPOP", keys, timeout)
+
+  def blocking_pop(name, keys, timeout)
+    names = keys.is_a?(Array) ? keys : [keys]
+    self.command(name, *names, timeout)
+  end
 end
 
 

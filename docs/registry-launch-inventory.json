@@ -275,12 +275,12 @@
     },
     {
       "archive": "redis.tar",
-      "code_sha256": "5a61981089ebd070d87a3cd3aa44115fef12a857183b3cc3fde99f3d8f2ba9f9",
+      "code_sha256": "3ace99c0c1823a42034332ad9016b6772f61e64eec2998e9a4f022e97411eb03",
       "dependencies": {},
       "name": "redis",
-      "sha256": "89a432cf6307c5fab7711b5cf0db2583a6a4f5f1e861d7841a35a30219bbb2ed",
-      "size": 52224,
-      "version": "0.2.7"
+      "sha256": "af1a1871b21846e029aac82a17b98f40292895406ee7646534e4056ee3e72b83",
+      "size": 54272,
+      "version": "0.3.0"
     },
     {
       "archive": "registry.tar",

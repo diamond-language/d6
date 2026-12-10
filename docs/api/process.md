@@ -71,6 +71,16 @@ it as filesystem access.
 helper = Process.run([Process.executable(), "worker.d6"])
 ```
 
+### `Process.hostname() -> String`
+
+This machine's host name, to tell apart workers on different machines in logs or in a
+shared queue. The sandbox counts it as network access.
+
+```ruby
+worker = "#{Process.hostname()}:#{Process.pid()}"
+worker.include?(":")   # => true
+```
+
 ## ProcessResult
 
 ### `stdout() -> String`

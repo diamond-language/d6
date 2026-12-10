@@ -423,8 +423,10 @@ static bool loop_body_may_capture(const Compiler *compiler,uint64_t *mask) {
         const bool modifier=token_ends_value(previous)&&
             (token.kind==DIAMOND_TOKEN_IF||token.kind==DIAMOND_TOKEN_UNLESS||
              token.kind==DIAMOND_TOKEN_WHILE||token.kind==DIAMOND_TOKEN_UNTIL);
+        /* `loop do`: the `do` opens the loop counted at `loop`, not a block. */
+        const bool loop_do=token.kind==DIAMOND_TOKEN_DO&&previous==DIAMOND_TOKEN_LOOP;
         previous=token.kind;
-        if(modifier) {
+        if(modifier||loop_do) {
             token=diamond_lexer_next(&lookahead);
             continue;
         }
@@ -528,10 +530,16 @@ bool statement_may_capture(const Compiler *compiler,uint64_t *mask) {
     DiamondToken token=compiler->current;
     size_t depth=0;
     bool found=false;
+    DiamondTokenKind previous=DIAMOND_TOKEN_NEWLINE;
     for(size_t word=0;word<4;word++)mask[word]=0;
     while(token.kind!=DIAMOND_TOKEN_EOF) {
+        const DiamondTokenKind before=previous;
+        previous=token.kind;
         switch(token.kind) {
         case DIAMOND_TOKEN_DO:
+            /* `loop do` starts a loop, whose body prepares its own captures
+             * (prepare_reentered_body_captures); the statement ends here. */
+            if(before==DIAMOND_TOKEN_LOOP)return found;
             /* Every block in the statement counts, not just the first, so
              * step over this one's body (it may span lines) to its `end`. */
             found=true;

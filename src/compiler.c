@@ -25,6 +25,27 @@ static bool type_member_satisfies(const Compiler *compiler,
                                   DiamondTypeMember known,
                                   DiamondTypeMember expected);
 
+/* Fails at the current token for a missing name (`what`: "parameter name", ...). A
+ * keyword written where a name belongs, such as `def run(retry: Bool)`, says so instead
+ * of only that a name was expected. */
+void fail_expected_name(Compiler *compiler,const char *what) {
+    const DiamondToken token=compiler->current;
+    const char *text=compiler->source+token.span.start;
+    /* Keywords are the only lowercase words that lex as something else. */
+    bool keyword=token.kind!=DIAMOND_TOKEN_IDENTIFIER&&token.span.length>0&&
+        token.span.length<32;
+    for(size_t index=0;keyword&&index<token.span.length;index++)
+        keyword=islower((unsigned char)text[index])||(index>0&&text[index]=='_');
+    char message[160];
+    if(keyword)
+        snprintf(message,sizeof message,
+            "'%.*s' is a keyword and can't be a %s; call it something else",
+            (int)token.span.length,text,what);
+    else
+        snprintf(message,sizeof message,"expected %s",what);
+    fail(compiler,token.span,message);
+}
+
 void fail(Compiler *compiler, DiamondSpan span, const char *message) {
     /* `list.map() { |x| ... }`: whatever the parser expected there, the writer meant a
      * Ruby brace block, which d6 does not have. */

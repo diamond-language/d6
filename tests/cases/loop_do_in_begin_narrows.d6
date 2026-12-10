@@ -1,0 +1,60 @@
+# A guard inside `loop do` narrows the same with or without an enclosing
+# begin. The `do` after `loop` used to count as a block, which boxed every
+# local of the begin body as if a closure captured it, and a boxed local
+# loses its narrowing: `take(found)` was "expected String, got String | Nil".
+def take(text: String) -> Int = text.length()
+
+def lookup(index: Int) -> String | Nil = index.odd?() ? "x" * index : nil
+
+def guarded() -> Int
+  total = 0
+  index = 0
+  begin
+    loop do
+      index += 1
+      break if index > 5
+      found = lookup(index)
+      next if found == nil
+      total += take(found)
+    end
+  ensure
+    total += 100
+  end
+  total
+end
+
+def checked() -> Int
+  total = 0
+  index = 0
+  begin
+    loop do
+      index += 1
+      break if index > 5
+      found = lookup(index)
+      total += take(found) if found != nil
+    end
+  rescue error: StandardError
+    total = -1
+  end
+  total
+end
+
+# A real block inside the loop still captures its locals correctly.
+def with_block() -> Array
+  seen = []
+  index = 0
+  begin
+    loop do
+      index += 1
+      break if index > 3
+      [index].each() do |value| seen.push(value * 10) end
+    end
+  ensure
+    seen.push(0)
+  end
+  seen
+end
+
+puts(guarded())
+puts(checked())
+with_block()

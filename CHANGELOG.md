@@ -9,6 +9,11 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- `Process.hostname()` returns the machine's host name, for telling workers on different
+  machines apart in logs or a shared queue. The sandbox counts it as network access.
+- redis 0.3.0: `lmove` and `blmove` move an element between lists in one step (the reliable
+  queue pattern: a job stays in its worker's list until the worker removes it), and
+  `blpop`/`brpop` wait up to a timeout for one of several lists to have an element.
 - `DIAMOND_GC_LOG=PATH` appends a line per garbage collection (time, thread, major or minor,
   pause in microseconds, heap bytes before and after) from every VM in the process, so a
   long-running server's pause times can be measured.
@@ -51,6 +56,13 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- A nil check inside `loop do` was lost when the loop sat in a `begin` body: `next if found ==
+  nil` followed by a call taking a String failed to compile with "expected String, got
+  String | Nil". The `do` after `loop` counted as a block, so every local looked captured by
+  a closure. Outside `begin`, the same mistake only cost speed: the enclosing function's
+  locals were boxed for nothing.
+- A keyword written as a parameter name (`def schedule(job, retry: Bool)`) is named in the
+  error instead of "expected parameter name".
 - mjolnir 0.6.0: `Repo#count` ignores a query's limit and offset, as its documentation
   said. It counted the limited query, so `repo.count(query.limit(20))` was at most 20 and a
   "page N of M" total came out wrong.
