@@ -197,6 +197,10 @@ def run_tests()
     Minitest.assert_equal({"server": "backend/main.d6", "bin/backup": "backend/backup.d6"}, config["binary"]["programs"])
     Minitest.assert_equal({"bin/facet": "facet"}, config["binary"]["tools"])
     Minitest.assert_nil(Deploy::Config.parse(minimal())["binary"])
+    # A release of programs alone needs no copied paths.
+    Minitest.assert_equal({}, Deploy::Config.parse(text.sub("[build.copy]\napp = \"backend\"\n", ""))["build"]["copy"])
+    Minitest.assert_equal("[build.copy]: list at least one path to put in the release",
+      error_for(minimal().sub("[build.copy]\napp = \"backend\"\n", "")))
     Minitest.assert_equal("[binary]: \"package\" must be a d6-lang .deb file name from a d6 release, such as d6-lang_2.1.0-1_amd64.deb",
       error_for(text.sub("d6-lang_2.1.0-1_amd64.deb", "d6-2.1.0-linux-x86_64.tar.gz")))
     Minitest.assert_equal("[binary]: \"image\" must be a container image with a tag, such as docker.io/library/ubuntu:26.04",

@@ -187,9 +187,6 @@ module Deploy
         end
         copy[Config.inner_path(target, "[build.copy]")] = Config.inner_path(source, "[build.copy]")
       end
-      if copy.empty?()
-        raise Deploy::ConfigError.new("[build.copy]: list at least one path to put in the release")
-      end
       remove = Config.strings(section, "remove", "[build]").map() do |path| Config.inner_path(path, "[build] remove") end
       {"steps": Config.strings(section, "steps", "[build]"),
        "env": Config.expand_values(Config.table(section, "env", "[build]"), vars, "[build.env]"),
@@ -410,6 +407,9 @@ module Deploy
       runtime = Config.runtime(raw)
       binary = Config.binary(raw)
       build = Config.build(raw, vars)
+      if build["copy"].empty?() && binary == nil
+        raise Deploy::ConfigError.new("[build.copy]: list at least one path to put in the release")
+      end
       service = Config.service(raw, vars)
       if binary != nil
         (binary["programs"].keys() + binary["tools"].keys()).each() do |target|

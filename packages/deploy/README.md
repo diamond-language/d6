@@ -181,7 +181,7 @@ Each table and its keys:
     commit and `$DEPLOY_REPOSITORY` its repository, for a step that needs the history, such
     as one that hands the commit to a build machine.
   - `copy` maps release paths to paths in the export. `runtime`, `deploy`, `REVISION`,
-    `RUNTIME` and `SHA256SUMS` are taken.
+    `RUNTIME` and `SHA256SUMS` are taken. It may be empty in a `[binary]` release.
   - `remove` deletes paths from the release after copying, such as tests.
 - `[service]`
   - Give exactly one of `command` (d6 arguments, run by the release's `d6`) or `exec` (a
