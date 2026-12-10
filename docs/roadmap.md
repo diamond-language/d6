@@ -261,14 +261,6 @@ What each release promises is in [compatibility](compatibility.md). Left open:
 
 ## Tooling and distribution
 
-### The VS Code extension on Open VSX
-
-VSCodium, Cursor, Windsurf, Gitpod and code-server install from Open VSX, not the
-Microsoft Marketplace. The release workflow already publishes there once an `OVSX_PAT`
-secret exists. Left: an Eclipse account linked to the publishing GitHub account, the
-signed Open VSX Publisher Agreement, an access token stored as `OVSX_PAT`, and the
-`rolld6` namespace (`npx ovsx create-namespace rolld6 -p TOKEN`).
-
 ### Self-hosted frontend
 
 The d6-written lexer and compiler are useful differential oracles and can bootstrap
