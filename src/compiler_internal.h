@@ -309,6 +309,12 @@ typedef struct Compiler {
      * already true skips its own scan/premark -- see parse_while/
      * parse_loop's own comments). */
     bool loop_captures_pending;
+    /* While a while/until header is parsed: one past the offset of the `do` that ends the
+     * header line, which opens the loop rather than a block for a call in the condition
+     * (`while items.any?() do`). 0 when there is none. */
+    size_t loop_header_do;
+    /* True while loop_body_may_capture scans a while/until loop from its condition. */
+    bool scanning_loop_header;
     /* With loop_captures_pending: which local indices a block in that loop
      * reads (from the discovery pass's BlockCaptureUse records), so only
      * those locals start out boxed. All ones when that is not known. */
@@ -1176,6 +1182,7 @@ DIAMOND_INTERNAL void publish_type_test_narrowing(Compiler *compiler,uint16_t co
         uint16_t value,int tested);
 DIAMOND_INTERNAL void prepare_reentered_body_captures(Compiler *compiler);
 DIAMOND_INTERNAL bool loop_local_captured(const Compiler *compiler,size_t index);
+DIAMOND_INTERNAL bool at_block_do(const Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_while(Compiler *compiler,bool inverted);
 DIAMOND_INTERNAL uint16_t parse_postfix_while(Compiler *compiler,bool inverted,DiamondLexer after_modifier);
 DIAMOND_INTERNAL uint16_t parse_loop(Compiler *compiler);

@@ -387,7 +387,7 @@ uint16_t parse_closure_call_arguments(Compiler *compiler, uint16_t callable) {
         const uint16_t positional=parse_dynamic_keyword_arguments(compiler,
             keyword_names,keyword_values,&keyword_count,nullptr);
         bool has_block=false;uint16_t block=0;
-        if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+        if(at_block_do(compiler)) {
             const uint16_t callable_snapshot=allocate_register(compiler);
             emit_instruction(compiler,DIAMOND_OP_MOVE,callable_snapshot,
                 callable,0,2);callable=callable_snapshot;
@@ -416,7 +416,7 @@ uint16_t parse_closure_call_arguments(Compiler *compiler, uint16_t callable) {
     if(call_arguments_have_spread(compiler)) {
         uint16_t spread=parse_spread_argument_array(compiler,nullptr,
             nullptr,nullptr,nullptr,nullptr,0);
-        if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+        if(at_block_do(compiler)) {
             const uint16_t callable_snapshot=allocate_register(compiler);
             emit_instruction(compiler,DIAMOND_OP_MOVE,callable_snapshot,
                 callable,0,2);
@@ -449,7 +449,7 @@ uint16_t parse_closure_call_arguments(Compiler *compiler, uint16_t callable) {
     }
     if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN){fail(compiler,compiler->current.span,"expected ')' after arguments");return 0;}
     advance_token(compiler);
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         if(argument_count==DIAMOND_MAX_ARGUMENTS) {
             fail(compiler,compiler->current.span,"too many call arguments");return 0;
         }
@@ -555,7 +555,7 @@ static uint16_t parse_discovery_unknown_call(Compiler *compiler) {
     /* A trailing block (an implicit-self call such as `transaction() do
      * ... end`, resolved in the real pass) still has to be parsed. No
      * call is emitted for it here, so nothing may claim its break site. */
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         (void)compile_block(compiler);
         compiler->pending_block_call=nullptr;
         compiler->block_break_pending=false;
@@ -1382,7 +1382,7 @@ static uint16_t parse_spread_function_call(Compiler *compiler, const DiamondFunc
         function,function->arity);
     uint16_t inferred_arguments[8];
     const size_t spread_parameter_count=
-        compiler->current.kind==DIAMOND_TOKEN_DO?
+        at_block_do(compiler)?
             (function->arity==0?0:function->arity-1):function->arity;
     const size_t inferred_count=type_argument_count==0?
         infer_contextual_spread_arguments(compiler,function,
@@ -1397,7 +1397,7 @@ static uint16_t parse_spread_function_call(Compiler *compiler, const DiamondFunc
         type_arguments:inferred_arguments;
     const size_t resolved_count=type_argument_count>0?
         type_argument_count:inferred_count;
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         const uint16_t spread_snapshot=allocate_register(compiler);
         emit_instruction(compiler,DIAMOND_OP_MOVE,spread_snapshot,
             array_register,0,2);
@@ -1712,7 +1712,7 @@ uint16_t parse_call(Compiler *compiler, DiamondSpan name) {
      * (nonsensical: a callback passed both by name and by trailing
      * block), the ordinary arity check a few lines down catches it, no
      * special-casing needed here. */
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         if(argument_count==DIAMOND_MAX_ARGUMENTS) {
             fail(compiler,compiler->current.span,"too many arguments");return 0;
         }
@@ -2199,7 +2199,7 @@ static uint16_t parse_singleton_keyword_call(Compiler *compiler,const DiamondMet
     uint16_t inferred_arguments[8];
     if(type_argument_count==0) {
         const size_t block_count=
-            compiler->current.kind==DIAMOND_TOKEN_DO?1u:0u;
+            at_block_do(compiler)?1u:0u;
         infer_contextual_spread_arguments(compiler,function,positional,
             method->arity>block_count?method->arity-block_count:0,
             inferred_arguments);
@@ -2211,7 +2211,7 @@ static uint16_t parse_singleton_keyword_call(Compiler *compiler,const DiamondMet
     const size_t resolved_count=type_argument_count>0?
         type_argument_count:(function==nullptr?0:function->type_variable_count);
     bool has_block=false;uint16_t block=0;
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         for(size_t index=0;index<keyword_count;index++) {
             const uint16_t snapshot=allocate_register(compiler);
             emit_instruction(compiler,DIAMOND_OP_MOVE,snapshot,
@@ -2246,7 +2246,7 @@ static uint16_t parse_singleton_spread_call(Compiler *compiler,const DiamondMeth
         nullptr,nullptr,nullptr,function,method->arity);
     uint16_t inferred_arguments[8];
     const size_t block_count=
-        compiler->current.kind==DIAMOND_TOKEN_DO?1u:0u;
+        at_block_do(compiler)?1u:0u;
     const size_t spread_parameter_count=method->arity>block_count?
         method->arity-block_count:0;
     const size_t inferred_count=type_argument_count==0?
@@ -2256,7 +2256,7 @@ static uint16_t parse_singleton_spread_call(Compiler *compiler,const DiamondMeth
         type_arguments:inferred_arguments;
     const size_t resolved_count=type_argument_count>0?
         type_argument_count:inferred_count;
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         const uint16_t spread_snapshot=allocate_register(compiler);
         emit_instruction(compiler,DIAMOND_OP_MOVE,spread_snapshot,
             spread,0,2);
@@ -2399,7 +2399,7 @@ static uint16_t parse_singleton_call_body(Compiler *compiler,
      * (unlike parse_invoke's `receiver`) -- `self`/the owning module is
      * filled in by the call machinery itself when method->needs_receiver,
      * not read from a register here. */
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         if(argument_count==DIAMOND_MAX_ARGUMENTS) {
             fail(compiler,compiler->current.span,"too many call arguments");return 0;
         }

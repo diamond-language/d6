@@ -553,7 +553,7 @@ static uint16_t parse_class_new_keywords(Compiler *compiler, int class_index,
                 if(name_equals(compiler,diamond_function_parameter_name(initializer,parameter),keyword_names[keyword],false))
                     infer_constructor_input(compiler,initializer,&inference,parameter,keyword_values[keyword]);
     bool has_block=false;uint16_t block=0;
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         if(explicit_type!=DIAMOND_NO_TYPE_SET)inference.bindings[0]=explicit_type;
         for(size_t index=0;index<keyword_count;index++) {
             const uint16_t snapshot=allocate_register(compiler);
@@ -594,7 +594,7 @@ static uint16_t parse_class_new_spread(Compiler *compiler, int class_index,
     ConstructorInference inference=constructor_inference(compiler,class_index,initializer);
     infer_constructor_positionals(compiler,initializer,&inference);
     if(!compiler->positional_spread_literal)inference.complete=false;
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         const uint16_t spread_snapshot=allocate_register(compiler);
         emit_instruction(compiler,DIAMOND_OP_MOVE,spread_snapshot,
             spread,0,2);
@@ -653,7 +653,7 @@ static uint16_t parse_class_new_call_impl(Compiler *compiler, int class_index) {
     ConstructorInference inference=constructor_inference(compiler,class_index,initializer);
     for(size_t index=0;index<count;index++)
         infer_constructor_input(compiler,initializer,&inference,index,args[index]);
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         if(count==DIAMOND_MAX_ARGUMENTS) {
             fail(compiler,compiler->current.span,"too many arguments");return 0;
         }
@@ -2828,7 +2828,7 @@ static uint16_t parse_invoke_keyword_call(Compiler *compiler,const InvokeSite *s
     uint16_t inferred_arguments[8];
     if(type_argument_count==0) {
         const size_t block_count=
-            compiler->current.kind==DIAMOND_TOKEN_DO?1u:0u;
+            at_block_do(compiler)?1u:0u;
         const size_t parameter_count=contextual_target==nullptr?0:
             contextual_target->arity>block_count?
                 contextual_target->arity-block_count:0;
@@ -2843,7 +2843,7 @@ static uint16_t parse_invoke_keyword_call(Compiler *compiler,const InvokeSite *s
         type_argument_count:contextual_target==nullptr?0:
             contextual_target->type_variable_count;
     bool has_block=false;uint16_t block=0;
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         receiver=snapshot_block_call_receiver(compiler,receiver);
         for(size_t index=0;index<keyword_count;index++) {
             const uint16_t snapshot=allocate_register(compiler);
@@ -2892,9 +2892,9 @@ static uint16_t parse_invoke_spread_call(Compiler *compiler,const InvokeSite *si
             contextual_target->arity-1);
     uint16_t inferred_arguments[8];
     const size_t spread_parameter_count=contextual_target==nullptr?0:
-        contextual_target->arity>(compiler->current.kind==DIAMOND_TOKEN_DO?
+        contextual_target->arity>(at_block_do(compiler)?
             2u:1u)?contextual_target->arity-
-            (compiler->current.kind==DIAMOND_TOKEN_DO?2u:1u):0;
+            (at_block_do(compiler)?2u:1u):0;
     const size_t inferred_count=type_argument_count==0?
         infer_contextual_spread_arguments(compiler,contextual_target,
             spread,spread_parameter_count,inferred_arguments):0;
@@ -2902,7 +2902,7 @@ static uint16_t parse_invoke_spread_call(Compiler *compiler,const InvokeSite *si
         type_arguments:inferred_arguments;
     const size_t resolved_count=type_argument_count>0?
         type_argument_count:inferred_count;
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         receiver=snapshot_block_call_receiver(compiler,receiver);
         const uint16_t spread_snapshot=allocate_register(compiler);
         emit_instruction(compiler,DIAMOND_OP_MOVE,spread_snapshot,
@@ -3223,7 +3223,7 @@ static uint16_t parse_invoke_named_impl(Compiler *compiler, uint16_t receiver,
             return result;
         }
         args[count++]=block;
-    } else if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    } else if(at_block_do(compiler)) {
         if(count==DIAMOND_MAX_ARGUMENTS) {
             fail(compiler,compiler->current.span,"too many arguments");return 0;
         }
@@ -3369,7 +3369,7 @@ uint16_t parse_self_class_method_arguments(Compiler *compiler,
         fail(compiler,compiler->current.span,"expected ')' after arguments");return 0;
     }
     advance_token(compiler);
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         if(count==DIAMOND_MAX_ARGUMENTS) {fail(compiler,compiler->current.span,"too many arguments");return 0;}
         for(size_t i=0;i<count;i++) {
             const uint16_t snapshot=allocate_register(compiler);

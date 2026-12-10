@@ -502,7 +502,7 @@ uint16_t parse_array_new_call(Compiler *compiler) {
         return 0;
     }
     advance_token(compiler);
-    if(compiler->current.kind==DIAMOND_TOKEN_DO) {
+    if(at_block_do(compiler)) {
         /* Array.new(n) do |i| ... end: the block's value for each index,
          * through the prelude's integer_diamond_array_new. */
         if(!fill_given) {
@@ -562,7 +562,7 @@ uint16_t parse_hash_new_call(Compiler *compiler) {
         return 0;
     }
     advance_token(compiler);
-    if(compiler->current.kind==DIAMOND_TOKEN_DO||
+    if(at_block_do(compiler)||
        compiler->current.kind==DIAMOND_TOKEN_LEFT_BRACE) {
         fail(compiler,compiler->current.span,
             "Hash.new does not take a block; pass a default value");
