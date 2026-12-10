@@ -893,3 +893,6 @@ example app) was published on 2026-12-10 UTC from main `e1c47fab` (archive sha25
 inventory and was trimmed to redis. Credential 77 (30 minutes, `publish:redis`) was issued with
 `tools/deploy_registry.sh run`, revoked afterwards, and its local file shredded.
 `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+The 2.1.0 release (tag `v2.1.0`, main `6e9639ce`, 2026-12-10 UTC) published redis 0.3.0 (above);
+its other cut releases since 2.0.1 were published earlier.
