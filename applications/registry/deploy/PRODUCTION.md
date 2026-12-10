@@ -542,8 +542,8 @@ first (`tools/fetch_registry_backup.sh`, below). Then:
    scope.
 
    ```sh
-   # The service's own sandbox (UMask=0077) runs credentials.d6; the umask here keeps the local file private.
-   (umask 077 && tools/deploy_registry.sh run REGISTRY_OPERATOR=<you> credentials.d6 issue \
+   # The service's own sandbox (UMask=0077) runs bin/credentials; the umask here keeps the local file private.
+   (umask 077 && tools/deploy_registry.sh run REGISTRY_OPERATOR=<you> bin/credentials issue \
        diamond-language 1800 "publish:<name>" "<reason>" > credential.json)
    ```
 
@@ -554,7 +554,7 @@ first (`tools/fetch_registry_backup.sh`, below). Then:
    is given. Never publish the whole seed again: versions are immutable.
 3. Verify with `tools/verify_registry_launch.d6 https://cuts.rolld6.codes`, delete
    `credential.json`, and revoke the credential
-   (`tools/deploy_registry.sh run REGISTRY_OPERATOR=<you> credentials.d6 revoke <id> "<reason>"`)
+   (`tools/deploy_registry.sh run REGISTRY_OPERATOR=<you> bin/credentials revoke <id> "<reason>"`)
    or let it expire.
 
 gremlin 0.4.0 was published this way on 2026-10-02 and 0.4.2 (a raising handler answers 500)

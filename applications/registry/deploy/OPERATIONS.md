@@ -159,8 +159,9 @@ up `registry.db` and `blobs/` on the host before switching, and finally
 The service runs as a dynamic user, so its state sits under `/var/lib/private` and a plain
 shell can't reach it as that user. Run operator scripts in the release with
 `tools/deploy_registry.sh run`, for example
-`tools/deploy_registry.sh run REGISTRY_OPERATOR=you credentials.d6 list` or
-`tools/deploy_registry.sh run scrub.d6`.
+`tools/deploy_registry.sh run REGISTRY_OPERATOR=you bin/credentials list` or
+`tools/deploy_registry.sh run bin/scrub`. The release holds these as `d6 build` programs
+(`bin/credentials`, `bin/backup`, `bin/scrub`), beside the server `bin/registry` and `bin/facet`.
 
 A restore must recreate an empty `staging/` directory beside `registry.db` and `blobs/`: the
 app refuses to start without it, and backups don't hold it.

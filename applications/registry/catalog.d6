@@ -1,8 +1,15 @@
-def registry_catalog_file(path)
-  file = File.open(path, "r")
-  bytes = file.read()
-  file.close()
-  bytes
+# The catalog's pages, scripts and stylesheet, compiled into the program, so a `d6 build`
+# binary of the registry needs no files beside it.
+def registry_catalog_file(name)
+  case name
+  when "catalog.html" then File.embed("catalog.html")
+  when "cut.html" then File.embed("cut.html")
+  when "catalog.js" then File.embed("catalog.js")
+  when "cut.js" then File.embed("cut.js")
+  when "markdown.js" then File.embed("markdown.js")
+  when "catalog.css" then File.embed("catalog.css")
+  else raise ArgumentError.new("no catalog file #{name}")
+  end
 end
 
 def registry_catalog_page(file) =
