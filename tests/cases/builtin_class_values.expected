@@ -12,5 +12,5 @@ nil
 [true, false]
 [Time, Channel, Class]
 Time
-undefined method 'new' for the class Channel held in a value: call Channel.new(...) by name
+Channel has no method 'new' here: as a value, a built-in class answers only name, to_s, inspect, superclass, respond_to? and class; its documented class methods work only when written with the class name
 nil

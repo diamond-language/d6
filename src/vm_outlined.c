@@ -3888,9 +3888,10 @@ static DiamondVmStatus invoke_builtin_class_value(DiamondVm *vm,DiamondValue *re
         return DIAMOND_VM_OK;
     }
     snprintf(vm->error,sizeof vm->error,
-        "undefined method '%.*s' for the class %s held in a value: call %s.%.*s(...) by name",
-        (int)method_name->length,method_name->chars,class_name,class_name,
-        (int)method_name->length,method_name->chars);
+        "%s has no method '%.*s' here: as a value, a built-in class answers only name, to_s, inspect, "
+        "superclass, respond_to? and class; its documented class methods work only when written "
+        "with the class name",
+        class_name,(int)method_name->length,method_name->chars);
     return DIAMOND_VM_TYPE_ERROR;
 }
 
