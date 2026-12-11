@@ -380,9 +380,12 @@ $(TARGET): $(OBJECTS) $(REPL_COMPLETION_OBJECTS) $(REGINOLD_LIB)
 # different compiler, even when the file format is unchanged. A checksum of
 # the compiler's sources and prelude goes into the cache fingerprint, and
 # compiled_prelude.o rebuilds whenever any of them change. cksum is POSIX,
-# so this works on every platform CI covers.
+# so this works on every platform CI covers. The files go in byte order ($(sort)), not the
+# shell's locale order, so the same sources give the same checksum on every machine: `d6
+# build --runtime` relies on that to accept a d6 of the same version built elsewhere.
 PRELUDE_SOURCES := lib/core.d6 $(wildcard lib/core/*.d6)
-DIAMOND_BUILD_ID := $(shell cat src/*.c src/*.h $(PRELUDE_SOURCES) | cksum | cut -d' ' -f1)
+DIAMOND_BUILD_ID := $(shell cat $(sort $(wildcard src/*.c)) $(sort $(wildcard src/*.h)) \
+	$(sort $(PRELUDE_SOURCES)) | cksum | cut -d' ' -f1)
 $(BUILD_DIR)/compiled_prelude.o: CPPFLAGS += -DDIAMOND_BUILD_ID=$(DIAMOND_BUILD_ID)u
 $(BUILD_DIR)/compiled_prelude.o: $(SOURCES) $(wildcard src/*.h) $(PRELUDE_SOURCES)
 
@@ -393,6 +396,10 @@ $(BUILD_DIR)/version_suffix.h: FORCE
 	@bash tools/version_suffix.sh '$(DIAMOND_VERSION)' $@
 $(BUILD_DIR)/main.o: CPPFLAGS += -I$(BUILD_DIR)
 $(BUILD_DIR)/main.o: $(BUILD_DIR)/version_suffix.h
+# The marker in d6 records its version and image fingerprint, which `d6 build --runtime` checks
+# in the d6 it appends to (src/built_program.c), so it changes with the same sources.
+$(BUILD_DIR)/built_program.o: CPPFLAGS += -I$(BUILD_DIR) -DDIAMOND_BUILD_ID=$(DIAMOND_BUILD_ID)u
+$(BUILD_DIR)/built_program.o: $(BUILD_DIR)/version_suffix.h $(SOURCES) $(wildcard src/*.h) $(PRELUDE_SOURCES)
 .PHONY: FORCE
 FORCE:
 

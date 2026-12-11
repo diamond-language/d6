@@ -26,7 +26,7 @@ distribution, so the host needs no d6.
 ## Command line
 
 ```text
-d6 build [SOURCE] [-o OUTPUT] [--append | --link] [--cc=COMPILER]
+d6 build [SOURCE] [-o OUTPUT] [--append | --runtime=D6 | --link] [--cc=COMPILER]
          [--target=TRIPLE] [--lto] [--app-name=NAME] [--app-version=VERSION]
 ```
 
@@ -34,7 +34,8 @@ d6 build [SOURCE] [-o OUTPUT] [--append | --link] [--cc=COMPILER]
 |---|---|
 | `SOURCE` | The program. Defaults to the first of `main.d6` (what `facet new` generates), `app.d6` and legacy `app.di` in the current directory. |
 | `-o OUTPUT` | The binary. Defaults to `SOURCE`'s name without its extension (`app.d6` -> `app`), or, with no `SOURCE` either, to the current directory's name. |
-| `--append` | Append the program to a copy of this `d6`, even from a debug build. This is already the default for a release build. Can't be combined with the four options below. |
+| `--append` | Append the program to a copy of this `d6`, even from a debug build. This is already the default for a release build. Can't be combined with `--link`, `--cc`, `--target` or `--lto`. |
+| `--runtime=D6` | Append the program to a copy of the `d6` executable at `D6` instead, such as one for another CPU (see [Appending to a d6 for the target](#appending-to-a-d6-for-the-target)). It must be the same version as this `d6`. Implies `--append`. |
 | `--link` | Link the program with a C compiler instead (see [Linking with a C compiler](#linking-with-a-c-compiler)). |
 | `--cc=COMPILER` | Link, with this C compiler (`gcc`, `clang`, a path). Without it, linking uses the compiler recorded in the installed kit, or `make`'s `$(CC)` in a checkout. |
 | `--target=TRIPLE` | Link for another platform from a cross kit (see [Cross-compilation](#cross-compilation)). Never falls back to the host toolchain. |
@@ -48,9 +49,9 @@ with `File.embed` are compiled into the binary and needn't ship beside it.
 | Outcome | Exit status |
 |---|---|
 | Built: prints `d6: built 'OUTPUT'` | 0 |
-| No `SOURCE` found, an empty `--app-*` value, `OUTPUT` is a directory, or `--append` with an option that links | 64 |
+| No `SOURCE` found, an empty `--app-*` or `--runtime` value, `OUTPUT` is a directory, or `--append` or `--runtime` with an option that links | 64 |
 | A compile error in `SOURCE` or anything it requires (the same message `d6` prints; no C compiler runs) | 65 |
-| `OUTPUT` couldn't be written, the link failed, or the needed kit is missing (no toolchain, a missing library, no cross or LTO kit) | 74 |
+| `OUTPUT` couldn't be written, the link failed, the needed kit is missing (no toolchain, a missing library, no cross or LTO kit), or the `--runtime` file isn't a `d6` of this version | 74 |
 
 ## How a binary is made
 
@@ -75,12 +76,18 @@ a copy that is still running keeps its old file. A binary made this way:
   running. Strip `d6` itself before building, if you strip at all.
 
 Appending works on Linux and FreeBSD. Elsewhere, and from a debug build of `d6` (whose copy
-would run programs unoptimized), `d6 build` links unless given `--append`. On macOS it always
-links, because appending would invalidate the executable's code signature.
+would run programs unoptimized), `d6 build` links unless given `--append`. On macOS it links,
+because appending would invalidate the executable's code signature.
+
+**Appended to another d6.** `--runtime=D6` appends to a copy of another `d6` executable
+instead of this one: one for another CPU, another distribution or the [portable
+d6](#the-portable-d6). The binary then runs where that `d6` runs. This works from any host,
+macOS included, as long as `D6` is a Linux or FreeBSD `d6` of the same version. See [Appending
+to a d6 for the target](#appending-to-a-d6-for-the-target).
 
 **Linked.** `--link`, `--cc`, `--target` and `--lto` link the program with a C compiler
-instead, as the next section describes. Linking is how you build for another platform or with
-link-time optimization.
+instead, as the next section describes. Linking is how you build with link-time optimization, or for
+a platform you have no `d6` for.
 
 ## Linking with a C compiler
 
@@ -193,7 +200,35 @@ as `d6` itself, built there. The [portable d6](#the-portable-d6) and a static mu
 
 ## Cross-compilation
 
-`d6 build app.d6 --target=aarch64-linux-gnu` produces a binary for another platform.
+There are two ways to build for another platform: append the program to a `d6` for that
+platform, which needs only that `d6`, or link it with a cross compiler and a kit built for
+the target.
+
+### Appending to a d6 for the target
+
+`d6 build app.d6 --runtime=PATH` appends the program to a copy of the `d6` at `PATH`
+instead of the running one. Download the `d6` for the target from the same release, for
+example the arm64 `d6-VERSION-linux-aarch64.tar.gz` on an x86-64 machine:
+
+```sh
+tar -xzf d6-2.3.0-linux-aarch64.tar.gz
+d6 build app.d6 -o app-arm64 --runtime=d6-2.3.0-linux-aarch64/bin/d6
+```
+
+- **Same version:** the program image is a dump of the compiler's structures, so the two
+  `d6`s must be built from the same sources. `d6 build` compares the image fingerprint
+  recorded in each executable and refuses one built from other sources (exit status 74,
+  naming both versions). `d6` executables made before 2.3.0 can't be used.
+- **Any host:** the build only copies and writes files, so a macOS or x86-64 `d6` can build
+  for arm64 Linux. The target must be Linux or FreeBSD (ELF) and 64-bit little-endian.
+- **What the binary needs** is what that `d6` needs: a packaged `d6`'s shared libraries, or
+  nothing beyond the kernel for the [portable d6](#the-portable-d6). The built program
+  reports that `d6`'s version in `--version`.
+- `--runtime` can't be combined with `--link`, `--cc`, `--target` or `--lto`.
+
+### Linking with a cross kit
+
+`d6 build app.d6 --target=aarch64-linux-gnu` links a binary for another platform.
 
 The compiled program moves between targets with the same word size and byte order (the
 program image records both, and a mismatch is refused when it loads). What changes is the
@@ -299,7 +334,8 @@ What works and what doesn't:
   - there's no JIT, which needs glibc (`DIAMOND_JIT=1` is ignored);
   - `d6 build` only appends, because the tarball carries no kit: `--link`, `--cc`, `--target`
     and `--lto` stop with "cannot locate d6 build files". The binaries it appends to are
-    static like it, so they run on any Linux of the same architecture.
+    static like it, so they run on any Linux of the same architecture. With `--runtime` it
+    appends to another `d6`, such as the portable `d6` for the other architecture.
 
 ## Building for another distribution
 

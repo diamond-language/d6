@@ -21,6 +21,16 @@ come only in minor releases, marked **Breaking** here.
   insists on appending. Appending works on Linux and FreeBSD; macOS links
   ([deployment](docs/deployment.md#how-a-binary-is-made)).
 
+### Added
+
+- `d6 build --runtime=PATH` appends the program to another `d6` of the same version, such as
+  the arm64 `d6` from a release tarball, so building for another CPU or distribution needs no
+  cross compiler or kit. It works from any host, macOS included, for a Linux or FreeBSD
+  target. A `d6` of another version, or one that isn't `d6`, is refused with exit status 74
+  ([deployment](docs/deployment.md#appending-to-a-d6-for-the-target)).
+- The checksum of the compiler sources in the bytecode cache fingerprint no longer depends on
+  the build machine's locale, so builds of the same sources agree on it.
+
 ## 2.2.0
 
 ### Added

@@ -59,9 +59,6 @@ Current behavior: [threads](threads.md).
 
 Current behavior: [deployment](deployment.md).
 
-- **Cross builds by appending** -- `--runtime=PATH` would append the program to another `d6`
-  executable of the same version, such as a downloaded arm64 portable `d6`, so building for
-  another platform needs no cross toolchain or kit.
 - **Targets beyond 64-bit little-endian** -- a 32-bit or big-endian target needs a
   portable program image rather than the current struct dump.
 - **MySQL in static kits** -- a static musl kit leaves the MariaDB client out. The portable
