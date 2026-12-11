@@ -96,11 +96,10 @@ validated there yet.
   an aarch64-only failure before CI did. CI cross-builds the kit and runs its binary under
   qemu on every pull request (`test-cross-aarch64`). See
   [deployment](deployment.md#cross-compilation).
-- **x86-64 Linux musl, fully static**: the same kit with `STATIC=1 NO_MYSQL=1` against an
-  Alpine sysroot. The static binary ran TLS, SQLite3, threads, Regexp, JSON and fibers on
-  a glibc host; `MySQL.open` raises there. The separate
-  [portable d6](deployment.md#the-portable-d6) is static musl too, but bundles libxcrypt
-  and MariaDB Connector/C, so `BCrypt` and `MySQL` work in it.
+- **x86-64 Linux musl, fully static**: the same kit with `STATIC=1` against the sysroot
+  `tools/musl_sysroot.sh` exports from the portable builder image, which bundles libxcrypt and
+  MariaDB Connector/C, so `BCrypt` and `MySQL` work in what it links. CI builds the kit and runs
+  its static binaries on every pull request (`test-static-kit`).
 - **wasm32-wasip1**: `wasm/build.sh` with wasi-sdk. The module runs the interpreter and
   the REPL under Node's WASI and in Firefox, with SQLite in memory only. `test-wasm` builds
   it with wasi-sdk 34 and tests it under Node; Firefox is checked by hand. See

@@ -7,6 +7,14 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- Static musl kits link MySQL and BCrypt. `tools/musl_sysroot.sh` writes a sysroot from the
+  portable builder image, with every library as a static archive, MariaDB Connector/C and
+  libxcrypt included, so `make aot-kit-cross ... STATIC=1` no longer needs `NO_MYSQL=1`, and
+  CI builds such a kit and runs what it links
+  ([deployment](docs/deployment.md#static-musl-binaries)).
+
 ### Changed
 
 - The .deb and .rpm packages suggest, rather than recommend, `gcc` and the libraries'

@@ -4,7 +4,8 @@
 # toolchain and sysroot, so it only runs when DIAMOND_CROSS_SYSROOT and
 # DIAMOND_CROSS_TARGET are set (DIAMOND_CROSS_FLAGS_EXTRA passes
 # CROSS_FLAGS_EXTRA, DIAMOND_CROSS_MAKE_ARGS adds make variables such as
-# "NO_MYSQL=1 STATIC=1" for a static musl kit, and DIAMOND_CROSS_RUN names an
+# "STATIC=1" for a static musl kit (with a sysroot from tools/musl_sysroot.sh, it also checks
+# that MySQL and BCrypt work), and DIAMOND_CROSS_RUN names an
 # emulator such as "qemu-aarch64-static -L /path/to/sysroot").
 set -euo pipefail
 
@@ -76,6 +77,36 @@ if [ -n "${DIAMOND_CROSS_SYSROOT:-}" ] && [ -n "${DIAMOND_CROSS_TARGET:-}" ]; th
         # shellcheck disable=SC2086
         test "$($DIAMOND_CROSS_RUN ./cross)" = "42"
     fi
+    # A static kit with MySQL (a sysroot from tools/musl_sysroot.sh): every library it links
+    # answers. MySQL reaches the network instead of saying it isn't compiled in, and BCrypt
+    # works, which musl's own crypt() can't do.
+    case " ${DIAMOND_CROSS_MAKE_ARGS:-} " in
+        *" STATIC=1 "*" NO_MYSQL=1 "* | *" NO_MYSQL=1 "*" STATIC=1 "*) ;;
+        *" STATIC=1 "*)
+            cat > libraries.d6 <<'EOF'
+begin
+  MySQL.open("127.0.0.1", "nobody", "secret", "nothing", 1)
+rescue error: MySQLError
+  puts("mysql: #{error.message()}")
+end
+digest = BCrypt.hash("hunter2", 4)
+puts("bcrypt: #{BCrypt.verify("hunter2", digest)}")
+db = SQLite3.open(":memory:")
+puts("sqlite: #{db.query("SELECT 1 + 1 AS n")[0]["n"]}")
+puts("gzip: #{Gzip.decompress(Gzip.compress("ok"), 1024)}")
+puts("sha256: #{Digest.sha256("abc").slice(0, 8)}")
+EOF
+            DIAMOND_AOT_KIT= "$repo_dir/build/diamond" build libraries.d6 -o libraries \
+                --target="$DIAMOND_CROSS_TARGET" > libraries.log
+            if [ -n "${DIAMOND_CROSS_RUN:-}" ]; then
+                # shellcheck disable=SC2086
+                $DIAMOND_CROSS_RUN ./libraries > libraries.out
+                grep -q "^mysql: Can't connect" libraries.out || { cat libraries.out >&2; exit 1; }
+                printf '%s\n' 'bcrypt: true' 'sqlite: 2' 'gzip: ok' 'sha256: ba7816bf' > libraries.expected
+                tail -n 4 libraries.out | diff libraries.expected - >&2
+            fi
+            ;;
+    esac
 fi
 
 printf '%s\n' "cross build kit lookup passed"
