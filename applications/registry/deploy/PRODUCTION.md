@@ -5,7 +5,18 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime: none on the host. Since 2026-12-10 02:04 UTC the release is standalone `d6 build` programs
+Runtime: none on the host. Since 2026-12-11 20:59 UTC the release is standalone `d6 build` programs
+(`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) built by deploy 0.5.1's `[binary]` from
+`d6-lang_2.3.0-1_amd64.deb` (sha256 `a0f9dae3f5fdf6ced04c1e50e8b3557063d19c7e5e0478ad840878879a287279`) in
+`ubuntu:26.04`, each appended to a copy of d6 (no compiler in the build container), plus `bin/facet`
+from the same package. App and cuts from main `add9d30d` (#772), in
+`/opt/diamond-registry/releases/add9d30d92be-*`. The ship followed a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-11-205511-pre-ship`); the cut backed up the host data
+(`20261211T205931Z-before-add9d30d92be`). It came up healthy at 23 MB resident, the outside checks
+passed, and `verify_registry_launch.d6` passed for all 32 public cuts.
+Operator programs run as `tools/deploy_registry.sh run REGISTRY_OPERATOR=you bin/credentials ...`.
+
+Previously, from 2026-12-10 02:04 UTC: d6 2.1.0. The release was standalone `d6 build` programs
 (#762): `bin/registry` (the server), `bin/credentials`, `bin/backup` and `bin/scrub`, built by deploy
 0.5.0's `[binary]` from `d6-lang_2.1.0-1_amd64.deb` (sha256
 `af73d9b005376951958126783bcc3dcc754e90cbe00cef86e7c7e779303f1c46`) in `ubuntu:26.04`, plus
@@ -16,9 +27,8 @@ host data (`20261210T020419Z-before-89186d6920d3`). It came up healthy at 22 MB 
 checks passed, and `verify_registry_launch.d6` passed for all 32 public cuts. Afterwards
 `fetch_registry_backup.sh` took a verified snapshot through the release's `bin/backup`
 (`cutbackup-2026-12-10-020445-post-ship-binary`), and `deploy run bin/credentials list` worked.
-Operator programs run as `tools/deploy_registry.sh run REGISTRY_OPERATOR=you bin/credentials ...`.
 
-Previously: d6 main `f9aea004` (2.1.0-dev), the soak before 2.1.0. The tarball is
+Before that: d6 main `f9aea004` (2.1.0-dev), the soak before 2.1.0. The tarball is
 `packaging/ci.sh tar` from that commit (`d6-2.1.0-dev-linux-x86_64.tar.gz`, sha256
 `c7e49f8b9821c3595bd9f3bef1b1b2e6e2cd3c2c6c6649c730be1e6583bca3fc`, smoke-tested in the build),
 and the app and cuts come from the same commit. Deployed 2026-12-09 17:33 UTC into
