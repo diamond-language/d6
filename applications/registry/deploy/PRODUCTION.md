@@ -938,3 +938,6 @@ file shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts. 
 
 The 2.2.0 release (tag `v2.2.0`, main `79369e9a`, 2026-12-11 UTC) published no cuts: its cut
 releases since 2.1.0 (deploy 0.5.0 and the seven from #763) were published earlier.
+
+The 2.3.0 release (tag `v2.3.0`, main `b6d2a167`, 2026-12-11 UTC) published no cuts: none changed
+since 2.2.0.
