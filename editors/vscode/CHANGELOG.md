@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - Highlighting for heredocs (`<<~NAME` and raw `<<~'NAME'`).
 - Highlighting and auto-closing for single-quoted strings (`'...'`).
