@@ -265,31 +265,51 @@ as that sysroot's libraries.
 ### Static musl binaries
 
 A musl target with `STATIC=1` produces a fully static executable that doesn't depend on the
-target's libc, OpenSSL, SQLite, `libpq` or zlib. It runs on any Linux of that architecture,
-including a `FROM scratch` container:
+target's libc, OpenSSL, SQLite, `libpq`, MariaDB client or zlib. It runs on any Linux of that
+architecture, including a `FROM scratch` container.
+
+`tools/musl_sysroot.sh` writes a sysroot with everything the kit links: the file tree of the
+[portable d6](#the-portable-d6)'s builder image, an Alpine root with each library as a static
+archive, plus MariaDB Connector/C (its authentication plugins linked in) and libxcrypt built
+from pinned sources. It needs podman or docker. `--arch aarch64` (or `x86_64`) exports the
+image for another architecture without running anything in it, so an x86-64 machine can build
+a static arm64 kit; that image is pulled from ghcr.io, never built here.
 
 ```sh
-make aot-kit-cross TARGET_TRIPLE=x86_64-alpine-linux-musl SYSROOT=/opt/sysroots/alpine \
-     NO_MYSQL=1 STATIC=1 \
-     CROSS_FLAGS_EXTRA='--gcc-install-dir=/opt/sysroots/alpine/usr/lib/gcc/x86_64-alpine-linux-musl/15.2.0 -rtlib=libgcc --unwindlib=libgcc'
+tools/musl_sysroot.sh build/musl-sysroot
+make aot-kit-cross TARGET_TRIPLE=x86_64-alpine-linux-musl SYSROOT="$PWD/build/musl-sysroot" STATIC=1 \
+     CROSS_FLAGS_EXTRA="--gcc-install-dir=$PWD/build/musl-sysroot/usr/lib/gcc/x86_64-alpine-linux-musl/15.2.0 -rtlib=libgcc --unwindlib=libgcc"
 ./build/d6 build app.d6 --target=x86_64-alpine-linux-musl
 ```
 
-- **Static libraries needed in the sysroot:** `libc.a`, `libssl.a` and `libcrypto.a`,
-  `libsqlite3.a`, `libz.a`, `libpq.a` with `libpgcommon_shlib.a` and `libpgport_shlib.a`,
-  `libucontext.a` (musl has no `ucontext`) and `libgcc.a`. An Alpine root with `musl-dev`,
-  `openssl-libs-static`, `sqlite-static`, `zlib-static`, `libpq-dev`, `libucontext-dev`,
-  `libgcc-static`, `linux-headers` and `gcc` has them all. `STATIC_LDLIBS` overrides the extra
-  archives for a sysroot that names them differently.
-- **No MySQL** (`NO_MYSQL=1`): Alpine has no static MariaDB Connector/C. `MySQL.open` raises
-  `MySQLError` ("MySQL support is not compiled into this build"). The portable `d6` below
-  builds Connector/C from source to include it.
+For arm64, export with `--arch aarch64` and use `TARGET_TRIPLE=aarch64-alpine-linux-musl` and
+that sysroot's `usr/lib/gcc/aarch64-alpine-linux-musl/...` directory. Linking another
+architecture needs a linker for it, such as `-fuse-ld=lld` in `CROSS_FLAGS_EXTRA`.
+
+- **Every built-in library works**, MySQL and MariaDB included. `BCrypt` works too: the kit
+  links libxcrypt, since musl's own `crypt()` has no bcrypt. CI builds this kit and runs what
+  it links, for x86-64 and arm64, on every pull request (`test-static-kit`).
+- **Another sysroot** works if it holds the static archives: `libc.a`, `libssl.a` and
+  `libcrypto.a`, `libsqlite3.a`, `libz.a`, `libpq.a` with `libpgcommon_shlib.a` and
+  `libpgport_shlib.a`, `libmariadb.a`, `libucontext.a` (musl has no `ucontext`) and `libgcc.a`.
+  `STATIC_PREFIXES` (default `/opt/xcrypt /opt/mariadb`) names directories inside the sysroot
+  searched first for headers and libraries; `STATIC_LDLIBS` overrides the extra archives for a
+  sysroot that names them differently.
+- **A sysroot without MariaDB Connector/C**, such as a plain Alpine root (Alpine packages it
+  only as a shared library): add `NO_MYSQL=1`, and `MySQL.open` raises `MySQLError` ("MySQL
+  support is not compiled into this build").
 - **Leaving out other libraries:** `NO_POSTGRES`, `NO_SQLITE`, `NO_ZLIB`, `NO_TLS` and
   `NO_CRYPTO` do the same for theirs, and `MINIMAL=1` sets all six. They work for ordinary
   builds too.
 - **TLS** reads the host's CA certificates (`/etc/ssl`), so a minimal image still needs a
   certificate bundle for outbound HTTPS.
-- **No static glibc:** its name lookups load shared libraries at run time. Use musl.
+- **Static means musl on Linux.** glibc can't be static: its name lookups load shared
+  libraries at run time. macOS has no static executables at all (Apple supports only linking
+  its system library dynamically). FreeBSD could, but its packages lack the archives a static
+  kit needs (no `libsqlite3.a`, no `libpgcommon_shlib.a` for `libpq.a`, and Connector/C's
+  authentication plugins only as shared objects), so its builds link dynamically.
+- **Without a compiler:** `d6 build --runtime=PATH` appends a program to the portable `d6`,
+  which is static in the same way, and needs no kit or sysroot at all.
 
 ### The portable d6
 

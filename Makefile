@@ -1048,8 +1048,19 @@ CROSS_CPPFLAGS := -Isrc -Ilsp -I$(REGINOLD_DIR) -isystem $(SYSROOT)/usr/include/
 # STATIC=1 makes the kit link fully statically (use with a musl target):
 # -static first, then the archives libpq itself needs and libucontext, which
 # musl lacks (STATIC_LDLIBS names them for sysroots that call them differently).
+# STATIC_PREFIXES are searched first for headers and libraries, where they exist
+# in the sysroot: tools/musl_sysroot.sh puts a static MariaDB Connector/C (with
+# its authentication plugins) and libxcrypt (for BCrypt) there.
 STATIC ?=
 STATIC_LDLIBS ?= -lpgcommon_shlib -lpgport_shlib -lucontext
+STATIC_PREFIXES ?= /opt/xcrypt /opt/mariadb
+STATIC_INCLUDE_DIRS := $(wildcard $(foreach prefix,$(STATIC_PREFIXES),\
+	$(SYSROOT)$(prefix)/include $(SYSROOT)$(prefix)/include/mariadb))
+STATIC_LIB_DIRS := $(wildcard $(foreach prefix,$(STATIC_PREFIXES),\
+	$(SYSROOT)$(prefix)/lib $(SYSROOT)$(prefix)/lib/mariadb))
+ifneq ($(STATIC),)
+CROSS_CPPFLAGS := $(addprefix -isystem ,$(STATIC_INCLUDE_DIRS)) $(CROSS_CPPFLAGS)
+endif
 
 .PHONY: aot-kit-cross
 aot-kit-cross:
@@ -1065,7 +1076,7 @@ aot-kit-cross:
 	$(MAKE) -o $(PRELUDE_BIN) aot-kit CC='$(CROSS_CC)' TARGET_TRIPLE='$(TARGET_TRIPLE)' \
 	    NO_MYSQL='$(NO_MYSQL)' NO_POSTGRES='$(NO_POSTGRES)' NO_SQLITE='$(NO_SQLITE)' \
 	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' CPPFLAGS='$(CROSS_CPPFLAGS)' \
-	    $(if $(STATIC),LDFLAGS_EXTRA='-static' LDLIBS_EXTRA='$(STATIC_LDLIBS)') \
+	    $(if $(STATIC),LDFLAGS_EXTRA='-static $(addprefix -L,$(STATIC_LIB_DIRS))' LDLIBS_EXTRA='$(STATIC_LDLIBS)') \
 	    AOT_CFLAGS='$(CFLAGS_COMMON) -O2 -g0 $(CROSS_FLAGS)' \
 	    AOT_CACHE_ROOT='$(CROSS_WORK)/aot' \
 	    AOT_KIT_DIR='$(CROSS_WORK)/kit' \
