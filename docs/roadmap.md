@@ -61,7 +61,12 @@ Current behavior: [deployment](deployment.md).
 
 - **Targets beyond 64-bit little-endian** -- a 32-bit or big-endian target needs a
   portable program image rather than the current struct dump.
-- **Static output for glibc and non-Linux targets** -- only musl/Linux is supported.
+- **Static FreeBSD output** -- FreeBSD supports static executables, but its packages lack what a
+  static kit needs: `libsqlite3.a` (the port's STATIC option is off), `libpgcommon_shlib.a` for
+  `libpq.a`, and Connector/C's authentication plugins other than as shared objects. It needs
+  those three built from source in the FreeBSD VM, as the Alpine builder does for musl, and a
+  concrete need first. (glibc and macOS can't be static at all; see
+  [deployment](deployment.md#static-musl-binaries).)
 
 ### Sandbox mode
 

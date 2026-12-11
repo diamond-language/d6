@@ -548,9 +548,9 @@ jobs:
 
   # A static musl kit (make aot-kit-cross STATIC=1) against the sysroot tools/musl_sysroot.sh
   # exports from the portable builder image, which holds every library as a static archive,
-  # MariaDB Connector/C and libxcrypt included. The kit is built with clang in the
-  # fedora_cross image, and the static binaries it links run on the runner: MySQL and BCrypt
-  # must work in them.
+  # MariaDB Connector/C and libxcrypt included. Kits for x86-64 and arm64 are built with clang
+  # in the fedora_cross image, and the static binaries they link run on the runner (arm64
+  # under qemu): MySQL and BCrypt must work in them.
   test-static-kit:
     needs: ci-images
     runs-on: ubuntu-latest
@@ -585,6 +585,24 @@ jobs:
             DIAMOND_CROSS_FLAGS_EXTRA="--gcc-install-dir=$gccdir -rtlib=libgcc --unwindlib=libgcc -fuse-ld=lld" \
             DIAMOND_CROSS_MAKE_ARGS="STATIC=1" \
             DIAMOND_CROSS_RUN=env \
+            make test-cross-build'
+      # The arm64 sysroot comes from the arm64 builder image, which test-portable's arm64
+      # run pushes (a changed recipe fails here until it has), and the binaries run under qemu.
+      - name: Export the arm64 musl sysroot
+        run: tools/musl_sysroot.sh --arch aarch64 build/musl-sysroot-aarch64
+      - name: Build the arm64 static kit and run what it links
+        env:
+          IMAGE: ${{ needs.ci-images.outputs.fedora_cross }}
+        run: |
+          podman run --rm --init -v "$PWD":/w:Z -w /w "$IMAGE" bash -c '
+            set -euo pipefail
+            make -j2 debug
+            gccdir="$(dirname "$(find /w/build/musl-sysroot-aarch64/usr/lib/gcc/aarch64-alpine-linux-musl -name crtbegin.o | head -1)")"
+            DIAMOND_CROSS_SYSROOT=/w/build/musl-sysroot-aarch64 \
+            DIAMOND_CROSS_TARGET=aarch64-alpine-linux-musl \
+            DIAMOND_CROSS_FLAGS_EXTRA="--gcc-install-dir=$gccdir -rtlib=libgcc --unwindlib=libgcc -fuse-ld=lld" \
+            DIAMOND_CROSS_MAKE_ARGS="STATIC=1" \
+            DIAMOND_CROSS_RUN=qemu-aarch64-static \
             make test-cross-build'
 
   # Builds the .debs (Ubuntu 26.04 and 24.04, Debian 13) and .rpms (Fedora 44 and 45) and installs each into a

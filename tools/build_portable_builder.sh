@@ -23,9 +23,12 @@ prepare_portable_builder() {
         "https://archive.mariadb.org/connector-c-$mariadb_version/mariadb-connector-c-$mariadb_version-src.tar.gz"
 }
 
+# The image tag's recipe hash (the architecture follows it).
+portable_builder_key() {
+    ci_image_hash tools/ci_images/portable_builder/Containerfile tools/ci_images/portable_builder/setup.sh
+}
+
 portable_builder_image() {
-    ci_image d6-portable-builder \
-        "$(ci_image_hash tools/ci_images/portable_builder/Containerfile tools/ci_images/portable_builder/setup.sh)" \
-        prepare_portable_builder
+    ci_image d6-portable-builder "$(portable_builder_key)" prepare_portable_builder
     PORTABLE_BUILDER_IMAGE="$CI_IMAGE"
 }
