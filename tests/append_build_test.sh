@@ -153,20 +153,18 @@ test "$status" -eq 74 || fail "an unwritable output exited $status, not 74"
 grep -q "cannot create 'missing-dir/app'" missing.err || fail "unwritable: $(cat missing.err)"
 compgen -G '*.d6-build-*' > /dev/null && fail "left a temporary file"
 
-
 # --runtime appends to another d6 instead of this one (cross builds); it implies --append.
-# Here the other d6 is a copy of this one whose version text says 7 where it said 2: the
-# image fingerprint still matches, and the built program reports the runtime's version.
-marker_offset() {
-    LC_ALL=C grep -obaF "d6 appended-program marker 5b1e9c07a4d2f836" "$1" | head -n 1 | cut -d: -f1
-}
+# The first byte where d6 and a binary appended to it differ is the marker's flag (cmp counts
+# from 1; grep -b isn't portable to BusyBox). The fingerprint (44 bytes) follows the flag, then
+# the version.
+flag="$({ cmp "$d6" app-bin || true; } | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+,$/) { print $i + 0 - 1; exit } }')"
+test -n "$flag" || fail "no marker flag found by comparing d6 with a built binary"
 patch_byte() { printf "$3" | dd of="$1" bs=1 seek="$2" conv=notrunc 2> /dev/null; }
 cp "$d6" runtime-d6
-offset="$(marker_offset runtime-d6)"
-test -n "$offset" || fail "no marker in d6"
-# The marker: 44 bytes of text and flag, the 44-byte fingerprint, then the version.
-fingerprint_at=$((offset + 44))
-version_at=$((offset + 88))
+fingerprint_at=$((flag + 1))
+version_at=$((flag + 45))
+# The other d6 is a copy of this one whose version text says 7 where it said 2: the image
+# fingerprint still matches, and the built program reports the runtime's version.
 patch_byte runtime-d6 "$version_at" 7
 runtime_version="7${d6_version#?}"
 build app-moved/app.d6 -o cross-bin --runtime=runtime-d6 > runtime.log
