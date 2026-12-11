@@ -4,6 +4,12 @@
 
 - Highlighting for heredocs (`<<~NAME` and raw `<<~'NAME'`).
 - Highlighting and auto-closing for single-quoted strings (`'...'`).
+- Highlighting for `case`, `when`, `struct`, `sealed`, `protected`, `delegate`, `closure`,
+  `__FILE__`, `__DIR__` and the built-in `Class`, `Range`, `Time`, `Channel`, `Tensor` and
+  `Supervisor` types.
+- Indentation: a new line indents after `def`, `class`, `if`, `do` and the other block
+  openers, and `end`, `else`, `elsif`, `when`, `rescue` and `ensure` outdent.
+- Completion while typing, and hover on more locals, from `d6-lsp` (see the d6 changelog).
 
 ## 0.8.0
 

@@ -114,8 +114,11 @@ static bool push_class_methods(JsonValue *items,const DiamondChunk *chunk,
         const DiamondClass *class=chunk->classes[current];
         const DiamondMethod *methods=is_singleton?class->singleton_methods:class->methods;
         const size_t count=is_singleton?class->singleton_method_count:class->method_count;
-        for(size_t index=0;index<count;index++)
+        for(size_t index=0;index<count;index++) {
+            /* `initialize` runs through `new`; nobody calls it on an instance. */
+            if(!is_singleton&&strcmp(methods[index].name,"initialize")==0)continue;
             if(!push_item(items,methods[index].name,COMPLETION_KIND_FUNCTION))return false;
+        }
         current=class->superclass;
     }
     return true;
@@ -195,6 +198,130 @@ static bool push_builtin_members(JsonValue *items,const DiamondChunk *chunk,
     return okay;
 }
 
+/* A native object's methods (Time, Channel, File, ...) and the ones every
+ * native object answers, from the VM's own lists (src/vm_types.c). */
+static bool push_native_members(JsonValue *items,uint8_t kind) {
+    MemberNames seen={};
+    const char *const *names;
+    size_t count=diamond_native_object_member_names(kind,&names);
+    bool okay=true;
+    for(size_t index=0;okay&&index<count;index++)okay=push_member(items,&seen,names[index]);
+    count=diamond_native_object_universal_member_names(&names);
+    for(size_t index=0;okay&&index<count;index++)okay=push_member(items,&seen,names[index]);
+    for(size_t index=0;index<seen.count;index++)free(seen.names[index]);
+    free(seen.names);
+    return okay;
+}
+
+static bool push_module_methods(JsonValue *items,const DiamondModule *module) {
+    for(size_t index=0;index<module->singleton_method_count;index++)
+        if(!push_item(items,module->singleton_methods[index].name,COMPLETION_KIND_FUNCTION))
+            return false;
+    return true;
+}
+
+static bool push_builtin_statics(JsonValue *items,const char *space) {
+    const char *names[64];
+    const size_t count=receiver_builtin_static_names(space,names,64);
+    for(size_t index=0;index<count;index++)
+        if(!push_item(items,names[index],COMPLETION_KIND_FUNCTION))return false;
+    return true;
+}
+
+/* Typing rarely leaves a buffer that compiles: `receiver.` is a syntax
+ * error, `receiver.na` an undefined method, `puts(na` an unclosed call. The
+ * repair blanks the member access (`.`/`&.` and the name being typed) with
+ * spaces, so the receiver stands alone at the same byte offsets, or replaces
+ * a bare partial name with `nil`. Pass 1 also closes every `(`, `[` and `{`
+ * still open at the cursor. Pass 2 blanks a plain receiver name too (`Math`
+ * alone is no expression: a module is not a value) and leaves `nil` in its
+ * place; completion still reads the receiver from the original text. Pass 3
+ * blanks the whole statement being typed, for the last line of a function
+ * with a declared return type, where anything left behind would become the
+ * returned value. Only text from the cursor on
+ * moves, and completion reads nothing past the cursor, so the analysis of the
+ * repaired text answers for the original buffer. */
+static char *repaired_for_completion(const char *combined,size_t cursor_offset,int pass) {
+    const bool close_groups=pass>0;
+    const size_t length=strlen(combined);
+    if(cursor_offset>length)return nullptr;
+    size_t start=cursor_offset,end=cursor_offset;
+    while(start>0) {
+        const unsigned char c=(unsigned char)combined[start-1];
+        if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'))break;
+        start--;
+    }
+    while(end<length) {
+        const unsigned char c=(unsigned char)combined[end];
+        if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='?'||c=='!'))break;
+        end++;
+    }
+    const char *insert="";
+    if(pass==3) {
+        while(start>0&&combined[start-1]!='\n')start--;
+        while(start<end&&(combined[start]==' '||combined[start]=='\t'))start++;
+        if(start==end)return nullptr;
+    } else if(start>0&&combined[start-1]=='.'&&(start<2||combined[start-2]!='.')) {
+        start--;
+        if(start>0&&combined[start-1]=='&')start--;
+        if(pass==2) {
+            const size_t member_start=start;
+            while(start>0) {
+                const unsigned char c=(unsigned char)combined[start-1];
+                if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_')start--;
+                else if(c==':'&&start>1&&combined[start-2]==':')start-=2;
+                else break;
+            }
+            if(start==member_start)return nullptr;
+            insert="nil";
+        }
+    } else if(pass==2) return nullptr;
+    else if(start<end) insert="nil";
+    else if(!close_groups) return nullptr;
+    char closers[64];size_t closer_count=0;
+    if(close_groups) {
+        DiamondLexer lexer;diamond_lexer_init(&lexer,combined);
+        while(true) {
+            const DiamondToken token=diamond_lexer_next(&lexer);
+            if(token.kind==DIAMOND_TOKEN_EOF||token.span.start>=start)break;
+            char closer='\0';
+            if(token.kind==DIAMOND_TOKEN_LEFT_PAREN)closer=')';
+            else if(token.kind==DIAMOND_TOKEN_LEFT_BRACKET)closer=']';
+            else if(token.kind==DIAMOND_TOKEN_LEFT_BRACE)closer='}';
+            if(closer!='\0') {
+                if(closer_count==sizeof closers)return nullptr;
+                closers[closer_count++]=closer;
+            } else if((token.kind==DIAMOND_TOKEN_RIGHT_PAREN||
+                       token.kind==DIAMOND_TOKEN_RIGHT_BRACKET||
+                       token.kind==DIAMOND_TOKEN_RIGHT_BRACE)&&closer_count>0)
+                closer_count--;
+        }
+        if(closer_count==0&&pass==1)return nullptr;
+    }
+    const size_t insert_length=strlen(insert);
+    char *repaired=malloc(length+insert_length+closer_count+1);
+    if(repaired==nullptr)return nullptr;
+    memcpy(repaired,combined,start);
+    memset(repaired+start,' ',end-start);
+    size_t used=end;
+    memcpy(repaired+used,insert,insert_length);used+=insert_length;
+    for(size_t index=closer_count;index>0;index--)repaired[used++]=closers[index-1];
+    memcpy(repaired+used,combined+end,length-end+1);
+    return repaired;
+}
+
+/* A prelude function that is really a method of a built-in value (array_map,
+ * integer_times), or an internal helper (diamond_*): reachable as
+ * `items.map`, never meant to be called bare. User functions keep any name. */
+static bool prelude_internal(const DiamondFunction *function,size_t user_offset) {
+    static const char *const prefixes[]={"diamond_","array_","enumerable_","hash_",
+        "string_","integer_","float_","numeric_","regexp_"};
+    if(function->declaration_start>=user_offset)return false;
+    for(size_t index=0;index<sizeof prefixes/sizeof prefixes[0];index++)
+        if(strncmp(function->name,prefixes[index],strlen(prefixes[index]))==0)return true;
+    return false;
+}
+
 /* Pushes every DiamondScopeLocal in `function` whose valid range
  * contains `cursor_offset` -- see completion.h's own comment on why
  * this correctly covers both "not yet declared"/"already out of a
@@ -219,16 +346,24 @@ JsonValue *completion_compute_with_resolver(DiamondSourceOverride resolver,
         resolver,resolver_data,&bundle,&user_offset);
     if(combined==nullptr) {return json_null();}
 
-    const DiamondProgram *scratch=diamond_lsp_analyze(combined);
-    if(scratch==nullptr) {
-        free(combined);diamond_source_bundle_free(&bundle);
-        return json_null();
-    }
-
     const size_t cursor_offset=path!=nullptr
         ? diamond_resolve_source_position(path,combined,&bundle,user_offset,
               line+1,character+1)
         : user_offset+raw_offset_for(text,length,line+1,character+1);
+
+    const DiamondProgram *scratch=diamond_lsp_analyze(combined);
+    if(scratch==nullptr&&cursor_offset!=SIZE_MAX) {
+        for(int pass=0;scratch==nullptr&&pass<4;pass++) {
+            char *repaired=repaired_for_completion(combined,cursor_offset,pass);
+            if(repaired==nullptr)continue;
+            scratch=diamond_lsp_analyze(repaired);
+            free(repaired);
+        }
+    }
+    if(scratch==nullptr) {
+        free(combined);diamond_source_bundle_free(&bundle);
+        return json_null();
+    }
 
     JsonValue *items=json_array();
     if(items==nullptr) {
@@ -239,7 +374,8 @@ JsonValue *completion_compute_with_resolver(DiamondSourceOverride resolver,
     const DiamondChunk chunk=diamond_program_chunk(scratch);
     const bool member=cursor_offset!=SIZE_MAX&&follows_member_dot(combined,cursor_offset);
     for(size_t index=0;okay&&!member&&index<chunk.function_count;index++)
-        if(chunk.functions[index]->owner_class==DIAMOND_OWNER_NONE&&!chunk.functions[index]->nested)
+        if(chunk.functions[index]->owner_class==DIAMOND_OWNER_NONE&&!chunk.functions[index]->nested&&
+           !prelude_internal(chunk.functions[index],user_offset))
             okay=push_item(items,chunk.functions[index]->name,COMPLETION_KIND_FUNCTION);
     for(size_t index=0;okay&&!member&&index<chunk.class_count;index++)
         okay=push_item(items,chunk.classes[index]->name,COMPLETION_KIND_CLASS);
@@ -261,9 +397,20 @@ JsonValue *completion_compute_with_resolver(DiamondSourceOverride resolver,
             for(size_t index=0;okay&&index<candidate_count;index++)
                 okay=push_class_methods(items,&chunk,class_indices[index],is_singleton);
             uint16_t builtin_type;
+            uint8_t native_kind;char space[32];size_t module_index;
             if(okay&&candidate_count==0&&
                receiver_resolve_builtin_type(scratch,&chunk,combined,cursor_offset,&builtin_type))
                 okay=push_builtin_members(items,&chunk,builtin_type);
+            else if(okay&&candidate_count==0&&member&&
+                    receiver_resolve_native_kind(scratch,&chunk,combined,cursor_offset,&native_kind))
+                okay=push_native_members(items,native_kind);
+            else if(okay&&candidate_count==0&&member&&
+                    receiver_resolve_module(scratch,&chunk,combined,cursor_offset,&module_index))
+                okay=push_module_methods(items,chunk.modules[module_index]);
+            else if(okay&&candidate_count==0&&member&&
+                    receiver_resolve_builtin_namespace(scratch,&chunk,combined,cursor_offset,
+                        space,sizeof space))
+                okay=push_builtin_statics(items,space);
         }
     }
     free(combined);diamond_source_bundle_free(&bundle);

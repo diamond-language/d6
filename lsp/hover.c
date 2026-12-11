@@ -91,6 +91,30 @@ static char *format_local_type_set(const DiamondChunk *chunk,
     return buffer;
 }
 
+/* One known type id as hover text, through the same printer as a type set:
+ * a scratch one-member set in a scratch chunk. A native id carries no object
+ * kind here, so it is left unshown rather than misnamed. */
+static char *format_known_type(const DiamondChunk *chunk,uint16_t known_type) {
+    if(known_type==DIAMOND_TYPE_NATIVE||known_type==DIAMOND_TYPE_NONE)return nullptr;
+    DiamondTypeMember member={.id=known_type,.argument_set=DIAMOND_NO_TYPE_SET,
+        .second_argument_set=DIAMOND_NO_TYPE_SET,.callable_arity=UINT8_MAX,
+        .callable_return_set=DIAMOND_NO_TYPE_SET};
+    DiamondTypeSet set={.members=&member,.count=1,.capacity=1};
+    const DiamondChunk scratch={
+        .type_sets=&set,.type_set_count=1,
+        .functions=chunk->functions,.function_count=chunk->function_count,
+        .classes=chunk->classes,.class_count=chunk->class_count,
+        .interfaces=chunk->interfaces,.interface_count=chunk->interface_count,
+    };
+    char *buffer=nullptr;size_t length=0;
+    FILE *stream=open_memstream(&buffer,&length);
+    if(stream==nullptr)return nullptr;
+    const bool valid=diamond_print_type_set(stream,&scratch,0);
+    fclose(stream);
+    if(!valid) {free(buffer);return nullptr;}
+    return buffer;
+}
+
 /* `def name(p0: T0, p1: T1 = ..., ...) -> Return`, matching what a
  * reader would type to declare `function` themselves. An untyped
  * parameter (`parameter_type_sets[i]==DIAMOND_NO_TYPE_SET`, gradual typing's own
@@ -204,7 +228,8 @@ static char *format_class_signature(const DiamondChunk *chunk,const DiamondClass
     char *buffer=nullptr;size_t buffer_length=0;
     FILE *stream=open_memstream(&buffer,&buffer_length);
     if(stream==nullptr)return nullptr;
-    fprintf(stream,"class %s",class->name);
+    fprintf(stream,"%s %s",class->generated_struct?"struct":
+        class->sealed?"sealed class":"class",class->name);
     if(class->superclass!=DIAMOND_NO_CLASS&&(size_t)class->superclass<chunk->class_count)
         fprintf(stream," < %s",chunk->classes[class->superclass]->name);
     fclose(stream);
@@ -278,6 +303,31 @@ JsonValue *hover_compute(const DocumentTable *documents,const char *uri,
         free(combined);free(path);diamond_source_bundle_free(&bundle);
         return hover_result("block_given?() -> Bool");
     }
+    /* A lexical local shadows every global of its name (a local `e` is not
+     * the prelude's `e()`), so it answers before the symbol tables do. */
+    if(!explicit_receiver&&identifier_offset!=SIZE_MAX&&
+       receiver_name_is_local(scratch,&chunk,name,name_length,identifier_offset)) {
+        const DiamondFunction *local_owner=nullptr;uint16_t local_set=0,known_type=DIAMOND_TYPE_NONE;
+        char *type=nullptr;
+        if(receiver_resolve_local_type_set(scratch,&chunk,name,name_length,
+               identifier_offset,&local_owner,&local_set))
+            type=format_local_type_set(&chunk,local_owner,local_set);
+        else if(receiver_resolve_local_known_type(scratch,&chunk,name,name_length,
+               identifier_offset,&local_owner,&known_type))
+            type=format_known_type(&chunk,known_type);
+        else {
+            size_t class_index;uint8_t native_kind;
+            if(receiver_local_holds_class(scratch,&chunk,combined,identifier_offset,
+                   name_length,&class_index))
+                type=strdup("Class");
+            else if(receiver_local_native_kind(scratch,&chunk,combined,identifier_offset,
+                   name_length,&native_kind))
+                type=strdup(diamond_native_type_name(native_kind));
+        }
+        free(combined);free(path);diamond_source_bundle_free(&bundle);
+        if(type==nullptr)return json_null();
+        JsonValue *result=hover_result(type);free(type);return result;
+    }
     for(size_t index=0;!explicit_receiver&&index<chunk.function_count;index++) {
         const DiamondFunction *function=chunk.functions[index];
         if(function->owner_class==DIAMOND_OWNER_NONE&&!function->nested&&
@@ -300,6 +350,16 @@ JsonValue *hover_compute(const DocumentTable *documents,const char *uri,
             return result;
         }
     }
+    ReceiverTypeAlias alias;
+    if(!explicit_receiver&&receiver_find_type_alias(combined,name,name_length,&alias)) {
+        const size_t declaration_length=alias.declaration_end-alias.declaration_start;
+        char *declaration=strndup(combined+alias.declaration_start,declaration_length);
+        free(combined);free(path);diamond_source_bundle_free(&bundle);
+        if(declaration==nullptr)return nullptr;
+        JsonValue *result=hover_result(declaration);
+        free(declaration);
+        return result;
+    }
     for(size_t index=0;!explicit_receiver&&index<chunk.interface_count;index++) {
         if(strcmp(chunk.interfaces[index]->name,name)==0) {
             char signature[96];
@@ -317,16 +377,6 @@ JsonValue *hover_compute(const DocumentTable *documents,const char *uri,
         }
     }
 
-    /* Explicit receiver calls skip unrelated symbols and locals. Other
-     * symbol misses may still refer to a lexical local. */
-    const DiamondFunction *local_owner=nullptr;uint16_t local_set=0;
-    if(!explicit_receiver&&identifier_offset!=SIZE_MAX&&receiver_resolve_local_type_set(scratch,
-            &chunk,name,name_length,identifier_offset,&local_owner,&local_set)) {
-        char *type=format_local_type_set(&chunk,local_owner,local_set);
-        free(combined);free(path);diamond_source_bundle_free(&bundle);
-        if(type==nullptr)return nullptr;
-        JsonValue *result=hover_result(type);free(type);return result;
-    }
     size_t class_indices[DIAMOND_MAX_UNION_TYPES];bool is_singleton;
     if(identifier_offset!=SIZE_MAX) {
         const size_t candidate_count=receiver_resolve_classes(scratch,&chunk,combined,

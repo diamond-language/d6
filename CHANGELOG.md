@@ -23,6 +23,20 @@ come only in minor releases, marked **Breaking** here.
   runs nothing if another client changed a watched key, for read-decide-write retries.
 - live 0.2.0: `Live::Revisions` works on MySQL and MariaDB connections as well as SQLite
   and PostgreSQL.
+- Editor completion works while typing: `receiver.` with nothing after it, a partial name,
+  an unclosed call (`puts(name.`) and a function's last line all complete, by analyzing a
+  repaired copy of the buffer. It also completes module methods (`Math.`, `JSON.`, your
+  own modules), built-in class methods (`Time.`, `File.`, `Process.`), native objects
+  (`Time`, `Channel`, `File`, sockets) from annotations, single built-in constructor
+  assignments or the call itself, and a local holding a class (`kind = Point`).
+- Editor hover shows inferred local types (`count = 1` is `Int`), native objects
+  (`started = Time.now()` is `Time`), class-value locals (`Class`), type aliases, and
+  `struct`/`sealed class` declarations. Type aliases get go-to-definition, and document and
+  workspace symbols list them, with structs as `Struct`.
+- VS Code: highlighting for `case`, `when`, `struct`, `sealed`, `protected`, `delegate`,
+  `closure`, `__FILE__`, `__DIR__` and the built-in `Class`, `Range`, `Time`, `Channel`,
+  `Tensor` and `Supervisor` types, and indentation after block openers and before `end`,
+  `else`, `elsif`, `when`, `rescue` and `ensure`.
 
 ### Changed
 
@@ -35,6 +49,9 @@ come only in minor releases, marked **Breaking** here.
 - `while cond do` and `until cond do`: a `do` ending the header line opens the loop, so a
   condition ending in a call (`while items.any?() do`) no longer takes it as that call's
   block. Inside `begin`, such a loop also keeps `nil` narrowing for the locals it uses.
+- Editor hover on a local named like a prelude function (`e`, `pi`) shows the local, not
+  the function. Bare-name completion no longer offers prelude internals (`integer_times`,
+  `array_sort`), and member completion no longer offers `initialize`.
 - Calling a method a built-in class value doesn't answer (`Socket.gethostname()`) says what
   such a value does answer, instead of advising the call that was just made.
 

@@ -123,6 +123,13 @@ bool receiver_resolve_local_type_set(const DiamondProgram *program,
         const DiamondChunk *chunk,const char *name,size_t name_length,
         size_t offset,const DiamondFunction **owner,uint16_t *set_index);
 
+/* A lexical local's single known type id at `offset` (Int, a class id, a
+ * native id...), for a local with no structural type-set fact: `a = 1`
+ * records DIAMOND_TYPE_INT but no set. False when nothing is known. */
+bool receiver_resolve_local_known_type(const DiamondProgram *program,
+        const DiamondChunk *chunk,const char *name,size_t name_length,
+        size_t offset,const DiamondFunction **owner,uint16_t *known_type);
+
 /* Walks `class_index` and its superclass chain (chunk->classes[i].
  * superclass, UINT8_MAX-terminated) for a method named `name` --
  * methods[] if is_singleton is false, singleton_methods[] if true. The
@@ -132,5 +139,49 @@ bool receiver_resolve_local_type_set(const DiamondProgram *program,
  * nullptr if no method by that name exists anywhere in the chain. */
 const DiamondMethod *receiver_lookup_method(const DiamondChunk *chunk,
         size_t class_index,bool is_singleton,const char *name,size_t name_length);
+
+/* The native object kind (DiamondObjectKind) of the receiver before the `.`
+ * at `stop_offset`: a local annotated or assigned once from a built-in
+ * constructor (`t = Time.now()`), or such a call itself. */
+bool receiver_resolve_native_kind(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,size_t stop_offset,uint8_t *kind);
+
+/* The built-in namespace (`Time`, `File`, ...) named alone before the `.` at
+ * `stop_offset`, written to `space`. False when that name is a local. */
+bool receiver_resolve_builtin_namespace(const DiamondProgram *program,
+        const DiamondChunk *chunk,const char *source,size_t stop_offset,
+        char *space,size_t space_capacity);
+
+/* The compiled module (user or prelude: `Math`, `JSON`) named alone before the
+ * `.` at `stop_offset`. */
+bool receiver_resolve_module(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,size_t stop_offset,size_t *module_index);
+
+/* For hover: the local spelled at source[offset..offset+name_length) holds a
+ * class value (`kind = Point`, its only assignment), or a native object
+ * (`t = Time.now()`, or annotated `t: Time`). */
+bool receiver_local_holds_class(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,size_t offset,size_t name_length,size_t *class_index);
+bool receiver_local_native_kind(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,size_t offset,size_t name_length,uint8_t *kind);
+
+/* The class methods of built-in namespace `space`, up to `capacity` of them. */
+size_t receiver_builtin_static_names(const char *space,const char **names,size_t capacity);
+
+/* A program-level `type Name = ...` declaration in `source`. */
+typedef struct ReceiverTypeAlias {
+    DiamondSpan name;
+    /* The declaration from `type` to the end of its line, trailing comment
+     * and whitespace left out. */
+    size_t declaration_start,declaration_end;
+} ReceiverTypeAlias;
+
+/* The first `type` declaration of `name` in `source`, by its tokens. */
+bool receiver_find_type_alias(const char *source,const char *name,size_t name_length,
+        ReceiverTypeAlias *alias);
+
+/* The names of every `type` declaration in `source`, up to `capacity` of
+ * them; returns how many there are. */
+size_t receiver_type_aliases(const char *source,DiamondSpan *names,size_t capacity);
 
 #endif

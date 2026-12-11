@@ -9,6 +9,7 @@
 #include "compiler.h"
 #include "diagnostics.h"
 #include "position.h"
+#include "receiver.h"
 #include "loader.h"
 
 #include <stdlib.h>
@@ -153,7 +154,7 @@ JsonValue *document_symbol_compute(const DocumentTable *documents,const char *ur
         if(resolve_own_declaration(combined,&bundle,user_offset,display_name,
                 class->declaration_start,class->declaration_line,
                 class->declaration_column,name_length,&line,&column))
-            ok_so_far=push_symbol(symbols,text,length,class->name,5,line,column,name_length);
+            ok_so_far=push_symbol(symbols,text,length,class->name,class->generated_struct?23:5,line,column,name_length);
     }
     for(size_t index=0;index<chunk.interface_count&&ok_so_far;index++) {
         const DiamondInterface *interface=chunk.interfaces[index];
@@ -172,6 +173,20 @@ JsonValue *document_symbol_compute(const DocumentTable *documents,const char *ur
                 module->declaration_start,module->declaration_line,
                 module->declaration_column,name_length,&line,&column))
             ok_so_far=push_symbol(symbols,text,length,module->name,2,line,column,name_length);
+    }
+    DiamondSpan aliases[256];
+    const size_t alias_count=receiver_type_aliases(combined,aliases,256);
+    for(size_t index=0;index<alias_count&&index<256&&ok_so_far;index++) {
+        size_t line=0,column=0;
+        char alias_name[DIAMOND_MAX_FUNCTION_NAME];
+        if(aliases[index].length>=sizeof alias_name)continue;
+        memcpy(alias_name,combined+aliases[index].start,aliases[index].length);
+        alias_name[aliases[index].length]='\0';
+        if(resolve_own_declaration(combined,&bundle,user_offset,display_name,
+                aliases[index].start,aliases[index].line,aliases[index].column,
+                aliases[index].length,&line,&column))
+            ok_so_far=push_symbol(symbols,text,length,alias_name,26,line,column,
+                aliases[index].length);
     }
     free(combined);
     free(path);
