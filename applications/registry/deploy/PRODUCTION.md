@@ -935,3 +935,6 @@ file shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts. 
 - div 0.4.0 `8ab18cd4a53e6e31de7817bea2d9451754d9860bc49e3925db92f8e44df5702d`
 - redis 0.4.0 `149ea4588bdb8abc1e64bf9fadbff99ea35cf03848abfb3435be80aeba568fce`
 - live 0.2.0 `0397e78b42868b1116a16763d758b754c365bf246906ce17cb31b81f4683a3e7`
+
+The 2.2.0 release (tag `v2.2.0`, main `79369e9a`, 2026-12-11 UTC) published no cuts: its cut
+releases since 2.1.0 (deploy 0.5.0 and the seven from #763) were published earlier.
