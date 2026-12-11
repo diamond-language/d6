@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks an installed d6-lang package: the tools are on PATH under /usr,
 # a script and -e run, a facet new project installs its test cut from the
-# registry and its tests pass, and d6 build
-# links that project into an executable with the packaged kit. Runs in a clean
-# container after the package is installed (see packaging/ci.sh).
+# registry and its tests pass, and d6 build makes that project into an executable,
+# both by appending it to d6 (the default) and by linking it with the packaged kit (--link).
+# Runs in a clean container after the package is installed (see packaging/ci.sh).
 set -euo pipefail
 
 expected_version="${1:?usage: smoke_test.sh VERSION}"
@@ -30,4 +30,6 @@ bash test.sh >/dev/null
 [[ "$(d6 main.d6 Ada)" == "Hello, Ada!" ]]
 d6 build main.d6 -o greeter >/dev/null
 [[ "$(./greeter Grace)" == "Hello, Grace!" ]]
+d6 build main.d6 -o greeter-linked --link >/dev/null
+[[ "$(./greeter-linked Grace)" == "Hello, Grace!" ]]
 echo "package smoke test passed"
