@@ -108,7 +108,10 @@ test -z "$(./value)" || fail "printed a value without DIAMOND_PRINT_RESULT"
 
 # Rebuilding replaces the file in one rename, so a running copy keeps its old one.
 build app-moved/app.d6 -o app-bin --append > /dev/null
-./app-bin | head -n 1 | grep -qx 'hello world' || fail "rebuild over an existing binary"
+# Read all of the output: `| head -n 1` would close the pipe early, and d6 then exits 141,
+# which pipefail reports as a failure when the other lines lose the race.
+rebuilt_output="$(./app-bin)"
+test "${rebuilt_output%%$'\n'*}" = 'hello world' || fail "rebuild over an existing binary"
 
 # Stripping removes the appended program; the binary says so rather than acting as d6.
 cp app-bin stripped
