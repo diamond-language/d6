@@ -941,3 +941,11 @@ releases since 2.1.0 (deploy 0.5.0 and the seven from #763) were published earli
 
 The 2.3.0 release (tag `v2.3.0`, main `b6d2a167`, 2026-12-11 UTC) published no cuts: none changed
 since 2.2.0.
+
+`deploy` 0.5.1 (#771: a `[binary]` build from a d6 2.3.0 or newer package installs no compiler or
+development packages in its container) was published on 2026-12-11 UTC from main `fddd8605`
+(archive sha256 `984d66e44d74fe9ea4fb2b250c44d0b2037a53753fb31dbf310797bb79c4eb44`), after a
+verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-11-180420-pre-deploy-0.5.1`). The
+seed matched the inventory and was trimmed to deploy. Credential 80 (30 minutes,
+`publish:deploy`) was issued with `tools/deploy_registry.sh run`, revoked afterwards, and its
+local file shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
