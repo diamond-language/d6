@@ -59,6 +59,9 @@ Current behavior: [threads](threads.md).
 
 Current behavior: [deployment](deployment.md).
 
+- **Cross builds by appending** -- `--runtime=PATH` would append the program to another `d6`
+  executable of the same version, such as a downloaded arm64 portable `d6`, so building for
+  another platform needs no cross toolchain or kit.
 - **Targets beyond 64-bit little-endian** -- a 32-bit or big-endian target needs a
   portable program image rather than the current struct dump.
 - **MySQL in static kits** -- a static musl kit leaves the MariaDB client out. The portable
@@ -308,8 +311,8 @@ build ([deployment](deployment.md#the-portable-d6)) is
 built and tested in CI but no longer attached to releases.
 
 - **Shipping the portable build again** -- it was attached to v0.29.0 and then withdrawn
-  until its caveats are worked out: no JIT, baseline x86-64 ISA, no `d6 build`. The two
-  items below are the main ones.
+  until its caveats are worked out: no JIT and the baseline x86-64 ISA ("Portable binary
+  speed" below). Its `d6 build` appends static executables but can't link (no kit).
 
 - **More distros and releases** -- older Fedora, openSUSE, Arch and Alpine packages. A
   `__builtin_*_overflow` fallback for `ckd_*` would reach GCC 13.
@@ -317,9 +320,6 @@ built and tested in CI but no longer attached to releases.
   baseline x86-64 and has no JIT. Measure what the baseline ISA and musl's allocator cost
   against the x86-64-v3 packages; if it is large, try runtime dispatch for the hot paths or a
   faster allocator. The JIT is gated on glibc; check what keeps it off musl.
-- **`d6 build` without a compiler** -- with the portable binary as the runtime, `d6 build`
-  could append the program image to a copy of itself instead of running `make` and a C
-  compiler, so a downloaded `d6` could build standalone executables on any Linux.
 - Test each package in a clean container of its target before calling it supported, without
   upgrading the system first (that is how the 0.22 walkthrough found missing dependencies).
 

@@ -1,13 +1,13 @@
 #!/bin/sh
 # Checks a release tarball (packaging/build.sh tar) inside a clean distribution container
-# that has only the runtime libraries, a C compiler and the development headers `d6 build`
-# links against. Run by packaging/ci.sh with the tarball in /packages:
+# that has only the runtime libraries, a C compiler and the development headers `d6 build
+# --link` links against. Run by packaging/ci.sh with the tarball in /packages:
 #
 #   sh /packaging/tarball_smoke.sh VERSION
 #
 # It unpacks to a path nothing was built at (d6 must find its kit relative to itself), then
 # runs packaging/portable_tools_smoke.sh (d6, and a facet project installed from the
-# registry) and builds and runs a standalone program.
+# registry) and builds and runs a standalone program, appended and linked.
 set -eu
 
 version="${1:?usage: tarball_smoke.sh VERSION}"
@@ -32,3 +32,6 @@ printf '%s\n' 'puts("built #{ARGV.join(",")}")' > hello.d6
 d6 build hello.d6 > /dev/null
 [ "$(./hello a b)" = "built a,b" ]
 echo "ok d6 build"
+d6 build hello.d6 -o hello-linked --link > /dev/null
+[ "$(./hello-linked a b)" = "built a,b" ]
+echo "ok d6 build --link"

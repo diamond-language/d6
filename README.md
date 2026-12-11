@@ -45,8 +45,8 @@ package ecosystem are its own.
   compiler to register bytecode, run on a VM with inline caches, object
   shapes, quickening, and an opt-in x86-64 JIT. `d6 build` produces a
   standalone executable, no separate interpreter or `.d6` file needed at run
-  time; with a target kit it cross-compiles, and with a musl kit it links fully
-  statically.
+  time, and no C compiler needed to build it; with a target kit it cross-compiles,
+  and with a musl kit it links fully statically.
 - **Concurrency doesn't share mutable state.** Threads use isolated heaps;
   values are copied across boundaries instead of shared. A `Channel` gives
   threads an ongoing mailbox, and a `Supervisor` restarts a crashed worker

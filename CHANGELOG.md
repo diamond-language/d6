@@ -7,6 +7,20 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Changed
+
+- `d6 build` no longer needs a C compiler: it copies `d6` and appends the compiled program
+  to the end of the file. The binary runs on the machines the `d6` that built it runs on, so a
+  package gives x86-64-v3 binaries with the distribution's libraries, and the portable `d6`
+  gives static ones. They ran 9-19% faster than linked binaries on six of seven `bench/`
+  programs (regexp_match was level), because `d6` is profile-guided and built for a newer
+  ISA (x86-64-v3 in packages; the measurement used `-march=native`), while the kit runtime is
+  plain `-O2` for the baseline ISA. Stripping one removes its
+  program, and it then exits 74 saying so. `--link` (or `--cc`, `--target`, `--lto`) links
+  with a C compiler as before, and a debug build of `d6` still links by default; `--append`
+  insists on appending. Appending works on Linux and FreeBSD; macOS links
+  ([deployment](docs/deployment.md#how-a-binary-is-made)).
+
 ## 2.2.0
 
 ### Added

@@ -15,7 +15,7 @@ There are four ways to install d6, and each gives you the same four programs: `d
 | Runs on             | Fedora 44/45, Ubuntu 26.04/24.04, Debian 13 | Linux with glibc 2.38 or later   | wherever d6 builds            | Linux, macOS, FreeBSD, Alpine |
 | Installs            | system-wide, as root             | per user                         | per user                      | in a prefix of your choice    |
 | Libraries           | installed by apt or dnf          | four shared libraries (below)    | development packages (below)  | development packages (below)  |
-| C compiler          | only for `d6 build`              | only for `d6 build`              | GCC 14+ or Clang 19+          | GCC 14+ or Clang 19+          |
+| C compiler          | only for `d6 build --link`       | only for `d6 build --link`       | GCC 14+ or Clang 19+          | GCC 14+ or Clang 19+          |
 | New release         | when you download it             | 24 hours after it's published    | as soon as it's tagged        | as soon as it's tagged        |
 | Several versions    | no, one per system               | yes, pinned per project          | yes, plus `main`              | one per checkout              |
 | Upgrade             | install the next release's package | `mise upgrade`                 | `mise upgrade` (rebuilds)     | `git pull` and rebuild        |
@@ -54,9 +54,10 @@ sudo dnf install ~/Downloads/d6-lang-2.2.0-1.fc45.aarch64.rpm   # 64-bit ARM
 
 The package puts `d6`, `facet`, `d6-lsp` and `d6-dap` in `/usr/bin`, and apt or dnf
 installs the libraries they use. It recommends `gcc` (`gcc-14` on Ubuntu 24.04) and the libraries' development packages,
-which only `d6 build` needs. apt and dnf install recommendations by default, but skip any that
-would need an installed package upgraded, so upgrade first. If you didn't, `d6 build` prints
-the commands that install what it's missing.
+which only `d6 build --link` needs (plain `d6 build` needs none of them). apt and dnf install
+recommendations by default, but skip any that would need an installed package upgraded, so
+upgrade first. If you didn't, `d6 build --link` prints the commands that install what it's
+missing.
 
 Each package is built for one distribution release and links that release's libraries, so it
 isn't supported on other releases, newer ones included; use mise or a source build there.
@@ -96,9 +97,9 @@ Things to know about the prebuilt route:
   it at once (`mise use -g github:diamond-language/d6@2.2.0`), or set
   `MISE_MINIMUM_RELEASE_AGE=0` for one command.
 - `latest` is never a release candidate. Ask for one by its full version.
-- `d6 build` compiles and links your program with `gcc`, so it needs `gcc` and the development
-  packages of SQLite, libpq, MariaDB Connector/C, libcrypt and zlib: the "From source" list
-  below without OpenSSL, which the tarball carries.
+- `d6 build` needs nothing extra. `d6 build --link`, which links your program with `gcc`, needs
+  `gcc` and the development packages of SQLite, libpq, MariaDB Connector/C, libcrypt and zlib:
+  the "From source" list below without OpenSSL, which the tarball carries.
 
 **asdf plugin.** The [asdf-diamond](https://github.com/diamond-language/asdf-diamond) plugin
 builds the release from source on your machine:
@@ -153,7 +154,7 @@ make install PREFIX=$HOME/.local
 
 This puts `d6`, `facet`, `d6-lsp` and `d6-dap` in
 `~/.local/bin` (add it to your `PATH` if it is not there already), plus the kit
-`d6 build` links executables with in `~/.local/lib/diamond`.
+`d6 build --link` links executables with in `~/.local/lib/diamond`.
 
 However you installed it, check it:
 
@@ -473,10 +474,10 @@ d6 build                  # in greeter/: builds main.d6 into ./greeter
 ./greeter Grace           # Hello, Grace!
 ```
 
-It needs a C compiler, which links the program against the kit the package or
-`make install` put in `lib/diamond`. The executable links SQLite, libpq, MariaDB Connector/C,
-OpenSSL, libcrypt and zlib dynamically, so the machine it runs on needs those
-runtime libraries. Fully static builds with a musl kit, cross-compiling, and
+It needs no C compiler: the executable is a copy of `d6` with your compiled program
+appended. So it links the same libraries `d6` does (SQLite, libpq, MariaDB Connector/C,
+OpenSSL, libcrypt and zlib), and the machine it runs on needs those runtime libraries.
+Linking with a C compiler instead (`--link`), fully static builds, cross-compiling and
 the build cache are in [deployment](deployment.md).
 
 ## Where to go next

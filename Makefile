@@ -409,6 +409,7 @@ test: debug
 	sh tests/fetch_release_asset_test.sh
 	bash tests/run.sh
 	bash tests/runtime_workflows.sh
+	bash tests/append_build_test.sh
 
 .PHONY: test-runtime-workflows
 test-runtime-workflows: debug

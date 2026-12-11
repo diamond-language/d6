@@ -2,7 +2,8 @@
 
 `d6 build` compiles a `.d6` program into a standalone native executable. The result needs no
 `d6` interpreter, no source files and no compile step when it runs, so a finished program can
-go to a machine without d6.
+go to a machine without d6. Building it needs no C compiler either: by default the binary is
+a copy of `d6` with the compiled program appended (see [How a binary is made](#how-a-binary-is-made)).
 
 ```sh
 ./build/d6 build app.d6 -o app
@@ -25,17 +26,19 @@ distribution, so the host needs no d6.
 ## Command line
 
 ```text
-d6 build [SOURCE] [-o OUTPUT] [--cc=COMPILER] [--target=TRIPLE] [--lto]
-         [--app-name=NAME] [--app-version=VERSION]
+d6 build [SOURCE] [-o OUTPUT] [--append | --link] [--cc=COMPILER]
+         [--target=TRIPLE] [--lto] [--app-name=NAME] [--app-version=VERSION]
 ```
 
 | Option | Meaning |
 |---|---|
 | `SOURCE` | The program. Defaults to the first of `main.d6` (what `facet new` generates), `app.d6` and legacy `app.di` in the current directory. |
 | `-o OUTPUT` | The binary. Defaults to `SOURCE`'s name without its extension (`app.d6` -> `app`), or, with no `SOURCE` either, to the current directory's name. |
-| `--cc=COMPILER` | The C compiler that links it (`gcc`, `clang`, a path). Defaults to the one recorded in the installed kit, or `make`'s `$(CC)` in a checkout. |
+| `--append` | Append the program to a copy of this `d6`, even from a debug build. This is already the default for a release build. Can't be combined with the four options below. |
+| `--link` | Link the program with a C compiler instead (see [Linking with a C compiler](#linking-with-a-c-compiler)). |
+| `--cc=COMPILER` | Link, with this C compiler (`gcc`, `clang`, a path). Without it, linking uses the compiler recorded in the installed kit, or `make`'s `$(CC)` in a checkout. |
 | `--target=TRIPLE` | Link for another platform from a cross kit (see [Cross-compilation](#cross-compilation)). Never falls back to the host toolchain. |
-| `--lto` | Link the kit's LTO runtime (see [Optional LTO runtime](#optional-lto-runtime)). |
+| `--lto` | Link against the kit's LTO runtime (see [Optional LTO runtime](#optional-lto-runtime)). |
 | `--app-name=NAME`, `--app-version=VERSION` | What the binary reports for `--version` (see [below](#version-of-a-built-binary)). 1–255 bytes each. |
 
 `SOURCE` is compiled exactly as `d6 program.d6` compiles it, with the same `require`
@@ -45,11 +48,41 @@ with `File.embed` are compiled into the binary and needn't ship beside it.
 | Outcome | Exit status |
 |---|---|
 | Built: prints `d6: built 'OUTPUT'` | 0 |
-| No `SOURCE` found, an empty `--app-*` value, or `OUTPUT` is a directory | 64 |
+| No `SOURCE` found, an empty `--app-*` value, `OUTPUT` is a directory, or `--append` with an option that links | 64 |
 | A compile error in `SOURCE` or anything it requires (the same message `d6` prints; no C compiler runs) | 65 |
-| The link failed, or the needed kit is missing (no toolchain, a missing library, no cross or LTO kit) | 74 |
+| `OUTPUT` couldn't be written, the link failed, or the needed kit is missing (no toolchain, a missing library, no cross or LTO kit) | 74 |
 
-## Where the runtime comes from
+## How a binary is made
+
+A built binary is a d6 runtime plus the compiled program. There are two ways to put them
+together.
+
+**Appended (the default).** `d6` is already a complete runtime, so `d6 build` copies its own
+executable and appends the compiled program to the end of the file. It needs no C compiler,
+kit or development packages, and it takes about as long as compiling the program. The copy
+is written beside `OUTPUT` and renamed into place, so a failed build leaves nothing behind and
+a copy that is still running keeps its old file. A binary made this way:
+
+- **runs on the same machines as the `d6` that built it:** the same shared libraries, the
+  same CPU level and the same JIT. A packaged `d6` gives x86-64-v3 binaries that link the
+  distribution's libraries. A local `make release` gives `-march=native` binaries (see [Set
+  the CPU level](#set-the-cpu-level)). The [portable d6](#the-portable-d6) gives fully static
+  binaries that run on any Linux of its architecture;
+- **is the size of `d6` plus the program image**, which is about 0.9 MB for a short program,
+  because the image carries the compiled prelude too (a linked binary embeds the same image);
+- **must not be stripped:** `strip` drops the data after the last ELF section, which is where
+  the program is. A stripped binary exits with status 74 and says to rebuild it instead of
+  running. Strip `d6` itself before building, if you strip at all.
+
+Appending works on Linux and FreeBSD. Elsewhere, and from a debug build of `d6` (whose copy
+would run programs unoptimized), `d6 build` links unless given `--append`. On macOS it always
+links, because appending would invalidate the executable's code signature.
+
+**Linked.** `--link`, `--cc`, `--target` and `--lto` link the program with a C compiler
+instead, as the next section describes. Linking is how you build for another platform or with
+link-time optimization.
+
+## Linking with a C compiler
 
 **An installed `d6`** (from a package, or `make install`) links with one compiler call
 against its prebuilt kit. It needs no checkout and no `make`.
@@ -152,10 +185,11 @@ program in `ARGV` like any other argument.
 
 ### Shared libraries
 
-By default the binary links dynamically against whatever `d6` links on the build machine:
-OpenSSL, SQLite3, `libpq`, the MariaDB client, zlib, `libcrypt` and their dependencies. So it
-is exactly as portable as `d6` itself, built there. A static musl kit makes a fully static
-binary instead (see [Static musl binaries](#static-musl-binaries)).
+The binary links the same libraries as the `d6` that built it: OpenSSL, SQLite3, `libpq`, the
+MariaDB client, zlib, `libcrypt` and their dependencies. An appended binary is a copy of that
+`d6`, and a linked one links the build machine's copies. Either way it is exactly as portable
+as `d6` itself, built there. The [portable d6](#the-portable-d6) and a static musl kit (see
+[Static musl binaries](#static-musl-binaries)) make fully static binaries instead.
 
 ## Cross-compilation
 
@@ -263,8 +297,9 @@ What works and what doesn't:
 - Compared with the packages:
   - the x86-64 build targets the baseline ISA (`-march=x86-64`), not x86-64-v3;
   - there's no JIT, which needs glibc (`DIAMOND_JIT=1` is ignored);
-  - `d6 build` stops with "cannot locate d6 build files", because the tarball carries no kit.
-    Build executables with a package or a source checkout.
+  - `d6 build` only appends, because the tarball carries no kit: `--link`, `--cc`, `--target`
+    and `--lto` stop with "cannot locate d6 build files". The binaries it appends to are
+    static like it, so they run on any Linux of the same architecture.
 
 ## Building for another distribution
 
