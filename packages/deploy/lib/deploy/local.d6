@@ -92,14 +92,18 @@ module Deploy
       path
     end
 
-    # Inside the container: install the d6 package and what `d6 build` links against, copy the
-    # read-only source, build each program, copy each tool, and run every result once.
+    # Inside the container: install the d6 package, copy the read-only source, build each
+    # program, copy each tool, and run every result once. d6 2.3.0 and newer append the program
+    # to a copy of d6; an older package links it, so it also gets what `d6 build` links against.
     BINARY_SCRIPT = <<~'SH'
       set -euo pipefail
       export DEBIAN_FRONTEND=noninteractive DIAMOND_NO_CACHE=1
       apt-get update -qq > /dev/null
-      apt-get install -y -qq --no-install-recommends gcc libc6-dev libsqlite3-dev libpq-dev \
-          libmariadb-dev libssl-dev libcrypt-dev zlib1g-dev "/package/$PACKAGE" > /dev/null
+      apt-get install -y -qq --no-install-recommends "/package/$PACKAGE" > /dev/null
+      if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' d6-lang)" lt 2.3.0~; then
+          apt-get install -y -qq --no-install-recommends gcc libc6-dev libsqlite3-dev libpq-dev \
+              libmariadb-dev libssl-dev libcrypt-dev zlib1g-dev > /dev/null
+      fi
       d6 --version > /out/.version
       cp -a /source /tmp/source
       while IFS=$'\t' read -r kind target from; do

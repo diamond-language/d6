@@ -7,6 +7,14 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Changed
+
+- The .deb and .rpm packages suggest, rather than recommend, `gcc` and the libraries'
+  development packages, so apt and dnf no longer install a C toolchain with d6. Only
+  `d6 build --link` needs them ([getting started](docs/getting-started.md#1-install)).
+- deploy 0.5.1: a `[binary]` build from a d6 2.3.0 or newer package installs no compiler or
+  development packages in its container.
+
 ## 2.3.0
 
 ### Changed

@@ -25,7 +25,7 @@ package_version="${version//-/\~}"
 # release asset names, which would break download links.
 jobs="$(nproc 2>/dev/null || echo 4)"
 # d6 needs GCC 14 or newer. Ubuntu 24.04's default gcc is 13, with gcc-14 beside it. The kit
-# records this compiler, so `d6 build` uses it too, and the .deb recommends its package.
+# records this compiler, so `d6 build --link` uses it too, and the .deb suggests its package.
 cc=gcc
 if (( $(gcc -dumpversion | cut -d. -f1) < 14 )) && command -v gcc-14 >/dev/null; then
     cc=gcc-14
@@ -152,7 +152,9 @@ elif [[ "$format" == deb ]]; then
         printf 'Installed-Size: %s\n' "$(du -sk "$stage/usr" | cut -f1)"
         # facet downloads cuts with curl and clones git sources with git.
         printf 'Depends: %s, curl, ca-certificates\n' "$depends"
-        printf 'Recommends: git, %s, libsqlite3-dev, libpq-dev, libmariadb-dev, libssl-dev, libcrypt-dev, zlib1g-dev\n' "$cc"
+        printf 'Recommends: git\n'
+        # Only `d6 build --link` needs the compiler and the libraries' development packages.
+        printf 'Suggests: %s, libsqlite3-dev, libpq-dev, libmariadb-dev, libssl-dev, libcrypt-dev, zlib1g-dev\n' "$cc"
         printf 'Section: devel\n'
         printf 'Priority: optional\n'
         printf 'Homepage: https://rolld6.codes\n'

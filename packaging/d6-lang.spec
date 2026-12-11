@@ -18,15 +18,15 @@ Obsoletes:      diamond-lang <= %{version}-%{release}
 Requires:       curl
 Requires:       ca-certificates
 Recommends:     git
-# diamond build compiles and links a standalone executable with a C compiler
-# against these libraries' development files.
-Recommends:     gcc
-Recommends:     sqlite-devel
-Recommends:     libpq-devel
-Recommends:     mariadb-connector-c-devel
-Recommends:     openssl-devel
-Recommends:     libxcrypt-devel
-Recommends:     zlib-devel
+# Only `d6 build --link` needs a C compiler and these libraries' development files:
+# plain `d6 build` appends the program to a copy of d6.
+Suggests:       gcc
+Suggests:       sqlite-devel
+Suggests:       libpq-devel
+Suggests:       mariadb-connector-c-devel
+Suggests:       openssl-devel
+Suggests:       libxcrypt-devel
+Suggests:       zlib-devel
 
 %description
 d6 is a gradually typed, object-oriented language with a register-based
