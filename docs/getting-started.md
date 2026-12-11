@@ -53,11 +53,10 @@ sudo dnf install ~/Downloads/d6-lang-2.3.0-1.fc45.aarch64.rpm   # 64-bit ARM
 ```
 
 The package puts `d6`, `facet`, `d6-lsp` and `d6-dap` in `/usr/bin`, and apt or dnf
-installs the libraries they use. It recommends `gcc` (`gcc-14` on Ubuntu 24.04) and the libraries' development packages,
-which only `d6 build --link` needs (plain `d6 build` needs none of them). apt and dnf install
-recommendations by default, but skip any that would need an installed package upgraded, so
-upgrade first. If you didn't, `d6 build --link` prints the commands that install what it's
-missing.
+installs the libraries they use. Plain `d6 build` needs nothing more. `d6 build --link` also
+needs `gcc` (`gcc-14` on Ubuntu 24.04) and the libraries' development packages: the package
+suggests them, which apt and dnf don't install by default, and `d6 build --link` prints the
+command that installs what it's missing.
 
 Each package is built for one distribution release and links that release's libraries, so it
 isn't supported on other releases, newer ones included; use mise or a source build there.

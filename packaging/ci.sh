@@ -16,8 +16,9 @@
 # once and pushed when CI_IMAGE_PUSH=true. The image key hashes the base image
 # and the setup script, so a changed list of packages gets a new image.
 # - Build images hold the build dependencies.
-# - Install images are the distribution plus every Depends/Requires
-#   and Recommends the built package declares, read from the package itself.
+# - Install images are the distribution plus every Depends/Requires,
+#   Recommends and Suggests the built package declares, read from the package itself
+#   (Suggests holds what `d6 build --link` needs, which the smoke test exercises).
 #   The install step then runs with no package lists (apt) or repositories
 #   (dnf), so the package must install from what it declares: a dependency it
 #   leaves out is missing from the image too, and the install fails.
@@ -130,11 +131,11 @@ mkdir -p "$former"
 # For an .rpm: its requirements as dnf takes them (sonames and paths included), less rpmlib().
 if [[ "$format" == deb ]]; then
     list_deps='for f in /packages/*.deb /former/*.deb; do [ -e "$f" ] || continue
-        dpkg-deb -f "$f" Depends Recommends; done | sed "s/^[A-Za-z-]*: //" | tr "," "\n" |
+        dpkg-deb -f "$f" Depends Recommends Suggests; done | sed "s/^[A-Za-z-]*: //" | tr "," "\n" |
         sed "s/|.*//; s/(.*)//; s/[[:space:]]//g" | grep -v "^diamond-lang$\|^d6-lang$\|^$" | sort -u'
 else
     list_deps='for f in /packages/*.rpm /former/*.rpm; do [ -e "$f" ] || continue
-        rpm -qp --requires --recommends "$f"; done | grep -v "^rpmlib(" | sed "s/ [<>=].*//" |
+        rpm -qp --requires --recommends --suggests "$f"; done | grep -v "^rpmlib(" | sed "s/ [<>=].*//" |
         grep -v "^diamond-lang$\|^d6-lang$\|^$" | sort -u'
 fi
 deps="$("$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$former:/former:ro" "$build_image" \
