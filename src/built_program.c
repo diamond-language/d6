@@ -26,13 +26,14 @@
 #include "vm.h"
 
 #include <errno.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Appending needs the platform's own way to find the running executable: everything below
- * that uses these headers is compiled only on Linux and FreeBSD (also not for WebAssembly). */
-#if defined(__linux__) || defined(__FreeBSD__)
+/* Files and mappings: everything below that uses these headers is left out of WebAssembly
+ * builds (see APPEND_WRITE). */
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -104,40 +105,91 @@ int diamond_built_program_run(const uint8_t *image, size_t image_size,
 }
 
 /* The marker: a fixed text that `d6 build` finds in the copy of the executable, then the
- * flag byte after it, which it sets to 1. volatile keeps the compiler from folding the
- * flag to its initial 0. The text appears nowhere else in the source, so it should appear
- * once in the binary; diamond_append_program refuses a binary where it doesn't. It is
- * written out here rather than as a macro, since a -g3 build records macro bodies in its
- * debug information, which would put a second copy in the file. The flag is the literal's
+ * flag byte after it, which it sets to 1, then what `d6 build --runtime` checks before it
+ * appends to another d6: the image fingerprint (compiled_prelude.h), which must equal
+ * this d6's for the other one to read its images, and the version, for messages and for
+ * the built program's --version. volatile keeps the compiler from folding the flag to its
+ * initial 0. The text appears nowhere else in the source, so it should appear once in the
+ * binary; diamond_append_program refuses a binary where it doesn't. It is written out
+ * here rather than as a macro, since a -g3 build records macro bodies in its debug
+ * information, which would put a second copy in the file. The flag is the text's
  * terminating NUL. */
-[[gnu::used]] static volatile const unsigned char appended_marker[] =
-    "d6 appended-program marker 5b1e9c07a4d2f836";
-enum { MARKER_TEXT_LENGTH = sizeof appended_marker - 1 };
+#if __has_include("version_suffix.h")
+#include "version_suffix.h"
+#endif
+#ifndef DIAMOND_RELEASE_VERSION
+#define DIAMOND_RELEASE_VERSION "unknown"
+#endif
+#ifndef DIAMOND_VERSION_SUFFIX
+#define DIAMOND_VERSION_SUFFIX ""
+#endif
+
+typedef struct AppendedMarker {
+    unsigned char text[44];
+    DiamondCacheFingerprint fingerprint;
+    char version[64];
+} AppendedMarker;
+
+[[gnu::used]] static volatile const AppendedMarker appended_marker = {
+    .text = "d6 appended-program marker 5b1e9c07a4d2f836",
+    .fingerprint = DIAMOND_CACHE_FINGERPRINT_INITIALIZER,
+    .version = DIAMOND_RELEASE_VERSION DIAMOND_VERSION_SUFFIX,
+};
+enum { MARKER_TEXT_LENGTH = sizeof appended_marker.text - 1 };
+static_assert(offsetof(AppendedMarker, fingerprint) == sizeof appended_marker.text,
+              "the fingerprint follows the flag directly");
 
 bool diamond_appended_marked(void) {
-    return appended_marker[MARKER_TEXT_LENGTH] != 0;
+    return appended_marker.text[MARKER_TEXT_LENGTH] != 0;
 }
 
-bool diamond_append_supported(void) {
+/* Reading the running executable needs the platform's own way to find it. Writing a copy
+ * of a d6 with a program appended needs only POSIX files, so a macOS d6 can append to a
+ * Linux one with --runtime; WebAssembly has neither. */
 #if defined(__linux__) || defined(__FreeBSD__)
+#define APPEND_SELF 1
+#endif
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+#define APPEND_WRITE 1
+#endif
+
+bool diamond_append_supported(void) {
+#ifdef APPEND_SELF
     return true;
 #else
     return false;
 #endif
 }
 
-#if defined(__linux__) || defined(__FreeBSD__)
+bool diamond_append_runtime_supported(void) {
+#ifdef APPEND_WRITE
+    return true;
+#else
+    return false;
+#endif
+}
+
+#ifdef APPEND_WRITE
 
 static constexpr unsigned char TRAILER_MAGIC[8] = {'d', '6', 'a', 'p', 'p', 'e', 'n', 'd'};
 enum { TRAILER_SIZE = 40, TRAILER_FORMAT = 1 };
 
-static void put_u64(unsigned char *out, uint64_t value) {
-    for (int index = 0; index < 8; index++) out[index] = (unsigned char)(value >> (8 * index));
+static bool read_exactly(int fd, void *buffer, size_t size, off_t offset) {
+    unsigned char *out = buffer;
+    while (size > 0) {
+        const ssize_t count = pread(fd, out, size, offset);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return false;
+        out += count;
+        size -= (size_t)count;
+        offset += count;
+    }
+    return true;
 }
 
-static void put_u32(unsigned char *out, uint32_t value) {
-    for (int index = 0; index < 4; index++) out[index] = (unsigned char)(value >> (8 * index));
-}
+#endif
+
+#ifdef APPEND_SELF
 
 static uint64_t get_u64(const unsigned char *in) {
     uint64_t value = 0;
@@ -163,31 +215,6 @@ static int open_self_executable(void) {
     if (sysctl(mib, 4, path, &length, nullptr, 0) != 0) return -1;
     return open(path, O_RDONLY | O_CLOEXEC);
 #endif
-}
-
-static bool read_exactly(int fd, void *buffer, size_t size, off_t offset) {
-    unsigned char *out = buffer;
-    while (size > 0) {
-        const ssize_t count = pread(fd, out, size, offset);
-        if (count < 0 && errno == EINTR) continue;
-        if (count <= 0) return false;
-        out += count;
-        size -= (size_t)count;
-        offset += count;
-    }
-    return true;
-}
-
-static bool write_all(int fd, const void *buffer, size_t size) {
-    const unsigned char *in = buffer;
-    while (size > 0) {
-        const ssize_t count = write(fd, in, size);
-        if (count < 0 && errno == EINTR) continue;
-        if (count <= 0) return false;
-        in += count;
-        size -= (size_t)count;
-    }
-    return true;
 }
 
 /* Splits IDENTITY_SIZE bytes into exactly three NUL-terminated strings. */
@@ -262,16 +289,45 @@ int diamond_appended_main(int argc, char **argv) {
     return exit_status;
 }
 
-/* Reads the whole running executable into memory. */
-static unsigned char *read_self_executable(size_t *size_out) {
-    const int fd = open_self_executable();
-    if (fd < 0) {
-        fprintf(stderr, "d6: cannot open the d6 executable to copy it: %s\n", strerror(errno));
-        return nullptr;
+#else
+
+/* No appending to this executable here, and so no reading from it: the marker flag is
+ * never set in a d6 for this platform, so main() never calls diamond_appended_main. */
+int diamond_appended_main(int argc, char **argv) {
+    fprintf(stderr, "%s: appended d6 programs are not supported on this platform\n",
+        argc > 0 ? argv[0] : "program");
+    return 74;
+}
+
+#endif
+
+#ifdef APPEND_WRITE
+
+static void put_u64(unsigned char *out, uint64_t value) {
+    for (int index = 0; index < 8; index++) out[index] = (unsigned char)(value >> (8 * index));
+}
+
+static void put_u32(unsigned char *out, uint32_t value) {
+    for (int index = 0; index < 4; index++) out[index] = (unsigned char)(value >> (8 * index));
+}
+
+static bool write_all(int fd, const void *buffer, size_t size) {
+    const unsigned char *in = buffer;
+    while (size > 0) {
+        const ssize_t count = write(fd, in, size);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return false;
+        in += count;
+        size -= (size_t)count;
     }
+    return true;
+}
+
+/* Reads all of the open file FD into memory; DESCRIPTION names it in messages. Closes FD. */
+static unsigned char *read_whole_file(int fd, const char *description, size_t *size_out) {
     struct stat status;
-    if (fstat(fd, &status) != 0 || status.st_size <= 0) {
-        fprintf(stderr, "d6: cannot read the d6 executable to copy it\n");
+    if (fstat(fd, &status) != 0 || !S_ISREG(status.st_mode) || status.st_size <= 0) {
+        fprintf(stderr, "d6: cannot read %s: not a regular file\n", description);
         close(fd);
         return nullptr;
     }
@@ -283,7 +339,7 @@ static unsigned char *read_self_executable(size_t *size_out) {
         return nullptr;
     }
     if (!read_exactly(fd, bytes, size, 0)) {
-        fprintf(stderr, "d6: cannot read the d6 executable to copy it\n");
+        fprintf(stderr, "d6: cannot read %s\n", description);
         free(bytes);
         close(fd);
         return nullptr;
@@ -297,7 +353,9 @@ static unsigned char *read_self_executable(size_t *size_out) {
  * or occurs more than once (a second copy could be in data rather than the real marker). */
 static size_t find_marker_flag(const unsigned char *bytes, size_t size) {
     unsigned char text[MARKER_TEXT_LENGTH];
-    for (size_t index = 0; index < MARKER_TEXT_LENGTH; index++) text[index] = appended_marker[index];
+    for (size_t index = 0; index < MARKER_TEXT_LENGTH; index++) {
+        text[index] = appended_marker.text[index];
+    }
     size_t found = size;
     size_t matches = 0;
     for (size_t index = 0; index + MARKER_TEXT_LENGTH < size; index++) {
@@ -312,13 +370,97 @@ static size_t find_marker_flag(const unsigned char *bytes, size_t size) {
     return matches == 1 ? found : size;
 }
 
-bool diamond_append_program(const char *output_path, const uint8_t *image, size_t image_size,
+/* Checks that BYTES, read from RUNTIME_PATH, is a d6 this d6's images can be appended to:
+ * a Linux or FreeBSD executable (ELF) whose marker, at FLAG, is unset and carries the same
+ * fingerprint. Copies its version into VERSION. Prints why not and returns false. */
+static bool check_runtime(const char *runtime_path, const unsigned char *bytes, size_t size,
+                          size_t flag, char version[static sizeof appended_marker.version]) {
+    static constexpr unsigned char ELF_MAGIC[4] = {0x7f, 'E', 'L', 'F'};
+    if (size < sizeof ELF_MAGIC || memcmp(bytes, ELF_MAGIC, sizeof ELF_MAGIC) != 0) {
+        fprintf(stderr, "d6: '%s' is not a Linux or FreeBSD executable; --runtime needs a "
+            "d6 for one of those\n", runtime_path);
+        return false;
+    }
+    if (flag == size || size - (flag - MARKER_TEXT_LENGTH) < sizeof(AppendedMarker)) {
+        fprintf(stderr, "d6: '%s' is not a d6 that programs can be appended to "
+            "(d6 2.3.0 or later)\n", runtime_path);
+        return false;
+    }
+    const size_t marker_start = flag - MARKER_TEXT_LENGTH;
+    if (bytes[flag] != 0) {
+        fprintf(stderr, "d6: '%s' is a program built by d6 build, not d6 itself\n",
+            runtime_path);
+        return false;
+    }
+    const unsigned char *marker_version =
+        bytes + marker_start + offsetof(AppendedMarker, version);
+    if (memchr(marker_version, '\0', sizeof appended_marker.version) == nullptr) {
+        fprintf(stderr, "d6: '%s' has a damaged d6 marker\n", runtime_path);
+        return false;
+    }
+    memcpy(version, marker_version, sizeof appended_marker.version);
+    DiamondCacheFingerprint own;
+    unsigned char *own_bytes = (unsigned char *)&own;
+    const volatile unsigned char *own_marker =
+        (const volatile unsigned char *)&appended_marker.fingerprint;
+    for (size_t index = 0; index < sizeof own; index++) own_bytes[index] = own_marker[index];
+    if (memcmp(bytes + marker_start + offsetof(AppendedMarker, fingerprint), &own,
+               sizeof own) != 0) {
+        char own_version[sizeof appended_marker.version];
+        for (size_t index = 0; index < sizeof own_version; index++) {
+            own_version[index] = appended_marker.version[index];
+        }
+        if (strcmp(version, own_version) != 0) {
+            fprintf(stderr, "d6: '%s' is d6 %s, but this is d6 %s: --runtime needs a d6 of "
+                "the same version\n", runtime_path, version, own_version);
+        } else {
+            fprintf(stderr, "d6: '%s' was built from different sources than this d6 (both "
+                "say %s), so it can't read this d6's programs\n", runtime_path, version);
+        }
+        return false;
+    }
+    return true;
+}
+
+bool diamond_append_program(const char *output_path, const char *runtime_path,
+                            const uint8_t *image, size_t image_size,
                             const DiamondBuiltIdentity *identity) {
     size_t base_size = 0;
-    unsigned char *base = read_self_executable(&base_size);
+    unsigned char *base = nullptr;
+    char description[4200];
+    if (runtime_path != nullptr) {
+        const int fd = open(runtime_path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            fprintf(stderr, "d6: cannot open runtime '%s': %s\n", runtime_path,
+                strerror(errno));
+            return false;
+        }
+        snprintf(description, sizeof description, "runtime '%s'", runtime_path);
+        base = read_whole_file(fd, description, &base_size);
+    } else {
+#ifdef APPEND_SELF
+        const int fd = open_self_executable();
+        if (fd < 0) {
+            fprintf(stderr, "d6: cannot open the d6 executable to copy it: %s\n",
+                strerror(errno));
+            return false;
+        }
+        base = read_whole_file(fd, "the d6 executable", &base_size);
+#else
+        fprintf(stderr, "d6: appending a program to this d6 is not supported on this "
+            "platform; give another d6 with --runtime\n");
+        return false;
+#endif
+    }
     if (base == nullptr) return false;
     const size_t flag = find_marker_flag(base, base_size);
-    if (flag == base_size || base[flag] != 0) {
+    char runtime_version[sizeof appended_marker.version];
+    if (runtime_path != nullptr) {
+        if (!check_runtime(runtime_path, base, base_size, flag, runtime_version)) {
+            free(base);
+            return false;
+        }
+    } else if (flag == base_size || base[flag] != 0) {
         fprintf(stderr, "d6: cannot find a unique program marker in the d6 executable; "
             "build with --link instead\n");
         free(base);
@@ -326,9 +468,10 @@ bool diamond_append_program(const char *output_path, const uint8_t *image, size_
     }
     base[flag] = 1;
 
+    const char *d6_version = runtime_path != nullptr ? runtime_version : identity->d6_version;
     const size_t name_size = strlen(identity->name) + 1;
     const size_t version_size = strlen(identity->version) + 1;
-    const size_t d6_version_size = strlen(identity->d6_version) + 1;
+    const size_t d6_version_size = strlen(d6_version) + 1;
     const size_t identity_size = name_size + version_size + d6_version_size;
     unsigned char trailer[TRAILER_SIZE] = {0};
     put_u64(trailer, base_size);
@@ -361,7 +504,7 @@ bool diamond_append_program(const char *output_path, const uint8_t *image, size_
     if (!(write_all(fd, base, base_size) && write_all(fd, image, image_size) &&
           write_all(fd, identity->name, name_size) &&
           write_all(fd, identity->version, version_size) &&
-          write_all(fd, identity->d6_version, d6_version_size) &&
+          write_all(fd, d6_version, d6_version_size) &&
           write_all(fd, trailer, sizeof trailer) && fchmod(fd, 0777 & ~mask) == 0))
         error = errno != 0 ? errno : EIO;
     if (close(fd) != 0 && error == 0) error = errno;
@@ -377,17 +520,11 @@ bool diamond_append_program(const char *output_path, const uint8_t *image, size_
 
 #else
 
-/* No appending here: d6 builds link, and the marker flag is never set in a binary for this
- * platform, so main() never calls diamond_appended_main. */
-int diamond_appended_main(int argc, char **argv) {
-    fprintf(stderr, "%s: appended d6 programs are not supported on this platform\n",
-        argc > 0 ? argv[0] : "program");
-    return 74;
-}
-
-bool diamond_append_program(const char *output_path, const uint8_t *image, size_t image_size,
+bool diamond_append_program(const char *output_path, const char *runtime_path,
+                            const uint8_t *image, size_t image_size,
                             const DiamondBuiltIdentity *identity) {
     (void)output_path;
+    (void)runtime_path;
     (void)image;
     (void)image_size;
     (void)identity;

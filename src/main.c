@@ -794,19 +794,25 @@ done:
  * C compiler (docs/deployment.md, "How a binary is made"). It appends by default. It links
  * when asked to (--link) and when an option only linking supports is given: --cc, --target
  * or --lto. It also links on platforms that can't append, and when this d6 is a debug
- * build, whose copy would run programs unoptimized. --append insists on appending; when
- * that is impossible this prints why and returns false. */
-static bool build_appends(bool force_append, bool force_link, const char *cc,
-                          const char *target, bool lto) {
-    if (force_append) {
+ * build, whose copy would run programs unoptimized. --append insists on appending, and so
+ * does --runtime, which names the d6 to append to; when that is impossible this prints why
+ * and returns false. */
+static bool build_appends(bool force_append, const char *runtime, bool force_link,
+                          const char *cc, const char *target, bool lto) {
+    if (force_append || runtime != nullptr) {
+        const char *option = runtime != nullptr ? "--runtime" : "--append";
         const char *conflict = force_link ? "--link" : cc != nullptr ? "--cc"
             : target != nullptr ? "--target" : lto ? "--lto" : nullptr;
         if (conflict != nullptr) {
-            fprintf(stderr, "d6: --append and %s can't be combined: %s links with a C "
-                "compiler\n", conflict, conflict);
+            fprintf(stderr, "d6: %s and %s can't be combined: %s links with a C "
+                "compiler\n", option, conflict, conflict);
             return false;
         }
-        if (!diamond_append_supported()) {
+        if (runtime != nullptr && !diamond_append_runtime_supported()) {
+            fprintf(stderr, "d6: --runtime is not supported on this platform\n");
+            return false;
+        }
+        if (runtime == nullptr && !diamond_append_supported()) {
             fprintf(stderr, "d6: --append is not supported on this platform; "
                 "build without it to link with a C compiler\n");
             return false;
@@ -821,9 +827,10 @@ static bool build_appends(bool force_append, bool force_link, const char *cc,
 #endif
 }
 
-/* Serializes PROGRAM and appends it to a copy of this d6 at OUTPUT_PATH. */
+/* Serializes PROGRAM and appends it to a copy of RUNTIME, or of this d6 when RUNTIME is
+ * null, at OUTPUT_PATH. */
 static bool append_compiled_program(const DiamondProgram *program, const char *output_path,
-                                    const BuildIdentity *identity) {
+                                    const char *runtime, const BuildIdentity *identity) {
     char *image = nullptr;
     size_t image_size = 0;
     FILE *stream = open_memstream(&image, &image_size);
@@ -842,8 +849,8 @@ static bool append_compiled_program(const DiamondProgram *program, const char *o
         .version = identity->version,
         .d6_version = diamond_full_version(),
     };
-    const bool ok = diamond_append_program(output_path, (const uint8_t *)image, image_size,
-        &built_identity);
+    const bool ok = diamond_append_program(output_path, runtime, (const uint8_t *)image,
+        image_size, &built_identity);
     free(image);
     return ok;
 }
@@ -863,6 +870,7 @@ static int handle_build_command(int argc, char **argv) {
     const char *target = nullptr;
     bool lto = false;
     bool force_append = false;
+    const char *runtime = nullptr;
     bool force_link = false;
     BuildIdentity identity = {0};
     for (int index = 2; index < argc; index++) {
@@ -874,6 +882,12 @@ static int handle_build_command(int argc, char **argv) {
             lto = true;
         } else if (strcmp(argv[index], "--append") == 0) {
             force_append = true;
+        } else if (strncmp(argv[index], "--runtime=", 10) == 0) {
+            runtime = argv[index] + 10;
+            if (runtime[0] == '\0') {
+                fprintf(stderr, "d6: --runtime needs the path of a d6 executable\n");
+                return 64;
+            }
         } else if (strcmp(argv[index], "--link") == 0) {
             force_link = true;
         } else if (strncmp(argv[index], "--app-name=", 11) == 0 ||
@@ -900,8 +914,8 @@ static int handle_build_command(int argc, char **argv) {
             return 64;
         }
     }
-    const bool append = build_appends(force_append, force_link, cc, target, lto);
-    if (force_append && !append) return 64;
+    const bool append = build_appends(force_append, runtime, force_link, cc, target, lto);
+    if ((force_append || runtime != nullptr) && !append) return 64;
     /* No SOURCE: the project's entry file in the current directory --
      * main.d6 (what `facet new` generates), else app.d6, else legacy
      * app.di -- and the binary is named after that directory. */
@@ -966,7 +980,7 @@ static int handle_build_command(int argc, char **argv) {
 
     if (append) {
         resolve_build_identity(source_path, output_path, &identity);
-        const bool built = append_compiled_program(program, output_path, &identity);
+        const bool built = append_compiled_program(program, output_path, runtime, &identity);
         diamond_program_free(program);
         free(program);
         if (built) printf("d6: built '%s'\n", output_path);
@@ -1221,8 +1235,9 @@ static void print_usage(FILE *stream) {
     fputs("Usage: d6 [OPTIONS] [FILE [ARGS...]]\n"
           "       d6 -e CODE [ARGS...]\n"
           "       d6 --dump-bytecode[=user|all] [-e CODE | FILE] [ARGS...]\n"
-          "       d6 build [SOURCE] [-o OUTPUT] [--append | --link] [--cc=COMPILER]\n"
-          "                [--target=TRIPLE] [--lto] [--app-name=NAME] [--app-version=VERSION]\n"
+          "       d6 build [SOURCE] [-o OUTPUT] [--append | --runtime=D6 | --link]\n"
+          "                [--cc=COMPILER] [--target=TRIPLE] [--lto]\n"
+          "                [--app-name=NAME] [--app-version=VERSION]\n"
           "       d6 cache clear [--dry-run] [PATH...]\n"
           "       d6 cache warm SOURCE...\n"
           "       d6 cache path [SOURCE...]\n"
@@ -1244,9 +1259,11 @@ static void print_usage(FILE *stream) {
           "docs/deployment.md. Without SOURCE it builds main.d6 (or app.d6) in the\n"
           "current directory, named after that directory. The binary is a copy\n"
           "of this d6 with the compiled program appended, so no C compiler is\n"
-          "needed. --link, --cc, --target and --lto link it with a C compiler\n"
-          "instead, against the installed AOT kit or the d6 source checkout\n"
-          "(debug builds of d6 link by default). The binary answers `--version` with\n"
+          "needed. --runtime=D6 appends it to another d6 of the same version\n"
+          "instead, such as one for another CPU. --link, --cc, --target and\n"
+          "--lto link it with a C compiler, against the installed AOT kit or\n"
+          "the d6 source checkout (debug builds of d6 link by default). The\n"
+          "binary answers `--version` with\n"
           "NAME VERSION (d6 VERSION): the Cutfile's name and version next to\n"
           "SOURCE, else the binary's name and SOURCE's git revision, unless\n"
           "--app-name or --app-version say otherwise.\n"

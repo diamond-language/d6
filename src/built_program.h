@@ -34,13 +34,20 @@ bool diamond_appended_marked(void);
 int diamond_appended_main(int argc, char **argv);
 
 /* Whether this platform can append to the running executable: Linux and FreeBSD. On
- * other platforms the build links instead. */
+ * other platforms the build links instead, unless it is given another d6 to append to. */
 bool diamond_append_supported(void);
 
-/* Writes OUTPUT_PATH as a copy of the running executable with the program appended, then
- * renames it into place. On failure it prints a "d6: ..." message, leaves nothing at
- * OUTPUT_PATH and returns false. */
-bool diamond_append_program(const char *output_path, const uint8_t *image, size_t image_size,
+/* Whether this platform can write an appended build at all, to another d6 named by
+ * `d6 build --runtime` if not to itself: every platform but WebAssembly. */
+bool diamond_append_runtime_supported(void);
+
+/* Writes OUTPUT_PATH as a copy of RUNTIME_PATH, or of the running executable when it is
+ * null, with the program appended, then renames it into place. RUNTIME_PATH must be a
+ * Linux or FreeBSD d6 whose image fingerprint matches this one's, so that it can read
+ * the image; the identity then records its version. On failure it prints a "d6: ..."
+ * message, leaves nothing at OUTPUT_PATH and returns false. */
+bool diamond_append_program(const char *output_path, const char *runtime_path,
+                            const uint8_t *image, size_t image_size,
                             const DiamondBuiltIdentity *identity);
 
 #endif

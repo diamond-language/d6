@@ -72,6 +72,57 @@ typedef struct DiamondCacheFingerprint {
     uint32_t byte_order;
 } DiamondCacheFingerprint;
 
+/* The fingerprint format: bump it whenever the image or cache format changes in a way
+ * none of the other fields would catch.
+ *
+ * 2: string constants are length-prefixed instead of fixed 4KB records.
+ * 3: the fingerprint carries build_id.
+ * 4: a body checksum follows the source hash.
+ * 5: the body starts with a count of leading functions left out because they
+ *    are the embedded prelude's own (0 when none were).
+ * 6: each function's struct image is stored as zero-run records instead of
+ *    its full ~11 KB.
+ * 7: the fingerprint carries the writer's byte order, so an image built for
+ *    an opposite-endian target is rejected instead of misread.
+ * 8: class operands are 16 bits wide and the native/variable/interface
+ *    type-id bases moved, so every instruction that names a class is a byte
+ *    longer and every stored type id has a different value.
+ * 9: classes store a type parameter; methods distinguish its instance binding.
+ * 10: NEW_TYPED constructs explicitly specialized generic instances.
+ * 11: generic class methods bind method variables after the receiver slot.
+ * 21: type sets are stored as their count, inferred flag and used members only.
+ * 22: function images include the owner of variable-size in-memory metadata.
+ * 25: the body ends with the compile warnings, so a cached run prints them. */
+enum { DIAMOND_CACHE_FORMAT_VERSION = 25 };
+
+/* A checksum of the compiler's own sources and prelude (every .c and .h
+ * file under src/, plus lib/core.d6 and lib/core/), passed in by the
+ * Makefile. The
+ * layout fields above only notice a change to the file format; a compiler
+ * fix that changes the bytecode generated for the same source leaves them
+ * all identical, and without this a rebuilt or upgraded `diamond` would
+ * keep running bytecode its predecessor compiled. A build that doesn't
+ * define it (a test harness compiling the sources directly) uses 0. */
+#ifndef DIAMOND_BUILD_ID
+#define DIAMOND_BUILD_ID 0u
+#endif
+
+/* This build's fingerprint as a constant initializer, for diamond_cache_fingerprint and
+ * for the marker that `d6 build --runtime` reads from another d6 (src/built_program.c). */
+#define DIAMOND_CACHE_FINGERPRINT_INITIALIZER { \
+    .format_version=DIAMOND_CACHE_FORMAT_VERSION, \
+    .function_size=(uint32_t)sizeof(DiamondFunction), \
+    .class_size=(uint32_t)sizeof(DiamondClass), \
+    .interface_size=(uint32_t)sizeof(DiamondInterface), \
+    .module_size=(uint32_t)sizeof(DiamondModule), \
+    .opcode_count=(uint32_t)DIAMOND_OP_COUNT, \
+    .builtin_class_count=(uint32_t)DIAMOND_BUILTIN_CLASS_COUNT, \
+    .max_classes=(uint32_t)DIAMOND_MAX_CLASSES, \
+    .max_methods=(uint32_t)DIAMOND_MAX_METHODS, \
+    .build_id=(uint32_t)DIAMOND_BUILD_ID, \
+    .byte_order=0x01020304u, \
+}
+
 /* Computes this build's own fingerprint fresh, from sizeof()/enum-count
  * constants -- there is no "known good" table to keep in sync by hand,
  * except format_version itself (bump it whenever this cache *file*

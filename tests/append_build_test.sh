@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `d6 build --append`: the binary is a copy of d6 with the compiled program at the end of
 # the file, made without a C compiler (docs/deployment.md, "How a binary is made"). The
-# debug build links by default, so every build here asks for --append.
+# debug build links by default, so every build here asks for --append or --runtime.
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,7 +35,20 @@ Linux | FreeBSD) ;;
     test "$status" -eq 64 || fail "--append on $(uname -s) exited $status, not 64"
     grep -q 'not supported on this platform' one.err || fail "unsupported: $(cat one.err)"
     test ! -e one || fail "--append on $(uname -s) wrote a binary"
-    printf '%s\n' "append build: not supported on $(uname -s), refusal checked"
+    # --runtime can append to a Linux or FreeBSD d6 from here, but not to this d6 itself or
+    # to an ELF file that isn't d6.
+    printf '\177ELF not d6\n' > fake-elf
+    for runtime in "$d6:is not a Linux or FreeBSD executable" \
+        "fake-elf:is not a d6 that programs can be appended to"; do
+        set +e
+        build one.d6 -o one --runtime="${runtime%%:*}" 2> one.err
+        status=$?
+        set -e
+        test "$status" -eq 74 || fail "--runtime=${runtime%%:*} exited $status, not 74"
+        grep -qF "${runtime#*:}" one.err || fail "--runtime=${runtime%%:*}: $(cat one.err)"
+        test ! -e one || fail "--runtime=${runtime%%:*} wrote a binary"
+    done
+    printf '%s\n' "append build: not supported on $(uname -s), refusals checked"
     exit 0
     ;;
 esac
@@ -139,5 +152,60 @@ set -e
 test "$status" -eq 74 || fail "an unwritable output exited $status, not 74"
 grep -q "cannot create 'missing-dir/app'" missing.err || fail "unwritable: $(cat missing.err)"
 compgen -G '*.d6-build-*' > /dev/null && fail "left a temporary file"
+
+
+# --runtime appends to another d6 instead of this one (cross builds); it implies --append.
+# Here the other d6 is a copy of this one whose version text says 7 where it said 2: the
+# image fingerprint still matches, and the built program reports the runtime's version.
+marker_offset() {
+    LC_ALL=C grep -obaF "d6 appended-program marker 5b1e9c07a4d2f836" "$1" | head -n 1 | cut -d: -f1
+}
+patch_byte() { printf "$3" | dd of="$1" bs=1 seek="$2" conv=notrunc 2> /dev/null; }
+cp "$d6" runtime-d6
+offset="$(marker_offset runtime-d6)"
+test -n "$offset" || fail "no marker in d6"
+# The marker: 44 bytes of text and flag, the 44-byte fingerprint, then the version.
+fingerprint_at=$((offset + 44))
+version_at=$((offset + 88))
+patch_byte runtime-d6 "$version_at" 7
+runtime_version="7${d6_version#?}"
+build app-moved/app.d6 -o cross-bin --runtime=runtime-d6 > runtime.log
+grep -qx "d6: built 'cross-bin'" runtime.log || fail "--runtime: $(cat runtime.log)"
+(cd elsewhere && ../cross-bin r | tail -n 1) | grep -qx '\["r"\]' || fail "--runtime binary did not run"
+test "$(./cross-bin --version)" = "cross-bin (d6 $runtime_version)" \
+    || fail "--runtime --version: $(./cross-bin --version)"
+
+# A runtime that can't read this d6's images, or isn't a d6 at all, is refused; nothing is
+# written. The build id is the fingerprint's tenth field.
+cp "$d6" other-sources
+patch_byte other-sources $((fingerprint_at + 36)) '\377'
+cp "$d6" other-version
+patch_byte other-version $((fingerprint_at + 36)) '\377'
+patch_byte other-version "$version_at" 9
+printf '#!/bin/sh\n' > not-elf
+expect_refused() {
+    local expected_status="$1" message="$2"
+    shift 2
+    set +e
+    build app-moved/app.d6 -o refused "$@" 2> refused.err
+    local status=$?
+    set -e
+    test "$status" -eq "$expected_status" || fail "$* exited $status, not $expected_status"
+    grep -qF -- "$message" refused.err || fail "$*: $(cat refused.err)"
+    test ! -e refused || fail "$* wrote a binary"
+}
+expect_refused 74 "was built from different sources than this d6" --runtime=other-sources
+expect_refused 74 "is d6 9${d6_version#?}, but this is d6 $d6_version" --runtime=other-version
+expect_refused 74 "is a program built by d6 build, not d6 itself" --runtime=cross-bin
+expect_refused 74 "is not a Linux or FreeBSD executable" --runtime=not-elf
+true_path="$(command -v true)"
+case "$true_path" in
+/*) expect_refused 74 "is not a d6 that programs can be appended to" --runtime="$true_path" ;;
+esac
+expect_refused 74 "cannot open runtime 'no-such-d6'" --runtime=no-such-d6
+expect_refused 64 "--runtime needs the path of a d6 executable" --runtime=
+for option in --link --cc=gcc --lto --target=aarch64-linux-gnu; do
+    expect_refused 64 "--runtime and ${option%%=*} can't be combined" --runtime=runtime-d6 "$option"
+done
 
 printf '%s\n' "append build passed"
