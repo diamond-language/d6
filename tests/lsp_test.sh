@@ -2889,14 +2889,15 @@ response="$(read_message)"
 [[ "$response" == *'"value":"Hash[String | Symbol, Int | String]"'* ]]
 count=$((count + 1))
 
+# The element facts are gone, so only the collection kind is left to show.
 send '{"jsonrpc":"2.0","id":197,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$collection_mutation_uri"'"},"position":{"line":16,"character":3}}}'
 response="$(read_message)"
-[[ "$response" == *'"result":null'* ]]
+[[ "$response" == *'"value":"Array"}'* ]]
 count=$((count + 1))
 
 send '{"jsonrpc":"2.0","id":198,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$collection_mutation_uri"'"},"position":{"line":19,"character":3}}}'
 response="$(read_message)"
-[[ "$response" == *'"result":null'* ]]
+[[ "$response" == *'"value":"Hash"}'* ]]
 count=$((count + 1))
 
 send '{"jsonrpc":"2.0","id":200,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$collection_mutation_uri"'"},"position":{"line":29,"character":3}}}'
@@ -2966,12 +2967,12 @@ count=$((count + 1))
 
 send '{"jsonrpc":"2.0","id":217,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$collection_mutation_uri"'"},"position":{"line":78,"character":3}}}'
 response="$(read_message)"
-[[ "$response" == *'"result":null'* ]]
+[[ "$response" == *'"value":"Array"}'* ]]
 count=$((count + 1))
 
 send '{"jsonrpc":"2.0","id":218,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$collection_mutation_uri"'"},"position":{"line":79,"character":3}}}'
 response="$(read_message)"
-[[ "$response" == *'"result":null'* ]]
+[[ "$response" == *'"value":"Array"}'* ]]
 count=$((count + 1))
 
 # --- branches that alias different objects join to a detached identity:
@@ -3011,7 +3012,7 @@ count=$((count + 1))
 
 send '{"jsonrpc":"2.0","id":224,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$collection_mutation_uri"'"},"position":{"line":118,"character":3}}}'
 response="$(read_message)"
-[[ "$response" == *'"result":null'* ]]
+[[ "$response" == *'"value":"Array"}'* ]]
 count=$((count + 1))
 
 send '{"jsonrpc":"2.0","id":225,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$collection_mutation_uri"'"},"position":{"line":124,"character":3}}}'
@@ -3062,7 +3063,7 @@ read_message >/dev/null
 
 send '{"jsonrpc":"2.0","id":199,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$collection_overflow_uri"'"},"position":{"line":21,"character":3}}}'
 response="$(read_message)"
-[[ "$response" == *'"result":null'* ]]
+[[ "$response" == *'"value":"Array"}'* ]]
 count=$((count + 1))
 
 send '{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"'"$collection_overflow_uri"'"}}}'
@@ -3469,6 +3470,120 @@ response="$(read_message)"
 count=$((count + 1))
 send '{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"'"$fmt_safe_broken_uri"'"}}}'
 read_message >/dev/null
+
+# --- language features since 1.6: inferred locals, shadowing, class values,
+# native objects, type aliases, structs, and completion while typing ---
+
+json_text() { sed ':a;N;$!ba;s/\\/\\\\/g;s/"/\\"/g;s/\n/\\n/g' <<<"$1"; }
+hover_value() {
+    send '{"jsonrpc":"2.0","id":4000,"method":"textDocument/hover","params":{"textDocument":{"uri":"'"$1"'"},"position":{"line":'"$2"',"character":'"$3"'}}}'
+    read_message
+}
+completion_labels() {
+    send '{"jsonrpc":"2.0","id":4001,"method":"textDocument/completion","params":{"textDocument":{"uri":"'"$1"'"},"position":{"line":'"$2"',"character":'"$3"'}}}'
+    read_message
+}
+
+features_uri="file:///language_features.d6"
+features_source='struct Point(x: Int, y: Int)
+end
+sealed class Shape
+end
+type Num = Int | Float
+def run(n: Num) -> Int
+  count = 1
+  label = '"'"'quoted'"'"'
+  e = 2.0
+  kind = Point
+  started = Time.now()
+  mailbox = Channel.new(1)
+  puts(count, label, e, kind, started, mailbox, n)
+  0
+end'
+send '{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"'"$features_uri"'","text":"'"$(json_text "$features_source")"'"}}}'
+response="$(read_message)"
+[[ "$response" == *'"diagnostics":[]'* ]]
+count=$((count + 1))
+
+# An inferred local shows its type; a local `e` is not the prelude's e().
+for case in '12,8,"value":"Int"}' '12,15,"value":"String"}' '12,21,"value":"Float"}' \
+            '12,25,"value":"Class"}' '12,31,"value":"Time"}' '12,40,"value":"Channel"}' \
+            '0,8,"value":"struct Point"}' '2,14,"value":"sealed class Shape"}' \
+            '5,11,"value":"type Num = Int | Float"}'; do
+    position="${case%%,\"*}"; expected="${case#*,*,}"
+    response="$(hover_value "$features_uri" "${position%,*}" "${position#*,}")"
+    [[ "$response" == *"$expected"* ]] || { echo "lsp_test: hover $position: $response" >&2; exit 1; }
+    count=$((count + 1))
+done
+
+send '{"jsonrpc":"2.0","id":4002,"method":"textDocument/definition","params":{"textDocument":{"uri":"'"$features_uri"'"},"position":{"line":5,"character":11}}}'
+response="$(read_message)"
+[[ "$response" == *'"range":{"start":{"line":4,"character":5},"end":{"line":4,"character":8}}'* ]]
+count=$((count + 1))
+
+send '{"jsonrpc":"2.0","id":4003,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"'"$features_uri"'"}}}'
+response="$(read_message)"
+[[ "$response" == *'"name":"Point","kind":23'* ]]
+count=$((count + 1))
+[[ "$response" == *'"name":"Num","kind":26'* ]]
+count=$((count + 1))
+
+# Completion while typing: the buffer does not compile at the cursor, so the
+# server analyzes it with the member access (and any open groups) repaired.
+features_lines="$features_source"
+typed_completion() {
+    local typed="$1" expected="$2" unexpected="${3:-}"
+    local edited
+    edited="$(awk -v typed="$typed" 'NR==14{print "  " typed}{print}' <<<"$features_lines")"
+    send '{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"'"$features_uri"'","version":2},"contentChanges":[{"text":"'"$(json_text "$edited")"'"}]}}'
+    read_message >/dev/null
+    response="$(completion_labels "$features_uri" 13 $((2 + ${#typed})))"
+    [[ "$response" == *"$expected"* ]] || { echo "lsp_test: completion '$typed': $response" >&2; exit 1; }
+    if [[ -n "$unexpected" && "$response" == *"$unexpected"* ]]; then
+        echo "lsp_test: completion '$typed' offered $unexpected" >&2; exit 1
+    fi
+    count=$((count + 1))
+}
+typed_completion 'kind.' '"label":"new"'
+typed_completion 'Point.n' '"label":"new"'
+typed_completion 'Point.new(1, 2).' '"label":"x"' '"label":"initialize"'
+typed_completion 'started.' '"label":"iso8601"'
+typed_completion 'started.yea' '"label":"year"'
+typed_completion 'mailbox.' '"label":"try_receive"'
+typed_completion 'Time.now().' '"label":"strftime"'
+typed_completion 'Time.' '"label":"utc_now"'
+typed_completion 'File.re' '"label":"read"'
+typed_completion 'Math.' '"label":"sqrt"'
+typed_completion 'puts(label.' '"label":"upcase"'
+typed_completion 'x = [label.up' '"label":"upcase"'
+typed_completion 'label&.' '"label":"strip"'
+typed_completion 'puts(cou' '"label":"count"' '"label":"integer_times"'
+
+# Typed as a function's last line, the receiver would become its return value
+# and break the declared `-> Int`; the last repair blanks the whole line.
+edited="$(awk 'NR==14{print "  Point.new(1, 2).x"; next}{print}' <<<"$features_lines")"
+send '{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"'"$features_uri"'","version":3},"contentChanges":[{"text":"'"$(json_text "$edited")"'"}]}}'
+read_message >/dev/null
+response="$(completion_labels "$features_uri" 13 19)"
+[[ "$response" == *'"label":"y"'* ]]
+count=$((count + 1))
+
+send '{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"'"$features_uri"'"}}}'
+read_message >/dev/null
+
+# The built-in class methods completion offers are exactly the ones
+# docs/api/ documents (prelude classes and modules complete from their own
+# tables and are left out of both sides).
+documented="$(command grep -hoE '^### `[A-Z][A-Za-z0-9]*\.[a-z_0-9?!]+' docs/api/*.md |
+    sed -E 's/^### `//' | command grep -vE '^(JSON|Math|Range|StringBuilder|URI)\.' | sort -u)"
+listed="$(command grep -oE '^    \{"[A-Za-z0-9]+","[a-z_0-9?!]+","' lsp/receiver.c |
+    sed -E 's/^    \{"([A-Za-z0-9]+)","([a-z_0-9?!]+)",.*/\1.\2/' | sort -u)"
+if [[ "$documented" != "$listed" ]]; then
+    echo "lsp_test: BUILTIN_STATICS (lsp/receiver.c) and docs/api/ class methods differ:" >&2
+    diff <(echo "$documented") <(echo "$listed") >&2
+    exit 1
+fi
+count=$((count + 1))
 
 # --- shutdown then exit: clean exit code 0 ---
 

@@ -3,23 +3,70 @@
     "lineComment": "#"
   },
   "brackets": [
-    ["{", "}"],
-    ["[", "]"],
-    ["(", ")"]
+    [
+      "{",
+      "}"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "(",
+      ")"
+    ]
   ],
   "autoClosingPairs": [
-    { "open": "{", "close": "}" },
-    { "open": "[", "close": "]" },
-    { "open": "(", "close": ")" },
-    { "open": "\"", "close": "\"" },
-    { "open": "'", "close": "'", "notIn": ["string", "comment"] }
+    {
+      "open": "{",
+      "close": "}"
+    },
+    {
+      "open": "[",
+      "close": "]"
+    },
+    {
+      "open": "(",
+      "close": ")"
+    },
+    {
+      "open": "\"",
+      "close": "\""
+    },
+    {
+      "open": "'",
+      "close": "'",
+      "notIn": [
+        "string",
+        "comment"
+      ]
+    }
   ],
   "surroundingPairs": [
-    ["{", "}"],
-    ["[", "]"],
-    ["(", ")"],
-    ["\"", "\""],
-    ["'", "'"]
+    [
+      "{",
+      "}"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "\"",
+      "\""
+    ],
+    [
+      "'",
+      "'"
+    ]
   ],
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*((sealed\\s+)?(class|struct|module|interface|closure|if|unless|case|when|while|until|begin|rescue|ensure|else|elsif|loop)\\b(?!.*\\bend\\s*(#.*)?$)|def\\b(?!.*\\bend\\s*(#.*)?$)(?!.*\\)\\s*(->\\s*[^=]+)?=[^=])(?!\\s+[\\w.]+[?!]?\\s*(->\\s*[^=]+)?=[^=])|.*\\bdo(\\s*\\|[^|]*\\|)?\\s*(#.*)?$)",
+    "decreaseIndentPattern": "^\\s*(end|else|elsif|when|rescue|ensure)\\b"
+  },
   "wordPattern": "(-?\\d+(?:\\.\\d+)?)|([@:]?[A-Za-z_][A-Za-z0-9_]*[?!]?)"
 }

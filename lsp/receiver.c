@@ -1310,6 +1310,13 @@ static bool resolve_expression_binding(const DiamondProgram *program,const Diamo
             receiver_return_set(function),arguments,count,binding,depth+1);
 }
 
+typedef bool (*AssignmentAccept)(const DiamondChunk *chunk,const char *source,
+    const DiamondToken *tokens,size_t start,size_t end,void *result);
+static bool single_assignment(const DiamondChunk *chunk,const char *source,
+        const DiamondScopeLocal *local,AssignmentAccept accept,void *result);
+static bool accept_class_value(const DiamondChunk *chunk,const char *source,
+        const DiamondToken *tokens,size_t start,size_t end,void *result);
+
 static size_t resolve_name(const DiamondProgram *program,const DiamondChunk *chunk,
         const char *source,DiamondToken token,size_t *classes,size_t capacity,
         bool *is_singleton,bool nil_ok) {
@@ -1334,6 +1341,11 @@ static size_t resolve_name(const DiamondProgram *program,const DiamondChunk *chu
     size_t class_index;
     if(decode_class_type(chunk,known_type,&class_index)) {
         classes[0]=class_index;return 1;
+    }
+    if(known_type==DIAMOND_TYPE_NONE&&known_type_set<0&&tooling_type_set<0&&
+       single_assignment(chunk,source,local,accept_class_value,&class_index)) {
+        /* `kind = Point`: the local holds the class itself. */
+        classes[0]=class_index;*is_singleton=true;return 1;
     }
     if(known_type_set<0)known_type_set=tooling_type_set;
     if(known_type_set<0||(size_t)known_type_set>=owner->type_set_count)return 0;
@@ -1833,4 +1845,359 @@ const DiamondMethod *receiver_lookup_method(const DiamondChunk *chunk,
         current=current->superclass==DIAMOND_NO_CLASS?nullptr:chunk->classes[current->superclass];
     }
     return nullptr;
+}
+
+bool receiver_resolve_local_known_type(const DiamondProgram *program,
+        const DiamondChunk *chunk,const char *name,size_t name_length,
+        size_t offset,const DiamondFunction **owner,uint16_t *known_type) {
+    const DiamondScopeLocal *local=find_scope_local(program,chunk,name,
+        name_length,offset,owner);
+    if(local==nullptr||*owner==nullptr)return false;
+    int32_t known_type_set,tooling_type_set;
+    local_type_at_offset(*owner,local,offset,known_type,&known_type_set,
+        &tooling_type_set);
+    return *known_type!=DIAMOND_TYPE_NONE;
+}
+
+/* Class methods of the built-in namespaces the compiler implements itself
+ * (Time.now, File.read, ...), with the native object kind a constructor
+ * returns, by its annotation name, or "" for any other result. Prelude
+ * classes and modules (Math, JSON, Range, URI, StringBuilder) are compiled
+ * classes and complete through their own tables instead. tests/lsp_test.sh
+ * checks this list against the `### `Name.method(...)`` headings in
+ * docs/api/, both ways. */
+static const struct {const char *space,*name,*result;} BUILTIN_STATICS[]={
+    {"Array","new",""},
+    {"Base64","decode",""},
+    {"Base64","encode",""},
+    {"BCrypt","hash",""},
+    {"BCrypt","verify",""},
+    {"Channel","new","Channel"},
+    {"Channel","select",""},
+    {"Channel","select_send",""},
+    {"Cipher","decrypt",""},
+    {"Cipher","encrypt",""},
+    {"Digest","sha1",""},
+    {"Digest","sha256",""},
+    {"Dir","delete",""},
+    {"Dir","delete_tree",""},
+    {"Dir","entries",""},
+    {"Dir","glob",""},
+    {"Dir","mkdir",""},
+    {"Dir","mkdir_p",""},
+    {"Dir","mktmpdir",""},
+    {"Dir","pwd",""},
+    {"Dir","sync",""},
+    {"DNS","resolve",""},
+    {"Fiber","new","Fiber"},
+    {"Fiber","yield",""},
+    {"File","absolute?",""},
+    {"File","basename",""},
+    {"File","chmod",""},
+    {"File","copy",""},
+    {"File","delete",""},
+    {"File","directory?",""},
+    {"File","dirname",""},
+    {"File","embed",""},
+    {"File","exist?",""},
+    {"File","expand_path",""},
+    {"File","extname",""},
+    {"File","file?",""},
+    {"File","join",""},
+    {"File","mode",""},
+    {"File","mtime","Time"},
+    {"File","open","File"},
+    {"File","publish",""},
+    {"File","read",""},
+    {"File","rename",""},
+    {"File","sha256",""},
+    {"File","size",""},
+    {"File","symlink?",""},
+    {"File","sync",""},
+    {"File","touch",""},
+    {"File","write",""},
+    {"Gzip","compress",""},
+    {"Gzip","decompress",""},
+    {"Hash","new",""},
+    {"HMAC","sha1",""},
+    {"HMAC","sha256",""},
+    {"HMAC","verify",""},
+    {"IO","poll",""},
+    {"IO","tty?",""},
+    {"MySQL","open","MySQL"},
+    {"PostgreSQL","open","PostgreSQL"},
+    {"Process","executable",""},
+    {"Process","hostname",""},
+    {"Process","pid",""},
+    {"Process","run","ProcessResult"},
+    {"Process","spawn","ProcessHandle"},
+    {"Regexp","escape",""},
+    {"Regexp","new","Regexp"},
+    {"SecureRandom","bytes",""},
+    {"SecureRandom","hex",""},
+    {"SemVer","compare",""},
+    {"SemVer","satisfies?",""},
+    {"SemVer","valid?",""},
+    {"Signal","trap",""},
+    {"SQLite3","open","SQLite3"},
+    {"Supervisor","new","Supervisor"},
+    {"TCPServer","listen_nonblocking","Listener"},
+    {"TCPServer","listen","Listener"},
+    {"TCPSocket","connect","File"},
+    {"TCPSocket","connect_nonblocking","Socket"},
+    {"Tensor","from_array","Tensor"},
+    {"Tensor","random","Tensor"},
+    {"Tensor","zeros","Tensor"},
+    {"Thread","new","Thread"},
+    {"Time","at","Time"},
+    {"Time","fixed","Time"},
+    {"Time","local","Time"},
+    {"Time","monotonic",""},
+    {"Time","now","Time"},
+    {"Time","parse","Time"},
+    {"Time","strptime","Time"},
+    {"Time","utc_now","Time"},
+    {"Time","utc","Time"},
+    {"TLSServer","listen","Listener"},
+    {"TLSSocket","connect","TLSSocket"},
+    {"TLSSocket","start_handshake","TLSSocket"},
+    {"UDPSocket","bind","UDPSocket"},
+    {"UDPSocket","open","UDPSocket"},
+    {"Zlib","deflate",""},
+    {"Zlib","inflate",""},
+};
+
+static bool token_is(const char *source,DiamondToken token,const char *text) {
+    return token.span.length==strlen(text)&&memcmp(source+token.span.start,text,token.span.length)==0;
+}
+
+static bool builtin_static_result(const char *source,DiamondToken space,DiamondToken name,
+        uint8_t *kind) {
+    for(size_t index=0;index<sizeof BUILTIN_STATICS/sizeof BUILTIN_STATICS[0];index++)
+        if(token_is(source,space,BUILTIN_STATICS[index].space)&&
+           token_is(source,name,BUILTIN_STATICS[index].name))
+            return BUILTIN_STATICS[index].result[0]!='\0'&&
+                diamond_native_type_kind(BUILTIN_STATICS[index].result,kind);
+    return false;
+}
+
+static bool is_builtin_namespace(const char *source,DiamondToken token) {
+    for(size_t index=0;index<sizeof BUILTIN_STATICS/sizeof BUILTIN_STATICS[0];index++)
+        if(token_is(source,token,BUILTIN_STATICS[index].space))return true;
+    return false;
+}
+
+size_t receiver_builtin_static_names(const char *space,const char **names,size_t capacity) {
+    size_t count=0;
+    for(size_t index=0;index<sizeof BUILTIN_STATICS/sizeof BUILTIN_STATICS[0];index++)
+        if(strcmp(BUILTIN_STATICS[index].space,space)==0&&count<capacity)
+            names[count++]=BUILTIN_STATICS[index].name;
+    return count;
+}
+
+/* `Space.method(...)` spanning tokens[start..end] exactly, for a constructor
+ * in BUILTIN_STATICS. */
+static bool static_call_kind(const char *source,const DiamondToken *tokens,size_t start,
+        size_t end,uint8_t *kind) {
+    if(end<start+3||tokens[start].kind!=DIAMOND_TOKEN_IDENTIFIER||
+       tokens[start+1].kind!=DIAMOND_TOKEN_DOT||tokens[start+2].kind!=DIAMOND_TOKEN_IDENTIFIER||
+       tokens[start+3].kind!=DIAMOND_TOKEN_LEFT_PAREN||tokens[end].kind!=DIAMOND_TOKEN_RIGHT_PAREN)
+        return false;
+    size_t depth=0;
+    for(size_t index=start+3;index<=end;index++) {
+        if(tokens[index].kind==DIAMOND_TOKEN_LEFT_PAREN)depth++;
+        else if(tokens[index].kind==DIAMOND_TOKEN_RIGHT_PAREN&&--depth==0&&index!=end)return false;
+    }
+    return builtin_static_result(source,tokens[start],tokens[start+2],kind);
+}
+
+/* A local the compiler has no type for, assigned exactly once in its scope,
+ * whose right-hand side `accept` recognizes: a built-in constructor call
+ * (`t = Time.now()`) or a class value (`kind = Point`). Any second
+ * assignment leaves it unknown rather than guessing which one reaches the
+ * cursor. */
+static bool single_assignment(const DiamondChunk *chunk,const char *source,
+        const DiamondScopeLocal *local,AssignmentAccept accept,void *result) {
+    DiamondLexer lexer;diamond_lexer_init(&lexer,source);
+    size_t count=0,capacity=64;
+    DiamondToken *tokens=malloc(capacity*sizeof *tokens);
+    if(tokens==nullptr)return false;
+    while(true) {
+        const DiamondToken token=diamond_lexer_next(&lexer);
+        if(token.kind==DIAMOND_TOKEN_EOF||token.span.start>=local->valid_end)break;
+        if(token.span.start<local->valid_start)continue;
+        if(count==capacity) {
+            capacity*=2;
+            DiamondToken *grown=realloc(tokens,capacity*sizeof *tokens);
+            if(grown==nullptr) {free(tokens);return false;}
+            tokens=grown;
+        }
+        tokens[count++]=token;
+    }
+    size_t assignments=0;bool found=false;
+    for(size_t index=0;index+1<count;index++) {
+        if(tokens[index].kind!=DIAMOND_TOKEN_IDENTIFIER||!token_is(source,tokens[index],local->name)||
+           (index>0&&(is_member_access(tokens[index-1].kind)||
+                      tokens[index-1].kind==DIAMOND_TOKEN_DEF)))continue;
+        if(tokens[index+1].kind!=DIAMOND_TOKEN_EQUAL)continue;
+        assignments++;
+        size_t end=index+2;
+        while(end<count&&tokens[end].kind!=DIAMOND_TOKEN_NEWLINE)end++;
+        found=end>index+2&&accept(chunk,source,tokens,index+2,end-1,result);
+    }
+    free(tokens);
+    return assignments==1&&found;
+}
+
+static bool accept_static_call(const DiamondChunk *chunk,const char *source,
+        const DiamondToken *tokens,size_t start,size_t end,void *result) {
+    (void)chunk;
+    return static_call_kind(source,tokens,start,end,result);
+}
+
+static bool accept_class_value(const DiamondChunk *chunk,const char *source,
+        const DiamondToken *tokens,size_t start,size_t end,void *result) {
+    if(start!=end||tokens[start].kind!=DIAMOND_TOKEN_IDENTIFIER)return false;
+    for(size_t index=0;index<chunk->class_count;index++)
+        if(token_is(source,tokens[start],chunk->classes[index]->name)) {
+            *(size_t *)result=index;return true;
+        }
+    return false;
+}
+
+static bool local_native_kind(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,DiamondToken token,bool nil_ok,uint8_t *kind) {
+    const DiamondFunction *owner=nullptr;
+    const DiamondScopeLocal *local=find_scope_local(program,chunk,source+token.span.start,
+        token.span.length,token.span.start,&owner);
+    if(local==nullptr||owner==nullptr)return false;
+    uint16_t known_type;int32_t known_type_set,tooling_type_set;
+    local_type_at_offset(owner,local,token.span.start,&known_type,&known_type_set,
+        &tooling_type_set);
+    if(known_type_set<0)known_type_set=tooling_type_set;
+    if(known_type_set>=0&&(size_t)known_type_set<owner->type_set_count) {
+        const DiamondTypeSet *set=&owner->type_sets[(size_t)known_type_set];
+        bool have=false;
+        for(size_t index=0;index<set->count;index++) {
+            const DiamondTypeMember *member=&set->members[index];
+            if(nil_ok&&member->id==DIAMOND_TYPE_NIL)continue;
+            if(member->id!=DIAMOND_TYPE_NATIVE||(have&&*kind!=member->callable_arity))return false;
+            *kind=member->callable_arity;have=true;
+        }
+        return have;
+    }
+    if(known_type!=DIAMOND_TYPE_NONE)return false;
+    return single_assignment(chunk,source,local,accept_static_call,kind);
+}
+
+bool receiver_resolve_native_kind(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,size_t stop_offset,uint8_t *kind) {
+    DiamondToken *tokens;size_t start,end;
+    if(!locate_receiver(source,stop_offset,&tokens,&start,&end))return false;
+    const bool nil_ok=tokens[end+1].kind==DIAMOND_TOKEN_AMPERSAND_DOT;
+    bool found=false;
+    if(start==end&&tokens[start].kind==DIAMOND_TOKEN_IDENTIFIER)
+        found=local_native_kind(program,chunk,source,tokens[start],nil_ok,kind);
+    else found=static_call_kind(source,tokens,start,end,kind);
+    free(tokens);
+    return found;
+}
+
+bool receiver_resolve_builtin_namespace(const DiamondProgram *program,
+        const DiamondChunk *chunk,const char *source,size_t stop_offset,
+        char *space,size_t space_capacity) {
+    DiamondToken *tokens;size_t start,end;
+    if(!locate_receiver(source,stop_offset,&tokens,&start,&end))return false;
+    const DiamondToken token=tokens[start];
+    bool found=start==end&&token.kind==DIAMOND_TOKEN_IDENTIFIER&&
+        tokens[end+1].kind==DIAMOND_TOKEN_DOT&&is_builtin_namespace(source,token)&&
+        token.span.length<space_capacity;
+    const DiamondFunction *owner=nullptr;
+    if(found&&find_scope_local(program,chunk,source+token.span.start,token.span.length,
+           token.span.start,&owner)!=nullptr)found=false;
+    if(found) {
+        memcpy(space,source+token.span.start,token.span.length);
+        space[token.span.length]='\0';
+    }
+    free(tokens);
+    return found;
+}
+
+bool receiver_resolve_module(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,size_t stop_offset,size_t *module_index) {
+    DiamondToken *tokens;size_t start,end;
+    if(!locate_receiver(source,stop_offset,&tokens,&start,&end))return false;
+    const DiamondToken token=tokens[start];
+    bool found=false;
+    if(start==end&&token.kind==DIAMOND_TOKEN_IDENTIFIER&&tokens[end+1].kind==DIAMOND_TOKEN_DOT) {
+        const DiamondFunction *owner=nullptr;
+        if(find_scope_local(program,chunk,source+token.span.start,token.span.length,
+               token.span.start,&owner)==nullptr)
+            for(size_t index=0;!found&&index<chunk->module_count;index++)
+                if(token_is(source,token,chunk->modules[index]->name)) {
+                    *module_index=index;found=true;
+                }
+    }
+    free(tokens);
+    return found;
+}
+
+bool receiver_local_holds_class(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,size_t offset,size_t name_length,size_t *class_index) {
+    const DiamondFunction *owner=nullptr;
+    const DiamondScopeLocal *local=find_scope_local(program,chunk,source+offset,name_length,
+        offset,&owner);
+    if(local==nullptr||owner==nullptr)return false;
+    uint16_t known_type;int32_t known_type_set,tooling_type_set;
+    local_type_at_offset(owner,local,offset,&known_type,&known_type_set,&tooling_type_set);
+    return known_type==DIAMOND_TYPE_NONE&&known_type_set<0&&tooling_type_set<0&&
+        single_assignment(chunk,source,local,accept_class_value,class_index);
+}
+
+bool receiver_local_native_kind(const DiamondProgram *program,const DiamondChunk *chunk,
+        const char *source,size_t offset,size_t name_length,uint8_t *kind) {
+    const DiamondToken token={.kind=DIAMOND_TOKEN_IDENTIFIER,
+        .span={.start=offset,.length=name_length}};
+    return local_native_kind(program,chunk,source,token,false,kind);
+}
+
+bool receiver_find_type_alias(const char *source,const char *name,size_t name_length,
+        ReceiverTypeAlias *alias) {
+    DiamondLexer lexer;
+    diamond_lexer_init(&lexer,source);
+    for(DiamondToken token=diamond_lexer_next(&lexer);
+        token.kind!=DIAMOND_TOKEN_EOF&&token.kind!=DIAMOND_TOKEN_ERROR;
+        token=diamond_lexer_next(&lexer)) {
+        if(!diamond_lexer_type_alias_start(&lexer,token))continue;
+        DiamondLexer after=lexer;
+        const DiamondToken alias_name=diamond_lexer_next(&after);
+        if(alias_name.span.length!=name_length||
+           memcmp(source+alias_name.span.start,name,name_length)!=0||
+           diamond_lexer_next(&after).kind!=DIAMOND_TOKEN_EQUAL)continue;
+        size_t end=alias_name.span.start;
+        while(source[end]!='\0'&&source[end]!='\n'&&source[end]!='#')end++;
+        while(end>token.span.start&&(source[end-1]==' '||source[end-1]=='\t'||source[end-1]=='\r'))
+            end--;
+        *alias=(ReceiverTypeAlias){.name=alias_name.span,.declaration_start=token.span.start,
+            .declaration_end=end};
+        return true;
+    }
+    return false;
+}
+
+size_t receiver_type_aliases(const char *source,DiamondSpan *names,size_t capacity) {
+    DiamondLexer lexer;
+    diamond_lexer_init(&lexer,source);
+    size_t count=0;
+    for(DiamondToken token=diamond_lexer_next(&lexer);
+        token.kind!=DIAMOND_TOKEN_EOF&&token.kind!=DIAMOND_TOKEN_ERROR;
+        token=diamond_lexer_next(&lexer)) {
+        if(!diamond_lexer_type_alias_start(&lexer,token))continue;
+        DiamondLexer after=lexer;
+        const DiamondToken alias_name=diamond_lexer_next(&after);
+        if(diamond_lexer_next(&after).kind!=DIAMOND_TOKEN_EQUAL)continue;
+        if(count<capacity)names[count]=alias_name.span;
+        count++;
+    }
+    return count;
 }

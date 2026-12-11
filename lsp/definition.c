@@ -183,6 +183,15 @@ JsonValue *definition_compute(const DocumentTable *documents,const char *uri,
             found=true;
         }
     }
+    ReceiverTypeAlias alias;
+    if(!explicit_receiver&&!found&&receiver_find_type_alias(combined,name,name_length,&alias)&&
+       alias.name.start>=user_offset) {
+        declaration_line=(uint32_t)alias.name.line;
+        declaration_column=(uint32_t)alias.name.column;
+        declaration_start=alias.name.start;
+        declaration_name_length=alias.name.length;
+        found=true;
+    }
     const DiamondFunction *matched_functions[DIAMOND_MAX_UNION_TYPES];
     size_t match_count=0;
     if(found) {

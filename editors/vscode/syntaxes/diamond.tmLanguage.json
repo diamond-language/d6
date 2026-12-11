@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "d6",
   "scopeName": "source.diamond",
-  "fileTypes": ["di"],
+  "fileTypes": ["d6"],
   "patterns": [
     { "include": "#comments" },
     { "include": "#definitions" },
@@ -36,8 +36,8 @@
           }
         },
         {
-          "comment": "class/module/interface Name, including a qualified Outer::Name and an optional < Superclass",
-          "match": "\\b(class|module|interface)\\b(\\s+)([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)(?:(\\s*<\\s*)([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*))?",
+          "comment": "class/module/interface/struct Name, including a qualified Outer::Name and an optional < Superclass",
+          "match": "\\b(class|module|interface|struct)\\b(\\s+)([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)(?:(\\s*<\\s*)([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*))?",
           "captures": {
             "1": { "name": "storage.type.diamond" },
             "3": { "name": "entity.name.type.class.diamond" },
@@ -61,7 +61,7 @@
       "patterns": [
         {
           "name": "keyword.control.diamond",
-          "match": "\\b(if|unless|then|else|elsif|end|while|until|do|loop|begin|rescue|ensure|retry|raise|yield|return|break|next|redo)\\b"
+          "match": "\\b(if|unless|then|else|elsif|end|case|when|while|until|do|loop|begin|rescue|ensure|retry|raise|yield|return|break|next|redo)\\b"
         },
         {
           "name": "keyword.operator.word.diamond",
@@ -69,15 +69,15 @@
         },
         {
           "name": "storage.type.diamond",
-          "match": "\\b(def|class|module|interface)\\b"
+          "match": "\\b(def|closure|class|struct|module|interface)\\b"
         },
         {
           "name": "storage.modifier.diamond",
-          "match": "\\b(private|public|include|attr_reader|attr_writer|attr_accessor|attr_predicate|attr|module_function|alias_method)\\b"
+          "match": "\\b(sealed|private|protected|public|include|delegate|attr_reader|attr_writer|attr_accessor|attr_predicate|attr|module_function|alias_method)\\b"
         },
         {
           "name": "variable.language.diamond",
-          "match": "\\b(self|super)\\b"
+          "match": "\\b(self|super|__FILE__|__DIR__)\\b"
         }
       ]
     },
@@ -92,9 +92,9 @@
           "match": "\\bnil\\b"
         },
         {
-          "comment": "Int/Float/String/Bool/Nil/Array/Hash/Callable/Sized/Symbol builtins and any capitalized type name in an annotation position (: Type, -> Type)",
+          "comment": "Int/Float/String/Bool/Nil/Array/Hash/Callable/Sized/Symbol/Class/Range/Time/Channel/Tensor/Supervisor builtins and any capitalized type name in an annotation position (: Type, -> Type)",
           "name": "support.type.diamond",
-          "match": "\\b(Int|Float|String|Bool|Nil|Array|Hash|Callable|Sized|Symbol)\\b"
+          "match": "\\b(Int|Float|String|Bool|Nil|Array|Hash|Callable|Sized|Symbol|Class|Range|Time|Channel|Tensor|Supervisor)\\b"
         }
       ]
     },

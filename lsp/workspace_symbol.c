@@ -7,6 +7,7 @@
 #define _DARWIN_C_SOURCE
 
 #include "workspace_symbol.h"
+#include "receiver.h"
 
 #include "compile_buffer.h"
 #include "compiler.h"
@@ -204,7 +205,7 @@ static bool scan_text(const DocumentTable *documents,DiamondProgram *scratch,
         if(resolve_own_declaration(combined,&bundle,user_offset,path,
                 class->declaration_start,class->declaration_line,
                 class->declaration_column,name_length,&line,&column))
-            ok=push_symbol(symbols,text,length,class->name,5,uri,line,column,name_length);
+            ok=push_symbol(symbols,text,length,class->name,class->generated_struct?23:5,uri,line,column,name_length);
     }
     for(size_t index=0;index<chunk.interface_count&&ok;index++) {
         const DiamondInterface *interface=chunk.interfaces[index];
@@ -225,6 +226,20 @@ static bool scan_text(const DocumentTable *documents,DiamondProgram *scratch,
                 module->declaration_start,module->declaration_line,
                 module->declaration_column,name_length,&line,&column))
             ok=push_symbol(symbols,text,length,module->name,2,uri,line,column,name_length);
+    }
+    DiamondSpan aliases[256];
+    const size_t alias_count=receiver_type_aliases(combined,aliases,256);
+    for(size_t index=0;index<alias_count&&index<256&&ok;index++) {
+        char alias_name[DIAMOND_MAX_FUNCTION_NAME];
+        if(aliases[index].length>=sizeof alias_name)continue;
+        memcpy(alias_name,combined+aliases[index].start,aliases[index].length);
+        alias_name[aliases[index].length]='\0';
+        if(!contains_ignore_case(alias_name,query))continue;
+        size_t line=0,column=0;
+        if(resolve_own_declaration(combined,&bundle,user_offset,path,aliases[index].start,
+                aliases[index].line,aliases[index].column,aliases[index].length,&line,&column))
+            ok=push_symbol(symbols,text,length,alias_name,26,uri,line,column,
+                aliases[index].length);
     }
     free(uri);
     free(combined);

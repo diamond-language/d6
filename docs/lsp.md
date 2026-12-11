@@ -75,9 +75,10 @@ A document is compiled the same way `d6` compiles a file:
 - Editing an open dependency re-diagnoses everything open that requires it, directly or
   through other files, using the edited buffer.
 
-Hover, definition, document symbols, completion and references need the document to
-compile cleanly. When it doesn't, they return `null` or nothing rather than a stale
-answer, and the document's diagnostics say why.
+Hover, definition, document symbols and references need the document to compile cleanly.
+When it doesn't, they return `null` or nothing rather than a stale answer, and the
+document's diagnostics say why. Completion repairs the text being typed first (see
+[Completion](#completion)).
 
 ## Diagnostics
 
@@ -100,7 +101,9 @@ interfaces. The compiler records where each is declared for these handlers to us
 ### Hover
 
 - Hover shows a function's signature (parameter types, optional parameters, return type),
-  or `class Name`, `class Name < Superclass`, `module Name` or `interface Name`.
+  or `class Name`, `class Name < Superclass`, `struct Name`, `sealed class Name`,
+  `module Name` or `interface Name`. On a type alias it shows the declaration line,
+  `type Num = Int | Float`.
 - On a function or method's declaration name, it shows the signature declared at that
   exact spot: instance, singleton, module, nested, setter and reopened-class definitions
   alike. A same-named method in another class, or a top-level function, doesn't take its
@@ -108,7 +111,14 @@ interfaces. The compiler records where each is declared for these handlers to us
 - Method signatures show required, optional, variadic and block parameters, singleton
   methods included.
 - A local variable is hoverable when the compiler knows its type at that point, shown
-  from the owning function's type table: Callables, collections, primitives and unions.
+  from the owning function's type table: Callables, collections, primitives, class
+  instances and unions. An inferred local (`count = 1`) shows its single known type
+  (`Int`); a collection whose element types were lost shows just `Array` or `Hash`.
+- A local assigned exactly once from a built-in constructor (`started = Time.now()`)
+  shows that native type (`Time`), and one assigned once from a class name
+  (`kind = Point`) shows `Class`.
+- A local shadows every global of its name: a local `e` is a local, not the prelude's
+  `e()`. A local with no known type shows nothing.
 
 ### Go to definition
 
@@ -122,11 +132,12 @@ interfaces. The compiler records where each is declared for these handlers to us
 - `ClassName.new(...)` goes to the instance `initialize`, inherited or imported ones
   included. A class with no written initializer (a generated struct constructor, say) goes
   to the class declaration. A nested class goes to the name written at its declaration.
+- A type alias name goes to the name in its `type` declaration.
 
 ### Document symbols
 
-Document symbols list every top-level function, class, module and interface declared in
-the document itself: not the prelude, and not required files (each has its own outline).
+Document symbols list every top-level function, class, struct (`Struct`), module, interface
+and type alias (`TypeParameter`) declared in the document itself: not the prelude, and not required files (each has its own outline).
 `range` and `selectionRange` are both just the name, since nothing records a
 declaration's full extent.
 
@@ -304,7 +315,17 @@ push to a collection (or to anything aliasing it) clears that collection's type.
   `unless` and `until` don't (as in Ruby). A nested `def` sees its enclosing function's
   locals, since the outer range covers it;
 - after `receiver.`, the methods of the receiver's class and its superclasses, through the
-  receiver resolution above, plus the intrinsic `new` on a class that isn't sealed;
+  receiver resolution above, plus the intrinsic `new` on a class that isn't sealed
+  (`initialize` is left out: it runs through `new`). A local assigned once from a class
+  name (`kind = Point`) completes as that class;
+- after a module name (`Math.`, `JSON.`, a module of your own), its module methods;
+- after a built-in namespace (`Time.`, `File.`, `Process.`, ...), its class methods. The
+  list lives in `BUILTIN_STATICS` (`lsp/receiver.c`); `tests/lsp_test.sh` checks it
+  against the `### `Name.method(...)`` headings in `docs/api/`, both ways;
+- after a native object (`Time`, `Channel`, `File`, `Socket`, ...), the VM's own method
+  list for that kind plus the methods every native object answers. The receiver can be a
+  parameter annotated with the type, a local assigned once from a built-in constructor
+  (`started = Time.now()`), or such a call itself (`Time.now().`);
 - after a built-in value (a String, Int or Float literal, an Array or Hash literal, or a
   local or parameter known to be `String`, `Array`, `Hash`, `Int` or `Float`), that type's
   native methods and prelude extensions, without duplicates, with `?` on methods that
@@ -315,6 +336,24 @@ returns one type (`name.strip().`, `value.to_s().`, `text.split(" ").`), or a pr
 top-level function with a declared return type. Element types of built-in collections
 (`items[0].`) and methods whose result type varies aren't resolved.
 
+Top-level prelude functions that are really methods of a built-in value (`array_map`,
+`integer_times`) or internal helpers (`diamond_*`) are left out of the bare-name list;
+your own functions are offered whatever their names.
+
+The text being typed rarely compiles: `receiver.` is a syntax error, `receiver.na` an
+undefined method, `puts(na` an unclosed call. When the document fails to compile,
+completion analyzes a repaired copy, trying in turn:
+
+1. the member access (`.` or `&.` and the partial name) blanked with spaces, or a bare
+   partial name replaced with `nil`;
+2. the same, with every `(`, `[` and `{` still open at the cursor closed;
+3. a plain receiver name (`Math`, which is no expression on its own) blanked as well;
+4. the whole statement being typed blanked, for the last line of a function with a
+   declared return type.
+
+Only text from the cursor on moves, and completion reads nothing past the cursor, so
+receivers still resolve against the original text.
+
 It doesn't filter by what's already typed (clients do that) or offer keywords, so it needs
 no trigger characters. `tests/lsp_test.sh` calls every offered built-in name on a real
 value, so offering a name the VM doesn't implement fails CI.
@@ -324,7 +363,8 @@ value, so offering a name the VM doesn't implement fails CI.
 `workspace/symbol` (`lsp/workspace_symbol.c`) walks the workspace root, skipping dotfiles
 and dot-directories such as `.git`, and compiles every `*.d6` file, preferring an open
 file's buffer to the disk. It returns each top-level function, class, module and interface
-declared in those files whose name contains the query, ignoring case.
+declared in those files whose name contains the query, ignoring case, with structs and type
+aliases as in document symbols.
 
 - A file that fails to compile is skipped without hiding the others.
 - Nothing is cached between requests. Editors send this on an explicit "go to symbol in
