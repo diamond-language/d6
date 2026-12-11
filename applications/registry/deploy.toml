@@ -10,7 +10,7 @@ port = 18120
 # standalone programs: d6 build runs in a container of the host's distribution from this
 # d6 package, and the release carries no d6 and no sources.
 [binary]
-package = "d6-lang_2.1.0-1_amd64.deb"
+package = "d6-lang_2.3.0-1_amd64.deb"
 image = "docker.io/library/ubuntu:26.04"
 
 [binary.programs]
