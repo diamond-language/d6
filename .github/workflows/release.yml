@@ -181,8 +181,12 @@ jobs:
           if-no-files-found: error
       - name: Publish to the Visual Studio Marketplace
         run: npx --yes @vscode/vsce@4.1.0 publish --oidc --packagePath d6-vscode.vsix --skip-duplicate
+      # Open VSX doesn't block the release: while the namespace claim is pending it refuses even a
+      # version it already holds (--skip-duplicate doesn't cover an inactive one), and openvsx.yml
+      # publishes an existing tag there later.
       - name: Publish to Open VSX
         if: ${{ env.OVSX_PAT != '' }}
+        continue-on-error: true
         run: npx --yes ovsx@1.3.0 publish d6-vscode.vsix --pat "$OVSX_PAT" --skip-duplicate
 
   publish:
