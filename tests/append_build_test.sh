@@ -23,6 +23,23 @@ for tool in cc gcc clang make ld; do
 done
 build() { PATH="$test_dir/shim:$PATH" "$d6" build "$@"; }
 
+# Only Linux and FreeBSD append. Elsewhere (macOS) --append refuses and writes nothing.
+case "$(uname -s)" in
+Linux | FreeBSD) ;;
+*)
+    printf 'puts(1)\n' > one.d6
+    set +e
+    build one.d6 -o one --append 2> one.err
+    status=$?
+    set -e
+    test "$status" -eq 64 || fail "--append on $(uname -s) exited $status, not 64"
+    grep -q 'not supported on this platform' one.err || fail "unsupported: $(cat one.err)"
+    test ! -e one || fail "--append on $(uname -s) wrote a binary"
+    printf '%s\n' "append build: not supported on $(uname -s), refusal checked"
+    exit 0
+    ;;
+esac
+
 # A program that requires another file and embeds a third: none of them ship with it.
 mkdir app
 cat > app/helper.d6 <<'EOF'
