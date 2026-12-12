@@ -90,6 +90,32 @@ static uint16_t read_operand(const DiamondChunk *chunk, size_t offset) {
     return (uint16_t)(((unsigned)chunk->code[offset] << 8) | chunk->code[offset + 1]);
 }
 
+/* A method or field name operand: its string-table index and the name itself, so
+ * dumps from two compilers that number their string tables differently still
+ * line up (tools/self_host_bytecode_diff.sh). `buffer` holds NAME_OPERAND_SIZE bytes. */
+enum { NAME_OPERAND_SIZE = 96 };
+static const char *name_operand(const DiamondChunk *chunk, uint16_t index, char *buffer) {
+    if ((size_t)index >= chunk->string_count) {
+        snprintf(buffer, NAME_OPERAND_SIZE, "s%u", index);
+    } else {
+        const DiamondStringConstant *name = &chunk->strings[index];
+        const int length = name->length > 64 ? 64 : (int)name->length;
+        snprintf(buffer, NAME_OPERAND_SIZE, "s%u (%.*s)", index, length, name->chars);
+    }
+    return buffer;
+}
+
+/* A function operand: its index and the function's name, for the same reason as
+ * name_operand. `buffer` holds NAME_OPERAND_SIZE bytes. */
+static const char *function_operand(const DiamondChunk *chunk, size_t index, char *buffer) {
+    if (index >= chunk->function_count || chunk->functions[index] == nullptr) {
+        snprintf(buffer, NAME_OPERAND_SIZE, "f%zu", index);
+    } else {
+        snprintf(buffer, NAME_OPERAND_SIZE, "f%zu (%.64s)", index, chunk->functions[index]->name);
+    }
+    return buffer;
+}
+
 /* Ordinary compiler-emitted bytecode can never reference a register past
  * its own function's high-water mark (allocate_register guarantees it by
  * construction) -- but ProgramBuilder-emitted bytecode bypasses the
@@ -673,9 +699,9 @@ static bool disassemble_calls(DisassemblyWalk *walk) {
             }
             const size_t function_index=
                 ((size_t)chunk->code[offset+3]<<8)|chunk->code[offset+4];
-            out_printf(stream, "%-18s r%u, f%zu, r%u, %u args\n", "CALL",
+            out_printf(stream, "%-18s r%u, %s, r%u, %u args\n", "CALL",
                     checked_register(chunk, stream, read_operand(chunk, offset + 1), &valid),
-                    function_index,
+                    function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                     checked_register_range(chunk, stream, read_operand(chunk, offset + 5),
                         chunk->code[offset + 7], &valid),
                     chunk->code[offset + 7]);
@@ -693,9 +719,9 @@ static bool disassemble_calls(DisassemblyWalk *walk) {
             }
             const size_t function_index=
                 ((size_t)chunk->code[offset+3]<<8)|chunk->code[offset+4];
-            out_printf(stream, "%-18s r%u, f%zu, r%u, %u args\n", "TAIL_CALL",
+            out_printf(stream, "%-18s r%u, %s, r%u, %u args\n", "TAIL_CALL",
                     checked_register(chunk, stream, read_operand(chunk, offset + 1), &valid),
-                    function_index,
+                    function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                     checked_register_range(chunk, stream, read_operand(chunk, offset + 5),
                         chunk->code[offset + 7], &valid),
                     chunk->code[offset + 7]);
@@ -715,10 +741,10 @@ static bool disassemble_calls(DisassemblyWalk *walk) {
             }
             const size_t function_index=
                 ((size_t)chunk->code[offset+3]<<8)|chunk->code[offset+4];
-            out_printf(stream,"%-18s r%u, f%zu, r%u, %u args, [",
+            out_printf(stream,"%-18s r%u, %s, r%u, %u args, [",
                 "CALL_TYPED",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                function_index,
+                function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                 checked_register_range(chunk,stream,read_operand(chunk,offset+5),
                     chunk->code[offset+7],&valid),
                 chunk->code[offset+7]);
@@ -775,9 +801,9 @@ static bool disassemble_spread_calls(DisassemblyWalk *walk) {
             }
             const size_t function_index=
                 ((size_t)chunk->code[offset+3]<<8)|chunk->code[offset+4];
-            out_printf(stream,"%-18s r%u, f%zu, r%u\n","CALL_SPREAD",
+            out_printf(stream,"%-18s r%u, %s, r%u\n","CALL_SPREAD",
                     checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                    function_index,
+                    function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                     checked_register(chunk,stream,read_operand(chunk,offset+5),&valid));
             if(function_index>=chunk->function_count) valid=false;
             offset+=7;
@@ -793,10 +819,10 @@ static bool disassemble_spread_calls(DisassemblyWalk *walk) {
             if(!require_bytes(stream,chunk,offset,(size_t)8+type_count*2)) {
                 valid=false;offset=chunk->code_count;break;
             }
-            out_printf(stream,"%-18s r%u, f%zu, r%u, %u types\n",
+            out_printf(stream,"%-18s r%u, %s, r%u, %u types\n",
                 "CALL_TYPED_SPREAD",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                function_index,
+                function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),
                 type_count);
             if(function_index>=chunk->function_count||type_count>8)
@@ -820,10 +846,10 @@ static bool disassemble_spread_calls(DisassemblyWalk *walk) {
                !require_bytes(stream,chunk,offset,keyword_end+(typed?1:0))) {
                 valid=false;offset=chunk->code_count;break;
             }
-            out_printf(stream,"%-18s r%u, f%zu, r%u, %u keywords\n",
+            out_printf(stream,"%-18s r%u, %s, r%u, %u keywords\n",
                 typed?"CALL_TYPED_KW_SPREAD":"CALL_KW_SPREAD",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                function_index,
+                function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),
                 keyword_count);
             if(function_index>=chunk->function_count)valid=false;
@@ -925,10 +951,10 @@ static bool disassemble_spread_invokes(DisassemblyWalk *walk) {
                 valid=false;offset=chunk->code_count;break;
             }
             const uint16_t method_name=read_operand(chunk,offset+5);
-            out_printf(stream,"%-18s r%u, r%u, s%u, r%u\n","INVOKE_SPREAD",
+            out_printf(stream,"%-18s r%u, r%u, %s, r%u\n","INVOKE_SPREAD",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
                 checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
-                method_name,
+                name_operand(chunk,method_name,(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+7),&valid));
             if((size_t)method_name>=chunk->string_count)valid=false;
             offset+=9;break;
@@ -950,11 +976,11 @@ static bool disassemble_spread_invokes(DisassemblyWalk *walk) {
                !require_bytes(stream,chunk,offset,keyword_end+(typed?1:0))) {
                 valid=false;offset=chunk->code_count;break;
             }
-            out_printf(stream,"%-18s r%u, r%u, s%u, r%u, %u keywords\n",
+            out_printf(stream,"%-18s r%u, r%u, %s, r%u, %u keywords\n",
                 typed?"INVOKE_TYPED_KW":"INVOKE_KEYWORDS",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
                 checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
-                method_name,
+                name_operand(chunk,method_name,(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+7),&valid),
                 keyword_count);
             if((size_t)method_name>=chunk->string_count)valid=false;
@@ -986,11 +1012,11 @@ static bool disassemble_spread_invokes(DisassemblyWalk *walk) {
             if(!require_bytes(stream,chunk,offset,(size_t)10+type_count*2)) {
                 valid=false;offset=chunk->code_count;break;
             }
-            out_printf(stream,"%-18s r%u, r%u, s%u, r%u, %u types\n",
+            out_printf(stream,"%-18s r%u, r%u, %s, r%u, %u types\n",
                 "INVOKE_TYPED_SPREAD",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
                 checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
-                method_name,
+                name_operand(chunk,method_name,(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+7),&valid),
                 type_count);
             if((size_t)method_name>=chunk->string_count||type_count>8)
@@ -1065,10 +1091,10 @@ static bool disassemble_spread_constructors(DisassemblyWalk *walk) {
                 ((size_t)chunk->code[offset+3]<<8)|chunk->code[offset+4];
             const uint16_t class_index=(uint16_t)read_operand(chunk,offset+7);
             const uint8_t needs_receiver=chunk->code[offset+9];
-            out_printf(stream,"%-18s r%u, f%zu, r%u, c%u, self=%u\n",
+            out_printf(stream,"%-18s r%u, %s, r%u, c%u, self=%u\n",
                 "CALL_SINGLETON_SPREAD",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                function_index,
+                function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),
                 class_index,needs_receiver);
             if(function_index>=chunk->function_count||needs_receiver>1||
@@ -1088,10 +1114,10 @@ static bool disassemble_spread_constructors(DisassemblyWalk *walk) {
             if(!require_bytes(stream,chunk,offset,(size_t)11+type_count*2)) {
                 valid=false;offset=chunk->code_count;break;
             }
-            out_printf(stream,"%-18s r%u, f%zu, r%u, c%u, self=%u, %u types\n",
+            out_printf(stream,"%-18s r%u, %s, r%u, c%u, self=%u, %u types\n",
                 "CALL_TYPED_SINGLETON_SPREAD",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                function_index,
+                function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),
                 class_index,needs_receiver,type_count);
             if(function_index>=chunk->function_count||needs_receiver>1||
@@ -1116,10 +1142,10 @@ static bool disassemble_spread_constructors(DisassemblyWalk *walk) {
                !require_bytes(stream,chunk,offset,keyword_end+(typed?1:0))) {
                 valid=false;offset=chunk->code_count;break;
             }
-            out_printf(stream,"%-18s r%u, f%zu, r%u, %u keywords\n",
+            out_printf(stream,"%-18s r%u, %s, r%u, %u keywords\n",
                 typed?"CALL_TYPED_SINGLE_KW":"CALL_SINGLETON_KW",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                function_index,
+                function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),keyword_count);
             if(function_index>=chunk->function_count)valid=false;
             for(size_t index=0;index<keyword_count;index++) {
@@ -1187,9 +1213,9 @@ static bool disassemble_closures_and_classes(DisassemblyWalk *walk) {
             if(!require_bytes(stream,chunk,offset,6+count*2)){valid=false;offset=chunk->code_count;break;}
             const size_t function_index=
                 ((size_t)chunk->code[offset+3]<<8)|chunk->code[offset+4];
-            out_printf(stream,"%-18s r%u, f%zu, %zu captures\n","CLOSURE",
+            out_printf(stream,"%-18s r%u, %s, %zu captures\n","CLOSURE",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                function_index,count);
+                function_operand(chunk,function_index,(char[NAME_OPERAND_SIZE]){}),count);
             for(size_t index=0;index<count;index++)
                 checked_register(chunk,stream,read_operand(chunk,offset+6+index*2),&valid);
             offset+=6+count*2;break;
@@ -1239,9 +1265,9 @@ static bool disassemble_closures_and_classes(DisassemblyWalk *walk) {
             if(!require_bytes(stream,chunk,offset,8)){valid=false;offset=chunk->code_count;break;}
             if((size_t)read_operand(chunk,offset+3)>=chunk->string_count)
                 valid=false;
-            out_printf(stream,"%-18s r%u, s%u, r%u, %u args\n","INVOKE_SELF_METHOD",
+            out_printf(stream,"%-18s r%u, %s, r%u, %u args\n","INVOKE_SELF_METHOD",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                read_operand(chunk,offset+3),
+                name_operand(chunk,read_operand(chunk,offset+3),(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),
                 chunk->code[offset+7]);
             offset+=8;break;
@@ -1410,12 +1436,12 @@ static bool disassemble_invokes_and_variables(DisassemblyWalk *walk) {
             if(!require_bytes(stream,chunk,offset,10)){valid=false;offset=chunk->code_count;break;}
             if((size_t)read_operand(chunk,offset+5)>=chunk->string_count)
                 valid=false;
-            out_printf(stream,"%-18s r%u, r%u, s%u, r%u, %u args\n",
+            out_printf(stream,"%-18s r%u, r%u, %s, r%u, %u args\n",
                 (DiamondOpCode)opcode==DIAMOND_OP_INVOKE?"INVOKE":
                 (DiamondOpCode)opcode==DIAMOND_OP_INVOKE_MONO?"INVOKE_MONO":"INVOKE_BLOCK",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
                 checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
-                read_operand(chunk,offset+5),
+                name_operand(chunk,read_operand(chunk,offset+5),(char[NAME_OPERAND_SIZE]){}),
                 checked_register_range(chunk,stream,read_operand(chunk,offset+7),
                     chunk->code[offset+9],&valid),
                 chunk->code[offset+9]);offset+=10;break;
@@ -1429,11 +1455,11 @@ static bool disassemble_invokes_and_variables(DisassemblyWalk *walk) {
             }
             if((size_t)read_operand(chunk,offset+5)>=chunk->string_count)
                 valid=false;
-            out_printf(stream,"%-18s r%u, r%u, s%u, r%u, %u args, [",
+            out_printf(stream,"%-18s r%u, r%u, %s, r%u, %u args, [",
                 "INVOKE_TYPED",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
                 checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
-                read_operand(chunk,offset+5),
+                name_operand(chunk,read_operand(chunk,offset+5),(char[NAME_OPERAND_SIZE]){}),
                 checked_register_range(chunk,stream,read_operand(chunk,offset+7),
                     chunk->code[offset+9],&valid),
                 chunk->code[offset+9]);
@@ -1449,9 +1475,9 @@ static bool disassemble_invokes_and_variables(DisassemblyWalk *walk) {
             if((size_t)read_operand(chunk,offset+3)>=chunk->class_count||
                (size_t)read_operand(chunk,offset+5)>=chunk->string_count)
                 valid=false;
-            out_printf(stream,"%-18s r%u, class%u, s%u, r%u, %u args\n","SUPER",
+            out_printf(stream,"%-18s r%u, class%u, %s, r%u, %u args\n","SUPER",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                read_operand(chunk,offset+3),read_operand(chunk,offset+5),
+                read_operand(chunk,offset+3),name_operand(chunk,read_operand(chunk,offset+5),(char[NAME_OPERAND_SIZE]){}),
                 checked_register_range(chunk,stream,read_operand(chunk,offset+7),
                     chunk->code[offset+9],&valid),
                 chunk->code[offset+9]);offset+=10;break;
@@ -1482,16 +1508,16 @@ static bool disassemble_invokes_and_variables(DisassemblyWalk *walk) {
          * operand-role split this mirrors. */
         case DIAMOND_OP_GET_IVAR_NAME:
             if(!require_bytes(stream,chunk,offset,7)){valid=false;offset=chunk->code_count;break;}
-            out_printf(stream,"%-18s r%u, r%u, s%u\n","GET_IVAR_NAME",
+            out_printf(stream,"%-18s r%u, r%u, %s\n","GET_IVAR_NAME",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
                 checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
-                read_operand(chunk,offset+5));
+                name_operand(chunk,read_operand(chunk,offset+5),(char[NAME_OPERAND_SIZE]){}));
             offset+=7;break;
         case DIAMOND_OP_SET_IVAR_NAME:
             if(!require_bytes(stream,chunk,offset,7)){valid=false;offset=chunk->code_count;break;}
-            out_printf(stream,"%-18s r%u, s%u, r%u\n","SET_IVAR_NAME",
+            out_printf(stream,"%-18s r%u, %s, r%u\n","SET_IVAR_NAME",
                 checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
-                read_operand(chunk,offset+3),
+                name_operand(chunk,read_operand(chunk,offset+3),(char[NAME_OPERAND_SIZE]){}),
                 checked_register(chunk,stream,read_operand(chunk,offset+5),&valid));
             offset+=7;break;
         /* GET_NAMESPACE_CONSTANT/SET_NAMESPACE_CONSTANT's index operand

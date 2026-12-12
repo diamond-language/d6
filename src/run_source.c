@@ -282,6 +282,13 @@ static int run_compiled_chunk(const char *name, DiamondChunk chunk, DiamondBytec
         free(*release_template);
         *release_template = nullptr;
     }
+    /* DIAMOND_DUMP_ONLY: print the bytecode and stop, without running the program
+     * (tools/self_host_bytecode_diff.sh compares dumps of every test program). */
+    if (dump_bytecode && diamond_env_flag("DIAMOND_DUMP_ONLY")) {
+        free(owned_buffer);
+        diamond_source_bundle_free(bundle);
+        return 0;
+    }
 #if defined(__GLIBC__)
     /* Compiling frees tens of megabytes (the discovery pass, scratch tables)
      * that glibc keeps mapped below live allocations; hand it back before a

@@ -84,6 +84,13 @@ The `self-host survey` workflow (`selfhost-survey.yml`) runs every
 A failed run means a native compiler change was not ported to
 `selfhost/parser.d6`.
 
+The survey compares what each program prints. `tools/self_host_bytecode_diff.sh` compares
+what the two compilers emit, function by function: run it on one program, on the prelude
+(`--prelude`), or on every case (`--survey`). Most functions differ only by optimizations the
+native compiler does and the self-hosted one doesn't, such as fused integer instructions, so
+it reports those apart from functions whose calls differ. A call difference is a divergence
+worth porting even when the output matches. The script's header lists what it normalizes.
+
 ## Releases
 
 A release is a `vX.Y.Z` tag, pushed once the PR run for that exact tree passed. It goes on

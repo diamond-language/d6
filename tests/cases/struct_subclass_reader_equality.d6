@@ -1,0 +1,10 @@
+# A struct's generated == compares fields, not readers: a subclass that overrides a
+# reader still compares equal by the fields it holds.
+struct Point(x: Int, y: Int)
+end
+
+class Pinned < Point
+  def x() -> Int = 0
+end
+
+puts(Pinned.new(1, 2) == Pinned.new(1, 2))

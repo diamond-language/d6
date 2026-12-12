@@ -61,6 +61,8 @@ module Opcode
   # DIAMOND_OP_CALL_CLOSURE_KEYWORDS: a direct call that skips a defaulted parameter; keep in step with src/vm.h.
   CALL_CLOSURE_KEYWORDS = 152
   INVOKE_KEYWORDS = 150
+  # DIAMOND_OP_INVOKE_BLOCK: an untyped receiver's call with a block last; keep in step with src/vm.h.
+  INVOKE_BLOCK = 202
   NEW_KEYWORDS = 153
   NEW_TYPED = 187
   TAIL_CALL = 171
@@ -954,9 +956,6 @@ class Parser
     @offset_correction = value
   end
 
-  # Whether the compiled source (the prelude included) declares a class named `name`.
-  def declares_class?(name) -> Bool = self.find_class(name) != nil
-
   private
 
   def fail(message) = self.fail_at(@current.start(), @current.line(), @current.column(), message)
@@ -1381,6 +1380,35 @@ class Parser
     result
   end
 
+  # The class or module a bare name means here: `Scope::Name` for each enclosing module,
+  # innermost first, then the bare name. Mirrors compiler.c's find_class and find_module.
+  def find_scoped_class(name)
+    scope = @current_module_name
+    while scope != nil
+      entry = self.find_class(scope + "::" + name)
+      return entry if entry != nil
+      separator = scope.rindex("::")
+      scope = if separator == nil then nil else scope.slice(0, separator) end
+    end
+    self.find_class(name)
+  end
+
+  def find_scoped_module(name)
+    scope = @current_module_name
+    while true
+      qualified = if scope == nil then name else scope + "::" + name end
+      index = 0
+      while index < @modules.length()
+        return @modules[index] if @modules[index][0] == qualified
+        index = index + 1
+      end
+      return nil if scope == nil
+      separator = scope.rindex("::")
+      scope = if separator == nil then nil else scope.slice(0, separator) end
+    end
+    nil
+  end
+
   def find_interface(name)
     name = name.slice(2, name.length()) if name.start_with?("::")
     index = @interfaces.length() - 1
@@ -1394,6 +1422,28 @@ class Parser
   end
 
   # --- statement sequencing ---
+
+  # Is the `if`/`unless` at the current token a one-line if-expression (`if ok then 0 else
+  # 1 end`) rather than a trailing modifier? A modifier's condition never contains `then`,
+  # so a `then` later on the line settles it. Mirrors compiler_control.c.
+  def if_expression_follows?() -> Bool
+    lookahead = @lexer.clone()
+    while true
+      kind = lookahead.next_token().kind()
+      return false if kind == :newline || kind == :eof || kind == :error
+      return true if kind == :then
+    end
+    false
+  end
+
+  # Is there no value after `return`/`break`/`next`? A trailing modifier (`return if done`)
+  # starts no value; an if-expression (`return if ok then 0 else 1 end`) does. Mirrors
+  # compiler_control.c's at_statement_end.
+  def at_statement_end?() -> Bool
+    kind = @current.kind()
+    return !self.if_expression_follows?() if kind == :if || kind == :unless
+    statement_end_kind?(kind)
+  end
 
   def postfix_modifier_ahead()
     return nil if @current.kind() == :def || @current.kind() == :closure || @current.kind() == :class || @current.kind() == :interface || @current.kind() == :module
@@ -1412,6 +1462,16 @@ class Parser
       return nil if depth == 0 && (kind == :end || kind == :right_paren || kind == :right_bracket || kind == :right_brace)
       if depth == 0 && (kind == :if || kind == :unless || kind == :while || kind == :until)
         return nil if expression_expected
+        # `return if ok then 0 else 1 end`: a `then` later on the line makes this a one-line
+        # if-expression, the value, since a trailing modifier's condition never contains it.
+        if kind == :if || kind == :unless
+          rest = lookahead.clone()
+          after = rest.next_token().kind()
+          while after != :newline && after != :eof && after != :error
+            return nil if after == :then
+            after = rest.next_token().kind()
+          end
+        end
         return kind
       end
       depth = depth + 1 if kind == :do
@@ -3717,11 +3777,14 @@ class Parser
     text
   end
 
-  # == and to_s, after the body, which may define its own. Fields the body
-  # adds (`@hits = ...` in a method) are compared through hidden readers.
+  # == and to_s, after the body, which may define its own. == reads the other instance's
+  # fields through hidden readers, the declared ones and those the body adds (`@hits = ...`
+  # in a method): a subclass can override a declared field's reader, and compiler_classes.c's
+  # emit_struct_equals reads the fields themselves (GET_IVAR).
   def struct_comparison_source(name, class_index, struct_names, extras)
     text = ""
     if !self.struct_method_defined?("==")
+      text = text + self.hidden_reader_source(struct_names)
       if extras.length() > 0
         text = text + self.hidden_reader_source(extras)
         @hidden_readers_done[class_index] = true
@@ -3736,7 +3799,7 @@ class Parser
     text = "def ==(other)\nreturn false unless self.class() == other.class()\n"
     index = 0
     while index < struct_names.length()
-      text = text + "return false unless @" + struct_names[index] + " == other." + struct_names[index] + "()\n"
+      text = text + "return false unless @" + struct_names[index] + " == other.__diamond_field_" + struct_names[index] + "()\n"
       index = index + 1
     end
     index = 0
@@ -8143,10 +8206,16 @@ class Parser
     # No signature to place a block by: the receiver's type is unknown, or it is
     # an instance whose method is defined later (compiler.c's untyped_receiver).
     untyped_receiver = entry == nil && (fact == nil || (fact >= Type::CLASS_BASE && fact < 57344))
+    # With no signature, no type arguments and no writer name, the block stays the last
+    # positional argument of an INVOKE_BLOCK, which a plain INVOKE handles for every receiver
+    # but an Instance (compiler.c's emit_block_call): `items.each() do ... end` on an untyped
+    # Array keeps the native loop.
+    block_by_invoke = untyped_receiver && type_arguments.length() == 0 && !name.end_with?("=")
+    block_passed = false
     if parsed[3] == true && type_arguments.length() == 0
       # `recv.method(args, &block)` forwards the block the same way as a do block below.
       argument_count = argument_count - 1
-      if untyped_receiver || (entry != nil && argument_count < entry[5] - 1)
+      if (untyped_receiver && !block_by_invoke) || (entry != nil && argument_count < entry[5] - 1)
         positional = self.allocate_register()
         self.emit_instruction3(Opcode::ARRAY, positional, argument_base, argument_count)
         destination = self.allocate_register()
@@ -8158,6 +8227,7 @@ class Parser
         return destination
       end
       argument_count = argument_count + 1
+      block_passed = true
     end
     if self.at_block_do?()
       # Fewer arguments than a statically known method's block slot leave
@@ -8165,7 +8235,7 @@ class Parser
       # signature: the block goes by INVOKE_KEYWORDS' block flag instead, as
       # in compiler.c's parse_invoke.
       @block_context = block_context
-      if (untyped_receiver || (entry != nil && argument_count < entry[5] - 1)) && type_arguments.length() == 0
+      if ((untyped_receiver && !block_by_invoke) || (entry != nil && argument_count < entry[5] - 1)) && type_arguments.length() == 0
         positional = self.allocate_register()
         self.emit_instruction3(Opcode::ARRAY, positional, argument_base, argument_count)
         block_result = self.compile_block()
@@ -8182,10 +8252,11 @@ class Parser
       block_result = self.compile_block()
       self.emit_instruction2(Opcode::MOVE, block_slot, block_result)
       argument_count = argument_count + 1
+      block_passed = true
     end
     destination = self.allocate_register()
     if type_arguments.length() == 0
-      self.emit_call_opcode(Opcode::INVOKE)
+      self.emit_call_opcode(if block_passed && block_by_invoke then Opcode::INVOKE_BLOCK else Opcode::INVOKE end)
     else
       self.emit_call_opcode(Opcode::INVOKE_TYPED)
     end
@@ -8324,7 +8395,7 @@ class Parser
       return self.allocate_register()
     end
     self.advance_token()
-    has_value = @current.kind() != :newline && @current.kind() != :end && @current.kind() != :else && @current.kind() != :if && @current.kind() != :unless && @current.kind() != :eof
+    has_value = !self.at_statement_end?()
     frame = @loops[@loops.length() - 1]
     if kind != :break && has_value
       self.fail("next and redo do not accept values")
@@ -8377,7 +8448,7 @@ class Parser
       return 0
     end
     self.advance_token()
-    value = if statement_end_kind?(@current.kind())
+    value = if self.at_statement_end?()
       self.allocate_register()
     else
       self.parse_expression()
@@ -8404,7 +8475,7 @@ class Parser
     return self.compile_block_return() if @in_block && @current.kind() == :return
     @block_returns_early = true if @in_block
     self.advance_token()
-    has_value = @current.kind() != :newline && @current.kind() != :end && @current.kind() != :else && @current.kind() != :if && @current.kind() != :unless && @current.kind() != :eof
+    has_value = !self.at_statement_end?()
     value = if has_value
       self.parse_expression()
     else
@@ -10202,11 +10273,19 @@ class Parser
   # with no following `(` is always a local read.
   def parse_name()
     name = self.token_text(@previous)
-    module_entry = nil
-    index = 0
-    while index < @modules.length()
-      module_entry = @modules[index] if @modules[index][0] == name
-      index = index + 1
+    module_entry = self.find_scoped_module(name)
+    class_entry = self.find_scoped_class(name)
+    # A class nested here and an unrelated top-level module of the same name can both
+    # match; the nearer one is meant, the one qualified by more enclosing modules
+    # (compiler_names.c's parse_name): inside `module Graph`, `Cost` is `Graph::Cost`.
+    if module_entry != nil && class_entry != nil
+      class_depth = class_entry[0].split("::").length() - 1
+      module_depth = module_entry[0].split("::").length() - 1
+      if class_depth > module_depth
+        module_entry = nil
+      elsif module_depth > class_depth
+        class_entry = nil
+      end
     end
     if module_entry != nil && @current.kind() == :dot
       self.advance_token()
@@ -10214,10 +10293,6 @@ class Parser
     end
     if @current.kind() == :double_colon
       return self.parse_qualified_name(name, module_entry)
-    end
-    class_entry = self.find_class(name)
-    if class_entry == nil && @current_module_name != nil
-      class_entry = self.find_class(@current_module_name + "::" + name)
     end
     return self.compile_class_dot_call(class_entry) if class_entry != nil && @current.kind() == :dot
     return self.compile_specialized_new(class_entry) if self.specialized_new_ahead?(class_entry)
@@ -13519,6 +13594,22 @@ def core_prelude_source()
     File.open("lib/core/json.d6", "r").read()
 end
 
+# Compiles a program with the core prelude in front, as parse_and_run_with_core
+# does, and returns its ProgramBuilder without running it; raises a RuntimeError
+# with the compile error.
+def compile_with_core(path)
+  core_source = core_prelude_source()
+  source = File.open(path, "r").read()
+  builder = ProgramBuilder.new()
+  expanded = builder.expand_source(path, source)
+  reset = "\n#line 1\n"
+  combined = core_source + reset + expanded
+  parser = Parser.new(combined, builder)
+  parser.set_offset_correction(core_source.bytesize() + reset.bytesize())
+  raise RuntimeError.new(parser.error_message()) unless parser.compile()
+  builder
+end
+
 # Like parse_and_run, but splices the core prelude in front the same
 # way src/run_source.c does natively (prelude source, then a
 # "\n#line 1\n" reset so line numbers stay 1-based from the target's
@@ -13529,9 +13620,8 @@ end
 # the unprefixed `expanded` string, so the prelude+reset prefix length
 # is threaded into the parser via set_offset_correction rather than by
 # re-deriving segments against the now-shifted combined string.
-# With harness_text: true, an instance of a class from the program or the prelude
-# comes back as the String `#<Name>`, as the test harness prints a final value
-# (diamond_value_print), without calling the class's own to_s.
+# With harness_text: true, the result comes back as the String the test harness prints
+# for a final value (ProgramBuilder#run_text): `#<Name>` for an instance, a class's name.
 def parse_and_run_with_core(path, harness_text: Bool = false)
   core_source = core_prelude_source()
   source = File.open(path, "r").read()
@@ -13542,10 +13632,7 @@ def parse_and_run_with_core(path, harness_text: Bool = false)
   parser = Parser.new(combined, builder)
   parser.set_offset_correction(core_source.bytesize() + reset.bytesize())
   if parser.compile()
-    result = builder.run()
-    return result unless harness_text
-    name = result.class().to_s()
-    parser.declares_class?(name) ? "#<#{name}>" : result
+    if harness_text then builder.run_text() else builder.run() end
   else
     raise RuntimeError.new(parser.error_message())
   end

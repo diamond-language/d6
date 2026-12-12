@@ -274,12 +274,15 @@ preamble.
 
 - Instruction offsets, registers, function IDs and jump targets keep their values from the
   complete program.
-- The program still runs afterwards, with its usual output and exit status.
+- The program still runs afterwards, with its usual output and exit status, unless
+  `DIAMOND_DUMP_ONLY` is set: then it stops after the dump, with status 0.
 - It recompiles rather than reading or updating the bytecode cache, so the preamble boundary
   is known even for a cached program.
 - It filters out the preamble; it doesn't select one file or function.
 
 Plain `--dump-bytecode`, or `--dump-bytecode=all`, prints the complete dump.
+Function and method names print beside their indexes: `CALL r3, f439 (f), r2, 1 args`,
+`INVOKE r6, r4, s0 (x), r5, 0 args`.
 
 ## Diagnostic environment variables
 

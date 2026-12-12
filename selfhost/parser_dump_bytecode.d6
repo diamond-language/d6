@@ -1,0 +1,7 @@
+# Prints the bytecode the self-hosted compiler builds for a program, in the
+# format of `d6 --dump-bytecode`, without running it. Reads the program's path
+# from standard input, as parser_run_with_core.d6 does.
+require "parser"
+
+path = gets()
+puts(compile_with_core(path).disassemble(0))

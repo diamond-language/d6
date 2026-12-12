@@ -275,9 +275,6 @@ language-design goal.
 Every `tests/cases` program compiles and runs through it (`tools/self_host_survey.sh`,
 run weekly by the `selfhost-survey` workflow).
 
-- **Bytecode differential** -- compare the bytecode both compilers emit, not just the
-  programs' output, to find divergences that happen to print the same thing.
-
 ### Fewer languages to build and test
 
 Getting d6 built, tested and deployed should not need a second scripting language on
