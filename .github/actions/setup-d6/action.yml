@@ -1,0 +1,27 @@
+name: Set up d6
+description: >-
+  Installs a d6 release .deb, checked against the digests kept beside this action. By default the
+  package is the one deploy.toml's [binary] section builds production with, so CI tests on the same d6
+  and moving to a new release is a one-line change there.
+inputs:
+  package:
+    description: The d6-lang .deb to install, such as d6-lang_2.3.0-1_amd64.deb. Default, the package in `config`.
+    required: false
+    default: ''
+  config:
+    description: The deploy.toml whose [binary] package to install when `package` is empty.
+    required: false
+    default: deploy.toml
+outputs:
+  version:
+    description: The installed d6 version, such as 2.3.0.
+    value: ${{ steps.install.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        D6_PACKAGE: ${{ inputs.package }}
+        D6_CONFIG: ${{ inputs.config }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"

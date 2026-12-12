@@ -1,0 +1,8 @@
+# SHA-256 of each d6-lang .deb the setup-d6 action may install. Add a release's lines after it is
+# published: gh release download vX.Y.Z -R diamond-language/d6 --pattern SHA256SUMS -O - | grep '\.deb$'
+a0f9dae3f5fdf6ced04c1e50e8b3557063d19c7e5e0478ad840878879a287279  d6-lang_2.3.0-1_amd64.deb
+381f4656d888f7d69e6e015f70c0a3b7da37bf27ac95ba4bcb4dab4c2544121e  d6-lang_2.3.0-1_arm64.deb
+d3d4ac245fcc1661417881d9d6689e79d0966572e479aaf80243a7ee7f95ce83  d6-lang_2.3.0-1.debian13_amd64.deb
+cd52590843b66ab79ff46d3bdb4901312c6e4faec26404e3c6276f0496cc0623  d6-lang_2.3.0-1.debian13_arm64.deb
+b1b87bcc4787facb853f0500b544906fec83124f0fb6780227b9b82813233ff3  d6-lang_2.3.0-1.ubuntu24.04_amd64.deb
+c6dcdf973f49bb14468f408cda465303c6f6db182a99802f9df88b3a2f02f572  d6-lang_2.3.0-1.ubuntu24.04_arm64.deb

@@ -114,6 +114,22 @@ The release also publishes the VS Code extension to the Marketplace and, with th
 `OVSX_PAT` secret, to Open VSX. To publish a tag's extension to Open VSX alone, without
 rebuilding the release's packages, run `gh workflow run openvsx.yml -f tag=vX.Y.Z`.
 
+Each release also carries a `SHA256SUMS` listing every attached file. After publishing,
+add its `.deb` lines to `.github/actions/setup-d6/digests.txt` on `main`
+(`gh release download vX.Y.Z --pattern SHA256SUMS -O - | grep '\.deb$'`), or apps
+can't move their CI to the new release.
+
+### The setup-d6 action
+
+Apps install d6 in CI with `uses: diamond-language/d6/.github/actions/setup-d6@main`. It
+installs the `.deb` that `deploy.toml`'s `[binary]` section names (or its `package` input),
+so CI tests on the d6 that production builds with, and moving an app to a new release is a
+change to `deploy.toml` alone. The download must match its line in `digests.txt`, kept
+beside the action; a package with no line there is refused. It runs on a Debian or Ubuntu
+runner or container, as root or with sudo, and installs the package's dependencies from the
+distribution's mirrors, which is fine for an app but is why d6's own jobs don't use it.
+`make test-setup-d6-action` checks the script with stand-ins for `curl` and `apt-get`.
+
 Between releases `main` carries the next minor version with a `-dev` suffix: right
 after tagging `vX.Y.0`, `src/main.c` (and the version `tests/run.sh` expects) moves
 to `X.(Y+1).0-dev`, and the release PR drops the suffix. Packages built from a
