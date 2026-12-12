@@ -73,6 +73,32 @@ module GraphQL
       Endpoint.json(status, {"errors": [{"message": message, "extensions": {"code": code}}]})
     end
 
+    ## The fields for a request log line, from what `call` left in `context["graphql"]`:
+    ## `operation`, `operation_type` (`"query"` when it couldn't be told), `query_fields`,
+    ## `query_depth` and `graphql_errors`. `nil` when `call` didn't run, such as for a request
+    ## refused before it. Never the query text or variables. Hand it to the `logger` cut's
+    ## `RequestLogging.annotate`, or merge it into your own log line.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class LogFieldResolvers
+    ##   def hello(_, args, ctx) = "hi"
+    ## end
+    ##
+    ## schema = GraphQL::App.new("type Query { hello: String! }").resolvers("Query", LogFieldResolvers.new()).build()
+    ## context = {}
+    ## GraphQL::Endpoint.call(schema, {"body": JSON.stringify({"query": "query Hi { hello }"})}, context)
+    ## GraphQL::Endpoint.log_fields(context)   # => {"operation": "Hi", "operation_type": "query", "query_fields": 1, "query_depth": 1, "graphql_errors": 0}
+    ## GraphQL::Endpoint.log_fields({})        # => nil
+    ## ```
+    def self.log_fields(context: Hash)
+      info = context["graphql"]
+      if info == nil then return nil end
+      {"operation": info["operation"], "operation_type": info["operation_type"] || "query",
+        "query_fields": info["fields"], "query_depth": info["depth"], "graphql_errors": info["errors"]}
+    end
+
     ## Runs the JSON body of `request` (`{"query", "variables", "operationName"}`) against
     ## `schema` with `context` as the resolvers' context, and returns
     ## `[status, headers, body]`:

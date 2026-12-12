@@ -119,6 +119,29 @@ context that raises to refuse.
 In resolvers, `Heimdall.account!(context)` returns the signed-in account.
 `Heimdall.verified!(context)` also requires a verified email.
 
+To limit requests as a whole, not just the account flows, put a
+`Heimdall::RequestLimits` in front of the endpoint. It counts each request
+against its address (300 a minute) and its account (600 a minute), and
+mutations against a tighter write limit (120 a minute per account, 60 per
+address signed out), answering `429` with `RATE_LIMITED` and `Retry-After`:
+
+```ruby
+limits = Heimdall::RequestLimits.new(limiter)
+
+def serve_graphql(schema, realm, limits, request)
+  context = {"client_ip": Heimdall.client_address(request)}
+  refused = limits.check_address(context)   # before the session lookup
+  if refused != nil then return refused end
+  context["principal"] = Heimdall.principal([realm], request["headers"]["authorization"])
+  refused = limits.check_principal(context)
+  if refused != nil then return refused end
+  GraphQL::Endpoint.call(schema, request, context, before: limits.writes())
+end
+```
+
+The numbers are the limiter's `request_ip`, `request_principal`, `write_ip`
+and `write_principal` policies.
+
 ## Flows
 
 | Realm method | Does |

@@ -98,12 +98,12 @@
     },
     {
       "archive": "graphql.tar",
-      "code_sha256": "639c23e9d519fcdfa36580feb2afee5a8ece2761308d236fe0b3c383d68342fb",
+      "code_sha256": "57546220a63e357c27ff222104b94c05cafb30d8d52438c8e3ee1a8e2eda5877",
       "dependencies": {},
       "name": "graphql",
-      "sha256": "7ef1167bfd7348e35e0157b05908f8e52bd5b8bc3cf646bf17fe1316a99d81ce",
-      "size": 257536,
-      "version": "0.4.1"
+      "sha256": "ec8792ecc6a30b2cd7c810eced65456ef27f3a8ac8ac1c29d3d691ab8d5b0445",
+      "size": 259072,
+      "version": "0.4.2"
     },
     {
       "archive": "graphsql.tar",
@@ -160,15 +160,15 @@
     },
     {
       "archive": "heimdall.tar",
-      "code_sha256": "eabbc00bf0c9f388e9a83bd7ff72adb7d6c8d22a988b9703134c80155939e683",
+      "code_sha256": "be86885f2f2a25d0c1084124903712f9a61f472c86233ecc1034fd534cbb49a9",
       "dependencies": {
-        "graphql": ">=0.3.7 <0.5.0",
+        "graphql": ">=0.4.0 <0.5.0",
         "mjolnir": ">=0.4.4 <0.8.0"
       },
       "name": "heimdall",
-      "sha256": "9179e2e303990ff46689c4b3210983e374cf7cb91e469eec5efefbaca618e6cb",
-      "size": 96768,
-      "version": "0.1.6"
+      "sha256": "6829d88d24edb76e945fcaa8cd4186b3601aed5760b7826f822e5895c0dbc818",
+      "size": 103936,
+      "version": "0.2.0"
     },
     {
       "archive": "html.tar",
