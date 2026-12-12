@@ -21,6 +21,10 @@ come only in minor releases, marked **Breaking** here.
   after the dump without running the program, and the dump prints function and method names
   beside their indexes (`f439 (f)`, `s0 (each)`)
   ([runtime reference](docs/runtime-reference.md#targeted-bytecode-dumps)).
+- A `setup-d6` GitHub Action for apps' CI: `uses: diamond-language/d6/.github/actions/setup-d6@main`
+  installs the d6 `.deb` named in `deploy.toml`'s `[binary]` section, checked against digests
+  committed beside the action, so CI tests on the d6 that production builds with. Releases now
+  attach a `SHA256SUMS` file ([CI](docs/ci.md#the-setup-d6-action)).
 - `heimdall` 0.2.0: `Heimdall::RequestLimits` limits an API's requests per client address and
   per signed-in account, and mutations by a tighter write limit, answering `429`
   `RATE_LIMITED` with `Retry-After`; its policies (`request_ip`, `request_principal`,

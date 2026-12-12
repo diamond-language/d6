@@ -43,6 +43,15 @@ else
     channel=(--latest)
 fi
 
+# SHA256SUMS lists every attached file by name, for checking a download (the setup-d6 action
+# keeps its own committed copy of the .deb lines, .github/actions/setup-d6/digests.txt).
+sums_dir="$(mktemp -d)"
+trap 'rm -rf "$sums_dir"' EXIT
+for file in "$@"; do
+    (cd "$(dirname "$file")" && sha256sum "$(basename "$file")")
+done > "$sums_dir/SHA256SUMS"
+set -- "$@" "$sums_dir/SHA256SUMS"
+
 if gh release view "$tag" >/dev/null 2>&1; then
     gh release upload "$tag" "$@" --clobber
 else
