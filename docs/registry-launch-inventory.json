@@ -166,8 +166,8 @@
         "mjolnir": ">=0.4.4 <0.8.0"
       },
       "name": "heimdall",
-      "sha256": "a1a1bb409fb3fae1f4af1cc6da036b5a7f7a84d932b949c4faa0b2633077d7eb",
-      "size": 102912,
+      "sha256": "6829d88d24edb76e945fcaa8cd4186b3601aed5760b7826f822e5895c0dbc818",
+      "size": 103936,
       "version": "0.2.0"
     },
     {
