@@ -86,7 +86,7 @@ static void program_builder_recompute_shapes(DiamondClass *class) {
  * GC destructor (see diamond_vm_free) no longer frees it out from under
  * the copied instance still using it. */
 DiamondVmStatus program_builder_run_helper(DiamondVm *vm,
-        DiamondProgramBuilder *builder, DiamondValue *result) {
+        DiamondProgramBuilder *builder, DiamondValue *result, bool as_text) {
     DiamondProgram *built=builder->program;
     if(built==nullptr) {
         snprintf(vm->error,sizeof vm->error,
@@ -147,6 +147,27 @@ DiamondVmStatus program_builder_run_helper(DiamondVm *vm,
         diamond_vm_free(run_vm);
         free(run_vm);
         return DIAMOND_VM_PROGRAM_ERROR;
+    }
+    if(as_text) {
+        /* #run_text: the result as the test harness prints a program's final value
+         * (diamond_value_print_in), formatted here against the program that defines its
+         * classes. Copied out instead, a class value would keep an index into the wrong
+         * program's class table. */
+        char *text=nullptr;
+        size_t text_size=0;
+        FILE *stream=open_memstream(&text,&text_size);
+        if(stream!=nullptr) {
+            diamond_value_fprint_in(stream,&built_chunk,run_result);
+            if(fclose(stream)!=0) {free(text);text=nullptr;}
+        }
+        diamond_vm_free(run_vm);
+        free(run_vm);
+        if(text==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+        DiamondString *string=allocate_string(vm,text,text_size);
+        free(text);
+        if(string==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+        *result=DIAMOND_OBJECT(string);
+        return DIAMOND_VM_OK;
     }
     DiamondValue copied_result=DIAMOND_NIL;
     const DiamondChunk *adopted_owner=nullptr;
@@ -1900,8 +1921,40 @@ static DiamondVmStatus program_builder_declare_interface_method(DiamondProgram *
     *result=DIAMOND_NIL;return DIAMOND_VM_OK;
 }
 
+/* #disassemble(first_function) returns the program built so far as the text
+ * `d6 --dump-bytecode` prints: the top-level code, then each function from index
+ * first_function on (0 for all of them), so tools/self_host_bytecode_diff.sh can
+ * compare the self-hosted compiler's bytecode with the native compiler's. It
+ * neither verifies nor runs anything; invalid bytecode shows up as `<invalid ...>`. */
+static DiamondVmStatus program_builder_disassemble(DiamondVm *vm, DiamondProgram *built,
+        DiamondValue *registers, uint16_t base, uint8_t argc, DiamondValue *result) {
+    if(argc!=1||registers[base].kind!=DIAMOND_VALUE_INT||registers[base].as.integer<0) {
+        snprintf(vm->error,sizeof vm->error,"ProgramBuilder#%s",
+            "disassemble takes the first function's index (Int, 0 or more)");
+        return DIAMOND_VM_TYPE_ERROR;
+    }
+    for(size_t index=0;index<built->interface_count;index++)
+        built->interfaces[index]->type_sets=built->entry.type_sets;
+    const DiamondChunk chunk=diamond_program_chunk(built);
+    char *text=nullptr;
+    size_t text_size=0;
+    FILE *stream=open_memstream(&text,&text_size);
+    if(stream==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    (void)diamond_disassemble_user(stream,built->entry_path,&chunk,
+        (size_t)registers[base].as.integer,0);
+    if(fclose(stream)!=0||text==nullptr) {
+        free(text);
+        return DIAMOND_VM_OUT_OF_MEMORY;
+    }
+    DiamondString *string=allocate_string(vm,text,text_size);
+    free(text);
+    if(string==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    *result=DIAMOND_OBJECT(string);
+    return DIAMOND_VM_OK;
+}
+
 static DiamondVmStatus program_builder_run(DiamondVm *vm, DiamondProgramBuilder *builder,
-        uint8_t argc, size_t depth, DiamondValue *result) {
+        uint8_t argc, size_t depth, DiamondValue *result, bool as_text) {
     if(argc!=0)return DIAMOND_VM_ARITY_ERROR;
     /* Refuses to nest past a conservative depth rather than the full
      * DIAMOND_MAX_CALL_DEPTH: program_builder_run_helper's diamond_vm_run
@@ -1916,7 +1969,7 @@ static DiamondVmStatus program_builder_run(DiamondVm *vm, DiamondProgramBuilder 
         snprintf(vm->error,sizeof vm->error,"ProgramBuilder#run nested too deeply");
         return DIAMOND_VM_STACK_OVERFLOW;
     }
-    return program_builder_run_helper(vm,builder,result);
+    return program_builder_run_helper(vm,builder,result,as_text);
 }
 
 /* Keep method dispatch separate from implementations so each method's
@@ -2095,9 +2148,15 @@ DiamondVmStatus program_builder_invoke_helper(DiamondVm *vm,
        memcmp(method_name->chars,"declare_interface_method",
            sizeof("declare_interface_method")-1)==0)
         return program_builder_declare_interface_method(built,registers,base,argc,result);
+    if(method_name->length==sizeof("disassemble")-1&&
+       memcmp(method_name->chars,"disassemble",sizeof("disassemble")-1)==0)
+        return program_builder_disassemble(vm,built,registers,base,argc,result);
     if(method_name->length==sizeof("run")-1&&
         memcmp(method_name->chars,"run",sizeof("run")-1)==0)
-        return program_builder_run(vm,builder,argc,depth,result);
+        return program_builder_run(vm,builder,argc,depth,result,false);
+    if(method_name->length==sizeof("run_text")-1&&
+        memcmp(method_name->chars,"run_text",sizeof("run_text")-1)==0)
+        return program_builder_run(vm,builder,argc,depth,result,true);
     snprintf(vm->error,sizeof vm->error,"undefined method '%.*s' for %s",
         (int)method_name->length,method_name->chars,"ProgramBuilder");
     return DIAMOND_VM_TYPE_ERROR;

@@ -57,5 +57,6 @@ void diamond_value_fprint(FILE *stream, DiamondValue value);
 struct DiamondChunk;
 /* Like diamond_value_print, naming class values (nested ones too) against `chunk`. */
 void diamond_value_print_in(const struct DiamondChunk *chunk, DiamondValue value);
+void diamond_value_fprint_in(FILE *stream, const struct DiamondChunk *chunk, DiamondValue value);
 
 #endif

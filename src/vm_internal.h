@@ -389,7 +389,7 @@ DIAMOND_INTERNAL bool sandbox_category_allowed(const char *category);
 /* vm_program_builder.c: the ProgramBuilder native bridge. */
 DIAMOND_INTERNAL DiamondProgramBuilder *allocate_program_builder(DiamondVm *vm);
 DIAMOND_INTERNAL DiamondVmStatus program_builder_run_helper(DiamondVm *vm,
-        DiamondProgramBuilder *builder, DiamondValue *result);
+        DiamondProgramBuilder *builder, DiamondValue *result, bool as_text);
 DIAMOND_INTERNAL DiamondVmStatus program_builder_invoke_helper(DiamondVm *vm,
         DiamondProgramBuilder *builder, const DiamondStringConstant *method_name,
         DiamondValue *registers, uint16_t base, uint8_t argc, size_t depth,

@@ -15,9 +15,23 @@ come only in minor releases, marked **Breaking** here.
   CI builds such a kit and runs what it links. `--arch aarch64` exports the arm64 sysroot, so
   an x86-64 machine can build a static arm64 kit; CI runs its binaries under qemu
   ([deployment](docs/deployment.md#static-musl-binaries)).
+- `tools/self_host_bytecode_diff.sh` compares the bytecode the native and self-hosted
+  compilers emit, function by function, for one program, the prelude or every test case
+  ([CI](docs/ci.md#self-host-survey)). `DIAMOND_DUMP_ONLY` makes `--dump-bytecode` stop
+  after the dump without running the program, and the dump prints function and method names
+  beside their indexes (`f439 (f)`, `s0 (each)`)
+  ([runtime reference](docs/runtime-reference.md#targeted-bytecode-dumps)).
 
 ### Changed
 
+- The self-hosted compiler matches the native one again on every test case. It reads
+  `return if ok then a else b end` as returning the if-expression, resolves a bare class or
+  module name to the nearest enclosing one (as #745 did natively), and passes a block to an
+  untyped receiver by `INVOKE_BLOCK`, which keeps an Array's native loop. A struct's
+  generated `==` compares the other instance's fields rather than calling its readers, so a
+  subclass that overrides a reader compares as it does natively. `ProgramBuilder`
+  gains `#disassemble` and `#run_text`; the self-hosted test runner uses `#run_text`, so a
+  class value in a result names the right class.
 - The .deb and .rpm packages suggest, rather than recommend, `gcc` and the libraries'
   development packages, so apt and dnf no longer install a C toolchain with d6. Only
   `d6 build --link` needs them ([getting started](docs/getting-started.md#1-install)).

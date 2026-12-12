@@ -89,6 +89,10 @@ void diamond_value_print_in(const DiamondChunk *chunk, DiamondValue value) {
     fprint_in(stdout, chunk, value);
 }
 
+void diamond_value_fprint_in(FILE *stream, const DiamondChunk *chunk, DiamondValue value) {
+    fprint_in(stream, chunk, value);
+}
+
 static void fprint_in(FILE *stream, const DiamondChunk *chunk, DiamondValue value) {
     switch (value.kind) {
         case DIAMOND_VALUE_NIL:
