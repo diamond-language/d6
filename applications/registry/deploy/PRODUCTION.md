@@ -952,6 +952,18 @@ releases since 2.1.0 (deploy 0.5.0 and the seven from #763) were published earli
 The 2.3.0 release (tag `v2.3.0`, main `b6d2a167`, 2026-12-11 UTC) published no cuts: none changed
 since 2.2.0.
 
+`graphql` 0.4.2 (`GraphQL::Endpoint.log_fields`) and `heimdall` 0.2.0 (`Heimdall::RequestLimits`
+and the `request_*`/`write_*` default policies) (#776, extracted from the four applications)
+were published on 2026-12-12 UTC from main `1ae5b9c1`, after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-12-085237-pre-graphql-heimdall`). The seed matched
+the inventory and was trimmed to those two cuts. Credential 81 (30 minutes, `publish:graphql`
+and `publish:heimdall`) was issued with `tools/deploy_registry.sh run`, revoked afterwards, and
+its local file shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+Archive sha256:
+
+- graphql 0.4.2 `ec8792ecc6a30b2cd7c810eced65456ef27f3a8ac8ac1c29d3d691ab8d5b0445`
+- heimdall 0.2.0 `6829d88d24edb76e945fcaa8cd4186b3601aed5760b7826f822e5895c0dbc818`
+
 `deploy` 0.5.1 (#771: a `[binary]` build from a d6 2.3.0 or newer package installs no compiler or
 development packages in its container) was published on 2026-12-11 UTC from main `fddd8605`
 (archive sha256 `984d66e44d74fe9ea4fb2b250c44d0b2037a53753fb31dbf310797bb79c4eb44`), after a
