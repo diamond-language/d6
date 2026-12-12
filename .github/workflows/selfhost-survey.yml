@@ -58,7 +58,9 @@ jobs:
           fetch-depth: 1
       - name: Build
         run: make -j4 build/diamond
+      # The largest programs (the GraphQL cases) take about 5 seconds each through the
+      # self-hosted compiler on a laptop and over 30, the script's default limit, on a runner.
       - name: Survey
         run: |
-          SURVEY_JOBS=4 tools/self_host_survey.sh survey.tsv
+          SURVEY_JOBS=4 SURVEY_TIMEOUT=120 tools/self_host_survey.sh survey.tsv
           if grep -q '^fail' survey.tsv; then grep '^fail' survey.tsv; exit 1; fi
