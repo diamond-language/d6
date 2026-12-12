@@ -1,0 +1,116 @@
+module Heimdall
+  ## The rate key for a principal: its kind and account id, such as `"user:7"`, or `nil` for
+  ## `nil`. The account may be a Hash row or a struct.
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## Heimdall.principal_key({"kind": "user", "account": {"id": 7}})   # => "user:7"
+  ## Heimdall.principal_key(nil)                                     # => nil
+  ## ```
+  def self.principal_key(principal)
+    if principal == nil then return nil end
+    "#{principal["kind"]}:#{Heimdall.field(principal["account"], "id")}"
+  end
+
+  ## Request-level rate limits for an HTTP API, on top of the per-action ones `Realm`
+  ## applies. Each request counts against its client address and, once signed in, its
+  ## account; a GraphQL mutation also counts against a tighter write limit. A request over
+  ## a limit gets `429` with a `RATE_LIMITED` GraphQL error and a `Retry-After` header.
+  ##
+  ## It reads two keys of the request context: `"client_ip"` (see `Heimdall.client_address`;
+  ## `nil` skips the address limits) and `"principal"` (see `Heimdall.principal`; `nil` skips
+  ## the account limits). The policies are the limiter's:
+  ##
+  ## | Policy | Default | Counts |
+  ## |---|---|---|
+  ## | `request_ip` | 300 a minute | requests per client address |
+  ## | `request_principal` | 600 a minute | requests per signed-in account |
+  ## | `write_ip` | 60 a minute | mutations per address, when signed out |
+  ## | `write_principal` | 120 a minute | mutations per signed-in account |
+  ##
+  ## Check the address before looking up the session, so a flood of made-up tokens is
+  ## limited too, and hand `writes` to `GraphQL::Endpoint.call`:
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## def serve_graphql(schema, realms, limits, request)
+  ##   context = {"client_ip": Heimdall.client_address(request)}
+  ##   refused = limits.check_address(context)
+  ##   if refused != nil then return refused end
+  ##   context["principal"] = Heimdall.principal(realms, request["headers"]["authorization"])
+  ##   refused = limits.check_principal(context)
+  ##   if refused != nil then return refused end
+  ##   GraphQL::Endpoint.call(schema, request, context, before: limits.writes())
+  ## end
+  ## ```
+  class RequestLimits
+    ## Limits counted by `limiter` (a `Heimdall::RateLimiter`), whose policies give the numbers.
+    def initialize(limiter)
+      @limiter = limiter
+    end
+
+    def limiter() = @limiter
+
+    ## The `429` response for a wait of `seconds`.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## response = Heimdall::RequestLimits.refusal(12)
+    ## response[0]                         # => 429
+    ## response[1]["Retry-After"]          # => "12"
+    ## JSON.parse(response[2])["errors"][0]["extensions"]["code"]   # => "RATE_LIMITED"
+    ## ```
+    def self.refusal(seconds: Int) -> Array
+      body = {"errors": [{"message": "too many requests; retry in #{seconds} seconds", "extensions": {"code": "RATE_LIMITED"}}]}
+      GraphQL::Endpoint.json(429, body, {"Retry-After": seconds.to_s()})
+    end
+
+    ## Counts the request against its address (`request_ip`). Returns the `429` response, or
+    ## `nil` to go on.
+    def check_address(context: Hash)
+      address = context["client_ip"]
+      if address == nil then return nil end
+      self.check("request_ip", "req:ip:#{address}")
+    end
+
+    ## Counts the request against its signed-in account (`request_principal`). Returns the
+    ## `429` response, or `nil` to go on.
+    def check_principal(context: Hash)
+      key = Heimdall.principal_key(context["principal"])
+      if key == nil then return nil end
+      self.check("request_principal", "req:#{key}")
+    end
+
+    ## `check_address`, then `check_principal`: for a context whose principal is already set.
+    def admit(context: Hash)
+      self.check_address(context) || self.check_principal(context)
+    end
+
+    ## Counts a mutation against its account (`write_principal`), or its address when signed
+    ## out (`write_ip`). `cost` is what `GraphQL::QueryCost.measure` returns; anything but a
+    ## mutation, and a document that doesn't parse (`nil`), counts nothing.
+    def check_write(cost, context: Hash)
+      if cost == nil || cost["operation_type"] != "mutation" then return nil end
+      key = Heimdall.principal_key(context["principal"])
+      if key != nil then return self.check("write_principal", "write:#{key}") end
+      address = context["client_ip"]
+      if address == nil then return nil end
+      self.check("write_ip", "write:ip:#{address}")
+    end
+
+    ## `check_write` as a `before` hook for `GraphQL::Endpoint.call`.
+    def writes()
+      limits = self
+      def check_mutation(cost, context) = limits.check_write(cost, context)
+      check_mutation
+    end
+
+    def check(policy: String, bucket: String)
+      wait = @limiter.check_request(policy, bucket)
+      if wait == nil then nil else RequestLimits.refusal(wait) end
+    end
+  end
+end

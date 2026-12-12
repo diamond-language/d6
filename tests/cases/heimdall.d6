@@ -276,6 +276,41 @@ def run_tests()
     Minitest.assert_nil(Heimdall.client_address({"peer_address": "not an address", "headers": {}}))
   end
 
+  suite.test("request limits count addresses, accounts and mutations separately") do
+    world = fresh_world()
+    limiter = Heimdall::RateLimiter.new(world["store"], {"request_ip": [2, 60], "request_principal": [3, 60],
+      "write_ip": [1, 60], "write_principal": [2, 60]})
+    limits = Heimdall::RequestLimits.new(limiter)
+    visitor = {"client_ip": "203.0.113.7", "principal": nil}
+    Minitest.assert_nil(limits.admit(visitor))
+    Minitest.assert_nil(limits.admit(visitor))
+    refused = limits.admit(visitor)
+    Minitest.assert_equal(429, refused[0])
+    Minitest.refute_nil(refused[1]["Retry-After"])
+    Minitest.assert_equal("RATE_LIMITED", JSON.parse(refused[2])["errors"][0]["extensions"]["code"])
+
+    # No address (a loopback peer, say) skips the address limit; a struct account counts by its id.
+    signed_in = {"client_ip": nil, "principal": {"kind": "player", "account": TestPlayer.new(7, "a@example.com", "x", nil)}}
+    3.times() do Minitest.assert_nil(limits.admit(signed_in)) end
+    Minitest.assert_equal(429, limits.admit(signed_in)[0])
+    other = {"client_ip": nil, "principal": {"kind": "developer", "account": {"id": 7}}}
+    Minitest.assert_nil(limits.admit(other))
+
+    # Writes: only mutations count, per account when signed in, else per address.
+    mutation = {"operation_type": "mutation"}
+    check = limits.writes()
+    Minitest.assert_nil(check({"operation_type": "query"}, other))
+    Minitest.assert_nil(check(nil, other))
+    Minitest.assert_nil(check(mutation, other))
+    Minitest.assert_nil(check(mutation, other))
+    Minitest.assert_equal(429, check(mutation, other)[0])
+    anonymous = {"client_ip": "198.51.100.2", "principal": nil}
+    Minitest.assert_nil(limits.check_write(mutation, anonymous))
+    Minitest.assert_equal(429, limits.check_write(mutation, anonymous)[0])
+    Minitest.assert_nil(limits.check_write(mutation, {"client_ip": nil, "principal": nil}))
+    Minitest.assert_equal("player:7", Heimdall.principal_key(signed_in["principal"]))
+  end
+
   suite.run!()
 end
 

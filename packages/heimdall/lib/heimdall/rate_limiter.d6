@@ -46,6 +46,10 @@ module Heimdall
     ## | `token_fail_ip` | 20 an hour | wrong reset or verify tokens per address |
     ## | `verify_request_account` | 3 an hour | verification emails per account |
     ## | `verify_request_ip` | 10 an hour | verification requests per address |
+    ## | `request_ip` | 300 a minute | requests per client address (`RequestLimits`) |
+    ## | `request_principal` | 600 a minute | requests per signed-in account (`RequestLimits`) |
+    ## | `write_ip` | 60 a minute | signed-out mutations per address (`RequestLimits`) |
+    ## | `write_principal` | 120 a minute | mutations per signed-in account (`RequestLimits`) |
     ##
     ## Change one by passing it to `new`.
     def self.defaults() = {
@@ -53,7 +57,8 @@ module Heimdall
       "signin_fail_email": [10, 900], "signin_fail_email_ip": [5, 900], "signin_fail_ip": [30, 900],
       "password_fail_account": [5, 900],
       "reset_request_ip": [5, 3600], "reset_request_email": [3, 3600], "token_fail_ip": [20, 3600],
-      "verify_request_account": [3, 3600], "verify_request_ip": [10, 3600]
+      "verify_request_account": [3, 3600], "verify_request_ip": [10, 3600],
+      "request_ip": [300, 60], "request_principal": [600, 60], "write_ip": [60, 60], "write_principal": [120, 60]
     }
 
     ## A limiter with the default policies, overridden or extended by `policies`, counting in

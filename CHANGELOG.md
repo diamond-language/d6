@@ -21,6 +21,14 @@ come only in minor releases, marked **Breaking** here.
   after the dump without running the program, and the dump prints function and method names
   beside their indexes (`f439 (f)`, `s0 (each)`)
   ([runtime reference](docs/runtime-reference.md#targeted-bytecode-dumps)).
+- `heimdall` 0.2.0: `Heimdall::RequestLimits` limits an API's requests per client address and
+  per signed-in account, and mutations by a tighter write limit, answering `429`
+  `RATE_LIMITED` with `Retry-After`; its policies (`request_ip`, `request_principal`,
+  `write_ip`, `write_principal`) join the limiter's defaults. `Heimdall.principal_key` gives a
+  principal's `kind:id`. Pheint and Skindicate 4 each carried their own copy of these limits.
+  `graphql` 0.4.2: `GraphQL::Endpoint.log_fields(context)` turns what `call` measured into
+  request-log fields (`operation`, `operation_type`, `query_fields`, `query_depth`,
+  `graphql_errors`).
 
 ### Changed
 
