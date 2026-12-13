@@ -3846,6 +3846,7 @@ uint16_t compile_sequence(Compiler *compiler) {
         const bool postfix_loop = (postfix == DIAMOND_TOKEN_WHILE ||
                                    postfix == DIAMOND_TOKEN_UNTIL) &&
                                   statement_takes_loop_modifier(compiler);
+        const DiamondTokenKind begin_loop = begin_loop_modifier_ahead(compiler);
         const uint16_t body_result_slot = result;
         const uint16_t postfix_result = has_postfix
             ? allocate_register(compiler)
@@ -3933,6 +3934,8 @@ uint16_t compile_sequence(Compiler *compiler) {
             statement_is_raise = true;
         } else if (compiler->current.kind == DIAMOND_TOKEN_RETRY) {
             result=compile_retry(compiler);
+        } else if (begin_loop != DIAMOND_TOKEN_EOF) {
+            result = parse_begin_while(compiler, begin_loop == DIAMOND_TOKEN_UNTIL);
         } else if (compiler->current.kind == DIAMOND_TOKEN_BEGIN) {
             advance_token(compiler);
             result=compile_begin(compiler);

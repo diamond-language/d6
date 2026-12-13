@@ -1636,6 +1636,79 @@ class Parser
     false
   end
 
+  # At a `begin`: :while or :until when its matching `end` is followed on the
+  # same line by that modifier (`begin ... end while cond`), else nil.
+  # Mirrors compiler_flow.c's begin_loop_modifier_ahead.
+  def begin_loop_modifier_ahead()
+    return nil if @current.kind() != :begin
+    lookahead = @lexer.clone()
+    previous = :begin
+    depth = 0
+    kind = lookahead.next_token().kind()
+    while kind != :eof
+      modifier = TOKENS_ENDING_VALUES.include?(previous) &&
+        (kind == :if || kind == :unless || kind == :while || kind == :until)
+      previous = kind
+      if modifier
+        # nothing to pair up
+      elsif kind == :if || kind == :unless || kind == :while || kind == :until ||
+          kind == :loop || kind == :case || kind == :begin || kind == :class ||
+          kind == :module || kind == :interface || kind == :do || kind == :def ||
+          kind == :closure || kind == :struct
+        depth = depth + 1
+      elsif kind == :end
+        if depth == 0
+          after = lookahead.next_token().kind()
+          return after if after == :while || after == :until
+          return nil
+        end
+        depth = depth - 1
+      end
+      kind = lookahead.next_token().kind()
+    end
+    nil
+  end
+
+  # `begin ... end while cond` (or `until`): the body runs once before the
+  # condition is tested. Mirrors compiler_flow.c's parse_begin_while: the body
+  # compiles first, so its locals are in scope in the condition, and `next`
+  # jumps forward to the condition (the frame's sixth slot collects those jumps).
+  def parse_begin_while(inverted)
+    destination = self.allocate_register()
+    self.emit_instruction1(Opcode::NIL, destination)
+    outer_loop_captures_pending = self.enter_capturing_loop()
+    loop_start = @code_count
+    frame = [destination, [], loop_start, loop_start, @begin_depth, []]
+    @loops.push(frame)
+    self.advance_token()
+    if self.consume_block_start()
+      self.compile_body()
+      if !@failed && @current.kind() != :end
+        self.fail("expected 'end' after begin body")
+      elsif !@failed
+        self.advance_token()
+      end
+    end
+    @loops.pop()
+    continues = frame[5]
+    index = 0
+    while index < continues.length()
+      self.patch_jump(continues[index], @code_count)
+      index = index + 1
+    end
+    if !@failed && @current.kind() != (inverted ? :until : :while)
+      self.fail("expected the loop modifier after the statement")
+      return destination
+    end
+    self.advance_token()
+    condition = self.parse_expression()
+    back_jump = self.emit_jump(inverted ? Opcode::JUMP_IF_FALSE : Opcode::JUMP_IF_TRUE, condition)
+    self.patch_jump(back_jump, loop_start)
+    @loop_captures_pending = outer_loop_captures_pending
+    self.patch_breaks(frame)
+    destination
+  end
+
   # Enters a loop; returns the outer pending flag to restore on exit.
   def enter_capturing_loop()
     outer = @loop_captures_pending
@@ -1743,6 +1816,16 @@ class Parser
         next
       end
       self.mark_locals_captured() if self.statement_may_capture?()
+      begin_loop = self.begin_loop_modifier_ahead()
+      if begin_loop != nil
+        result = self.parse_begin_while(begin_loop == :until)
+        if @current.kind() == :newline
+          self.skip_newlines()
+        elsif !self.at_block_end?()
+          self.fail("expected newline after expression")
+        end
+        next
+      end
       postfix = self.postfix_modifier_ahead()
       postfix_loop = postfix == :while || postfix == :until
       has_postfix = postfix == :if || postfix == :unless || postfix_loop
@@ -8408,7 +8491,11 @@ class Parser
     if kind == :break
       frame[1].push(self.emit_loop_jump(frame, 0))
     elsif kind == :next
-      self.emit_loop_jump(frame, frame[2])
+      if frame.length() > 5
+        frame[5].push(self.emit_loop_jump(frame, 0))
+      else
+        self.emit_loop_jump(frame, frame[2])
+      end
     else
       self.emit_loop_jump(frame, frame[3])
     end

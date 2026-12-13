@@ -657,8 +657,17 @@ uint16_t compile_loop_control(Compiler *compiler) {
         compiler->current_loop->breaks[compiler->current_loop->break_count++]=
             emit_loop_jump(compiler,compiler->current_loop,0,true);
     } else if(kind==DIAMOND_TOKEN_NEXT) {
-        (void)emit_loop_jump(compiler,compiler->current_loop,
-            compiler->current_loop->continue_target,false);
+        if(compiler->current_loop->continue_forward) {
+            if(compiler->current_loop->continue_count==64) {
+                fail(compiler,keyword,"too many next statements in loop");
+                return 0;
+            }
+            compiler->current_loop->continues[compiler->current_loop->continue_count++]=
+                emit_loop_jump(compiler,compiler->current_loop,0,true);
+        } else {
+            (void)emit_loop_jump(compiler,compiler->current_loop,
+                compiler->current_loop->continue_target,false);
+        }
     } else {
         (void)emit_loop_jump(compiler,compiler->current_loop,
             compiler->current_loop->redo_target,false);

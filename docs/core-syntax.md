@@ -108,7 +108,25 @@ and `i -= 1 until i == 0`.
 - The statement must be an assignment or an expression, not `return`, `break`,
   `next`, a declaration, or a block-form `if` or `while`.
 - One modifier per statement.
-- `begin ... end while cond`, with a body that runs first, is not supported.
+
+### Loops that run their body first
+
+`begin ... end while cond` (or `until`) runs the body once before testing the condition:
+
+```ruby
+attempts = 0
+begin
+  attempts += 1
+end while attempts < 3
+attempts   # => 3
+```
+
+- The modifier goes on the same line as the `end`.
+- Locals the body assigns are in scope in the condition.
+- `next` goes to the condition and `break` leaves the loop. The body may have `rescue`,
+  `else` and `ensure` clauses; without the modifier, a `begin` still needs one.
+- It is a statement, as in Ruby: in `x = begin ... end while cond` the modifier applies
+  to the whole assignment, with the condition tested first.
 
 ### Assignment as an expression
 
