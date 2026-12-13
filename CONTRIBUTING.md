@@ -25,6 +25,7 @@ standalone binaries.
 Required system dependencies:
 
 - GCC 14+ or Clang 19+ with C23 support;
+- GNU Make and bash (every build runs `tools/version_suffix.sh`), plus git;
 - OpenSSL development headers and libraries (optional: `NO_TLS` and `NO_CRYPTO`, below);
 - SQLite3, PostgreSQL (`libpq`), and MariaDB/MySQL client development
   headers and libraries, each optional (below);
@@ -42,18 +43,19 @@ Required system dependencies:
 sudo dnf install git make gcc openssl-devel sqlite-devel libpq-devel \
   mariadb-connector-c-devel libxcrypt-devel zlib-devel
 
-# Ubuntu (confirmed against a real Ubuntu 26.04 install; Debian is assumed
-# compatible from the same package names, not separately tested)
+# Ubuntu and Debian (the same package names; CI builds on Ubuntu 26.04 and,
+# in the test-gcc14 job, Debian 13)
 sudo apt install git make gcc libssl-dev libsqlite3-dev libpq-dev libmariadb-dev \
   libcrypt-dev zlib1g-dev
 
 # Alpine (musl; also needs libucontext for Fiber support -- see
 # docs/portability.md for what else differs on musl)
-apk add git make gcc musl-dev openssl-dev sqlite-dev libpq-dev mariadb-connector-c-dev \
+apk add bash git make gcc musl-dev openssl-dev sqlite-dev libpq-dev mariadb-connector-c-dev \
   zlib-dev libucontext libucontext-dev
+make LDLIBS_EXTRA=-lucontext
 
 # FreeBSD (Clang is the base cc; GNU Make is gmake, not make)
-pkg install git gmake sqlite3 openssl postgresql16-client mariadb-connector-c
+pkg install bash git gmake sqlite3 openssl postgresql16-client mariadb-connector-c
 gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' \
   LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb'
 
