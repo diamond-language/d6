@@ -1495,7 +1495,7 @@ uint16_t compile_class(Compiler *compiler) {
         advance_token(compiler);
         if(superclass_decided) {
             if(strcmp(first,class->type_parameter)!=0||strcmp(second,class->second_type_parameter)!=0) {
-                char message[160];
+                char message[320];
                 if(class->type_parameter[0]=='\0')
                     snprintf(message,sizeof message,"%s is not generic; a reopen cannot add type parameters",
                         stored_name);
