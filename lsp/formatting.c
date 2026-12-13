@@ -682,6 +682,30 @@ static bool inside_string_token(const DiamondToken *tokens,size_t token_count,si
     return false;
 }
 
+/* Whether a line starts with `marker` followed by whitespace or the line end, as
+ * src/lexer.c reads `=begin` and `=end`. */
+static bool line_has_marker(const char *source,FormatLine line,const char *marker,size_t length) {
+    if(line.length<length||strncmp(source+line.start,marker,length)!=0)return false;
+    if(line.length==length)return true;
+    const char after=source[line.start+length];
+    return after==' '||after=='\t'||after=='\r';
+}
+
+/* Marks the lines of each closed `=begin` ... `=end` block comment: they are
+ * comment text, and `=begin` must stay at column 1, so formatting leaves them be. */
+static void mark_block_comments(const char *source,const FormatLine *lines,size_t line_count,
+        const DiamondToken *tokens,size_t token_count,bool *in_comment) {
+    for(size_t index=0;index<line_count;index++) {
+        if(!line_has_marker(source,lines[index],"=begin",6)||
+           inside_string_token(tokens,token_count,lines[index].start))continue;
+        size_t close=index+1;
+        while(close<line_count&&!line_has_marker(source,lines[close],"=end",4))close++;
+        if(close==line_count)return;
+        for(size_t line=index;line<=close;line++)in_comment[line]=true;
+        index=close;
+    }
+}
+
 static bool push_edit(JsonValue *result,const char *line_text,size_t line_length,size_t line,
         size_t start_col,size_t end_col,const char *new_text,size_t new_text_length) {
     JsonValue *edit=text_edit(line_text,line_length,line,start_col,end_col,new_text,new_text_length);
@@ -742,19 +766,22 @@ JsonValue *formatting_compute_range(const char *text,size_t length,size_t first_
 
     FormatLineDepth *depths=malloc((line_count==0?1:line_count)*sizeof *depths);
     bool *removed=calloc(line_count==0?1:line_count,sizeof *removed);
-    if(depths==nullptr||removed==nullptr) {
-        free(depths);free(removed);free(lines);free(tokens);free(source_copy);return nullptr;
+    bool *in_comment=calloc(line_count==0?1:line_count,sizeof *in_comment);
+    if(depths==nullptr||removed==nullptr||in_comment==nullptr) {
+        free(in_comment);free(depths);free(removed);free(lines);free(tokens);free(source_copy);return nullptr;
     }
     const bool balanced=line_count==0?true:
         compute_line_depths(tokens,token_count,line_count,depths);
     if(!balanced) {
-        free(tokens);free(depths);free(removed);free(lines);free(source_copy);
+        free(tokens);free(in_comment);free(depths);free(removed);free(lines);free(source_copy);
         return json_null();
     }
 
+    mark_block_comments(source_copy,lines,line_count,tokens,token_count,in_comment);
+
     JsonValue *result=json_array();
     if(result==nullptr) {
-        free(tokens);free(depths);free(removed);free(lines);free(source_copy);
+        free(tokens);free(in_comment);free(depths);free(removed);free(lines);free(source_copy);
         return nullptr;
     }
     bool build_ok=true;
@@ -771,7 +798,7 @@ JsonValue *formatting_compute_range(const char *text,size_t length,size_t first_
         for(size_t column=0;column<current.length;column++)
             if(source_copy[current.start+column]!=' '&&
                source_copy[current.start+column]!='\t') {blank=false;break;}
-        if(!blank||inside_string_token(tokens,token_count,current.start)||
+        if(!blank||in_comment[index]||inside_string_token(tokens,token_count,current.start)||
            inside_string_token(tokens,token_count,current.start+current.length)) {
             index++;
             continue;
@@ -783,7 +810,7 @@ JsonValue *formatting_compute_range(const char *text,size_t length,size_t first_
             for(size_t column=0;column<next.length;column++)
                 if(source_copy[next.start+column]!=' '&&
                    source_copy[next.start+column]!='\t') {next_blank=false;break;}
-            if(!next_blank||inside_string_token(tokens,token_count,next.start)||
+            if(!next_blank||in_comment[run_end+1]||inside_string_token(tokens,token_count,next.start)||
                inside_string_token(tokens,token_count,next.start+next.length))break;
             run_end++;
         }
@@ -808,7 +835,7 @@ JsonValue *formatting_compute_range(const char *text,size_t length,size_t first_
         while(token_cursor<token_count&&tokens[token_cursor].kind!=DIAMOND_TOKEN_EOF&&
               (size_t)tokens[token_cursor].span.line<line_number)
             token_cursor++;
-        if(removed[index])continue;
+        if(removed[index]||in_comment[index])continue;
         if(line_number<first_line||line_number>last_line)continue;
         const FormatLine current=lines[index];
         const char *content=source_copy+current.start;
@@ -870,7 +897,7 @@ JsonValue *formatting_compute_range(const char *text,size_t length,size_t first_
            !push_edit(result,source_copy+current.start,current.length,line_number,trailing_start,current.length,"",0))
             build_ok=false;
     }
-    free(tokens);free(depths);free(removed);free(lines);free(source_copy);
+    free(tokens);free(in_comment);free(depths);free(removed);free(lines);free(source_copy);
     if(!build_ok) {json_free(result);return nullptr;}
     return result;
 }

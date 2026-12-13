@@ -1,5 +1,6 @@
 #include "lexer.h"
 
+#include <stdint.h>
 #include <string.h>
 
 static bool at_end(const DiamondLexer *lexer) {
@@ -148,6 +149,35 @@ static bool is_base_digit(char character, int base) {
  * lines) start with a `.` method call? Then the newline does not end the
  * statement, so a chain can continue on a leading-dot line. `..` is a
  * range and `.5` is not a call, so neither counts. */
+/* A block comment: a line that starts with `=begin` (at column 1, then a space
+ * or the end of the line) runs to the end of the first line after it that
+ * starts with `=end`. */
+static bool line_starts_with_marker(const char *source, size_t index, const char *marker,
+                                    size_t length) {
+    if (strncmp(source + index, marker, length) != 0) return false;
+    const char after = source[index + length];
+    return after == ' ' || after == '\t' || after == '\r' || after == '\n' || after == '\0';
+}
+
+static bool block_comment_starts(const char *source, size_t index) {
+    return (index == 0 || source[index - 1] == '\n') &&
+           line_starts_with_marker(source, index, "=begin", 6);
+}
+
+/* Where the block comment opening at `index` ends: the newline (or the end of
+ * the source) after its `=end` line, or SIZE_MAX when no `=end` line closes it. */
+static size_t block_comment_end(const char *source, size_t index) {
+    while (true) {
+        while (source[index] != '\0' && source[index] != '\n') index++;
+        if (source[index] == '\0') return SIZE_MAX;
+        index++;
+        if (line_starts_with_marker(source, index, "=end", 4)) {
+            while (source[index] != '\0' && source[index] != '\n') index++;
+            return index;
+        }
+    }
+}
+
 static bool newline_continues_chain(const DiamondLexer *lexer) {
     size_t index = lexer->current;
     while (true) {
@@ -159,6 +189,12 @@ static bool newline_continues_chain(const DiamondLexer *lexer) {
         if (next == '#') {
             if (strncmp(lexer->source + index, "#line 1", 7) == 0) return false;
             while (lexer->source[index] != '\0' && lexer->source[index] != '\n') index++;
+            continue;
+        }
+        if (next == '=' && block_comment_starts(lexer->source, index)) {
+            const size_t end = block_comment_end(lexer->source, index);
+            if (end == SIZE_MAX) return false;
+            index = end;
             continue;
         }
         /* A leading `&.` (safe navigation) continues the chain the same way. */
@@ -229,6 +265,12 @@ static void skip_whitespace_and_comments(DiamondLexer *lexer) {
             while (!at_end(lexer) && lexer->source[lexer->current] != '\n') {
                 advance(lexer);
             }
+            continue;
+        }
+        if (character == '=' && block_comment_starts(lexer->source, lexer->current)) {
+            const size_t end = block_comment_end(lexer->source, lexer->current);
+            if (end == SIZE_MAX) break;
+            while (lexer->current < end) advance(lexer);
             continue;
         }
         break;
@@ -471,6 +513,8 @@ static bool scan_heredoc(DiamondLexer *lexer, DiamondToken *out) {
 }
 
 const char *diamond_lexer_error_message(const char *source, DiamondSpan span) {
+    if (span.length >= 6 && strncmp(source + span.start, "=begin", 6) == 0)
+        return "=begin comment has no =end line";
     if (span.length >= 3 && source[span.start] == '<' && source[span.start + 1] == '<' &&
         source[span.start + 2] == '~')
         return "heredoc has no closing line (its name alone on a line)";
@@ -485,6 +529,11 @@ static DiamondToken lexer_scan(DiamondLexer *lexer) {
     lexer->start = lexer->current;
     lexer->token_line = lexer->line;
     lexer->token_column = lexer->column;
+
+    if (block_comment_starts(lexer->source, lexer->current)) {
+        while (!at_end(lexer)) advance(lexer);
+        return token(lexer, DIAMOND_TOKEN_ERROR);
+    }
 
     if (at_end(lexer)) {
         return token(lexer, DIAMOND_TOKEN_EOF);

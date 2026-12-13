@@ -929,6 +929,7 @@ class Parser
   # The diagnostic for an :error token, as src/lexer.c's diamond_lexer_error_message.
   def error_token_message() -> String
     text = self.token_text(@current)
+    return "=begin comment has no =end line" if text.start_with?("=begin")
     return "heredoc has no closing line (its name alone on a line)" if text.start_with?("<<~")
     return "unterminated string" if text.start_with?("\"") || text.start_with?("'")
     "unexpected character"

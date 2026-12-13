@@ -1,0 +1,20 @@
+=begin
+A block comment. Nothing in here runs:
+puts("hidden")
+  =end with indentation does not close it
+=end
+puts("after")
+x = [1, 2, 3]
+=begin explanation on the opening line
+=end trailing words are part of the comment too
+  .map() do |n| n * 2 end
+p(x)
+s = "
+=begin inside a string is text
+"
+p(s.include?("=begin"))
+y = 4 # =begin only counts at the start of a line
+=begin
+=endless is not =end
+=end
+p(y)

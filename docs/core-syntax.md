@@ -91,6 +91,10 @@ end
   value.
 - Blocks end with `end`. There are no braces.
 - `next` and `break` work inside loops.
+- `#` comments to the end of the line. A line starting with `=begin`, at column 1 and
+  followed by a space or the line end, opens a block comment that runs through the next
+  line starting with `=end`; words after either marker are part of the comment. An
+  unclosed `=begin` is a compile error.
 - A function can have up to 128 named locals in scope, parameters included.
   Large generated functions also have register and bytecode limits.
 

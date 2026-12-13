@@ -74,6 +74,13 @@ class Lexer
           self.advance()
         end
         next
+      elsif code == "=".ord() && self.block_comment_starts?(@current)
+        comment_end = self.block_comment_end(@current)
+        break if comment_end == nil
+        while @current < comment_end
+          self.advance()
+        end
+        next
       else
         break
       end
@@ -82,6 +89,13 @@ class Lexer
     @start = @current
     @token_line = @line
     @token_column = @column
+
+    if self.block_comment_starts?(@current)
+      while !self.at_end?()
+        self.advance()
+      end
+      return self.make_token(:error)
+    end
 
     if self.at_end?()
       return self.make_token(:eof)
@@ -375,6 +389,36 @@ class Lexer
     end
   end
 
+  # Block comments, as src/lexer.c: a line starting `=begin` (then a space or
+  # the line end) runs to the end of the first later line starting `=end`.
+  def line_starts_with_marker?(index, marker)
+    return false if index + marker.bytesize() > @source.bytesize()
+    return false if @source.byteslice(index, marker.bytesize()) != marker
+    after = self.code_at(index + marker.bytesize())
+    after == " ".ord() || after == "\t".ord() || after == "\r".ord() || after == "\n".ord() || after == 0
+  end
+
+  def block_comment_starts?(index)
+    (index == 0 || self.code_at(index - 1) == "\n".ord()) && self.line_starts_with_marker?(index, "=begin")
+  end
+
+  # The newline (or source end) after the closing `=end` line, or nil when none closes it.
+  def block_comment_end(index)
+    loop do
+      while index < @source.bytesize() && self.code_at(index) != "\n".ord()
+        index = index + 1
+      end
+      return nil if index >= @source.bytesize()
+      index = index + 1
+      if self.line_starts_with_marker?(index, "=end")
+        while index < @source.bytesize() && self.code_at(index) != "\n".ord()
+          index = index + 1
+        end
+        return index
+      end
+    end
+  end
+
   # After a newline: does the next code line (past blank space and comment
   # lines) start with a `.` method call? Then the newline does not end the
   # statement. `..` is a range and `.5` is not a call, so neither counts.
@@ -389,6 +433,10 @@ class Lexer
         while index < @source.bytesize() && self.code_at(index) != "\n".ord()
           index = index + 1
         end
+      elsif code == "=".ord() && self.block_comment_starts?(index)
+        comment_end = self.block_comment_end(index)
+        return false if comment_end == nil
+        index = comment_end
       else
         # A leading `&.` (safe navigation) continues the chain the same way.
         if code == "&".ord() && self.code_at(index + 1) == ".".ord()

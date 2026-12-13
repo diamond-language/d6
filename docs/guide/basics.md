@@ -162,8 +162,20 @@ p([1, "two", nil])  # => [1, "two", nil]
 
 ## Comments
 
-`#` starts a comment that runs to the end of the line. There is no block
-comment syntax.
+`#` starts a comment that runs to the end of the line. For a longer note, put
+`=begin` and `=end` each at the very start of a line; everything from the
+`=begin` line to the `=end` line is a comment:
+
+```ruby
+=begin
+This whole paragraph is a comment,
+so it needs no `#` on each line.
+=end
+puts("after the comment")
+```
+
+An indented `=begin` is not a comment marker. A `=begin` with no `=end` after
+it is a compile error.
 
 ## Truthiness
 

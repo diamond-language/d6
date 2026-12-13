@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Highlighting for `=begin` ... `=end` block comments and the `=~` and `!~` operators.
+
 ## 0.9.0
 
 - Highlighting for heredocs (`<<~NAME` and raw `<<~'NAME'`).
