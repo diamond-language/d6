@@ -36,6 +36,11 @@ come only in minor releases, marked **Breaking** here.
 
 ### Changed
 
+- Compile errors, warnings and `require` failures name files the way you did.
+  `d6 app/main.d6` reports `app/main.d6:3:1`, and a file it requires inside the working
+  directory as `app/lib/helper.d6:1:17`. Before, every one of these printed the file's full
+  path. A file outside the working directory still prints in full. `__FILE__`, the
+  debugger and the bytecode cache still use real paths.
 - The self-hosted compiler matches the native one again on every test case. It reads
   `return if ok then a else b end` as returning the if-expression, resolves a bare class or
   module name to the nearest enclosing one (as #745 did natively), and passes a block to an
