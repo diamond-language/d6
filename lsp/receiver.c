@@ -1958,6 +1958,7 @@ static const struct {const char *space,*name,*result;} BUILTIN_STATICS[]={
     {"Time","strptime","Time"},
     {"Time","utc_now","Time"},
     {"Time","utc","Time"},
+    {"Time","zoned","Time"},
     {"TLSServer","listen","Listener"},
     {"TLSSocket","connect","TLSSocket"},
     {"TLSSocket","start_handshake","TLSSocket"},
