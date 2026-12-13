@@ -423,9 +423,12 @@ values and binary Strings.
 
 | Directive | Meaning |
 |---|---|
-| `C c S s L l Q q` | integers, little endian |
+| `C c S s I i L l Q q J j` | integers (1, 2, 4, 4, 8 and 8 bytes), little endian |
 | `n N` | integers, big endian |
 | `v V` | integers, little endian |
+| `e E` | single and double floats, little endian |
+| `g G` | single and double floats, big endian |
+| `f F d D` | single and double floats, native order (little endian on every d6 target) |
 | `a A Z` | strings |
 | `H` | hex |
 | `U` | UTF-8 code points |
@@ -435,7 +438,11 @@ A directive takes a count, or `*` for all that remain: `[1, 513].pack("CS")`,
 `data.unpack("N*")`, `"\xde\xad".unpack("H*")`.
 
 - `unpack` returns `nil` for an integer past the end of the data.
-- Floats and the `_ ! < >` modifiers are not supported.
+- After `s S i I l L q Q j J`, `>` makes the integer big endian and `<` little endian
+  (`[258].pack("S>")`). `_` or `!` uses the C type's native size, which only changes
+  `l` and `L`: 8 bytes, a 64-bit `long`. Elsewhere a modifier raises `ArgumentError`.
+- A float directive takes a `Float` or an `Int`; a single (`e`, `g`, `f`) is rounded to
+  32 bits. `unpack` returns `nil` for a float past the end of the data, as for an integer.
 - An unknown directive raises `ArgumentError`.
 
 ## Regular expressions

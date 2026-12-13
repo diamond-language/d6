@@ -1164,6 +1164,41 @@ DiamondVmStatus numeric_invoke_helper(DiamondVm *vm,const DiamondChunk *chunk,si
             if(argc!=0)return DIAMOND_VM_ARITY_ERROR;
             registers[dest]=DIAMOND_FLOAT(real);return DIAMOND_VM_OK;
         }
+        /* pack/unpack's float directives (lib/core.d6): the IEEE 754 bits of
+         * the value as a 4-byte single or 8-byte double, as an Int, and back.
+         * Internal to the prelude, so not in the native member lists. */
+        const bool float_bits=NUMERIC_METHOD("diamond_float_bits");
+        if(float_bits||(NUMERIC_METHOD("diamond_bits_float")&&!is_float)) {
+            if(argc!=1)return DIAMOND_VM_ARITY_ERROR;
+            const DiamondValue width=registers[base];
+            if(width.kind!=DIAMOND_VALUE_INT||(width.as.integer!=4&&width.as.integer!=8)) {
+                snprintf(vm->error,sizeof vm->error,"float width must be 4 or 8");
+                return DIAMOND_VM_TYPE_ERROR;
+            }
+            if(width.as.integer==4) {
+                if(float_bits) {
+                    const float single=(float)real;
+                    uint32_t bits=0;
+                    memcpy(&bits,&single,sizeof bits);
+                    registers[dest]=DIAMOND_INT((int64_t)bits);
+                } else {
+                    const uint32_t bits=(uint32_t)registers[recv].as.integer;
+                    float single=0;
+                    memcpy(&single,&bits,sizeof single);
+                    registers[dest]=DIAMOND_FLOAT((double)single);
+                }
+            } else if(float_bits) {
+                int64_t bits=0;
+                memcpy(&bits,&real,sizeof bits);
+                registers[dest]=DIAMOND_INT(bits);
+            } else {
+                const int64_t bits=registers[recv].as.integer;
+                double value=0;
+                memcpy(&value,&bits,sizeof value);
+                registers[dest]=DIAMOND_FLOAT(value);
+            }
+            return DIAMOND_VM_OK;
+        }
         if(NUMERIC_METHOD("abs")) {
             if(argc!=0)return DIAMOND_VM_ARITY_ERROR;
             if(is_float) {registers[dest]=DIAMOND_FLOAT(fabs(real));return DIAMOND_VM_OK;}

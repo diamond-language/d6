@@ -532,10 +532,12 @@ exactly one element is neither `nil` nor `false`.
 ### `pack(template) -> String`
 
 Encodes the elements as a binary `String`; the directives are the ones
-`String#unpack` reads.
+`String#unpack` reads ([binary data](../collections.md#binary-data-with-pack-and-unpack)).
 
 ```ruby
 [65, 66].pack("C*")   # => "AB"
+[258].pack("S>")      # => "\x01\x02"
+[1.5].pack("e").unpack1("e")   # => 1.5
 ```
 
 ### `partition() do |x| ... end -> Array[Array]`
