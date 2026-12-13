@@ -7,8 +7,7 @@ function of the same name takes precedence, so a program can shadow any of
 them.
 
 `raise`, `require`, `yield` and `return` are keywords, described in the
-[language reference](../core-syntax.md). There is no `sleep`: wait with
-`Channel.new(1).wait_readable([], Time.monotonic() + seconds)`.
+[language reference](../core-syntax.md).
 
 ## Output and input
 
@@ -67,7 +66,8 @@ Pauses for `seconds`, an `Int` or `Float`, measured on the monotonic clock.
 Trapped signals run their handlers during the pause without cutting it short,
 and a supervisor's `stop` or sibling restart interrupts it. A negative,
 infinite or NaN duration raises `ArgumentError`. A program's own `def sleep`
-replaces this one.
+replaces this one. For a pause that a cancellation token can cut short, use
+`token.sleep` from the `cancellation` cut ([cancellation](../cancellation.md#waiting)).
 
 ```ruby
 start = Time.monotonic()

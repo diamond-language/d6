@@ -278,6 +278,10 @@ elapsed = Time.monotonic() - started
 
 Do not serialize it, compare it across processes, or treat it as Unix time.
 
+`sleep(seconds)` pauses for an `Int` or `Float` number of seconds on the same clock, so
+changing the system clock neither stretches nor shortens it
+([Kernel functions](api/kernel.md#program-control)).
+
 ## Deliberate limits
 
 - No named IANA timezone selection or bundled timezone database.
