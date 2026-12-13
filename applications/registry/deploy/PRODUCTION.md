@@ -971,3 +971,6 @@ verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-11-180420-pre-d
 seed matched the inventory and was trimmed to deploy. Credential 80 (30 minutes,
 `publish:deploy`) was issued with `tools/deploy_registry.sh run`, revoked afterwards, and its
 local file shredded. `tools/verify_registry_launch.d6` passed for all 32 public cuts.
+
+The 2.4.0 release (tag `v2.4.0`, main `745e91fd`, 2026-12-13 UTC) published no cuts: its cut
+releases since 2.3.0 (graphql 0.4.2, heimdall 0.2.0, deploy 0.5.1) were published earlier.
