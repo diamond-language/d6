@@ -1367,6 +1367,12 @@ DiamondTime *allocate_time(DiamondVm *vm,double epoch,uint8_t zone_mode,
     vm->young_objects=&time->object;vm->bytes_allocated+=sizeof(DiamondTime);return time;
 }
 
+DiamondTime *allocate_time_like(DiamondVm *vm,double epoch,const DiamondTime *like) {
+    DiamondTime *time=allocate_time(vm,epoch,like->zone_mode,like->utc_offset);
+    if(time!=nullptr)time->zone=like->zone;
+    return time;
+}
+
 /* Allocated (and rooted into the caller's dest register) before
  * process_run_helper does any of its own work, with stdout_value/
  * stderr_value still nil -- the same "root the container before filling

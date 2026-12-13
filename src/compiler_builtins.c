@@ -2367,7 +2367,7 @@ static uint16_t parse_time_parse_call(Compiler *compiler) {
 }
 
 /* Time.utc/local(year, month, day, hour, min, sec) and
- * Time.fixed(offset, year, month, day, hour, min, sec). Arguments are moved
+ * Time.fixed(offset, year, month, day, hour, min, sec), and Time.zoned(name, ...). Arguments are moved
  * into a contiguous register run so TIME_BUILD stays a compact instruction. */
 static uint16_t parse_time_build_call(Compiler *compiler,uint8_t mode) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
@@ -2375,7 +2375,7 @@ static uint16_t parse_time_build_call(Compiler *compiler,uint8_t mode) {
         return 0;
     }
     advance_token(compiler);skip_newlines(compiler);
-    const bool fixed=mode==1;
+    const bool fixed=mode==1||mode==4;
     const size_t expected=fixed?7:(mode==3?2:6);uint16_t arguments[7];size_t count=0;
     while(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
         if(count==expected) {
@@ -2388,6 +2388,7 @@ static uint16_t parse_time_build_call(Compiler *compiler,uint8_t mode) {
     }
     if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN||count!=expected) {
         fail(compiler,compiler->current.span,
+            mode==4?"Time.zoned expects a zone name plus six calendar fields":
             fixed?"Time.fixed expects offset plus six calendar fields":
                   (mode==3?"Time.strptime expects a String and a format":"Time.utc expects six calendar fields"));
         return 0;
@@ -2445,6 +2446,9 @@ uint16_t parse_time_call(Compiler *compiler) {
     }
     if(name_equals(compiler,"strptime",method,false)) {
         advance_token(compiler);return parse_time_build_call(compiler,3);
+    }
+    if(name_equals(compiler,"zoned",method,false)) {
+        advance_token(compiler);return parse_time_build_call(compiler,4);
     }
     fail(compiler,method,
         "expected a Time constructor after 'Time'");

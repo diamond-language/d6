@@ -395,8 +395,7 @@ DiamondVmStatus add_fallback(DiamondVm *vm,const DiamondChunk *chunk,size_t dept
         const DiamondTime *left_time=(const DiamondTime *)left_value.as.object;
         const double offset=right_value.kind==DIAMOND_VALUE_FLOAT?
             right_value.as.real:(double)right_value.as.integer;
-        DiamondTime *result=allocate_time(vm,left_time->epoch+offset,
-            left_time->zone_mode,left_time->utc_offset);
+        DiamondTime *result=allocate_time_like(vm,left_time->epoch+offset,left_time);
         if(result==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
         *out_result=DIAMOND_OBJECT(result);
         return DIAMOND_VM_OK;

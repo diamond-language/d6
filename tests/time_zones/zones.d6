@@ -1,0 +1,40 @@
+# Named time zones in a `make TZ=1` build: run by tests/time_zones.sh, compared with zones.expected.
+# The values were checked against `date` and the tz database.
+t = Time.utc(2026, 7, 1, 12, 0, 0)
+ny = t.in_zone("America/New_York")
+puts(ny)
+puts(ny.iso8601())
+puts(ny.strftime("%H:%M %Z %z"))
+puts(ny.zone_name())
+puts(ny.utc_offset())
+puts(Time.utc(2026, 1, 15, 12, 0, 0).in_zone("America/New_York").strftime("%H:%M %Z"))
+puts(Time.utc(2090, 7, 1, 12, 0, 0).in_zone("America/New_York").strftime("%Y %H:%M %Z"))
+puts(Time.utc(2090, 1, 1, 12, 0, 0).in_zone("Australia/Sydney").strftime("%H:%M %Z"))
+puts(Time.utc(2090, 7, 1, 12, 0, 0).in_zone("Australia/Sydney").strftime("%H:%M %Z"))
+puts(Time.utc(2026, 7, 1, 12, 0, 0).in_zone("Asia/Kolkata"))
+gap = Time.zoned("America/New_York", 2026, 3, 8, 2, 30, 0)
+puts(gap.iso8601())
+fold = Time.zoned("America/New_York", 2026, 11, 1, 1, 30, 0)
+puts(fold.iso8601())
+puts((fold + 3600).iso8601())
+d = Time.zoned("Europe/Paris", 2026, 3, 28, 12, 0, 0)
+puts(d.days_from_now(1).iso8601())
+puts(d.beginning_of_month().iso8601())
+puts(d.end_of_day().iso8601())
+puts(d.utc().zone_name())
+puts(Time.utc(1900, 1, 1, 0, 0, 0).in_zone("Europe/Paris").iso8601())
+begin
+  t.in_zone("Nowhere/Land")
+rescue e: ArgumentError
+  puts(e.message())
+end
+begin
+  t.in_zone("../etc/passwd")
+rescue e: ArgumentError
+  puts(e.message())
+end
+puts(t.in_zone("Etc/UTC").strftime("%H:%M %Z"))
+
+# A zoned Time copied into another thread keeps its zone.
+def zone_of(time: Time) -> String = "#{time.zone_name()} #{time.hour()}"
+puts(Thread.new(zone_of, ny).join())

@@ -259,7 +259,7 @@ static bool copy_regexp_step(DiamondVm *dest_vm,DiamondValue value,DiamondValue 
  * so a copy is a fresh object with the same contents. */
 static bool copy_time_step(DiamondVm *dest_vm,DiamondValue value,DiamondValue *out) {
     const DiamondTime *source=(const DiamondTime *)value.as.object;
-    DiamondTime *copy=allocate_time(dest_vm,source->epoch,source->zone_mode,source->utc_offset);
+    DiamondTime *copy=allocate_time_like(dest_vm,source->epoch,source);
     if(copy==nullptr)return false;
     *out=DIAMOND_OBJECT(copy);return true;
 }

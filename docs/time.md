@@ -4,18 +4,19 @@ d6's `Time` represents an instant as fractional Unix-epoch seconds. Each
 value also has an immutable display mode:
 
 - UTC;
-- the process-local timezone; or
-- a fixed UTC offset.
+- the process-local timezone;
+- a fixed UTC offset; or
+- a named IANA zone such as `"America/New_York"`, in builds made with
+  `make TZ=1` (see [Named time zones](#named-time-zones)).
 
 The display mode controls calendar fields and formatting. It does not change
 the represented instant, equality, ordering, hashing, or elapsed-time
 arithmetic.
 
-d6 deliberately does not provide named IANA timezone selection such as
-`"America/New_York"`. Local time uses the timezone configured for the process;
-explicit zones use UTC offsets. Fixed offsets are stored per `Time` value and
-never mutate the process-global `TZ` setting, so they are safe when independent
-VMs run on concurrent threads.
+Local time uses the timezone configured for the process; explicit zones use UTC
+offsets or IANA names. Both are stored per `Time` value and never mutate the
+process-global `TZ` setting, so they are safe when independent VMs run on
+concurrent threads.
 
 ## Creating times
 
@@ -107,6 +108,43 @@ t.utc_offset() # active offset in seconds
 Fixed zero (`localtime("Z")` or `Time.fixed("Z", ...)`) has an offset of zero
 but is not explicit UTC, so `utc?()` returns `false`.
 
+## Named time zones
+
+A build made with `make TZ=1` can show a `Time` in a named IANA zone. The zone
+decides the offset at each instant, so daylight saving and historical changes
+follow the tz database:
+
+<!-- doc-check: skip -->
+```ruby
+t = Time.utc(2026, 7, 1, 12, 0, 0)
+ny = t.in_zone("America/New_York")
+ny.iso8601()             # => "2026-07-01T08:00:00-04:00"
+ny.strftime("%H:%M %Z")  # => "08:00 EDT"
+ny.zone_name()           # => "America/New_York"
+
+Time.zoned("Europe/Paris", 2026, 3, 28, 12, 0, 0).days_from_now(1).iso8601()
+# => "2026-03-29T12:00:00+02:00"
+```
+
+`Time.zoned(zone, year, month, day, hour, minute, second)` reads a wall-clock
+time in a zone. A time the zone skips moves forward past the gap
+(`Time.zoned("America/New_York", 2026, 3, 8, 2, 30, 0)` is 03:30 EDT), and a
+repeated one is the first of the two (01:30 EDT, not EST, on 2026-11-01).
+Calendar movement and boundaries stay in the zone, as they do for local time.
+
+The zones come from the system's zoneinfo files (the `tzdata` package):
+`` if it is set to an absolute path, else `/usr/share/zoneinfo`. A zone
+is read once per process, the first time a program names it. An unknown name,
+or a file that is not a zone, raises `ArgumentError`; names may not leave the
+zoneinfo directory, and the leap-second `right/` zones are not offered. Instants
+after a zone's last listed change follow the rule at the end of its file, so
+future years keep their daylight-saving dates.
+
+Without `make TZ=1`, `in_zone` and `Time.zoned` raise `RuntimeError: named time
+zones are not available in this build of d6 (build it with `make TZ=1`)`, and
+programs that need no named zone are unaffected. `zone_name()` is `nil` for UTC,
+local and fixed zones in every build.
+
 ## Calendar fields and formatting
 
 ```ruby
@@ -126,11 +164,12 @@ t.yday()  # 1..366
 t.strftime("%Y-%m-%d %H:%M:%S %z")
 ```
 
-`%z` on a fixed-offset Time is the one exception: d6 substitutes it
+`%z` on a fixed-offset or named-zone Time is the exception: d6 substitutes it
 itself before the format string ever reaches the system implementation,
 rather than relying on the platform to honor the offset, since not every
-`strftime(3)` does (confirmed on Darwin). Every other directive, `%Z`
-included, still delegates straight through.
+`strftime(3)` does (confirmed on Darwin). A named zone's `%Z` is likewise its
+abbreviation at that instant (`EDT`, `CET`). Every other directive still
+delegates straight through.
 
 `to_s()` and interpolation use d6's default human-readable format.
 `to_i()` returns truncated epoch seconds; `to_f()` returns the fractional
@@ -284,7 +323,8 @@ changing the system clock neither stretches nor shortens it
 
 ## Deliberate limits
 
-- No named IANA timezone selection or bundled timezone database.
+- No bundled timezone database: named zones read the system's zoneinfo, and only
+  in builds made with `make TZ=1`.
 - No date-only value distinct from `Time`.
 - No free-form or locale-dependent parsing.
 - No numeric month/year duration because those units need a reference date;

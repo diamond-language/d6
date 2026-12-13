@@ -193,10 +193,10 @@ waiting for exit:
   `ActiveRecord::Transaction.run`/`.run_nested` already builds exactly
   this convenience layer in pure d6 code on top of it (including
   `SAVEPOINT`-based nesting), so there's no native gap here to close.
-- **Named timezones and a separate `Date`-only type**: no named IANA timezone
-  selection (`Time.parse` and `.localtime` support explicit fixed UTC offsets;
-  Ruby itself needs the `tzinfo` gem for named zones), and no date-without-time
-  type distinct from `Time`.
+- **A bundled timezone database and a separate `Date`-only type**: named IANA
+  zones (`Time#in_zone`, `Time.zoned`) read the system's zoneinfo and are only in
+  builds made with `make TZ=1` (see [Named time zones](time.md#named-time-zones)),
+  and there is no date-without-time type distinct from `Time`.
 
 Each of these is a plausible next slice, sized independently rather than
 attempted together.

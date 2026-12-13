@@ -3,5 +3,5 @@
 set -eu
 dnf install -y --setopt=retries=5 gcc clang make git diffutils findutils ripgrep compiler-rt \
     libasan libubsan libtsan openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel \
-    libxcrypt-devel bc nmap-ncat openssl nodejs redis
+    libxcrypt-devel bc nmap-ncat openssl nodejs redis tzdata
 dnf clean all

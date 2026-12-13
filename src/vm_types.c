@@ -184,11 +184,11 @@ static const char *const NATIVE_OBJECT_MEMBERS_TENSOR[]={
 static const char *const NATIVE_OBJECT_MEMBERS_TIME[]={
     "beginning_of_day","beginning_of_month","beginning_of_quarter","beginning_of_week",
     "beginning_of_year","day","days_ago","days_from_now","end_of_day","end_of_month",
-    "end_of_quarter","end_of_week","end_of_year","future?","hour","iso8601","localtime","min",
+    "end_of_quarter","end_of_week","end_of_year","future?","hour","in_zone","iso8601","localtime","min",
     "minute","month","months_ago","months_from_now","next_weekday","on_weekday?","on_weekend?","past?",
     "previous_weekday","same_day?","sec","second","strftime","to_f","to_i","to_s","today?","tomorrow?",
     "utc","utc?","utc_offset","wday","weeks_ago","weeks_from_now","yday","year","years_ago",
-    "years_from_now","yesterday?"};
+    "years_from_now","yesterday?","zone_name"};
 static const char *const NATIVE_OBJECT_MEMBERS_PROCESS_RESULT[]={
     "exit_code","stderr","stdout","success?"};
 static const char *const NATIVE_OBJECT_MEMBERS_PROCESS_HANDLE[]={

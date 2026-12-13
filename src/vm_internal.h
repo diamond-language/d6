@@ -194,7 +194,7 @@ enum { TIME_BEGINNING_OF_DAY,TIME_END_OF_DAY,TIME_BEGINNING_OF_MONTH,
 
 enum { TIME_SHIFT_DAYS,TIME_SHIFT_WEEKS,TIME_SHIFT_MONTHS,TIME_SHIFT_YEARS };
 
-enum { DIAMOND_TIME_LOCAL,DIAMOND_TIME_UTC,DIAMOND_TIME_FIXED_OFFSET };
+enum { DIAMOND_TIME_LOCAL,DIAMOND_TIME_UTC,DIAMOND_TIME_FIXED_OFFSET,DIAMOND_TIME_NAMED };
 
 /* Types shared by the files split out of vm.c. */
 typedef struct GrowBuffer {
@@ -489,13 +489,15 @@ DIAMOND_INTERNAL DiamondVmStatus time_subtract_fallback(DiamondVm *vm, DiamondVa
 
 /* Shared primitives that stay in vm.c (needed by vm_time.c) */
 DIAMOND_INTERNAL DiamondTime *allocate_time(DiamondVm *vm,double epoch,uint8_t zone_mode, int32_t utc_offset);
+/* A Time at `epoch` shown in the same zone as `like`. */
+DIAMOND_INTERNAL DiamondTime *allocate_time_like(DiamondVm *vm,double epoch,const DiamondTime *like);
 DIAMOND_INTERNAL int days_in_calendar_month(int year,int month);
 DIAMOND_INTERNAL bool format_time_default(const DiamondTime *target,StringBuilder *builder);
 DIAMOND_INTERNAL bool format_time_iso8601(const DiamondTime *target,int precision, StringBuilder *builder);
 DIAMOND_INTERNAL int parse_decimal_digits(const char *chars,size_t start,size_t count);
 DIAMOND_INTERNAL bool parse_time_utc_offset(const DiamondString *string,int32_t *out_offset);
 DIAMOND_INTERNAL bool parse_time_utc_offset_chars(const char *chars,size_t length, int32_t *out_offset);
-DIAMOND_INTERNAL char *substitute_fixed_offset_z(const char *format,int64_t offset);
+DIAMOND_INTERNAL char *substitute_fixed_offset_z(const char *format,int64_t offset,const char *abbreviation);
 DIAMOND_INTERNAL int64_t weekday_calendar_distance(int wday,int64_t count,bool future);
 
 /* vm_database.c: entry points called from run_chunk and the rest of vm.c */
