@@ -3,9 +3,10 @@
 [API reference](index.md) · Previous: [Dir](dir.md)
 
 A `Time` is an instant, stored as fractional seconds since the Unix epoch,
-plus a display zone: UTC, the process's local zone, or a fixed offset. The
+plus a display zone: UTC, the process's local zone, a fixed offset, or a named
+IANA zone such as `"Europe/Paris"` (in builds made with `make TZ=1`). The
 zone changes calendar fields and formatting, never the instant, so equality,
-ordering and arithmetic ignore it. There are no named IANA zones. The
+ordering and arithmetic ignore it. The
 [time guide](../time.md) explains daylight saving, calendar movement and the
 other rules in more depth.
 
@@ -63,6 +64,20 @@ or seconds east of UTC.
 Time.fixed("+05:30", 2026, 8, 30, 12, 30, 0).iso8601()   # => "2026-08-30T12:30:00+05:30"
 ```
 
+### `Time.zoned(zone, year, month, day, hour, minute, second) -> Time`
+
+The wall-clock time in a named IANA zone, read from the system's zoneinfo
+files. A time that the zone skips (a spring-forward gap) moves forward past
+the gap; one it repeats (a fall-back hour) is the first of the two. An unknown
+zone raises `ArgumentError`. Only builds made with `make TZ=1` have named zones;
+elsewhere this raises `RuntimeError` ("named time zones are not available in
+this build of d6").
+
+<!-- doc-check: skip -->
+```ruby
+Time.zoned("America/New_York", 2026, 7, 1, 8, 0, 0).iso8601()   # => "2026-07-01T08:00:00-04:00"
+```
+
 ### `Time.parse(text) -> Time`
 
 Reads a strict ISO-8601 timestamp with a zone,
@@ -95,6 +110,18 @@ not a `Time`; subtract two readings to measure elapsed time.
 
 ## Zones and output
 
+### `in_zone(zone) -> Time`
+
+The same instant in a named IANA zone, which then decides the offset at each
+instant, daylight saving included. Errors as for `Time.zoned`.
+
+<!-- doc-check: skip -->
+```ruby
+t = Time.utc(2026, 7, 1, 12, 0, 0)
+t.in_zone("America/New_York").strftime("%H:%M %Z")   # => "08:00 EDT"
+t.in_zone("Australia/Sydney").strftime("%H:%M %Z")   # => "22:00 AEST"
+```
+
 ### `iso8601(digits = 0) -> String`
 
 Formats ISO-8601 text with `digits` (0 to 9) of fractional seconds. Calendar
@@ -118,7 +145,7 @@ Time.utc(2026, 8, 30, 12, 30, 0).localtime("+05:30").iso8601()   # => "2026-08-3
 ### `strftime(format) -> String`
 
 Formats with the system's `strftime(3)`; `%z` is filled in by d6 for a fixed
-zone.
+or named zone, and `%Z` with a named zone's abbreviation.
 
 ```ruby
 Time.utc(2026, 8, 30, 12, 30, 0).strftime("%Y-%m-%d %H:%M")   # => "2026-08-30 12:30"
@@ -158,6 +185,15 @@ The zone's offset from UTC, in seconds.
 
 ```ruby
 Time.utc(2026, 8, 30, 0, 0, 0).localtime("+05:30").utc_offset()   # => 19800
+```
+
+### `zone_name() -> String | Nil`
+
+The IANA name of a named zone, or `nil` for UTC, local and fixed zones.
+
+<!-- doc-check: skip -->
+```ruby
+Time.utc(2026, 7, 1, 12, 0, 0).in_zone("Europe/Paris").zone_name()   # => "Europe/Paris"
 ```
 
 ## Calendar fields

@@ -24,6 +24,8 @@ negative one counts from the end.
 | `s % values` | `format(values)` |
 | `a == b`, `a != b` | byte-for-byte equality |
 | `a < b`, `<=`, `>`, `>=` | byte-wise ordering |
+| `s =~ re` | the character index where `re` first matches, or `nil`; `re` must be a `Regexp` |
+| `s !~ re` | `true` when `re` does not match |
 | `s[i]` | the one-character `String` at `i`; `IndexError` outside the string |
 | `s[start, length]` | `slice(start, length)` |
 | `s[a..b]`, `s[a...b]` | the characters in the Range; a negative bound counts from the end |
@@ -634,16 +636,18 @@ missing its `;`, are left as they are; an invalid code point becomes U+FFFD.
 ### `unpack(template) -> Array`
 
 Decodes a binary `String` by `template`, the inverse of `Array#pack`. Integer
-directives `C c S s L l Q q` (and `v V`) are little-endian and `n N` are
-big-endian; `a A Z` read strings, `H` hex, `U` UTF-8 code points and `x` skips
-a byte. A directive takes a count, or `*` for the rest. Reading past the end
-gives `nil`.
+directives `C c S s I i L l Q q J j` (and `v V`) are little-endian and `n N` are
+big-endian, and `<` or `>` after one picks the order; `e E` read little-endian
+floats and `g G` big-endian ones; `a A Z` read strings, `H` hex, `U` UTF-8 code
+points and `x` skips a byte. A directive takes a count, or `*` for the rest. Reading
+past the end gives `nil`. The [binary data guide](../collections.md#binary-data-with-pack-and-unpack)
+has the full table.
 
 ```ruby
 "\x01\x02".unpack("C*")   # => [1, 2]
 ```
 
-### `unpack1(template) -> Int | String | Nil`
+### `unpack1(template) -> Int | Float | String | Nil`
 
 The first value `unpack` would return.
 

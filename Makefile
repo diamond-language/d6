@@ -62,6 +62,15 @@ NO_CRYPTO ?= $(MINIMAL)
 OPTIONAL_DEFINES := $(if $(NO_MYSQL),-DDIAMOND_NO_MYSQL) $(if $(NO_POSTGRES),-DDIAMOND_NO_POSTGRES) \
 	$(if $(NO_SQLITE),-DDIAMOND_NO_SQLITE) $(if $(NO_ZLIB),-DDIAMOND_NO_ZLIB) \
 	$(if $(NO_TLS),-DDIAMOND_NO_TLS) $(if $(NO_CRYPTO),-DDIAMOND_NO_CRYPTO)
+# TZ=1 compiles in named IANA time zones (Time.zoned, Time#in_zone), read from the system's
+# zoneinfo files ($TZDIR, else /usr/share/zoneinfo) when a program asks for one. Without it those
+# calls raise a RuntimeError saying this build lacks them. TZ is also libc's time zone variable,
+# so a TZ=1 given on the command line is not passed on to the commands make runs.
+TZ_FEATURE := $(if $(filter 1,$(TZ)),1)
+ifeq ($(origin TZ),command line)
+unexport TZ
+endif
+OPTIONAL_DEFINES += $(if $(TZ_FEATURE),-DDIAMOND_TZ)
 # libssl needs libcrypto, and libcrypto alone serves the digest/cipher calls.
 OPTIONAL_LIBS := $(if $(NO_SQLITE),,-lsqlite3) $(if $(NO_POSTGRES),,-lpq) \
 	$(if $(NO_MYSQL),,-lmariadb)
@@ -248,7 +257,7 @@ REPL_COMPLETION_SOURCES := lsp/completion.c lsp/compile_buffer.c lsp/analysis_ca
 REPL_COMPLETION_OBJECTS := $(REPL_COMPLETION_SOURCES:lsp/%.c=$(BUILD_DIR)/lsp-%.o)
 DEPS := $(OBJECTS:.o=.d) $(REPL_COMPLETION_OBJECTS:.o=.d)
 
-.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
+.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
 
 all: debug
 
@@ -1081,7 +1090,7 @@ aot-kit-cross:
 	$(MAKE) -C $(CROSS_WORK)/reginold CC='$(CROSS_CC) $(CROSS_FLAGS)' libreginold.a
 	$(MAKE) -o $(PRELUDE_BIN) aot-kit CC='$(CROSS_CC)' TARGET_TRIPLE='$(TARGET_TRIPLE)' \
 	    NO_MYSQL='$(NO_MYSQL)' NO_POSTGRES='$(NO_POSTGRES)' NO_SQLITE='$(NO_SQLITE)' \
-	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' CPPFLAGS='$(CROSS_CPPFLAGS)' \
+	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' TZ='$(TZ_FEATURE)' CPPFLAGS='$(CROSS_CPPFLAGS)' \
 	    $(if $(STATIC),LDFLAGS_EXTRA='-static $(addprefix -L,$(STATIC_LIB_DIRS))' LDLIBS_EXTRA='$(STATIC_LDLIBS)') \
 	    AOT_CFLAGS='$(CFLAGS_COMMON) -O2 -g0 $(CROSS_FLAGS)' \
 	    AOT_CACHE_ROOT='$(CROSS_WORK)/aot' \
@@ -1135,6 +1144,11 @@ test-cross-build: debug
 # runs the same script against a full build, where the error checks are expected to fail.
 test-minimal: debug
 	bash tests/minimal_cases.sh
+
+# Named time zones: a TZ=1 build in its own directory, checked against the plain one.
+test-time-zones: debug
+	$(MAKE) BUILD_DIR=$(BUILD_DIR)/tz TZ=1 debug
+	bash tests/time_zones.sh $(BUILD_DIR)/tz/diamond $(TARGET)
 
 # The browser module: needs WASI_SDK=/path/to/wasi-sdk (https://github.com/WebAssembly/wasi-sdk)
 # and Node 18+.
@@ -1307,6 +1321,7 @@ test-integration:
 	$(MAKE) test-inline-cache-slots
 	$(MAKE) test-incremental-compile
 	$(MAKE) test-compiled-prelude
+	$(MAKE) test-time-zones
 	$(MAKE) test-aot-cache
 	$(MAKE) test-aot-kit
 	$(MAKE) test-cross-build
@@ -1384,3 +1399,12 @@ clean:
 	rm -rf $(BUILD_DIR)
 
 -include $(DEPS) $(AOT_RUNTIME_OBJECTS:.o=.d) $(API_DBG_OBJECTS:.o=.d) $(FUZZ_OBJECTS:.o=.d) $(FUZZ_OBJ_DIR)/compile_fuzzer.d $(FUZZ_OBJ_DIR)/execute_fuzzer.d $(FUZZ_OBJ_DIR)/differential_fuzzer.d
+
+# Switching TZ rebuilds the zone reader in every object directory: its stamp names the setting.
+TZ_STAMP := $(BUILD_DIR)/time-zones-$(if $(TZ_FEATURE),on,off).stamp
+$(BUILD_DIR)/time_zone.o $(DBG_OBJ_DIR)/time_zone.o $(AOT_CACHE_DIR)/time_zone.o \
+	$(AOT_LTO_DIR)/time_zone.o $(FUZZ_OBJ_DIR)/time_zone.o: $(TZ_STAMP)
+$(TZ_STAMP):
+	@mkdir -p $(BUILD_DIR)
+	rm -f $(BUILD_DIR)/time-zones-*.stamp
+	touch $@

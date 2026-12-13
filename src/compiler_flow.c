@@ -744,6 +744,86 @@ uint16_t parse_postfix_while(Compiler *compiler,bool inverted,DiamondLexer after
     return parse_while_core(compiler,inverted,&postfix);
 }
 
+/* At a `begin`: WHILE or UNTIL when its matching `end` is followed, on the same
+ * line, by that loop modifier (`begin ... end while cond`), EOF otherwise. */
+DiamondTokenKind begin_loop_modifier_ahead(const Compiler *compiler) {
+    if(compiler->current.kind!=DIAMOND_TOKEN_BEGIN)return DIAMOND_TOKEN_EOF;
+    DiamondLexer lookahead=compiler->lexer;
+    if(!skip_block_body(&lookahead))return DIAMOND_TOKEN_EOF;
+    const DiamondTokenKind next=diamond_lexer_next(&lookahead).kind;
+    return next==DIAMOND_TOKEN_WHILE||next==DIAMOND_TOKEN_UNTIL?next:DIAMOND_TOKEN_EOF;
+}
+
+/* `begin ... end while cond` (or `until`): the body runs once before the
+ * condition is first tested, as in Ruby. The body compiles first, so locals it
+ * binds are in scope in the condition; `next` jumps forward to the condition.
+ * The loop's value is nil, or a `break` value. */
+uint16_t parse_begin_while(Compiler *compiler,bool inverted) {
+    const uint16_t destination=allocate_register(compiler);
+    emit_instruction(compiler,DIAMOND_OP_NIL,destination,0,0,1);
+    const bool outer_loop_captures_pending=compiler->loop_captures_pending;
+    prepare_reentered_body_captures(compiler);
+    const size_t loop_start=compiler->function->code_count;
+    const size_t flow_reg_count=compiler->next_register;
+    uint16_t *exit_types=malloc(flow_reg_count*sizeof(uint16_t));
+    int32_t *exit_sets=malloc(flow_reg_count*sizeof(int32_t));
+    int32_t *exit_tooling_sets=malloc(flow_reg_count*sizeof(int32_t));
+    if(exit_types==nullptr||exit_sets==nullptr||exit_tooling_sets==nullptr) {
+        free(exit_types);free(exit_sets);free(exit_tooling_sets);
+        fail(compiler,compiler->previous.span,"out of memory compiling loop flow");
+        compiler->loop_captures_pending=outer_loop_captures_pending;
+        return destination;
+    }
+    LoopContext loop={
+        .previous=compiler->current_loop,
+        .begin_depth=compiler->begin_depth,
+        .continue_target=loop_start,
+        .redo_target=loop_start,
+        .continue_forward=true,
+        .result_register=destination,
+        .flow_reg_count=flow_reg_count,
+        .exit_types=exit_types,
+        .exit_sets=exit_sets,
+        .exit_tooling_sets=exit_tooling_sets,
+        .flow_local_count=compiler->local_count,
+    };
+    compiler->current_loop=&loop;
+    advance_token(compiler);
+    /* Unlike a lone `begin`, the loop's body needs no rescue or ensure clause. */
+    bool wrapped=false;
+    if(consume_block_start(compiler)) {
+        (void)compile_body(compiler,&wrapped);
+        if(!compiler->failed&&compiler->current.kind!=DIAMOND_TOKEN_END)
+            fail(compiler,compiler->current.span,"expected 'end' after begin body");
+        else if(!compiler->failed)advance_token(compiler);
+    }
+    compiler->current_loop=loop.previous;
+    if(!compiler->failed&&compiler->current.kind!=
+           (inverted?DIAMOND_TOKEN_UNTIL:DIAMOND_TOKEN_WHILE))
+        fail(compiler,compiler->current.span,"expected the loop modifier after the statement");
+    for(size_t index=0;index<loop.continue_count;index++)
+        patch_jump(compiler,loop.continues[index],compiler->function->code_count);
+    /* The body has run at least once by the time the condition can end the loop. */
+    merge_loop_exit(compiler,&loop,DIAMOND_TYPE_NIL,-1,-1);
+    advance_token(compiler);
+    const uint16_t condition=parse_expression(compiler);
+    warn_method_reference_use(compiler,condition,"which is always true as a condition");
+    const size_t exit_jump=emit_jump(compiler,
+        inverted?DIAMOND_OP_JUMP_IF_TRUE:DIAMOND_OP_JUMP_IF_FALSE,condition);
+    compiler->loop_captures_pending=outer_loop_captures_pending;
+    emit_absolute_jump(compiler,loop_start);
+    patch_jump(compiler,exit_jump,compiler->function->code_count);
+    for(size_t index=0;index<loop.break_count;index++)
+        patch_jump(compiler,loop.breaks[index],compiler->function->code_count);
+    if(loop.break_count==0) {
+        loop.result_type=TYPE_UNKNOWN;loop.result_set=-1;
+        loop.result_tooling_set=-1;
+    }
+    finish_loop_flow(compiler,&loop,compiler->current.span.start);
+    free(exit_types);free(exit_sets);free(exit_tooling_sets);
+    return destination;
+}
+
 uint16_t parse_loop(Compiler *compiler) {
     /* `loop = value`: the word is the loop keyword, so it can't name a variable. */
     if(compiler->current.kind==DIAMOND_TOKEN_EQUAL) {

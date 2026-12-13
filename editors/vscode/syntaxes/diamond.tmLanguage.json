@@ -19,6 +19,11 @@
     "comments": {
       "patterns": [
         {
+          "name": "comment.block.documentation.diamond",
+          "begin": "^=begin(?=\\s|$)",
+          "end": "^=end(?=\\s|$).*$"
+        },
+        {
           "name": "comment.line.number-sign.diamond",
           "match": "#.*$"
         }
@@ -203,7 +208,7 @@
       "patterns": [
         {
           "name": "keyword.operator.diamond",
-          "match": "->|::|&&|\\|\\||==|!=|<=|>=|[+\\-*/<>!=]"
+          "match": "->|::|&&|\\|\\||==|!=|=~|!~|<=|>=|[+\\-*/<>!=]"
         }
       ]
     },

@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 
 #include "vm_internal.h"
+#include "time_zone.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -44,8 +45,7 @@ DiamondVmStatus time_subtract_fallback(DiamondVm *vm,
     if (right_value.kind==DIAMOND_VALUE_INT||right_value.kind==DIAMOND_VALUE_FLOAT) {
         const double offset=right_value.kind==DIAMOND_VALUE_FLOAT?
             right_value.as.real:(double)right_value.as.integer;
-        DiamondTime *result=allocate_time(vm,left_time->epoch-offset,
-            left_time->zone_mode,left_time->utc_offset);
+        DiamondTime *result=allocate_time_like(vm,left_time->epoch-offset,left_time);
         if(result==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
         *out_result=DIAMOND_OBJECT(result);
         return DIAMOND_VM_OK;
@@ -141,6 +141,13 @@ DiamondVmStatus time_relative_now_helper(DiamondVm *vm,DiamondValue duration_val
  * any 64-bit system, but checked rather than left as UB. */
 bool time_struct_tm(const DiamondTime *target,struct tm *out) {
     double calendar_epoch=floor(target->epoch);
+    if(target->zone_mode==DIAMOND_TIME_NAMED) {
+        const DiamondZoneInfo info=diamond_time_zone_at(target->zone,(int64_t)calendar_epoch);
+        const time_t seconds=(time_t)(calendar_epoch+(double)info.offset);
+        if(gmtime_r(&seconds,out)==nullptr)return false;
+        out->tm_gmtoff=info.offset;out->tm_isdst=info.dst?1:0;
+        return true;
+    }
     if(target->zone_mode==DIAMOND_TIME_FIXED_OFFSET)
         calendar_epoch+=(double)target->utc_offset;
     const time_t seconds=(time_t)calendar_epoch;
@@ -149,6 +156,41 @@ bool time_struct_tm(const DiamondTime *target,struct tm *out) {
     if(gmtime_r(&seconds,out)==nullptr)return false;
     if(target->zone_mode==DIAMOND_TIME_FIXED_OFFSET)out->tm_gmtoff=target->utc_offset;
     return true;
+}
+
+/* The offset a fixed or named Time shows, from parts time_struct_tm filled. */
+static int64_t time_display_offset(const DiamondTime *target,const struct tm *parts) {
+    return target->zone_mode==DIAMOND_TIME_FIXED_OFFSET?target->utc_offset:(int64_t)parts->tm_gmtoff;
+}
+
+/* A named zone's abbreviation at the Time's instant ("CEST"), else nullptr. */
+static const char *time_zone_abbreviation(const DiamondTime *target) {
+    if(target->zone_mode!=DIAMOND_TIME_NAMED)return nullptr;
+    return diamond_time_zone_at(target->zone,(int64_t)floor(target->epoch)).abbreviation;
+}
+
+/* Loads the zone a String names, or reports why not: ArgumentError for an
+ * unknown name, RuntimeError when this build has no named-zone support. */
+static DiamondVmStatus time_load_zone(DiamondVm *vm,DiamondValue name_value,const char *caller,
+        const DiamondTimeZone **out_zone) {
+    if(name_value.kind!=DIAMOND_VALUE_OBJECT||name_value.as.object->kind!=DIAMOND_OBJECT_STRING) {
+        snprintf(vm->error,sizeof vm->error,"%s zone must be a String",caller);
+        return DIAMOND_VM_TYPE_ERROR;
+    }
+    const DiamondString *name=(const DiamondString *)name_value.as.object;
+    switch(diamond_time_zone_load(name->chars,name->length,out_zone)) {
+        case DIAMOND_ZONE_LOADED: return DIAMOND_VM_OK;
+        case DIAMOND_ZONE_NO_MEMORY: return DIAMOND_VM_OUT_OF_MEMORY;
+        case DIAMOND_ZONE_UNAVAILABLE:
+            snprintf(vm->error,sizeof vm->error,
+                "%s: named time zones are not available in this build of d6 "
+                "(build it with `make TZ=1`)",caller);
+            return DIAMOND_VM_PROGRAM_ERROR;
+        case DIAMOND_ZONE_UNKNOWN: break;
+    }
+    snprintf(vm->error,sizeof vm->error,"%s: unknown time zone '%.*s'",caller,
+        (int)(name->length<64?name->length:64),name->chars);
+    return DIAMOND_VM_ARITY_ERROR;
 }
 
 static bool calendar_leap_year(int64_t year) {
@@ -172,6 +214,8 @@ static int64_t calendar_utc_epoch(const struct tm *parts) {
 }
 
 static int64_t calendar_epoch_in_zone(struct tm *parts,const DiamondTime *target) {
+    if(target->zone_mode==DIAMOND_TIME_NAMED)
+        return diamond_time_zone_from_wall(target->zone,calendar_utc_epoch(parts));
     if(target->zone_mode==DIAMOND_TIME_LOCAL) {
         parts->tm_isdst=-1;
         return mktime(parts);
@@ -408,6 +452,12 @@ DiamondVmStatus time_build_helper(DiamondVm *vm,const DiamondValue *arguments,
     if(mode==3)return time_strptime_helper(vm,arguments[0],arguments[1],out_result);
     const bool fixed=mode==1;
     int32_t utc_offset=0;size_t field_start=0;
+    const DiamondTimeZone *zone=nullptr;
+    if(mode==4) {
+        const DiamondVmStatus status=time_load_zone(vm,arguments[0],"Time.zoned",&zone);
+        if(status!=DIAMOND_VM_OK)return status;
+        field_start=1;
+    }
     if(fixed) {
         field_start=1;
         if(arguments[0].kind==DIAMOND_VALUE_INT) {
@@ -456,6 +506,8 @@ DiamondVmStatus time_build_helper(DiamondVm *vm,const DiamondValue *arguments,
         struct tm round_trip;
         valid=localtime_r(&local_epoch,&round_trip)!=nullptr;
         calendar_epoch=local_epoch;
+    } else if(valid&&mode==4) {
+        calendar_epoch=diamond_time_zone_from_wall(zone,calendar_utc_epoch(&calendar));
     } else if(valid) {
         calendar_epoch=calendar_utc_epoch(&calendar);
     }
@@ -468,9 +520,10 @@ DiamondVmStatus time_build_helper(DiamondVm *vm,const DiamondValue *arguments,
     }
     DiamondTime *time=allocate_time(vm,(double)calendar_epoch-
         (fixed?(double)utc_offset:0.0),
-        fixed?DIAMOND_TIME_FIXED_OFFSET:
-            (mode==2?DIAMOND_TIME_LOCAL:DIAMOND_TIME_UTC),utc_offset);
+        fixed?DIAMOND_TIME_FIXED_OFFSET:(mode==4?DIAMOND_TIME_NAMED:
+            (mode==2?DIAMOND_TIME_LOCAL:DIAMOND_TIME_UTC)),utc_offset);
     if(time==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    time->zone=zone;
     *out_result=DIAMOND_OBJECT(time);return DIAMOND_VM_OK;
 }
 
@@ -500,15 +553,14 @@ static DiamondVmStatus time_calendar_shift_helper(DiamondVm *vm,
         const int64_t shifted_epoch=calendar_epoch_in_zone(&parts,target);
         const double fraction=target->epoch-floor(target->epoch);
         const DiamondTime shifted={.epoch=(double)shifted_epoch+fraction,
-            .utc_offset=target->utc_offset,.zone_mode=target->zone_mode};
+            .utc_offset=target->utc_offset,.zone_mode=target->zone_mode,.zone=target->zone};
         struct tm check;
         if(!time_struct_tm(&shifted,&check)||check.tm_year+1900<1||
            check.tm_year+1900>9999) {
             snprintf(vm->error,sizeof vm->error,"Time calendar shift is out of range");
             return DIAMOND_VM_TYPE_ERROR;
         }
-        DiamondTime *result=allocate_time(vm,shifted.epoch,target->zone_mode,
-            target->utc_offset);
+        DiamondTime *result=allocate_time_like(vm,shifted.epoch,target);
         if(result==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
         *out_result=DIAMOND_OBJECT(result);return DIAMOND_VM_OK;
     }
@@ -532,8 +584,7 @@ static DiamondVmStatus time_calendar_shift_helper(DiamondVm *vm,
     parts.tm_year=(int)shifted_year-1900;parts.tm_mon=shifted_month-1;
     const int64_t shifted_epoch=calendar_epoch_in_zone(&parts,target);
     const double fraction=target->epoch-floor(target->epoch);
-    DiamondTime *result=allocate_time(vm,(double)shifted_epoch+fraction,
-        target->zone_mode,target->utc_offset);
+    DiamondTime *result=allocate_time_like(vm,(double)shifted_epoch+fraction,target);
     if(result==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
     *out_result=DIAMOND_OBJECT(result);return DIAMOND_VM_OK;
 }
@@ -568,8 +619,7 @@ static DiamondVmStatus time_boundary_helper(DiamondVm *vm,const DiamondTime *tar
         parts.tm_mon=(parts.tm_mon/3)*3+3;parts.tm_mday=1;
     }
     const int64_t epoch=calendar_epoch_in_zone(&parts,target);
-    DiamondTime *result=allocate_time(vm,(double)epoch-(end?0.000001:0.0),
-        target->zone_mode,target->utc_offset);
+    DiamondTime *result=allocate_time_like(vm,(double)epoch-(end?0.000001:0.0),target);
     if(result==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
     *out_result=DIAMOND_OBJECT(result);return DIAMOND_VM_OK;
 }
@@ -616,7 +666,7 @@ static DiamondVmStatus time_same_day_method(DiamondVm *vm,DiamondTime *target,Di
     }
     const DiamondTime *other=(const DiamondTime *)registers[base].as.object;
     const DiamondTime projected={.epoch=other->epoch,
-        .utc_offset=target->utc_offset,.zone_mode=target->zone_mode};
+        .utc_offset=target->utc_offset,.zone_mode=target->zone_mode,.zone=target->zone};
     struct tm other_parts;
     if(!time_struct_tm(target,&parts)||!time_struct_tm(&projected,&other_parts)) {
         snprintf(vm->error,sizeof vm->error,"Time value out of range");
@@ -648,7 +698,7 @@ static DiamondVmStatus time_relative_predicate_method(DiamondVm *vm,DiamondTime 
         return DIAMOND_VM_OK;
     }
     const DiamondTime current={.epoch=now_epoch,
-        .utc_offset=target->utc_offset,.zone_mode=target->zone_mode};
+        .utc_offset=target->utc_offset,.zone_mode=target->zone_mode,.zone=target->zone};
     struct tm current_parts;
     if(!time_struct_tm(target,&parts)||!time_struct_tm(&current,&current_parts)) {
         snprintf(vm->error,sizeof vm->error,"Time value out of range");
@@ -786,8 +836,9 @@ static DiamondVmStatus time_strftime_method(DiamondVm *vm,DiamondTime *target,Di
     }
     const char *format_chars=format->chars;
     char *substituted=nullptr;
-    if(target->zone_mode==DIAMOND_TIME_FIXED_OFFSET) {
-        substituted=substitute_fixed_offset_z(format_chars,target->utc_offset);
+    if(target->zone_mode==DIAMOND_TIME_FIXED_OFFSET||target->zone_mode==DIAMOND_TIME_NAMED) {
+        substituted=substitute_fixed_offset_z(format_chars,time_display_offset(target,&parts),
+            time_zone_abbreviation(target));
         if(substituted==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
         format_chars=substituted;
     }
@@ -890,6 +941,26 @@ DiamondVmStatus time_dispatch_helper(DiamondVm *vm,DiamondTime *target,
             component_value=(int)parts.tm_gmtoff;
         }
         registers[dest]=DIAMOND_INT(component_value);
+        return DIAMOND_VM_OK;
+    }
+    if(method_name->length==7&&memcmp(method_name->chars,"in_zone",7)==0) {
+        if(argc!=1)return DIAMOND_VM_ARITY_ERROR;
+        const DiamondTimeZone *zone=nullptr;
+        const DiamondVmStatus status=time_load_zone(vm,registers[base],"Time#in_zone",&zone);
+        if(status!=DIAMOND_VM_OK)return status;
+        DiamondTime *copy=allocate_time(vm,target->epoch,DIAMOND_TIME_NAMED,0);
+        if(copy==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+        copy->zone=zone;
+        registers[dest]=DIAMOND_OBJECT(copy);
+        return DIAMOND_VM_OK;
+    }
+    if(method_name->length==9&&memcmp(method_name->chars,"zone_name",9)==0) {
+        if(argc!=0)return DIAMOND_VM_ARITY_ERROR;
+        if(target->zone_mode!=DIAMOND_TIME_NAMED) { registers[dest]=DIAMOND_NIL;return DIAMOND_VM_OK; }
+        const char *name=diamond_time_zone_name(target->zone);
+        DiamondString *string=allocate_string(vm,name,strlen(name));
+        if(string==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+        registers[dest]=DIAMOND_OBJECT(string);
         return DIAMOND_VM_OK;
     }
     const bool utc_method=method_name->length==3&&
@@ -1023,17 +1094,25 @@ DiamondVmStatus time_dispatch_helper(DiamondVm *vm,DiamondTime *target,
  * Local's tm_gmtoff comes from the OS's own localtime_r rather than a
  * hand-patched struct, so whatever the platform's strftime does with it
  * is by definition correct for that platform. */
-char *substitute_fixed_offset_z(const char *format,int64_t offset) {
+/* A named zone's %Z is its abbreviation (`abbreviation` non-null); a `%`
+ * in one is doubled so strftime prints it as written. */
+char *substitute_fixed_offset_z(const char *format,int64_t offset,const char *abbreviation) {
     char zone[8];
     const int64_t absolute=offset<0?-offset:offset;
     const int written=snprintf(zone,sizeof zone,"%c%02" PRId64 "%02" PRId64,
         offset<0?'-':'+',absolute/3600,(absolute%3600)/60);
     if(written<0||(size_t)written>=sizeof zone)return nullptr;
     const size_t zone_length=(size_t)written;
+    char name[40];size_t name_length=0;
+    for(size_t index=0;abbreviation!=nullptr&&abbreviation[index]!='\0'&&name_length+2<sizeof name;index++) {
+        if(abbreviation[index]=='%')name[name_length++]='%';
+        name[name_length++]=abbreviation[index];
+    }
     size_t out_length=0;
     for(size_t index=0;format[index]!='\0';) {
         if(format[index]=='%'&&format[index+1]=='%'){out_length+=2;index+=2;continue;}
         if(format[index]=='%'&&format[index+1]=='z'){out_length+=zone_length;index+=2;continue;}
+        if(abbreviation!=nullptr&&format[index]=='%'&&format[index+1]=='Z'){out_length+=name_length;index+=2;continue;}
         out_length++;index++;
     }
     char *result=malloc(out_length+1);
@@ -1045,6 +1124,9 @@ char *substitute_fixed_offset_z(const char *format,int64_t offset) {
         }
         if(format[index]=='%'&&format[index+1]=='z') {
             memcpy(result+out,zone,zone_length);out+=zone_length;index+=2;continue;
+        }
+        if(abbreviation!=nullptr&&format[index]=='%'&&format[index+1]=='Z') {
+            memcpy(result+out,name,name_length);out+=name_length;index+=2;continue;
         }
         result[out++]=format[index++];
     }
@@ -1135,8 +1217,9 @@ size_t diamond_format_time_default(const DiamondTime *target,char *buffer,size_t
     const char *format=target->zone_mode==DIAMOND_TIME_UTC?
         "%Y-%m-%d %H:%M:%S UTC":"%Y-%m-%d %H:%M:%S %z";
     char *substituted=nullptr;
-    if(target->zone_mode==DIAMOND_TIME_FIXED_OFFSET) {
-        substituted=substitute_fixed_offset_z(format,target->utc_offset);
+    if(target->zone_mode==DIAMOND_TIME_FIXED_OFFSET||target->zone_mode==DIAMOND_TIME_NAMED) {
+        substituted=substitute_fixed_offset_z(format,time_display_offset(target,&parts),
+            time_zone_abbreviation(target));
         if(substituted==nullptr)return 0;
         format=substituted;
     }

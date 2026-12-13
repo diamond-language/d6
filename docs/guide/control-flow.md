@@ -151,6 +151,17 @@ countdown -= 1 while countdown > 0
 puts(countdown)   # => 0
 ```
 
+To run the body once before testing the condition, put the loop modifier after
+a `begin` ... `end` block, on the same line as its `end`:
+
+```ruby
+guess = 0
+begin
+  guess += 7
+end until guess % 5 == 0
+puts(guess)   # => 35
+```
+
 There is no `for` loop. Iterate a range or a collection with `each`.
 
 ## Coming from another language
@@ -159,9 +170,7 @@ There is no `for` loop. Iterate a range or a collection with `each`.
   `y.each() do |x| ... end`. `case` with patterns plays the role of `match`.
 - **JavaScript**: `switch` is `case`, and branches do not fall through, so
   there is no `break` between `when`s.
-- **Ruby**: this is very close to Ruby. The differences are that `case`
-  patterns are written inline in `when` (there is no `in`), and the
-  modifier form of `while` only works on a single statement, not on a
-  `begin ... end` block.
+- **Ruby**: this is very close to Ruby. The difference is that `case`
+  patterns are written inline in `when` (there is no `in`).
 
 Next: [Collections and blocks](collections.md).

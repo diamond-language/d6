@@ -324,7 +324,8 @@ built and tested in CI but no longer attached to releases.
 ## Explicitly deferred
 
 - Ruby compatibility as a goal;
-- named IANA timezone parsing bundled into the VM;
+- a timezone database bundled into the VM (named zones read the system's zoneinfo, behind
+  `make TZ=1`);
 - shared mutable heaps between OS threads;
 - free-form runtime source evaluation (`ClassName.compile_method` compiles a source
   string into one capture-free method for `define_method` and is not a general `eval`);

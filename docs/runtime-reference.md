@@ -181,7 +181,10 @@ repository under `reginold/`.
 - `.match_data(string, position = 0)` returns a `MatchData` instead: groups by number or
   name (`m["year"]`), `pre_match`, `post_match`, `offset(n)` and `named_captures`.
 - `.source`, `.options` and `.names` describe the pattern, and a Regexp prints as
-  `/pattern/flags`. There is no `=~` operator.
+  `/pattern/flags`.
+- `text =~ re` (or `re =~ text`) is the character index of the first match, or `nil`, and
+  `text !~ re` is `true` when nothing matches. No `$~` or `$1` is set; use `match_data`
+  for the groups. A `String` on both sides is a `TypeError`.
 
 `String#split`, `#sub`, `#gsub` and `#scan` also take a `Regexp` (`"a,b,c".split(re)`,
 `"abc123".sub(re, "X")`), each with its own backreference and capture-group handling; see

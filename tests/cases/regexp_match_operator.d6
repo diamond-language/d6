@@ -1,0 +1,14 @@
+p("hello world" =~ /wor/)
+p(/o/ =~ "hello")
+p("abc" =~ /z/)
+p("abc" !~ /z/)
+p("abc" !~ /b/)
+if "2026-12-13" =~ /\d{4}/
+  puts("year")
+end
+p("héllo" =~ /l/)
+begin
+  "a" =~ "a"
+rescue e: TypeError
+  puts("TypeError")
+end

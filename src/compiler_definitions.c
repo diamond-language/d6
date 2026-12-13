@@ -714,6 +714,7 @@ uint16_t compile_block(Compiler *compiler) {
     if(!compiler->failed)
         finish_block_return(compiler,function,body_result,declared_return_set);
 
+
     function->capture_count=(uint8_t)compiler->capture_count;
     function->register_count=compiler->next_register;
     uint16_t captures[DIAMOND_MAX_CAPTURES];
@@ -1910,6 +1911,21 @@ uint16_t compile_definition(Compiler *compiler, bool captures_self) {
         (void)diamond_function_set_type_variable(function,0,compiler->program->classes[compiler->current_class]->type_parameter);
         if(function->class_type_variable==2)(void)diamond_function_set_type_variable(function,1,compiler->program->classes[compiler->current_class]->second_type_parameter);
     }
+    /* A nested def inside a generic method or function sees the enclosing type
+     * variables (a class's T, a method's own [U]) and, when it uses them, captures
+     * their bindings as it is created (diamond_make_closure). One with type
+     * parameters of its own keeps to those. */
+    const bool inherits_type_variables=!at_top_level&&!direct_class_member&&
+        compiler->function->type_variable_count>0&&
+        compiler->current.kind!=DIAMOND_TOKEN_LEFT_BRACKET;
+    if(inherits_type_variables) {
+        function->type_variable_count=compiler->function->type_variable_count;
+        if(!diamond_function_copy_type_variables(function,compiler->function)) {
+            fail(compiler,name,"out of memory");return 0;
+        }
+    }
+    const bool outer_type_variable_used=compiler->type_variable_used;
+    compiler->type_variable_used=false;
     parse_generic_type_parameters(compiler,function);
     if (compiler->current.kind != DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler, compiler->current.span, "expected '(' after function name");
@@ -1992,6 +2008,12 @@ uint16_t compile_definition(Compiler *compiler, bool captures_self) {
     if (!compiler->failed)
         finish_definition_body(compiler,function,return_type,return_type_span,body_result,
             body_diverges,endless);
+    if(inherits_type_variables) {
+        function->captures_type_variables=compiler->type_variable_used;
+        if(!compiler->type_variable_used)function->type_variable_count=0;
+    }
+    compiler->type_variable_used=outer_type_variable_used||
+        (inherits_type_variables&&compiler->type_variable_used);
 
     function->capture_count=(uint8_t)compiler->capture_count;
     function->register_count=compiler->next_register;

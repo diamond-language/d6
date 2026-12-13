@@ -1,0 +1,37 @@
+# Float directives.
+p([1.5].pack("e").unpack("H*"))
+p([1.5].pack("g").unpack("H*"))
+p([-2.25].pack("E").unpack("H*"))
+p([-2.25].pack("G").unpack("H*"))
+p([0.1, 3].pack("dD").unpack("dD"))
+p([0.1].pack("f").unpack1("f"))
+p([1.0 / 0.0, -0.0].pack("E2").unpack("E*"))
+p("\x00\x00".unpack("e"))
+p([1.5, 2.5].pack("e*").bytesize())
+
+# Endianness and native-size modifiers.
+p([258].pack("S>").unpack("H*"))
+p([258].pack("S<").unpack("H*"))
+p([1].pack("L>").unpack1("N") == 1)
+p([-2].pack("l>").unpack1("l>"))
+p([1].pack("L_").bytesize())
+p([1].pack("l!").bytesize())
+p([7, 8].pack("I>j<").unpack("I>j<"))
+p([-1].pack("q>").unpack1("Q>"))
+
+def error(template)
+  begin
+    [1].pack(template)
+    "no error"
+  rescue e
+    "#{e.class()}: #{e.message()}"
+  end
+end
+p(error("C<"))
+p(error("S<>"))
+p(error("n_"))
+begin
+  ["x"].pack("e")
+rescue e: TypeError
+  p(e.message())
+end

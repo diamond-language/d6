@@ -1464,28 +1464,26 @@ uint16_t compile_class(Compiler *compiler) {
     (void)snprintf(class->name,sizeof class->name,"%s",stored_name);
     advance_token(compiler);
     if(compiler->current.kind==DIAMOND_TOKEN_LEFT_BRACKET) {
-        if(superclass_decided) {
-            fail(compiler,name,"generic classes cannot be reopened");return 0;
-        }
+        /* A reopen may restate the parameters, under the same names; written
+         * into scratch copies so the class keeps its own until they match. */
+        char first[sizeof class->type_parameter]={0},second[sizeof class->second_type_parameter]={0};
+        const DiamondSpan parameters_span=compiler->current.span;
         advance_token(compiler);
         if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
-           compiler->current.span.length>=sizeof class->type_parameter) {
+           compiler->current.span.length>=sizeof first) {
             fail(compiler,compiler->current.span,"expected generic class type parameter");
             return 0;
         }
-        memcpy(class->type_parameter,compiler->source+compiler->current.span.start,
-            compiler->current.span.length);
-        class->type_parameter[compiler->current.span.length]='\0';
+        memcpy(first,compiler->source+compiler->current.span.start,compiler->current.span.length);
         advance_token(compiler);
         if(compiler->current.kind==DIAMOND_TOKEN_COMMA) {
             advance_token(compiler);
             if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
-               compiler->current.span.length>=sizeof class->second_type_parameter) {
+               compiler->current.span.length>=sizeof second) {
                 fail(compiler,compiler->current.span,"expected second class type parameter");return 0;
             }
-            memcpy(class->second_type_parameter,compiler->source+compiler->current.span.start,compiler->current.span.length);
-            class->second_type_parameter[compiler->current.span.length]='\0';
-            if(strcmp(class->type_parameter,class->second_type_parameter)==0) {
+            memcpy(second,compiler->source+compiler->current.span.start,compiler->current.span.length);
+            if(strcmp(first,second)==0) {
                 fail(compiler,compiler->current.span,"duplicate class type parameter");return 0;
             }
             advance_token(compiler);
@@ -1495,9 +1493,26 @@ uint16_t compile_class(Compiler *compiler) {
             return 0;
         }
         advance_token(compiler);
-    } else if(class->type_parameter[0]!='\0') {
-        fail(compiler,name,"generic classes cannot be reopened");return 0;
+        if(superclass_decided) {
+            if(strcmp(first,class->type_parameter)!=0||strcmp(second,class->second_type_parameter)!=0) {
+                char message[320];
+                if(class->type_parameter[0]=='\0')
+                    snprintf(message,sizeof message,"%s is not generic; a reopen cannot add type parameters",
+                        stored_name);
+                else if(class->second_type_parameter[0]=='\0')
+                    snprintf(message,sizeof message,"reopened generic class must keep its type parameter: %s[%s]",
+                        stored_name,class->type_parameter);
+                else
+                    snprintf(message,sizeof message,"reopened generic class must keep its type parameters: %s[%s, %s]",
+                        stored_name,class->type_parameter,class->second_type_parameter);
+                fail(compiler,parameters_span,message);return 0;
+            }
+        } else {
+            memcpy(class->type_parameter,first,sizeof first);
+            memcpy(class->second_type_parameter,second,sizeof second);
+        }
     }
+    /* A reopen without brackets keeps the class's parameters in scope. */
     if(compiler->current.kind==DIAMOND_TOKEN_LESS) {
         advance_token(compiler);
         if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER) {

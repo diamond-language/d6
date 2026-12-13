@@ -194,6 +194,9 @@ int main(int argc, char **argv) {
     expect("one blank kept", "a = 1\n\nb = 2\n", "a = 1\n\nb = 2\n");
     expect("trailing blank lines", "a = 1\n\n\n\n", "a = 1\n\n");
     expect("blank in string", "x = \"a\n\n\n\nb\"\n", "x = \"a\n\n\n\nb\"\n");
+    expect("block comment kept", "class A\n=begin\n   notes  \n\n\n=end\ndef f()=1\nend\n",
+           "class A\n=begin\n   notes  \n\n\n=end\n  def f() = 1\nend\n");
+    expect("match operator", "x = s=~/a/\n", "x = s =~ /a/\n");
 
     /* Range: only lines inside it are touched, indentation still comes from the whole file. */
     {

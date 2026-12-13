@@ -1,0 +1,59 @@
+# Nested defs and closures inside generic methods see the class's type
+# parameters, bound to the receiver's types.
+class Box[T]
+  def initialize(value: T)
+    @value = value
+  end
+
+  def twice() -> Array[T]
+    def copy(item: T) -> T = item
+    [copy(@value), copy(@value)]
+  end
+
+  def checker() -> Callable
+    def check(item: T) -> String = "ok #{item}"
+    check
+  end
+
+  def deep() -> T
+    def outer_helper(item: T) -> T
+      def inner_helper(again: T) -> T = again
+      inner_helper(item)
+    end
+    outer_helper(@value)
+  end
+
+  def with_closure() -> String
+    closure describe(item: T) -> String
+      "#{@value} and #{item}"
+    end
+    describe(@value)
+  end
+
+  def untyped_helper() -> Int
+    def count(items) = items.length()
+    count([@value, @value, @value])
+  end
+end
+
+p(Box.new(1).twice())
+p(Box.new("a").twice())
+check = Box.new(1).checker()
+p(check(5))
+begin
+  check("five")
+rescue e: TypeError
+  puts(e.message())
+end
+p(Box[String].new("s").checker()("t"))
+p(Box.new(2.5).deep())
+p(Box.new("q").with_closure())
+p(Box.new(1).untyped_helper())
+
+# The same for a generic function's own type parameters.
+def first_of[T](items: Array[T]) -> T
+  def pick(list: Array[T]) -> T = list[0]
+  pick(items)
+end
+p(first_of([7, 8]))
+p(first_of(["x"]))

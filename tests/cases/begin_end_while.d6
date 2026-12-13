@@ -1,0 +1,60 @@
+# The body of begin ... end while runs before the condition is tested.
+count = 0
+begin
+  count += 1
+end while false
+p(count)
+
+i = 10
+begin
+  i -= 1
+end until i <= 7
+p(i)
+
+# A local bound in the body is in scope in the condition.
+lines = ["a", "b", nil, "c"]
+seen = []
+index = 0
+begin
+  line = lines[index]
+  index += 1
+  seen.push(line) if line != nil
+end while line != nil
+p(seen)
+
+# next goes to the condition; break leaves with a value.
+n = 0
+odd = []
+begin
+  n += 1
+  next if n % 2 == 0
+  odd.push(n)
+end while n < 7
+p(odd)
+begin
+  n += 1
+  break if n % 5 == 0
+end while true
+p(n)
+
+# rescue inside the body, one line, and a value of nil.
+tries = 0
+begin
+  tries += 1
+  raise "again" if tries < 3
+rescue e
+  nil
+end while tries < 3
+p(tries)
+k = 0
+begin; k += 2; end while k < 6
+p(k)
+
+def first_power_over(limit)
+  value = 1
+  begin
+    value *= 2
+  end while value <= limit
+  value
+end
+p(first_power_over(100))

@@ -1515,6 +1515,23 @@ uint16_t parse_precedence(Compiler *compiler, Precedence precedence) {
             publish_type_test_narrowing(compiler,destination,left,tested);
             left=destination;continue;
         }
+        /* `text =~ pattern`: the character index of the first match, or
+         * nil, through the prelude's string_/regexp_diamond_match_index
+         * (lib/core/regexp.d6). `!~` is its negation, always a Bool. */
+        if(operator==DIAMOND_TOKEN_EQUAL_TILDE||operator==DIAMOND_TOKEN_BANG_TILDE) {
+            const uint16_t right=parse_precedence(
+                compiler,(Precedence)(operator_precedence+1));
+            const uint16_t index=emit_invoke_named(compiler,left,"diamond_match_index",&right,1);
+            if(operator==DIAMOND_TOKEN_EQUAL_TILDE) {
+                left=index;
+                continue;
+            }
+            const uint16_t destination=allocate_register(compiler);
+            emit_instruction(compiler,DIAMOND_OP_NOT,destination,index,0,2);
+            compiler->known_types[destination]=DIAMOND_TYPE_BOOL;
+            left=destination;
+            continue;
+        }
         if(operator==DIAMOND_TOKEN_AND_AND||operator==DIAMOND_TOKEN_AND||
            operator==DIAMOND_TOKEN_OR_OR||operator==DIAMOND_TOKEN_OR) {
             const bool is_and=operator==DIAMOND_TOKEN_AND_AND||

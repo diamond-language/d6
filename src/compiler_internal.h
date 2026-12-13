@@ -96,6 +96,11 @@ typedef struct LoopContext {
     size_t begin_depth;
     size_t continue_target;
     size_t redo_target;
+    /* A body-first loop (`begin ... end while cond`): its condition comes after the
+     * body, so `next` jumps forward to it, patched once it is compiled. */
+    bool continue_forward;
+    size_t continues[64];
+    size_t continue_count;
     uint16_t result_register;
     size_t breaks[64];
     size_t break_count;
@@ -186,6 +191,9 @@ typedef struct Compiler {
     TypeAlias *type_aliases;
     size_t type_alias_count;
     size_t type_alias_depth;
+    /* Set when an annotation resolves to a type variable: tells a nested def that
+     * inherited its enclosing function's type variables whether it uses them. */
+    bool type_variable_used;
     size_t sequence_depth;
     DiamondProgram *program;
     DiamondFunction *function;
@@ -1185,6 +1193,8 @@ DIAMOND_INTERNAL bool loop_local_captured(const Compiler *compiler,size_t index)
 DIAMOND_INTERNAL bool at_block_do(const Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_while(Compiler *compiler,bool inverted);
 DIAMOND_INTERNAL uint16_t parse_postfix_while(Compiler *compiler,bool inverted,DiamondLexer after_modifier);
+DIAMOND_INTERNAL DiamondTokenKind begin_loop_modifier_ahead(const Compiler *compiler);
+DIAMOND_INTERNAL uint16_t parse_begin_while(Compiler *compiler,bool inverted);
 DIAMOND_INTERNAL uint16_t parse_loop(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_precedence(Compiler *compiler, Precedence precedence);
 DIAMOND_INTERNAL bool compound_assignment_ahead(const Compiler *compiler);

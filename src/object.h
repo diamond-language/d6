@@ -638,7 +638,7 @@ typedef struct DiamondMysqlHandle {
  * nothing else, and there's no mark case since neither field is a
  * DiamondValue. `epoch` (seconds since the Unix epoch, fractional) is
  * the single source of truth; `zone_mode` chooses UTC, process-local, or
- * a fixed UTC offset for component accessors/strftime -- it never affects equality,
+ * a fixed UTC offset, or a named IANA zone, for component accessors/strftime -- it never affects equality,
  * ordering, or arithmetic (see values_equal/hash_value and the ADD/
  * SUBTRACT/comparison opcode handlers in vm.c). */
 typedef struct DiamondTime {
@@ -646,6 +646,8 @@ typedef struct DiamondTime {
     double epoch;
     int32_t utc_offset;
     uint8_t zone_mode;
+    /* The named zone (DIAMOND_TIME_NAMED only); loaded zones live until exit. */
+    const struct DiamondTimeZone *zone;
 } DiamondTime;
 
 /* Process.run(argv)'s result: captured stdout/stderr (as real DiamondValue

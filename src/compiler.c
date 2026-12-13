@@ -2194,6 +2194,8 @@ Precedence token_precedence(DiamondTokenKind kind) {
             return PREC_AND;
         case DIAMOND_TOKEN_EQUAL_EQUAL:
         case DIAMOND_TOKEN_BANG_EQUAL:
+        case DIAMOND_TOKEN_EQUAL_TILDE:
+        case DIAMOND_TOKEN_BANG_TILDE:
         case DIAMOND_TOKEN_SPACESHIP:
             return PREC_EQUALITY;
         case DIAMOND_TOKEN_LESS:
@@ -3149,6 +3151,8 @@ static int known_annotation_type(const Compiler *compiler,const char *name) {
 
 int resolve_type_name(Compiler *compiler,const char *name,DiamondSpan diagnostic) {
     const int found=known_annotation_type(compiler,name);
+    if(found>=DIAMOND_TYPE_VARIABLE_BASE&&found<DIAMOND_TYPE_INTERFACE_BASE)
+        compiler->type_variable_used=true;
     if(found>=0)return found;
     /* During diamond_compile's own discovery pass only: a type annotation
      * naming a class/interface declared *later* in the source hasn't
@@ -3844,6 +3848,7 @@ uint16_t compile_sequence(Compiler *compiler) {
         const bool postfix_loop = (postfix == DIAMOND_TOKEN_WHILE ||
                                    postfix == DIAMOND_TOKEN_UNTIL) &&
                                   statement_takes_loop_modifier(compiler);
+        const DiamondTokenKind begin_loop = begin_loop_modifier_ahead(compiler);
         const uint16_t body_result_slot = result;
         const uint16_t postfix_result = has_postfix
             ? allocate_register(compiler)
@@ -3931,6 +3936,8 @@ uint16_t compile_sequence(Compiler *compiler) {
             statement_is_raise = true;
         } else if (compiler->current.kind == DIAMOND_TOKEN_RETRY) {
             result=compile_retry(compiler);
+        } else if (begin_loop != DIAMOND_TOKEN_EOF) {
+            result = parse_begin_while(compiler, begin_loop == DIAMOND_TOKEN_UNTIL);
         } else if (compiler->current.kind == DIAMOND_TOKEN_BEGIN) {
             advance_token(compiler);
             result=compile_begin(compiler);

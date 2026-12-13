@@ -9,6 +9,21 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- Syntax that people coming from Ruby reach for: `text =~ /re/` gives the match's start index
+  or `nil` and `!~` is its negation ([regexps](docs/api/regexp.md)); `=begin`/`=end` block
+  comments; and `begin ... end while cond` (or `until`) loops that run their body before the
+  first test ([core syntax](docs/core-syntax.md#loops-that-run-their-body-first)).
+- `pack`/`unpack` read and write floats (`e E f F d D g G`) and take the `_ ! < >` modifiers
+  for native sizes and byte order, plus `i I j J`
+  ([collections](docs/collections.md#binary-data-with-pack-and-unpack)).
+- Generic classes can be reopened (`class Box[T]` again, or `class Box` with no brackets),
+  and a `def` or `closure` nested in a generic method or function can name the enclosing type
+  variables; a returned nested callable keeps their bindings
+  ([types](docs/types-and-errors.md#reopening-a-generic-class)).
+- Named IANA time zones in builds made with `make TZ=1`: `Time#in_zone("Europe/Paris")`,
+  `Time.zoned(zone, year, ...)` and `Time#zone_name`, read from the system's zoneinfo with
+  daylight saving and `%Z` abbreviations. Other builds raise an error saying the build lacks
+  them ([time](docs/time.md#named-time-zones)).
 - Static musl kits link MySQL and BCrypt. `tools/musl_sysroot.sh` writes a sysroot from the
   portable builder image, with every library as a static archive, MariaDB Connector/C and
   libxcrypt included, so `make aot-kit-cross ... STATIC=1` no longer needs `NO_MYSQL=1`, and

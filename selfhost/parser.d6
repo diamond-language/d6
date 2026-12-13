@@ -652,7 +652,7 @@ def token_precedence(kind)
   return Precedence::OR if kind == :or_or || kind == :or
   return Precedence::AND if kind == :and_and || kind == :and
   return Precedence::EQUALITY if kind == :equal_equal || kind == :bang_equal ||
-    kind == :is || kind == :spaceship
+    kind == :is || kind == :spaceship || kind == :equal_tilde || kind == :bang_tilde
   return Precedence::COMPARISON if kind == :less || kind == :less_equal || kind == :greater || kind == :greater_equal
   return Precedence::SHIFT if kind == :less_less || kind == :greater_greater ||
     kind == :ampersand || kind == :pipe || kind == :caret
@@ -861,6 +861,7 @@ class Parser
     @current_module_name = nil
     @current_module_entry = nil
     @current_type_variables = []
+    @type_variable_used = false
     @type_facts = []
     @declared_types = []
     @pending_nil_narrowing = nil
@@ -929,6 +930,7 @@ class Parser
   # The diagnostic for an :error token, as src/lexer.c's diamond_lexer_error_message.
   def error_token_message() -> String
     text = self.token_text(@current)
+    return "=begin comment has no =end line" if text.start_with?("=begin")
     return "heredoc has no closing line (its name alone on a line)" if text.start_with?("<<~")
     return "unterminated string" if text.start_with?("\"") || text.start_with?("'")
     "unexpected character"
@@ -1635,6 +1637,79 @@ class Parser
     false
   end
 
+  # At a `begin`: :while or :until when its matching `end` is followed on the
+  # same line by that modifier (`begin ... end while cond`), else nil.
+  # Mirrors compiler_flow.c's begin_loop_modifier_ahead.
+  def begin_loop_modifier_ahead()
+    return nil if @current.kind() != :begin
+    lookahead = @lexer.clone()
+    previous = :begin
+    depth = 0
+    kind = lookahead.next_token().kind()
+    while kind != :eof
+      modifier = TOKENS_ENDING_VALUES.include?(previous) &&
+        (kind == :if || kind == :unless || kind == :while || kind == :until)
+      previous = kind
+      if modifier
+        # nothing to pair up
+      elsif kind == :if || kind == :unless || kind == :while || kind == :until ||
+          kind == :loop || kind == :case || kind == :begin || kind == :class ||
+          kind == :module || kind == :interface || kind == :do || kind == :def ||
+          kind == :closure || kind == :struct
+        depth = depth + 1
+      elsif kind == :end
+        if depth == 0
+          after = lookahead.next_token().kind()
+          return after if after == :while || after == :until
+          return nil
+        end
+        depth = depth - 1
+      end
+      kind = lookahead.next_token().kind()
+    end
+    nil
+  end
+
+  # `begin ... end while cond` (or `until`): the body runs once before the
+  # condition is tested. Mirrors compiler_flow.c's parse_begin_while: the body
+  # compiles first, so its locals are in scope in the condition, and `next`
+  # jumps forward to the condition (the frame's sixth slot collects those jumps).
+  def parse_begin_while(inverted)
+    destination = self.allocate_register()
+    self.emit_instruction1(Opcode::NIL, destination)
+    outer_loop_captures_pending = self.enter_capturing_loop()
+    loop_start = @code_count
+    frame = [destination, [], loop_start, loop_start, @begin_depth, []]
+    @loops.push(frame)
+    self.advance_token()
+    if self.consume_block_start()
+      self.compile_body()
+      if !@failed && @current.kind() != :end
+        self.fail("expected 'end' after begin body")
+      elsif !@failed
+        self.advance_token()
+      end
+    end
+    @loops.pop()
+    continues = frame[5]
+    index = 0
+    while index < continues.length()
+      self.patch_jump(continues[index], @code_count)
+      index = index + 1
+    end
+    if !@failed && @current.kind() != (inverted ? :until : :while)
+      self.fail("expected the loop modifier after the statement")
+      return destination
+    end
+    self.advance_token()
+    condition = self.parse_expression()
+    back_jump = self.emit_jump(inverted ? Opcode::JUMP_IF_FALSE : Opcode::JUMP_IF_TRUE, condition)
+    self.patch_jump(back_jump, loop_start)
+    @loop_captures_pending = outer_loop_captures_pending
+    self.patch_breaks(frame)
+    destination
+  end
+
   # Enters a loop; returns the outer pending flag to restore on exit.
   def enter_capturing_loop()
     outer = @loop_captures_pending
@@ -1742,6 +1817,16 @@ class Parser
         next
       end
       self.mark_locals_captured() if self.statement_may_capture?()
+      begin_loop = self.begin_loop_modifier_ahead()
+      if begin_loop != nil
+        result = self.parse_begin_while(begin_loop == :until)
+        if @current.kind() == :newline
+          self.skip_newlines()
+        elsif !self.at_block_end?()
+          self.fail("expected newline after expression")
+        end
+        next
+      end
       postfix = self.postfix_modifier_ahead()
       postfix_loop = postfix == :while || postfix == :until
       has_postfix = postfix == :if || postfix == :unless || postfix_loop
@@ -2096,7 +2181,17 @@ class Parser
     end
     self.advance_token()
     outer_type_variables = @current_type_variables
-    @current_type_variables = self.parse_type_variables()
+    # A nested def without its own `[...]` sees the enclosing function's type
+    # variables, bound from the closure when its signature or body uses one.
+    inherits_type_variables = !at_top_level && @current_type_variables.length() > 0 &&
+                              @current.kind() != :left_bracket
+    outer_type_variable_used = @type_variable_used
+    @type_variable_used = false
+    @current_type_variables = if inherits_type_variables
+      outer_type_variables
+    else
+      self.parse_type_variables()
+    end
     return 0 if @failed
     if @current.kind() != :left_paren
       self.fail("expected '(' after function name")
@@ -2192,6 +2287,14 @@ class Parser
     @self_capture_index = if captures_self then enclosing_locals.length() else nil end
     self.compile_function_body(function_index, parameter_names, parameter_types,
                                parameter_defaults, return_type, enclosing_locals, self_offset)
+    if inherits_type_variables
+      if @type_variable_used
+        @builder.set_captures_type_variables(function_index)
+      else
+        @builder.set_type_variables(function_index, [])
+      end
+    end
+    @type_variable_used = outer_type_variable_used || (inherits_type_variables && @type_variable_used)
     @current_type_variables = outer_type_variables
 
     if at_top_level
@@ -2640,7 +2743,10 @@ class Parser
     return intrinsic if intrinsic != nil
     variable = 0
     while !root && variable < @current_type_variables.length()
-      return Type::VARIABLE_BASE + variable if @current_type_variables[variable] == name
+      if @current_type_variables[variable] == name
+        @type_variable_used = true
+        return Type::VARIABLE_BASE + variable
+      end
       variable = variable + 1
     end
     interface_entry = self.find_interface(name)
@@ -3313,12 +3419,22 @@ class Parser
     end
     return 0 if @failed
     self.advance_token()
-    if reopened != nil && (@current.kind() == :left_bracket || existing[4].length() > 0)
-      self.fail("generic classes cannot be reopened")
-      return 0
-    end
+    # A reopen may restate the type parameters under the same names, or leave them
+    # out and keep them in scope (compiler_classes.c's compile_class).
+    restated = @current.kind() == :left_bracket
     type_parameters = self.parse_class_type_parameters()
     return 0 if @failed
+    if reopened != nil && restated && type_parameters != existing[4]
+      known = existing[4]
+      if known.length() == 0
+        self.fail("#{name} is not generic; a reopen cannot add type parameters")
+      elsif known.length() == 1
+        self.fail("reopened generic class must keep its type parameter: #{name}[#{known[0]}]")
+      else
+        self.fail("reopened generic class must keep its type parameters: #{name}[#{known.join(", ")}]")
+      end
+      return 0
+    end
     superclass_index = self.parse_optional_superclass()
     return 0 if @failed
     parent_arguments = self.parse_parent_type_arguments(type_parameters)
@@ -8407,7 +8523,11 @@ class Parser
     if kind == :break
       frame[1].push(self.emit_loop_jump(frame, 0))
     elsif kind == :next
-      self.emit_loop_jump(frame, frame[2])
+      if frame.length() > 5
+        frame[5].push(self.emit_loop_jump(frame, 0))
+      else
+        self.emit_loop_jump(frame, frame[2])
+      end
     else
       self.emit_loop_jump(frame, frame[3])
     end
@@ -9851,6 +9971,16 @@ class Parser
             @pending_type_narrowing = [destination, left, type_id]
           end
           left = destination
+        end
+      elsif operator == :equal_tilde || operator == :bang_tilde
+        # `text =~ pattern` calls the prelude's diamond_match_index; `!~` negates it.
+        right = self.parse_precedence(operator_precedence + 1)
+        index = self.emit_destructure_invoke(left, "diamond_match_index", right)
+        if operator == :bang_tilde
+          left = self.allocate_register()
+          self.emit_instruction2(Opcode::NOT, left, index)
+        else
+          left = index
         end
       elsif operator == :dot_dot || operator == :dot_dot_dot
         exclusive = operator == :dot_dot_dot
@@ -11823,12 +11953,12 @@ class Parser
   end
 
   # `Time.monotonic()`, `.now()`, `.utc_now()`, `.at(epoch)`, `.parse(text)`,
-  # `.utc(...)`/`.local(...)` (six calendar fields) and `.fixed(offset, ...)`,
+  # `.utc(...)`/`.local(...)` (six calendar fields), `.fixed(offset, ...)` and `.zoned(name, ...)`,
   # as compiler_builtins.c's parse_time_call.
   def parse_time_call()
     self.advance_token()
     method = if @current.kind() == :identifier then self.token_text(@current) else "" end
-    build_mode = ["utc", "fixed", "local", "strptime"].index(method)
+    build_mode = ["utc", "fixed", "local", "strptime", "zoned"].index(method)
     if method == "monotonic" || method == "now" || method == "utc_now"
       self.advance_token()
       if @current.kind() != :left_paren
@@ -11870,7 +12000,7 @@ class Parser
     end
     self.advance_token()
     self.skip_newlines()
-    expected = if build_mode == 1 then 7 elsif build_mode == 3 then 2 else 6 end
+    expected = if build_mode == 1 || build_mode == 4 then 7 elsif build_mode == 3 then 2 else 6 end
     arguments = []
     while @current.kind() != :right_paren && !@failed
       if arguments.length() == expected
@@ -11887,6 +12017,8 @@ class Parser
     if @current.kind() != :right_paren || arguments.length() != expected
       self.fail(if build_mode == 1
         "Time.fixed expects offset plus six calendar fields"
+      elsif build_mode == 4
+        "Time.zoned expects a zone name plus six calendar fields"
       elsif build_mode == 3
         "Time.strptime expects a String and a format"
       else

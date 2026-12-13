@@ -2479,10 +2479,12 @@ def diamond_string_split_extended(text: String, separator = nil, limit: Int = 0)
   pieces
 end
 
-# Array#pack / String#unpack: binary encoding by a template string. Integers C c S s L l Q q (little
-# endian), n N (big endian), v V (little endian); strings a A Z; hex H; UTF-8 U; null byte x.
-# A directive takes an optional count or `*` ("all that is left"). Floats and the `_ ! < >`
-# modifiers are not supported.
+# Array#pack / String#unpack: binary encoding by a template string. Integers C c S s L l Q q
+# I i J j (little endian), n N (big endian), v V (little endian); floats e E (little endian),
+# g G (big endian), f F d D (native, little endian on every d6 target); strings a A Z; hex H;
+# UTF-8 U; null byte x. A directive takes an optional count or `*` ("all that is left"). After
+# s S i I l L q Q j J, `<` or `>` picks little or big endian and `_` or `!` the native C size
+# (only `l`/`L` changes: 8 bytes, a 64-bit long).
 def diamond_pack_directives(format: String) -> Array
   directives = []
   index = 0
@@ -2490,6 +2492,19 @@ def diamond_pack_directives(format: String) -> Array
     letter = format[index]
     index += 1
     next if letter == " " || letter == "\n" || letter == "\t"
+    modifiers = ""
+    while index < format.length() && (format[index] == "_" || format[index] == "!" ||
+        format[index] == "<" || format[index] == ">")
+      modifier = format[index]
+      if "sSiIlLqQjJ".index_of(letter) == nil
+        raise ArgumentError.new("'#{modifier}' allowed only after types sSiIlLqQjJ")
+      end
+      modifiers = modifiers + modifier
+      index += 1
+    end
+    if modifiers.index_of("<") != nil && modifiers.index_of(">") != nil
+      raise RangeError.new("can't use both '<' and '>'")
+    end
     count = nil
     if index < format.length() && format[index] == "*"
       count = -1
@@ -2502,23 +2517,45 @@ def diamond_pack_directives(format: String) -> Array
       end
       count = digits.to_i() if digits != ""
     end
-    directives.push([letter, count])
+    directives.push([letter, count, modifiers])
   end
   directives
 end
 
-# [bytes, signed, big_endian] for an integer directive, or nil.
-def diamond_pack_integer_layout(letter: String) -> Array | Nil
-  return [1, false, false] if letter == "C"
-  return [1, true, false] if letter == "c"
-  return [2, false, false] if letter == "S" || letter == "v"
-  return [2, true, false] if letter == "s"
-  return [2, false, true] if letter == "n"
-  return [4, false, false] if letter == "L" || letter == "V"
-  return [4, true, false] if letter == "l"
-  return [4, false, true] if letter == "N"
-  return [8, false, false] if letter == "Q"
-  return [8, true, false] if letter == "q"
+# [bytes, signed, big_endian] for an integer directive with its modifiers, or nil.
+def diamond_pack_integer_layout(letter: String, modifiers: String) -> Array | Nil
+  layout = nil
+  native = modifiers.index_of("_") != nil || modifiers.index_of("!") != nil
+  if letter == "C" || letter == "c"
+    layout = [1, letter == "c", false]
+  elsif letter == "S" || letter == "s"
+    layout = [2, letter == "s", false]
+  elsif letter == "I" || letter == "i"
+    layout = [4, letter == "i", false]
+  elsif letter == "L" || letter == "l"
+    layout = [native ? 8 : 4, letter == "l", false]
+  elsif letter == "Q" || letter == "q" || letter == "J" || letter == "j"
+    layout = [8, letter == "q" || letter == "j", false]
+  elsif letter == "n"
+    layout = [2, false, true]
+  elsif letter == "N"
+    layout = [4, false, true]
+  elsif letter == "v"
+    layout = [2, false, false]
+  elsif letter == "V"
+    layout = [4, false, false]
+  end
+  return nil if layout == nil
+  layout[2] = true if modifiers.index_of(">") != nil
+  layout
+end
+
+# [bytes, big_endian] for a float directive, or nil.
+def diamond_pack_float_layout(letter: String) -> Array | Nil
+  return [4, false] if letter == "e" || letter == "f" || letter == "F"
+  return [8, false] if letter == "E" || letter == "d" || letter == "D"
+  return [4, true] if letter == "g"
+  return [8, true] if letter == "G"
   nil
 end
 
@@ -2530,6 +2567,37 @@ def diamond_pack_modulus(width: Int) -> Int
     width -= 1
   end
   modulus
+end
+
+# Appends `value`'s low `width` bytes to `out`, one String each, in the given order.
+def diamond_pack_push_int(out: Array, value: Int, width: Int, big_endian: Bool) -> Nil
+  value += diamond_pack_modulus(width) if value < 0
+  bytes = []
+  b = 0
+  while b < width
+    bytes.push((value % 256).to_i())
+    value = value / 256
+    b += 1
+  end
+  bytes = bytes.reverse() if big_endian
+  b = 0
+  while b < bytes.length()
+    out.push(diamond_byte(bytes[b]))
+    b += 1
+  end
+  nil
+end
+
+# The `width`-byte integer at `offset` in `data`.
+def diamond_unpack_int(data: String, offset: Int, width: Int, signed: Bool, big_endian: Bool) -> Int
+  value = 0
+  b = 0
+  while b < width
+    value = value * 256 + data.getbyte(big_endian ? offset + b : offset + width - 1 - b)
+    b += 1
+  end
+  value -= diamond_pack_modulus(width) if signed && value >= diamond_pack_modulus(width) / 2
+  value
 end
 
 # The one-byte String for `code` (0-255): `chr` takes a code point, so the
@@ -2560,7 +2628,8 @@ def diamond_array_pack(items: Array, format: String) -> String
     letter = directives[step][0]
     count = directives[step][1]
     step += 1
-    layout = diamond_pack_integer_layout(letter)
+    layout = diamond_pack_integer_layout(letter, directives[step - 1][2])
+    float_layout = diamond_pack_float_layout(letter)
     if layout != nil
       repeat = count == nil ? 1 : (count < 0 ? items.length() - position : count)
       while repeat > 0
@@ -2569,20 +2638,19 @@ def diamond_array_pack(items: Array, format: String) -> String
         value = items[position]
         position += 1
         raise TypeError.new("pack '#{letter}' needs an Integer, got #{value.inspect()}") unless value.is_a?(Int)
-        value += diamond_pack_modulus(layout[0]) if value < 0
-        bytes = []
-        b = 0
-        while b < layout[0]
-          bytes.push((value % 256).to_i())
-          value = value / 256
-          b += 1
+        diamond_pack_push_int(out, value, layout[0], layout[2])
+      end
+    elsif float_layout != nil
+      repeat = count == nil ? 1 : (count < 0 ? items.length() - position : count)
+      while repeat > 0
+        repeat -= 1
+        raise ArgumentError.new("too few arguments for pack '#{letter}'") if position >= items.length()
+        value = items[position]
+        position += 1
+        unless value.is_a?(Float) || value.is_a?(Int)
+          raise TypeError.new("pack '#{letter}' needs a Float, got #{value.inspect()}")
         end
-        bytes = bytes.reverse() if layout[2]
-        b = 0
-        while b < bytes.length()
-          out.push(diamond_byte(bytes[b]))
-          b += 1
-        end
+        diamond_pack_push_int(out, value.diamond_float_bits(float_layout[0]), float_layout[0], float_layout[1])
       end
     elsif letter == "a" || letter == "A" || letter == "Z"
       raise ArgumentError.new("too few arguments for pack '#{letter}'") if position >= items.length()
@@ -2640,7 +2708,8 @@ def diamond_string_unpack(data: String, format: String) -> Array
     letter = directives[step][0]
     count = directives[step][1]
     step += 1
-    layout = diamond_pack_integer_layout(letter)
+    layout = diamond_pack_integer_layout(letter, directives[step - 1][2])
+    float_layout = diamond_pack_float_layout(letter)
     if layout != nil
       width = layout[0]
       repeat = count == nil ? 1 : (count < 0 ? (data.bytesize() - offset) / width : count)
@@ -2649,14 +2718,20 @@ def diamond_string_unpack(data: String, format: String) -> Array
         if offset + width > data.bytesize()
           result.push(nil)
         else
-          value = 0
-          b = 0
-          while b < width
-            value = value * 256 + data.getbyte(layout[2] ? offset + b : offset + width - 1 - b)
-            b += 1
-          end
-          value -= diamond_pack_modulus(width) if layout[1] && value >= diamond_pack_modulus(width) / 2
-          result.push(value)
+          result.push(diamond_unpack_int(data, offset, width, layout[1], layout[2]))
+        end
+        offset += width
+      end
+    elsif float_layout != nil
+      width = float_layout[0]
+      repeat = count == nil ? 1 : (count < 0 ? (data.bytesize() - offset) / width : count)
+      while repeat > 0
+        repeat -= 1
+        if offset + width > data.bytesize()
+          result.push(nil)
+        else
+          bits = diamond_unpack_int(data, offset, width, width == 8, float_layout[1])
+          result.push(bits.diamond_bits_float(width))
         end
         offset += width
       end

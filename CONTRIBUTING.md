@@ -77,6 +77,12 @@ flags. `make MINIMAL=1 test-minimal` checks that a minimal build still passes ev
 not use a dropped feature (CI's `test-minimal` job does this with no database, zlib or OpenSSL
 packages installed).
 
+Named IANA time zones (`Time#in_zone`, `Time.zoned`) are opt-in: `make TZ=1` compiles in a reader for
+the system's zoneinfo files, which it loads at run time (install `tzdata`). Without it those calls
+raise an error saying this build lacks them. Unlike the `NO_` flags, switching `TZ` rebuilds what it
+affects without `make clean`. `make test-time-zones` builds a `TZ=1` copy in `build/tz` and checks
+both builds (CI runs it in `test-integration`).
+
 Clang works as a drop-in `$(CC)` substitute on Fedora and Ubuntu
 (`make CC=clang debug`) and is required separately for the fuzz targets
 (`make fuzz`), which always build with Clang regardless of `$(CC)`
