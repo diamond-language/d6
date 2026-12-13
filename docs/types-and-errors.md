@@ -347,6 +347,53 @@ specialize inherited field annotations and can infer extra child parameters from
 new fields, which need not appear in the parent arguments. See
 [generic struct inheritance](classes-and-modules.md#struct-declarations).
 
+### Reopening a generic class
+
+A later `class Box[T]` block reopens `Box` and adds methods that see `T` like the
+first block's do. The reopen may also leave the brackets off
+(`class Box ... end`); the parameters stay in scope. Renaming or adding
+parameters is an error: `class Box[U]` after `class Box[T]` reports
+"reopened generic class must keep its type parameter: Box[T]", and a non-generic
+class cannot gain parameters in a reopen.
+
+```d6
+class Box[T]
+  def initialize(value: T)
+    @value = value
+  end
+end
+
+class Box[T]
+  def get() -> T = @value
+end
+
+Box.new(3).get() # => 3
+```
+
+### Nested definitions
+
+A `def` or `closure` nested in a generic method or function, without `[...]`
+parameters of its own, can name the enclosing type variables. They bind to what
+the enclosing call bound them to, and the nested callable keeps those bindings
+when it is returned:
+
+```d6
+class Bag[T]
+  def initialize(item: T)
+    @item = item
+  end
+
+  def adder() -> Callable
+    def add(other: T) -> Array[T] = [@item, other]
+    add
+  end
+end
+
+Bag.new(1).adder()(2) # => [1, 2]
+```
+
+Calling that `add` with a `String` raises `TypeError: expected Int, got String`.
+
 ### Limits
 
 - Native types such as `Time`, and typed Callable signatures, work as explicit
@@ -357,8 +404,6 @@ new fields, which need not appear in the parent arguments. See
   conflicting invariant instance or Callable graphs, and contracts beyond the
   runtime binding graph's capacity.
 - Calls keep their runtime checks.
-- Reopening generic classes, and referring to class parameters from nested
-  definitions, are not supported yet.
 
 ## The `Self` return type
 

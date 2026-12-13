@@ -191,6 +191,9 @@ typedef struct Compiler {
     TypeAlias *type_aliases;
     size_t type_alias_count;
     size_t type_alias_depth;
+    /* Set when an annotation resolves to a type variable: tells a nested def that
+     * inherited its enclosing function's type variables whether it uses them. */
+    bool type_variable_used;
     size_t sequence_depth;
     DiamondProgram *program;
     DiamondFunction *function;

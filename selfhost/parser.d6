@@ -861,6 +861,7 @@ class Parser
     @current_module_name = nil
     @current_module_entry = nil
     @current_type_variables = []
+    @type_variable_used = false
     @type_facts = []
     @declared_types = []
     @pending_nil_narrowing = nil
@@ -2180,7 +2181,17 @@ class Parser
     end
     self.advance_token()
     outer_type_variables = @current_type_variables
-    @current_type_variables = self.parse_type_variables()
+    # A nested def without its own `[...]` sees the enclosing function's type
+    # variables, bound from the closure when its signature or body uses one.
+    inherits_type_variables = !at_top_level && @current_type_variables.length() > 0 &&
+                              @current.kind() != :left_bracket
+    outer_type_variable_used = @type_variable_used
+    @type_variable_used = false
+    @current_type_variables = if inherits_type_variables
+      outer_type_variables
+    else
+      self.parse_type_variables()
+    end
     return 0 if @failed
     if @current.kind() != :left_paren
       self.fail("expected '(' after function name")
@@ -2276,6 +2287,14 @@ class Parser
     @self_capture_index = if captures_self then enclosing_locals.length() else nil end
     self.compile_function_body(function_index, parameter_names, parameter_types,
                                parameter_defaults, return_type, enclosing_locals, self_offset)
+    if inherits_type_variables
+      if @type_variable_used
+        @builder.set_captures_type_variables(function_index)
+      else
+        @builder.set_type_variables(function_index, [])
+      end
+    end
+    @type_variable_used = outer_type_variable_used || (inherits_type_variables && @type_variable_used)
     @current_type_variables = outer_type_variables
 
     if at_top_level
@@ -2724,7 +2743,10 @@ class Parser
     return intrinsic if intrinsic != nil
     variable = 0
     while !root && variable < @current_type_variables.length()
-      return Type::VARIABLE_BASE + variable if @current_type_variables[variable] == name
+      if @current_type_variables[variable] == name
+        @type_variable_used = true
+        return Type::VARIABLE_BASE + variable
+      end
       variable = variable + 1
     end
     interface_entry = self.find_interface(name)

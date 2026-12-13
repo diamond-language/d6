@@ -3151,6 +3151,8 @@ static int known_annotation_type(const Compiler *compiler,const char *name) {
 
 int resolve_type_name(Compiler *compiler,const char *name,DiamondSpan diagnostic) {
     const int found=known_annotation_type(compiler,name);
+    if(found>=DIAMOND_TYPE_VARIABLE_BASE&&found<DIAMOND_TYPE_INTERFACE_BASE)
+        compiler->type_variable_used=true;
     if(found>=0)return found;
     /* During diamond_compile's own discovery pass only: a type annotation
      * naming a class/interface declared *later* in the source hasn't
