@@ -3397,12 +3397,22 @@ class Parser
     end
     return 0 if @failed
     self.advance_token()
-    if reopened != nil && (@current.kind() == :left_bracket || existing[4].length() > 0)
-      self.fail("generic classes cannot be reopened")
-      return 0
-    end
+    # A reopen may restate the type parameters under the same names, or leave them
+    # out and keep them in scope (compiler_classes.c's compile_class).
+    restated = @current.kind() == :left_bracket
     type_parameters = self.parse_class_type_parameters()
     return 0 if @failed
+    if reopened != nil && restated && type_parameters != existing[4]
+      known = existing[4]
+      if known.length() == 0
+        self.fail("#{name} is not generic; a reopen cannot add type parameters")
+      elsif known.length() == 1
+        self.fail("reopened generic class must keep its type parameter: #{name}[#{known[0]}]")
+      else
+        self.fail("reopened generic class must keep its type parameters: #{name}[#{known.join(", ")}]")
+      end
+      return 0
+    end
     superclass_index = self.parse_optional_superclass()
     return 0 if @failed
     parent_arguments = self.parse_parent_type_arguments(type_parameters)

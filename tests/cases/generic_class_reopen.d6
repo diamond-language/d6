@@ -1,4 +1,46 @@
 class Box[T]
+  def initialize(value: T)
+    @value = value
+  end
 end
+
+# A reopen may restate the parameter, under the same name.
+class Box[T]
+  def value() -> T = @value
+  def replace(value: T)
+    @value = value
+  end
+end
+
+# Or leave it out: T is still in scope.
 class Box
+  def pair(other: T) -> Array[T] = [@value, other]
+end
+
+box = Box.new(3)
+p(box.value())
+box.replace(4)
+p(box.pair(5))
+begin
+  box.replace("wrong")
+rescue e: TypeError
+  puts(e.message())
+end
+p(Box[String].new("s").pair("t"))
+
+class Pair[K, V]
+end
+class Pair[K, V]
+  def initialize(key: K, value: V)
+    @key = key
+    @value = value
+  end
+  def swap() -> Pair[V, K] = Pair.new(@value, @key)
+  def to_s() -> String = "#{@key}=#{@value}"
+end
+p(Pair.new("a", 1).swap().to_s())
+begin
+  Pair[String, Int].new("a", "b")
+rescue e: TypeError
+  puts(e.message())
 end
