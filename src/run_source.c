@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <time.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -146,13 +147,73 @@ static double diamond_monotonic_seconds(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+/* Messages name files the way the user did. The loader resolves every path to its
+ * real one, which the debugger, __FILE__ and the bytecode cache key need; for printing,
+ * the entry file's real path goes back to `name` as typed, and a path inside the
+ * working directory drops that directory. Rewrites every occurrence in `text`, since a
+ * loader message can name two files, into `out` and returns it; returns `text` itself
+ * when nothing changes or `out` is too small. */
+static bool path_boundary(const char *text, const char *at) {
+    if (at == text) return true;
+    const char before = at[-1];
+    return before == ' ' || before == '\'' || before == '"' || before == '(' || before == '\n';
+}
+
+static const char *display_paths(const char *name, const char *text, char *out, size_t capacity) {
+#ifdef __wasi__
+    (void)name;
+    (void)out;
+    (void)capacity;
+    return text;
+#else
+    char real[DIAMOND_MAX_SOURCE_PATH] = "";
+    if (name == nullptr || realpath(name, real) == nullptr) real[0] = '\0';
+    char directory[DIAMOND_MAX_SOURCE_PATH + 1] = "";
+    if (getcwd(directory, sizeof directory - 1) == nullptr || strcmp(directory, "/") == 0)
+        directory[0] = '\0';
+    else strcat(directory, "/");
+    const size_t real_length = strlen(real), directory_length = strlen(directory);
+    size_t written = 0;
+    bool changed = false;
+    for (const char *at = text; *at != '\0';) {
+        const char *piece = at;
+        size_t piece_length = 1, skip = 1;
+        if (real_length > 0 && strcmp(real, name) != 0 && path_boundary(text, at) &&
+            strncmp(at, real, real_length) == 0 && strchr(":' \"\n)", at[real_length]) != nullptr) {
+            piece = name;
+            piece_length = strlen(name);
+            skip = real_length;
+            changed = true;
+        } else if (directory_length > 0 && path_boundary(text, at) &&
+                   strncmp(at, directory, directory_length) == 0 && at[directory_length] != '\0') {
+            piece_length = 0;
+            skip = directory_length;
+            changed = true;
+        }
+        if (written + piece_length >= capacity) return text;
+        memcpy(out + written, piece, piece_length);
+        written += piece_length;
+        at += skip;
+    }
+    out[written] = '\0';
+    return changed ? out : text;
+#endif
+}
+
+static void print_load_error(const char *name, const char *error) {
+    char shown[1024];
+    fprintf(stderr, "d6: %s\n", display_paths(name, error, shown, sizeof shown));
+}
+
 static void print_labeled_diagnostic(const char *name, const char *source,
                                      DiamondDiagnostic diagnostic,
                                      const DiamondSourceBundle *bundle,
                                      size_t user_offset, const char *label) {
     const DiamondResolvedLocation resolved=diamond_resolve_diagnostic_location(
         name,source,diagnostic,bundle,user_offset);
-    fprintf(stderr, "%s:%zu:%zu: %s: %s\n", resolved.path, resolved.line,
+    char shown[DIAMOND_MAX_SOURCE_PATH];
+    const char *path = display_paths(name, resolved.path, shown, sizeof shown);
+    fprintf(stderr, "%s:%zu:%zu: %s: %s\n", path, resolved.line,
             resolved.column, label, diagnostic.message);
     /* A very long line (a big literal, minified code) shows only a window
      * around the caret, marked with ... where it was cut. */
@@ -247,6 +308,8 @@ static bool locate_deprecation(void *context, const DiamondChunk *chunk, size_t 
         path = diamond_resolve_diagnostic_location(where->name, where->source, declaration,
             where->bundle, where->user_offset).path;
     }
+    char shown[DIAMOND_MAX_SOURCE_PATH];
+    path = display_paths(where->name, path, shown, sizeof shown);
     snprintf(out, capacity, "%s:%u:%u", path, chunk->lines[offset], chunk->columns[offset]);
     return true;
 }
@@ -500,7 +563,7 @@ int diamond_run_source_with_program(const char *name, const char *source,
     const double start_time=trace_startup ? diamond_monotonic_seconds() : 0;
     DiamondSourceBundle bundle;char load_error[768];
     if(!diamond_load_program(name,source,&bundle,load_error,sizeof load_error)) {
-        fprintf(stderr,"d6: %s\n",load_error);return 74;
+        print_load_error(name,load_error);return 74;
     }
     const double loaded_time=trace_startup ? diamond_monotonic_seconds() : 0;
     return run_source_from_bundle_program(name,&bundle,dump_bytecode,program,
@@ -552,7 +615,7 @@ int diamond_run_source_with_template(const char *name, const char *source,
     const double start_time=trace_startup ? diamond_monotonic_seconds() : 0;
     DiamondSourceBundle bundle;char load_error[768];
     if(!diamond_load_program(name,source,&bundle,load_error,sizeof load_error)) {
-        fprintf(stderr,"d6: %s\n",load_error);return 74;
+        print_load_error(name,load_error);return 74;
     }
     const double loaded_time=trace_startup ? diamond_monotonic_seconds() : 0;
     return run_source_from_bundle_template(name,&bundle,dump_bytecode,program,template,
@@ -626,7 +689,7 @@ int diamond_run_source(const char *name, const char *source, DiamondBytecodeDump
     const double start_time=trace_startup ? diamond_monotonic_seconds() : 0;
     DiamondSourceBundle bundle;char load_error[768];
     if(!diamond_load_program(name,source,&bundle,load_error,sizeof load_error)) {
-        fprintf(stderr,"d6: %s\n",load_error);
+        print_load_error(name,load_error);
         free(program);
         return 74;
     }
@@ -798,7 +861,7 @@ static bool compile_bundle_for_run(const char *name, const DiamondSourceBundle *
 bool diamond_compile_source(const char *name, const char *source, DiamondProgram *program) {
     DiamondSourceBundle bundle;char load_error[768];
     if(!diamond_load_program(name,source,&bundle,load_error,sizeof load_error)) {
-        fprintf(stderr,"d6: %s\n",load_error);
+        print_load_error(name,load_error);
         return false;
     }
     DiamondProgram *template=build_embedded_prelude_template();
@@ -819,7 +882,7 @@ int diamond_warm_cache(const char *name, const char *source) {
     }
     DiamondSourceBundle bundle;char load_error[768];
     if(!diamond_load_program(name,source,&bundle,load_error,sizeof load_error)) {
-        fprintf(stderr,"d6: %s\n",load_error);
+        print_load_error(name,load_error);
         free(cache_path);
         return 74;
     }

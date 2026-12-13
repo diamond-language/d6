@@ -1119,7 +1119,7 @@ if (cd "$sibling_dir" && "$diamond_abs" tools/cuts/alpha/bin/missing) >/dev/null
     echo "a cut missing beside the requiring cut unexpectedly resolved" >&2
     exit 1
 fi
-grep -q "no cuts/gamma/lib/gamma.d6 in .*/tools/, .* or the working directory" "$sibling_error"
+grep -qE "no cuts/gamma/lib/gamma.d6 in (.*/)?tools/,? .*or the working directory" "$sibling_error"
 rm -rf "$sibling_dir" "$sibling_error"
 
 # A line that only calls concat/sort/... on an Array, with more code after it,

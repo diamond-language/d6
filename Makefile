@@ -415,6 +415,7 @@ test: debug
 	bash tests/merge_when_green_test.sh
 	sh tests/fetch_release_asset_test.sh
 	bash tests/run.sh
+	bash tests/diagnostic_paths_test.sh
 	bash tests/runtime_workflows.sh
 	bash tests/append_build_test.sh
 
@@ -424,6 +425,7 @@ test-runtime-workflows: debug
 
 test-release: release
 	bash tests/run.sh
+	bash tests/diagnostic_paths_test.sh
 	bash tests/runtime_workflows.sh
 
 # The test run, its one retry for harness timing flakes, and why a sanitizer finding is never retried are in tools/test_sanitize.sh.
