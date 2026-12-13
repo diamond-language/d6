@@ -35,11 +35,11 @@ INTERNAL = {
   "array": ["each_until", "map_int", "map_string", "map_typed", "swap_first_two", "membership",
             "member", "op_minus", "op_and", "op_or", "op_times"],
   "hash": ["each_until", "call_pair"],
-  "string": ["op_times", "split_extended"],
+  "string": ["op_times", "split_extended", "diamond_match_index"],
   "integer": ["diamond_array_new", "next"],
   "numeric": ["diamond_sleep"],
   "float": [],
-  "regexp": []
+  "regexp": ["diamond_match_index"]
 }
 
 HEADING = Regexp.new("^### `([A-Z][A-Za-z]*\\.)?([a-z_][a-z0-9_]*[?!]?)")

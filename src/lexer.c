@@ -592,9 +592,11 @@ static DiamondToken lexer_scan(DiamondLexer *lexer) {
             return token(lexer, DIAMOND_TOKEN_NEWLINE);
         case '=':
             if(match(lexer, '=')) return token(lexer, DIAMOND_TOKEN_EQUAL_EQUAL);
+            if(match(lexer, '~')) return token(lexer, DIAMOND_TOKEN_EQUAL_TILDE);
             return token(lexer, match(lexer, '>') ? DIAMOND_TOKEN_FAT_ARROW
                                                    : DIAMOND_TOKEN_EQUAL);
         case '!':
+            if(match(lexer, '~')) return token(lexer, DIAMOND_TOKEN_BANG_TILDE);
             return token(lexer, match(lexer, '=') ? DIAMOND_TOKEN_BANG_EQUAL
                                                    : DIAMOND_TOKEN_BANG);
         case '<':

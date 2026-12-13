@@ -11,12 +11,18 @@ Regexp prints as its literal, `/pattern/flags`.
 `match` returns the groups as an Array; `match_data` returns a
 [MatchData](match_data.md) with named groups and positions. `String#match`,
 `match?`, `match_data`, `scan`, `split`, `sub` and `gsub` also accept a Regexp
-(see [String](string.md)). There is no `=~`.
+(see [String](string.md)).
+
+`re =~ text` and `text =~ re` give the character index where the first match
+starts, or `nil`, so they work as a condition; `!~` is `true` when there is no
+match. Unlike Ruby, they set no `$~` or `$1`: use `match_data` for the groups.
 
 ```ruby
 re = /(\d+)-(\d+)/
 re.match("id:42-99")      # => ["42-99", "42", "99"]
 re.match?("no digits")    # => false
+"id:42" =~ re             # => nil
+"id:42-99" =~ re          # => 3
 ```
 
 ## Creating

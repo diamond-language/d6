@@ -652,7 +652,7 @@ def token_precedence(kind)
   return Precedence::OR if kind == :or_or || kind == :or
   return Precedence::AND if kind == :and_and || kind == :and
   return Precedence::EQUALITY if kind == :equal_equal || kind == :bang_equal ||
-    kind == :is || kind == :spaceship
+    kind == :is || kind == :spaceship || kind == :equal_tilde || kind == :bang_tilde
   return Precedence::COMPARISON if kind == :less || kind == :less_equal || kind == :greater || kind == :greater_equal
   return Precedence::SHIFT if kind == :less_less || kind == :greater_greater ||
     kind == :ampersand || kind == :pipe || kind == :caret
@@ -9851,6 +9851,16 @@ class Parser
             @pending_type_narrowing = [destination, left, type_id]
           end
           left = destination
+        end
+      elsif operator == :equal_tilde || operator == :bang_tilde
+        # `text =~ pattern` calls the prelude's diamond_match_index; `!~` negates it.
+        right = self.parse_precedence(operator_precedence + 1)
+        index = self.emit_destructure_invoke(left, "diamond_match_index", right)
+        if operator == :bang_tilde
+          left = self.allocate_register()
+          self.emit_instruction2(Opcode::NOT, left, index)
+        else
+          left = index
         end
       elsif operator == :dot_dot || operator == :dot_dot_dot
         exclusive = operator == :dot_dot_dot

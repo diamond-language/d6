@@ -15,6 +15,19 @@ def regexp_match_data(re: Regexp, text: String, position: Int = 0) -> MatchData 
   MatchData.new(re, text, spans, re.diamond_group_names())
 end
 
+# `text =~ re` and `re =~ text` (compiled as `left.diamond_match_index(right)`):
+# the character index where the first match starts, or nil. Ruby's =~ takes
+# only a Regexp on one side, so a String on both is a TypeError here too.
+def regexp_diamond_match_index(re: Regexp, text: String) -> Int | Nil
+  spans = re.diamond_match_spans(text, 0)
+  return nil if spans == nil
+  spans[0]
+end
+
+def string_diamond_match_index(text: String, re: Regexp) -> Int | Nil
+  regexp_diamond_match_index(re, text)
+end
+
 def string_match_data(text: String, pattern: Regexp | String, position: Int = 0) -> MatchData | Nil
   re = pattern is String ? Regexp.new(pattern) : pattern
   re.match_data(text, position)

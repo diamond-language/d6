@@ -2194,6 +2194,8 @@ Precedence token_precedence(DiamondTokenKind kind) {
             return PREC_AND;
         case DIAMOND_TOKEN_EQUAL_EQUAL:
         case DIAMOND_TOKEN_BANG_EQUAL:
+        case DIAMOND_TOKEN_EQUAL_TILDE:
+        case DIAMOND_TOKEN_BANG_TILDE:
         case DIAMOND_TOKEN_SPACESHIP:
             return PREC_EQUALITY;
         case DIAMOND_TOKEN_LESS:

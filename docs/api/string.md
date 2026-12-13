@@ -24,6 +24,8 @@ negative one counts from the end.
 | `s % values` | `format(values)` |
 | `a == b`, `a != b` | byte-for-byte equality |
 | `a < b`, `<=`, `>`, `>=` | byte-wise ordering |
+| `s =~ re` | the character index where `re` first matches, or `nil`; `re` must be a `Regexp` |
+| `s !~ re` | `true` when `re` does not match |
 | `s[i]` | the one-character `String` at `i`; `IndexError` outside the string |
 | `s[start, length]` | `slice(start, length)` |
 | `s[a..b]`, `s[a...b]` | the characters in the Range; a negative bound counts from the end |
