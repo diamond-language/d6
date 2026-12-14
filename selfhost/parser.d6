@@ -766,6 +766,7 @@ class Parser
     # [annotation, offset]: the type the expression starting at offset is
     # expected to have, so a bare generic function there can be specialized.
     @expected_annotation = nil
+    @expected_elements = nil
     # Whether the block being compiled returns early (`next value`), so its
     # result type can't be read off the body alone.
     @block_returns_early = false
@@ -6075,6 +6076,9 @@ class Parser
           end
           self.advance_token()
           self.skip_newlines()
+          if expectation != nil
+            self.expect_spread_elements(self.expected_slot_types(expectation, positional), positional.length())
+          end
           spread = self.parse_expression()
           spread_at = positional.length()
         elsif positional.length() == 32
@@ -6194,7 +6198,8 @@ class Parser
   # nil names, keywords stay rejected and a trailing block lands there as
   # [-1, register] instead of joining the Array; a third element is that
   # block's context (see contextual_block_member).
-  def parse_spread_call_arguments(keywords = nil, take_block = true)
+  # slot_types, an annotation or nil per parameter, types a spread Array literal's elements.
+  def parse_spread_call_arguments(keywords = nil, take_block = true, slot_types = nil)
     prefix = []
     suffix = []
     spread = nil
@@ -6233,6 +6238,7 @@ class Parser
         end
         self.advance_token()
         self.skip_newlines()
+        self.expect_spread_elements(slot_types, prefix.length())
         spread = self.parse_expression()
       else
         forwarded_block = @current.kind() == :ampersand
@@ -6308,9 +6314,10 @@ class Parser
   # module_function export) or the index of the class whose singleton is called.
   # A trailing block goes by CALL_SINGLETON_KEYWORDS' block flag with the
   # spread Array as the positional arguments; `block_context` types it.
-  def emit_singleton_spread_call(function_index, needs_receiver, type_arguments, block_context = nil)
+  def emit_singleton_spread_call(function_index, needs_receiver, type_arguments, block_context = nil, signature = nil)
     collected = [nil, [], block_context]
-    arguments = self.parse_spread_call_arguments(collected)
+    slot_types = if signature == nil then nil else self.signature_slot_types(signature) end
+    arguments = self.parse_spread_call_arguments(collected, true, slot_types)
     return 0 if arguments == nil
     if collected[1].length() > 0
       return self.compile_singleton_keyword_call(function_index, needs_receiver, type_arguments,
@@ -6411,7 +6418,7 @@ class Parser
       # Keywords alongside a spread fill their slots by index
       # (CALL_KEYWORD_SPREAD), as in compiler.c's parse_spread_function_call.
       collected = [function_entry[3], []]
-      arguments = self.parse_spread_call_arguments(collected)
+      arguments = self.parse_spread_call_arguments(collected, true, self.function_slot_types(function_entry))
       keywords = collected[1]
       return 0 if arguments == nil
       return self.publish_call_return(function_entry, self.emit_call_spread(function_entry[1], arguments, type_arguments)) if keywords.length() == 0
@@ -7987,6 +7994,10 @@ class Parser
     else
       callee = singleton_reference_callee(target[0])
     end
+    if type_annotations.length() == 0
+      bindings = self.expected_reference_bindings(callee)
+      type_annotations = bindings if bindings != nil
+    end
     function_index = self.build_reference_function(bound, callee, target, type_annotations)
     destination = self.allocate_register()
     self.emit_byte(Opcode::CLOSURE)
@@ -8001,6 +8012,45 @@ class Parser
       @declared_types.push([destination, declaration]) if declaration != nil
     end
     destination
+  end
+
+  # A generic method referenced without type arguments (`recv.method`, `Owner.method`)
+  # where a typed Callable is expected: its type arguments, matched from that Callable's
+  # parameter and result types as compiler.c's infer_reference_type_arguments does.
+  # The expectation counts only when it was set at this reference's own start: the source
+  # between them is just the receiver and its dot. Nil otherwise, or when any stays
+  # unbound.
+  def expected_reference_bindings(callee)
+    expected = @expected_annotation
+    return nil if expected == nil || callee == nil || callee.length() < 7 || callee[6] == nil
+    signature = callee[6]
+    names = signature[2]
+    return nil if names == nil || names.length() == 0 || @variadic_functions.include?(callee[4])
+    # A generic class's own type variables come from the receiver, not from here.
+    if callee[0] != nil
+      owner = self.find_class_by_index(callee[0])
+      return nil if owner == nil || class_type_parameters(owner).length() > 0
+    end
+    return nil if expected[1] >= @previous.start() || !self.expression_ends_here?()
+    receiver = @source.byteslice(expected[1], @previous.start() - expected[1])
+    return nil if !receiver.match?(/^@{0,2}[A-Za-z_][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*\.$/)
+    @expected_annotation = nil
+    return nil if expected[0].length() != 1
+    member = expected[0][0]
+    return nil if member[0] != "Callable" || member[5] == nil
+    count = member[5].length()
+    return nil if count < callee[3] || count > callee[5]
+    types = signature[0]
+    return nil if types == nil
+    bound = names.map() do |name| nil end
+    index = 0
+    while index < count && index < types.length()
+      self.unify_annotation(types[index], member[5][index], names, bound)
+      index = index + 1
+    end
+    self.unify_annotation(signature[1], member[4], names, bound)
+    return nil if bound.include?(nil)
+    bound
   end
 
   # An `Owner.method` reference's type as a value, `Callable[[params], R]`, when the
@@ -8023,7 +8073,8 @@ class Parser
     variadic_singleton = !bound && @variadic_functions.include?(callee[4])
     arity = if callee == nil then 1 else callee[5] end
     required_arity = if callee == nil then 0 else callee[3] end
-    function_index = @builder.declare_function("<method reference>", arity, required_arity)
+    # compiler.c names a reference with a receiver "<bound method>".
+    function_index = @builder.declare_function(if bound then "<bound method>" else "<method reference>" end, arity, required_arity)
     @builder.set_parameter_flags(function_index, true, false) if (callee == nil || variadic_singleton) && !@failed
 
     outer_locals = @locals
@@ -8375,7 +8426,8 @@ class Parser
     end
     if self.call_arguments_have_spread?()
       collected = [nil, [], block_context]
-      arguments = self.parse_spread_call_arguments(collected)
+      slot_types = if expectation == nil then nil else self.expected_slot_types(expectation, []) end
+      arguments = self.parse_spread_call_arguments(collected, true, slot_types)
       return 0 if arguments == nil
       # A trailing block goes by INVOKE_KEYWORDS' block flag, with the spread
       # Array as the positional arguments, as in compiler.c.
@@ -10406,6 +10458,8 @@ class Parser
     # `[head, *rest, tail]`: at most one splat, whose Array's elements are
     # spliced in place; spread_at is its position among elements.
     spread_at = nil
+    # A typed Callable expected of each element lets a generic reference there specialize.
+    element_expectation = self.literal_element_expectation("Array")
     self.skip_newlines()
     while !@failed && @current.kind() != :right_bracket
       # DIAMOND_MAX_LITERAL_ENTRIES, as in compiler_expressions.c.
@@ -10427,6 +10481,12 @@ class Parser
           break
         end
       else
+        per_element = element_expectation[0]
+        expected = element_expectation[1]
+        if per_element != nil
+          expected = if elements.length() < per_element.length() then per_element[elements.length()] else nil end
+        end
+        self.expect_annotation(expected) if expected != nil
         elements.push(self.parse_expression())
         self.skip_newlines()
         if @current.kind() == :comma
@@ -10488,6 +10548,8 @@ class Parser
   def parse_hash()
     keys = []
     values = []
+    # A typed Callable expected of each value lets a generic reference there specialize.
+    value_expectation = self.literal_element_expectation("Hash")[1]
     self.skip_newlines()
     while !@failed && @current.kind() != :right_brace
       if keys.length() == 512
@@ -10498,6 +10560,7 @@ class Parser
           self.fail("expected ':' or '=>' after hash key")
         else
           self.advance_token()
+          self.expect_annotation(value_expectation) if value_expectation != nil
           values.push(self.parse_expression())
           self.skip_newlines()
           if @current.kind() == :comma
@@ -10651,6 +10714,54 @@ class Parser
   # The expression about to be parsed is expected to have `annotation`.
   def expect_annotation(annotation)
     @expected_annotation = if annotation == nil then nil else [annotation, @current.start()] end
+  end
+
+  # `*[a, b]` spread into parameters whose types are known: the Array literal's
+  # elements expect those types, one each from the slot the spread starts at
+  # (`slot_types`, an annotation or nil per parameter).
+  def expect_spread_elements(slot_types, first_slot)
+    @expected_elements = nil
+    return if slot_types == nil || @current.kind() != :left_bracket || first_slot >= slot_types.length()
+    @expected_elements = [slot_types.slice(first_slot, slot_types.length()), @current.start()]
+  end
+
+  # A call expectation's annotation for every parameter slot.
+  def expected_slot_types(expectation, arguments)
+    (0...expectation[0].length()).map() do |slot| self.expected_slot_annotation(expectation, arguments, slot) end
+  end
+
+  # A top-level function's concrete parameter annotations, by slot.
+  def function_slot_types(function_entry)
+    return nil if function_entry.length() < 10 || function_entry[7] == nil
+    (0...function_entry[7].length()).map() do |slot|
+      self.concrete_parameter_annotation(function_entry[7], slot, function_entry[9])
+    end
+  end
+
+  # A method signature's ([parameter types, return type, type variables, names])
+  # concrete parameter annotations, by slot.
+  def signature_slot_types(signature)
+    return nil if signature[0] == nil
+    (0...signature[0].length()).map() do |slot|
+      self.concrete_parameter_annotation(signature[0], slot, signature[2])
+    end
+  end
+
+  # What an Array or Hash literal's elements expect, from an expectation set at the
+  # literal's opening bracket or brace (the previous token): a list of annotations by
+  # element for a spread (nil past its end), or one for every element. Returns
+  # [per_element, every] and clears both.
+  def literal_element_expectation(kind)
+    start = @previous.start()
+    elements = @expected_elements
+    @expected_elements = nil
+    return [elements[0], nil] if kind == "Array" && elements != nil && elements[1] == start
+    expected = @expected_annotation
+    return [nil, nil] if expected == nil || expected[1] != start || expected[0].length() != 1
+    @expected_annotation = nil
+    member = expected[0][0]
+    return [nil, nil] if member[0] != kind
+    [nil, if kind == "Array" then member[1] else member[2] end]
   end
 
   # A parameter's declared type when it names none of the callee's own type
@@ -11068,13 +11179,16 @@ class Parser
     self.skip_newlines()
     if self.call_arguments_have_keyword?()
       return self.compile_singleton_keyword_call(exported[1], true, type_arguments) if exported != nil
-      return self.compile_singleton_keyword_call(declared[1], false, type_arguments, nil, singleton_block_context(declared))
+      return self.compile_singleton_keyword_call(declared[1], false, type_arguments, nil, singleton_block_context(declared),
+        if declared.length() > 4 then declared[4] else nil end)
     end
     if self.call_arguments_have_spread?()
       return self.emit_singleton_spread_call(exported[1], true, type_arguments) if exported != nil
-      return self.emit_singleton_spread_call(declared[1], false, type_arguments, singleton_block_context(declared))
+      return self.emit_singleton_spread_call(declared[1], false, type_arguments, singleton_block_context(declared),
+        if declared.length() > 4 then declared[4] else nil end)
     end
-    parsed = self.parse_call_arguments()
+    declared_signature = if exported == nil && declared.length() > 4 then declared[4] else nil end
+    parsed = self.parse_call_arguments(self.singleton_expectation(declared_signature, type_arguments))
     return 0 if parsed == nil
     if exported == nil
       result = self.compile_singleton_block_call(declared, false, type_arguments, parsed)
@@ -11126,8 +11240,18 @@ class Parser
   # needs_receiver -- compiler_calls.c's parse_singleton_keyword_call.
   # needs_receiver is false, true (a module_function export) or the index
   # of the class whose singleton is called.
-  def compile_singleton_keyword_call(function_index, needs_receiver, type_arguments, arguments = nil, block_context = nil)
-    arguments = self.parse_dynamic_keyword_arguments(block_context) if arguments == nil
+  # A singleton method's call expectation (see call_expectation) from its signature
+  # ([parameter types, return type, type variables, names]), with no type variable bound
+  # unless explicit type arguments bind them all. Nil when unknown.
+  def singleton_expectation(signature, type_arguments)
+    return nil if signature == nil || signature[0] == nil
+    return nil if type_arguments.length() > 0
+    [signature[0], signature[2], signature[2].map() do |name| nil end, signature[3]]
+  end
+
+  # `signature`, the method's when known, types its arguments (singleton_expectation).
+  def compile_singleton_keyword_call(function_index, needs_receiver, type_arguments, arguments = nil, block_context = nil, signature = nil)
+    arguments = self.parse_dynamic_keyword_arguments(block_context, self.singleton_expectation(signature, type_arguments)) if arguments == nil
     return 0 if arguments == nil
     destination = self.allocate_register()
     # CALL_SINGLETON_KEYWORDS (154) / CALL_TYPED_SINGLETON_KEYWORDS (155).
@@ -11216,12 +11340,14 @@ class Parser
     self.advance_token()
     self.skip_newlines()
     if self.call_arguments_have_keyword?()
-      return self.compile_singleton_keyword_call(descriptor[1], class_entry[1], type_arguments, nil, singleton_block_context(descriptor))
+      return self.compile_singleton_keyword_call(descriptor[1], class_entry[1], type_arguments, nil, singleton_block_context(descriptor),
+        if descriptor.length() > 4 then descriptor[4] else nil end)
     end
     if self.call_arguments_have_spread?()
-      return self.emit_singleton_spread_call(descriptor[1], class_entry[1], type_arguments, singleton_block_context(descriptor))
+      return self.emit_singleton_spread_call(descriptor[1], class_entry[1], type_arguments, singleton_block_context(descriptor),
+        if descriptor.length() > 4 then descriptor[4] else nil end)
     end
-    parsed = self.parse_call_arguments()
+    parsed = self.parse_call_arguments(self.singleton_expectation(if descriptor.length() > 4 then descriptor[4] else nil end, type_arguments))
     return 0 if parsed == nil
     result = self.compile_singleton_block_call(descriptor, class_entry[1], type_arguments, parsed)
     return result if result != nil

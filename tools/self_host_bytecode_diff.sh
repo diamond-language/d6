@@ -108,6 +108,11 @@ split_functions() {
     awk -v dir="$2" '/^== / { n++; file = sprintf("%s/%04d", dir, n) } { print > file }' "$1"
 }
 
+# Each section's number and the source position (line:col) of its first instruction.
+first_positions() {
+    awk '/^== / { n++; want = 1; next } want && /^[0-9]{4} +[0-9]+:[0-9]+ / { print n "\t" $2; want = 0 }'
+}
+
 # Writes WORK/native and WORK/self, the normalized complete dumps of FILE; on failure
 # prints the reason and returns 1.
 dump_both() {
@@ -128,6 +133,8 @@ dump_both() {
     rm -rf "$work/n" "$work/s"
     split_functions "$work/native" "$work/n"
     split_functions "$work/self" "$work/s"
+    first_positions < "$work/native.raw" > "$work/n.positions"
+    first_positions < "$work/self.raw" > "$work/s.positions"
 }
 
 # The number of sections (the top level and each function) the prelude alone makes, which
@@ -145,8 +152,9 @@ section_name() { head -1 "$1" | sed -E 's/^== (.*) ==$/\1/'; }
 # The sections to compare, as tab-separated lines: the native section's file, the
 # self-hosted one's, and the name. Section 1 (the top level) pairs with section 1, and each
 # compiler's sections from FIRST on (the program's own functions) pair by name and
-# occurrence: the second `x` with the second `x`. A function only one compiler made has
-# "-" for the other file.
+# occurrence: the second `x` with the second `x`. Wrappers made at one source position
+# pair by it first, since the compilers can make them in a different order. A function
+# only one compiler made has "-" for the other file.
 pair_sections() {
     local work=$1 first=$2 side file index
     for side in n s; do
@@ -154,16 +162,34 @@ pair_sections() {
         for file in $(find "$work/$side" -type f -printf '%f\n' | sort); do
             index=$((index + 1))
             [[ "$index" == 1 || "$index" -ge "$first" ]] || continue
-            printf '%s\t%s\t%s\n' "$side" "$file" "$(section_name "$work/$side/$file")"
+            printf '%s\t%s\t%s\t%s\n' "$side" "$file" "$(section_name "$work/$side/$file")" \
+                "$(awk -v n="$((10#$file))" '$1 == n { print $2 }' "$work/$side.positions")"
         done
     done | awk -F'\t' '
-        $1 == "n" { key = $3 SUBSEP (++native_seen[$3]); native[key] = $2; order[++count] = key; name[key] = $3 }
-        $1 == "s" { key = $3 SUBSEP (++self_seen[$3]); self[key] = $2; if (!(key in native)) { order[++count] = key; name[key] = $3 } }
+        $1 == "n" { nfile[++nc] = $2; nname[nc] = $3; npos[nc] = $4; nseen[$3 SUBSEP $4]++ }
+        $1 == "s" { sfile[++sc] = $2; sname[sc] = $3; spos[sc] = $4; sseen[$3 SUBSEP $4]++ }
         END {
-            for (i = 1; i <= count; i++) {
-                key = order[i]
-                printf "%s\t%s\t%s\n", (key in native) ? native[key] : "-", (key in self) ? self[key] : "-", name[key]
+            # A wrapper ("<bound method>", "<method reference>", ...) pairs with the one made
+            # at the same source position first, when that position is one of a kind on both
+            # sides: the compilers can make the wrappers of one program in a different order...
+            for (i = 1; i <= nc; i++) {
+                key = nname[i] SUBSEP npos[i]
+                if (npos[i] == "" || nseen[key] != 1 || sseen[key] != 1 || nname[i] !~ /^</) continue
+                for (j = 1; j <= sc; j++)
+                    if (!sused[j] && sname[j] == nname[i] && spos[j] == npos[i]) {
+                        mate[i] = j; sused[j] = 1; break
+                    }
             }
+            # ...then the rest of each name by occurrence.
+            for (i = 1; i <= nc; i++) {
+                if (i in mate) continue
+                for (j = 1; j <= sc; j++)
+                    if (!sused[j] && sname[j] == nname[i]) { mate[i] = j; sused[j] = 1; break }
+            }
+            for (i = 1; i <= nc; i++)
+                printf "%s\t%s\t%s\n", nfile[i], (i in mate) ? sfile[mate[i]] : "-", nname[i]
+            for (j = 1; j <= sc; j++)
+                if (!sused[j]) printf "-\t%s\t%s\n", sfile[j], sname[j]
         }'
 }
 
