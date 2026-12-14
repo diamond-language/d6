@@ -286,6 +286,19 @@ static void on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer
     write_event("loaded", "url", webkit_web_view_get_uri(view));
 }
 
+/* The page's process died: crashed, ran out of memory, or never started
+ * (WebKit's bubblewrap sandbox can't run in some containers). Say so and
+ * close, rather than leave a blank window that never answers. */
+static void on_web_process_terminated(WebKitWebView *view, WebKitWebProcessTerminationReason reason,
+                                      gpointer data) {
+    (void)view;
+    const char *why = reason == WEBKIT_WEB_PROCESS_CRASHED          ? "crashed"
+                      : reason == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT ? "ran out of memory"
+                                                                    : "was stopped";
+    g_printerr("d6-window: the page's web process %s\n", why);
+    close_app(data);
+}
+
 static gboolean same_origin(App *app, const char *uri) {
     if (g_str_has_prefix(uri, "about:") || g_str_has_prefix(uri, "data:")) return TRUE;
     char *origin = origin_of(uri);
@@ -423,6 +436,7 @@ int main(int argc, char **argv) {
     g_signal_connect(content, "script-message-received::d6", G_CALLBACK(on_script_message), &app);
     g_signal_connect(app.view, "load-changed", G_CALLBACK(on_load_changed), &app);
     g_signal_connect(app.view, "decide-policy", G_CALLBACK(on_decide_policy), &app);
+    g_signal_connect(app.view, "web-process-terminated", G_CALLBACK(on_web_process_terminated), &app);
     gtk_window_set_child(app.window, GTK_WIDGET(app.view));
 
     GInputStream *stdin_stream = g_unix_input_stream_new(0, FALSE);

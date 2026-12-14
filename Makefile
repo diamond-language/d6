@@ -926,11 +926,13 @@ dap: $(BUILD_DIR)/d6-dap
 # It needs GTK 4 and WebKitGTK 6.0 (Fedora: webkitgtk6.0-devel; Debian/Ubuntu:
 # libwebkitgtk-6.0-dev), so it is not part of `all`. d6 itself links neither.
 WINDOW_PKGS := webkitgtk-6.0 gio-unix-2.0
+# CI adds -Werror here.
+WINDOW_EXTRA_CFLAGS ?=
 
 $(BUILD_DIR)/d6-window: window/d6_window.c
 	@mkdir -p $(BUILD_DIR)
 	@pkg-config --exists $(WINDOW_PKGS) || { echo 'd6-window needs WebKitGTK 6.0 headers (webkitgtk6.0-devel or libwebkitgtk-6.0-dev)' >&2; exit 1; }
-	$(CC) -std=c23 -Wall -Wextra -O2 $$(pkg-config --cflags $(WINDOW_PKGS)) $< $$(pkg-config --libs $(WINDOW_PKGS)) -o $@
+	$(CC) -std=c23 -Wall -Wextra -O2 $(WINDOW_EXTRA_CFLAGS) $$(pkg-config --cflags $(WINDOW_PKGS)) $< $$(pkg-config --libs $(WINDOW_PKGS)) -o $@
 
 window: $(BUILD_DIR)/d6-window
 

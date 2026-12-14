@@ -381,7 +381,7 @@ jobs:
       - name: Build d6 and the window helper
         run: |
           make MINIMAL=1 -j"$(nproc)" debug
-          make window CC="gcc -Werror"
+          make window WINDOW_EXTRA_CFLAGS=-Werror
       - name: Open a window and call d6 from the page
         run: dbus-run-session -- xvfb-run -a make MINIMAL=1 test-window-desktop
 
