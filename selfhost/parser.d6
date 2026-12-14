@@ -6173,7 +6173,7 @@ class Parser
   # nil names, keywords stay rejected and a trailing block lands there as
   # [-1, register] instead of joining the Array; a third element is that
   # block's context (see contextual_block_member).
-  def parse_spread_call_arguments(keywords = nil)
+  def parse_spread_call_arguments(keywords = nil, take_block = true)
     prefix = []
     suffix = []
     spread = nil
@@ -6245,7 +6245,7 @@ class Parser
     else
       self.emit_build_spread_arguments(prefix, spread, suffix, optional_block)
     end
-    if self.at_block_do?()
+    if take_block && self.at_block_do?()
       @block_context = keywords[2] if keywords != nil && keywords.length() > 2
       block = self.compile_block()
       # With keywords the block fills the last parameter by slot, as in
@@ -6408,15 +6408,24 @@ class Parser
     return 0 if parsed_arguments == nil
     slot_values = parsed_arguments[0]
     argument_count = parsed_arguments[1]
-    if parsed_arguments[2] != nil
+    flag_block = parsed_arguments[3]
+    # CALL_CLOSURE_KEYWORDS can't carry explicit type arguments: with them the block is
+    # just the next argument, as in compiler.c.
+    if flag_block != nil && type_arguments.length() > 0
+      slot_values[argument_count] = flag_block
+      argument_count = argument_count + 1
+      flag_block = nil
+    end
+    if parsed_arguments[2] != nil || flag_block != nil
       if type_arguments.length() > 0
-        # CALL_CLOSURE_KEYWORDS can't carry explicit type arguments.
         self.fail_at(name_token.start(), name_token.line(), name_token.column(),
           "missing argument")
         return 0
       end
+      slot_filled = parsed_arguments[2]
+      slot_filled = Array.new(argument_count, true) if slot_filled == nil
       destination = self.emit_sparse_keyword_call(function_entry, slot_values,
-        parsed_arguments[2], argument_count)
+        slot_filled, argument_count, flag_block)
       return self.publish_call_return(function_entry, destination)
     end
     argument_base = self.allocate_register()
@@ -6472,9 +6481,9 @@ class Parser
   # contiguous, so this goes through CALL_CLOSURE_KEYWORDS instead: the slots
   # before the first gap are positional and every later filled slot is passed
   # by name. The VM leaves each gap undefined, so its default runs. Mirrors
-  # compiler.c's emit_sparse_keyword_call; a trailing block here is just
-  # another filled slot, passed by name.
-  def emit_sparse_keyword_call(function_entry, slot_values, slot_filled, argument_count)
+  # compiler.c's emit_sparse_keyword_call: `block`, a trailing block, goes by the
+  # block flag.
+  def emit_sparse_keyword_call(function_entry, slot_values, slot_filled, argument_count, block = nil)
     parameter_names = function_entry[3]
     first_gap = 0
     while first_gap < argument_count && slot_filled[first_gap]
@@ -6516,13 +6525,14 @@ class Parser
     self.emit_register(destination)
     self.emit_register(callable)
     self.emit_register(positional)
-    self.emit_byte(names.length())
+    self.emit_byte(names.length() | if block == nil then 0 else 128 end)
     i = 0
     while i < names.length()
       self.emit_register(names[i])
       self.emit_register(registers[i])
       i = i + 1
     end
+    self.emit_register(block) if block != nil
     destination
   end
 
@@ -6669,21 +6679,15 @@ class Parser
       argument_count = index + 1 if slot_filled[index]
       index = index + 1
     end
-    # A trailing block fills the next unfilled slot -- the callee's own
-    # declared arity already accounts for it (a direct call takes a
-    # block by having a Callable-typed trailing parameter, same as any
-    # other argument), so this needs no register-contiguity workaround
-    # unlike compile_invoke: slot_values isn't materialized into
-    # registers until after this function returns. Mirrors compiler.c's
-    # own parse_call fix exactly (block goes into the next slot right
-    # after argument_count is computed, before the "every slot below the
-    # highest filled one must be filled" check below).
-    # With a `&block` parameter (entry[8]) the block fills that last slot,
-    # leaving defaulted parameters before it to their defaults.
+    # A trailing block is meant for the last parameter. When the arguments stop short of
+    # it, the block goes by CALL_CLOSURE_KEYWORDS' block flag (flag_block below) and the
+    # parameters between keep their defaults, as compiler.c's parse_call does; otherwise
+    # it fills the next slot. The callee's declared arity already counts it.
+    flag_block = nil
     if self.at_block_do?()
+      variadic = self.variadic_function?(function_entry[1])
       block_slot = argument_count
-      block_slot = arity - 1 if function_entry.length() > 8 && function_entry[8] &&
-        !self.variadic_function?(function_entry[1]) && arity - 1 > argument_count
+      block_slot = arity - 1 if !variadic && arity - 1 > argument_count
       if block_slot >= arity
         self.fail("too many call arguments")
         return nil
@@ -6694,9 +6698,13 @@ class Parser
       else
         contextual_block_member(function_entry, block_slot)
       end
-      slot_values[block_slot] = self.compile_block()
-      slot_filled[block_slot] = true
-      argument_count = block_slot + 1
+      if block_slot > argument_count
+        flag_block = self.compile_block()
+      else
+        slot_values[block_slot] = self.compile_block()
+        slot_filled[block_slot] = true
+        argument_count = block_slot + 1
+      end
     end
     # A slot below the highest filled one may stay empty only when its
     # parameter has a default (index >= required arity); compile_call then
@@ -6715,7 +6723,8 @@ class Parser
       end
       index = index + 1
     end
-    if (!has_gap && argument_count < function_entry[6]) || argument_count > arity
+    # compiler.c leaves a flagged block call's arity to the VM.
+    if (flag_block == nil && !has_gap && argument_count < function_entry[6]) || argument_count > arity
       self.fail_at(name_token.start(), name_token.line(), name_token.column(),
         "wrong number of arguments")
       return nil
@@ -6725,7 +6734,7 @@ class Parser
     else
       nil
     end
-    [slot_values, argument_count, gaps]
+    [slot_values, argument_count, gaps, flag_block]
   end
 
   # Calling a closure-valued local (see compile_definition's nested-`def`
@@ -6766,8 +6775,23 @@ class Parser
       return destination
     end
     if self.call_arguments_have_spread?()
-      arguments = self.parse_spread_call_arguments()
+      arguments = self.parse_spread_call_arguments(nil, false)
       return 0 if arguments == nil
+      # A trailing block goes by CALL_CLOSURE_KEYWORDS' block flag, with the spread as
+      # the positional array, as in compiler_calls.c's callable spread call.
+      if self.at_block_do?()
+        declaration = self.declared_type(callable)
+        snapshot = self.allocate_register()
+        self.emit_instruction2(Opcode::MOVE, snapshot, callable)
+        @block_context = self.callable_union_block_context(declaration) if declaration != nil
+        block = self.compile_block()
+        destination = self.allocate_register()
+        self.emit_call_opcode(Opcode::CALL_CLOSURE_KEYWORDS)
+        self.emit_register(destination)
+        self.emit_register(snapshot)
+        self.emit_keyword_trailer([arguments, [], block])
+        return destination
+      end
       destination = self.allocate_register()
       self.emit_call_opcode(Opcode::CALL_CLOSURE_SPREAD)
       self.emit_register(destination)
@@ -6777,16 +6801,22 @@ class Parser
     end
     parsed = self.parse_call_arguments()
     return 0 if parsed == nil
-    # A declared `Callable[[params], R]` types a trailing block from its
-    # last parameter, and fewer arguments than that leave the ones before it
-    # to their defaults: the block then goes by CALL_CLOSURE_KEYWORDS' block
-    # flag (compiler.c's compile_callable_value_block).
+    # A trailing block goes by CALL_CLOSURE_KEYWORDS' block flag, as in compiler_calls.c's
+    # parse_closure_call_arguments, unless the callable is one declared
+    # `Callable[[params], R]` whose last parameter the arguments already reach: then the
+    # block is one more argument. The declared Callable (or a union of them) types the block
+    # (compile_callable_value_block).
     declaration = self.declared_type(callable)
-    if self.at_block_do?() && declaration != nil && declaration.length() == 1 &&
-       declaration[0][0] == "Callable" && declaration[0][5] != nil && declaration[0][5].length() > 0
-      slot = declaration[0][5].length() - 1
-      @block_context = contextual_block_member([nil, nil, nil, nil, nil, nil, nil, declaration[0][5]], slot)
-      if parsed[1] < slot
+    if self.at_block_do?()
+      slot = nil
+      if declaration != nil && declaration.length() == 1 &&
+         declaration[0][0] == "Callable" && declaration[0][5] != nil && declaration[0][5].length() > 0
+        slot = declaration[0][5].length() - 1
+        @block_context = contextual_block_member([nil, nil, nil, nil, nil, nil, nil, declaration[0][5]], slot)
+      elsif declaration != nil && declaration.length() > 1
+        @block_context = self.callable_union_block_context(declaration)
+      end
+      if slot == nil || parsed[1] < slot
         positional = self.allocate_register()
         self.emit_instruction3(Opcode::ARRAY, positional, parsed[0], parsed[1])
         block_result = self.compile_block()
@@ -6797,9 +6827,6 @@ class Parser
         self.emit_keyword_trailer([positional, [], block_result])
         return destination
       end
-    end
-    if self.at_block_do?() && declaration != nil && declaration.length() > 1
-      @block_context = self.callable_union_block_context(declaration)
     end
     argument_count = self.append_trailing_block(parsed)[1]
     destination = self.allocate_register()
@@ -7921,8 +7948,24 @@ class Parser
       self.emit_register(captured)
     else
       self.emit_byte(0)
+      declaration = self.singleton_reference_annotation(callee, type_annotations)
+      @declared_types.push([destination, declaration]) if declaration != nil
     end
     destination
+  end
+
+  # An `Owner.method` reference's type as a value, `Callable[[params], R]`, when the
+  # method is not generic or variadic and every parameter is typed: compiler.c publishes
+  # the same from the wrapper (publish_function_callable_type), and a trailing block on a
+  # call of the value is placed by it.
+  def singleton_reference_annotation(callee, type_annotations)
+    return nil if callee == nil || callee.length() < 7 || callee[6] == nil
+    return nil if type_annotations.length() > 0 || @variadic_functions.include?(callee[4])
+    signature = callee[6]
+    return nil if signature[2] != nil && signature[2].length() > 0
+    types = signature[0]
+    return nil if types == nil || types.length() != callee[5] || types.include?(nil)
+    [["Callable", nil, nil, callee[5], signature[1], types]]
   end
 
   # The function a method reference closes over, compiled aside from the
@@ -9740,12 +9783,13 @@ class Parser
     if then_fact != nil && then_fact == else_fact
       self.set_type_fact(destination, then_fact)
     end
-    if then_declaration != nil && then_declaration == else_declaration
-      @declared_types.push([destination, then_declaration])
-    elsif self.single_callable?(then_declaration) && self.single_callable?(else_declaration)
-      # Two different Callables join as a union, which a trailing block on
-      # the result is typed against (callable_union_block_context).
+    if self.single_callable?(then_declaration) && self.single_callable?(else_declaration)
+      # Two Callables join as a union, which a trailing block on the result is
+      # typed against (callable_union_block_context). Equal ones too: compiler.c
+      # gives each its own type sets, so its union keeps both members.
       @declared_types.push([destination, [then_declaration[0], else_declaration[0]]])
+    elsif then_declaration != nil && then_declaration == else_declaration
+      @declared_types.push([destination, then_declaration])
     end
     destination
   end
