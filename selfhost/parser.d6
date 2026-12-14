@@ -239,6 +239,9 @@ module Opcode
   BITWISE_XOR = 164
   # `.class()` (DIAMOND_OP_CLASS_NAME), probed from src/vm.h the same way.
   CLASS_NAME = 165
+  # Whether two values are instances of exactly the same class, for a struct's ==
+  # (probed from src/vm.h).
+  SAME_CLASS = 182
 end
 
 module Precedence
@@ -824,7 +827,6 @@ class Parser
     @class_own_fields = {}
     @class_written_equals = {}
     @class_written_to_s = {}
-    @hidden_readers_done = {}
     # [class_index, method name, private, required arity] for each instance
     # method, and the classes that include a module (whose methods aren't
     # listed): what a `when Class{reader: ...}` pattern checks its readers
@@ -3893,37 +3895,18 @@ class Parser
     text
   end
 
-  # == and to_s, after the body, which may define its own. == reads the other instance's
-  # fields through hidden readers, the declared ones and those the body adds (`@hits = ...`
-  # in a method): a subclass can override a declared field's reader, and compiler_classes.c's
-  # emit_struct_equals reads the fields themselves (GET_IVAR).
+  # == and to_s, after the body, which may define its own. == compares every field, the
+  # declared ones and those the body adds (`@hits = ...` in a method), as
+  # compiler_classes.c's emit_struct_equals does (see parse_diamond_struct_equals_call).
   def struct_comparison_source(name, class_index, struct_names, extras)
     text = ""
-    if !self.struct_method_defined?("==")
-      text = text + self.hidden_reader_source(struct_names)
-      if extras.length() > 0
-        text = text + self.hidden_reader_source(extras)
-        @hidden_readers_done[class_index] = true
-      end
-      text = text + self.struct_equals_source(struct_names, extras)
-    end
+    text = text + self.struct_equals_source() if !self.struct_method_defined?("==")
     text = text + self.struct_to_s_source(name, struct_names + extras) if !self.struct_method_defined?("to_s")
     text
   end
 
-  def struct_equals_source(struct_names, extras)
-    text = "def ==(other)\nreturn false unless self.class() == other.class()\n"
-    index = 0
-    while index < struct_names.length()
-      text = text + "return false unless @" + struct_names[index] + " == other.__diamond_field_" + struct_names[index] + "()\n"
-      index = index + 1
-    end
-    index = 0
-    while index < extras.length()
-      text = text + "return false unless @" + extras[index] + " == other.__diamond_field_" + extras[index] + "()\n"
-      index = index + 1
-    end
-    text + "true\nend\n"
+  def struct_equals_source()
+    "def ==(other)\n__diamond_struct_equals(other)\nend\n"
   end
 
   def struct_to_s_source(name, names)
@@ -3935,16 +3918,6 @@ class Parser
       index = index + 1
     end
     text + ")\"\n"
-  end
-
-  def hidden_reader_source(names)
-    text = ""
-    index = 0
-    while index < names.length()
-      text = text + "def __diamond_field_" + names[index] + "() = @" + names[index] + "\n"
-      index = index + 1
-    end
-    text
   end
 
   def struct_field_names(fields)
@@ -4037,32 +4010,12 @@ class Parser
     end
     return nil if base == nil
     all_names = self.class_all_fields(class_index)
-    struct_names = self.struct_field_names(self.struct_fields_of(base))
-    extras = self.names_without(all_names, struct_names)
     text = ""
     if equals_open && all_names.length() > self.class_all_fields(entry[2]).length()
-      self.ensure_hidden_readers(class_index, struct_names)
-      text = text + self.struct_equals_source(struct_names, extras)
+      text = text + self.struct_equals_source()
     end
     text = text + self.struct_to_s_source(entry[0], all_names) if to_s_open
     self.compile_in_class(entry_index, text) if text != ""
-  end
-
-  # Hidden readers for the non-struct fields of the class and its ancestors.
-  def ensure_hidden_readers(class_index, struct_names)
-    current = class_index
-    while current != nil
-      entry_index = self.class_entry_index_of(current)
-      return nil if entry_index == nil
-      own = @class_own_fields[current]
-      if @hidden_readers_done[current] == nil && own != nil
-        @hidden_readers_done[current] = true
-        names = self.names_without(own, struct_names)
-        self.compile_in_class(entry_index, self.hidden_reader_source(names)) if names.length() > 0
-      end
-      current = @classes[entry_index][2]
-    end
-    nil
   end
 
   # Compiles generated members into a class whose bodies have all closed.
@@ -6989,6 +6942,55 @@ class Parser
     self.emit_instruction3(Opcode::FILE_PATH, destination, operands[0], operands[1])
     self.emit_byte(29 + text.to_i())
     destination
+  end
+
+  # `__diamond_struct_equals(other)`, which only generated == methods use: the body of
+  # compiler_classes.c's emit_struct_equals. It checks other's type and exact class, then
+  # compares every field of the current class with GET_IVAR on both sides, so a subclass's
+  # reader can't change the answer. It returns true itself on a match. The register it
+  # gives back holds false, for the method's own closing RETURN.
+  def parse_diamond_struct_equals_call()
+    self.advance_token()
+    self.skip_newlines()
+    other = self.parse_expression()
+    self.skip_newlines()
+    if @current.kind() != :right_paren
+      self.fail("expected ')' after arguments")
+      return 0
+    end
+    self.advance_token()
+    if @current_class_index == nil
+      self.fail("__diamond_struct_equals is only for a struct's ==")
+      return 0
+    end
+    type_ok = self.allocate_register()
+    self.emit_instruction3(Opcode::IS_TYPE, type_ok, other, Type::CLASS_BASE + @current_class_index)
+    mismatches = [self.emit_jump(Opcode::JUMP_IF_FALSE, type_ok)]
+    same_class = self.allocate_register()
+    self.emit_instruction3(Opcode::SAME_CLASS, same_class, 0, other)
+    mismatches.push(self.emit_jump(Opcode::JUMP_IF_FALSE, same_class))
+    fields = self.class_all_fields(@current_class_index)
+    fields.each() do |field|
+      field_index = self.declare_class_field(@current_class_index, field)
+      left = self.allocate_register()
+      self.emit_instruction3(Opcode::GET_IVAR, left, 0, field_index)
+      right = self.allocate_register()
+      self.emit_instruction3(Opcode::GET_IVAR, right, other, field_index)
+      equal = self.allocate_register()
+      self.emit_instruction3(Opcode::EQUAL, equal, left, right)
+      mismatches.push(self.emit_jump(Opcode::JUMP_IF_FALSE, equal))
+    end
+    true_result = self.allocate_register()
+    self.emit_instruction2(Opcode::BOOL, true_result, 1)
+    self.emit_instruction1(Opcode::RETURN, true_result)
+    target = @code_count
+    mismatches.each() do |operand|
+      self.patch_jump(operand, target)
+    end
+    false_result = self.allocate_register()
+    self.emit_instruction2(Opcode::BOOL, false_result, 0)
+    self.set_type_fact(false_result, Type::BOOL)
+    false_result
   end
 
   # `__diamond_print(value, flags)`, as compiler_builtins.c's parse_diamond_print_call: the
@@ -10697,6 +10699,7 @@ class Parser
     return self.parse_print_call(3) if name == "warn" && self.find_function(name) == nil
     return self.parse_diamond_print_call() if name == "__diamond_print" && self.find_function(name) == nil
     return self.parse_diamond_terminal_call() if name == "__diamond_terminal" && self.find_function(name) == nil
+    return self.parse_diamond_struct_equals_call() if name == "__diamond_struct_equals" && self.find_function(name) == nil
     return self.parse_builtin_scalar_call(name) if self.is_builtin_scalar_target(name)
     return self.parse_math_unary_call(math_unary_id(name)) if self.is_math_unary_target(name)
     return self.parse_math_binary_call(4) if self.is_math_binary_target(name)
