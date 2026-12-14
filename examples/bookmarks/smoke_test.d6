@@ -1,7 +1,7 @@
 # Runs the bookmark collection in-process: no server and no socket. Run from this directory after
 # `bash ../../tools/install_local_cuts.sh .`:
 #
-#   ../../build/diamond smoke_test.d6
+#   ../../build/d6 smoke_test.d6
 require "./lib/bookmarks"
 
 log_path = "/tmp/bookmarks-smoke-#{SecureRandom.hex(4)}.ndjson"

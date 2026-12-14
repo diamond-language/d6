@@ -6,11 +6,11 @@
 # DESTINATION is a new directory on this machine (an existing one is never touched). The snapshot is
 # made on the server by backup.d6, streamed back as a tar, checked for anything but plain files
 # below `snapshot/`, extracted, and finally restored into a scratch directory to prove it is usable.
-# Set DIAMOND_BIN to use a diamond other than build/diamond, and SSH to substitute the ssh command.
+# Set DIAMOND_BIN to use a diamond other than build/d6, and SSH to substitute the ssh command.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-diamond="${DIAMOND_BIN:-$root/build/diamond}"
+diamond="${DIAMOND_BIN:-$root/build/d6}"
 ssh_command="${SSH:-ssh}"
 
 usage() { echo "usage: $0 DESTINATION --host HOST --app REMOTE_APP --data REMOTE_ROOT [--port PORT]" >&2; exit 2; }

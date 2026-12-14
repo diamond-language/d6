@@ -5,8 +5,8 @@
 #
 # Not part of the automatic default-vs-quicken sweep bench/run.sh runs --
 # DIAMOND_JIT is a separate opt-in tier, so compare by hand:
-#   ./build/diamond bench/jit_is_type.d6
-#   DIAMOND_JIT=1 ./build/diamond bench/jit_is_type.d6
+#   ./build/d6 bench/jit_is_type.d6
+#   DIAMOND_JIT=1 ./build/d6 bench/jit_is_type.d6
 def classify(x: Int | String) -> Int
   if x is Int
     1

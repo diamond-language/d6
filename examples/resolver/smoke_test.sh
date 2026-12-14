@@ -5,10 +5,10 @@
 # package, a cycle, an unmatched constraint), the --check mode, every error
 # path's exit status, and a script that exercises freezing and generic
 # argument checking. Output is compared to testdata/session.expected.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

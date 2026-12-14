@@ -14,6 +14,10 @@ come only in minor releases, marked **Breaking** here.
   `__diamond_field_*` reader per field, so those readers are gone from the program. This
   removes every struct `==` from `tools/self_host_bytecode_diff.sh --survey`'s "calls differ"
   list. `tests/parser_diff.sh` also expects the after-`require` line numbers that #736 fixed.
+- A source build names its programs as the packages do: `make` links `build/d6`, `make lsp`
+  `build/d6-lsp` and `make dap` `build/d6-dap`, and `build/diamond`, `build/diamond-lsp` and
+  `build/diamond-dap` are links to them (it was the other way round). The tests, tools and
+  docs run `build/d6`. An existing build tree switches over on its next build.
 
 ## 2.4.0
 

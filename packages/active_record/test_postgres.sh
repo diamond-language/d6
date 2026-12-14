@@ -10,7 +10,7 @@ set -euo pipefail
 # requires podman (skips, not fails, if it isn't installed).
 #
 # Usage: bash test_postgres.sh
-#   (or DIAMOND_BIN=../../build/diamond bash test_postgres.sh)
+#   (or DIAMOND_BIN=../../build/d6 bash test_postgres.sh)
 
 diamond="${DIAMOND_BIN:-diamond}"
 here="$(cd "$(dirname "$0")" && pwd)"

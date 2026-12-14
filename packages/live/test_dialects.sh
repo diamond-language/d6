@@ -5,7 +5,7 @@ set -euo pipefail
 # (the same shape as packages/mjolnir/test_dialects.sh). test.sh covers SQLite in every run.
 #
 # Usage: bash test_dialects.sh [mariadb|mysql|postgres ...]   (default: all three)
-#   (or DIAMOND_BIN=../../build/diamond bash test_dialects.sh)
+#   (or DIAMOND_BIN=../../build/d6 bash test_dialects.sh)
 
 diamond="${DIAMOND_BIN:-diamond}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"

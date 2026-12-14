@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Requires the diamond binary on PATH, or DIAMOND_BIN pointing at one
-# (e.g. DIAMOND_BIN=../../build/diamond bash test.sh, or `make
+# (e.g. DIAMOND_BIN=../../build/d6 bash test.sh, or `make
 # test-graphql-package` from the repo root, which sets this up already).
 #
 # Phase 1 (language: lexer/nodes/parser) + Phase 2 (type system/schema

@@ -13,7 +13,7 @@
 # volume, on top of whatever live request-scoped data it accumulates.
 set -euo pipefail
 
-diamond="$(cd "$(dirname "$0")/../.." && pwd)/build/diamond"
+diamond="$(cd "$(dirname "$0")/../.." && pwd)/build/d6"
 bench_dir="$(cd "$(dirname "$0")" && pwd)"
 app_dir="$(cd "$bench_dir/../../examples/project_board" && pwd)"
 port=19621

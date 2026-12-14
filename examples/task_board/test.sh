@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-diamond="${DIAMOND_BIN:-$root/build/diamond}"
+diamond="${DIAMOND_BIN:-$root/build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 bash "$root/tools/install_local_cuts.sh" "$work" >/dev/null

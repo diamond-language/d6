@@ -2,10 +2,10 @@
 # Runs spreadsheet through the interpreter and as a `diamond build` binary,
 # and checks the grid, --cell, and every error path: a circular reference,
 # division by zero, a malformed line, and a missing file.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

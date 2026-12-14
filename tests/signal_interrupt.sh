@@ -2,7 +2,7 @@
 # Signal delivery while blocked in native accept(). Do not probe the port:
 # that would consume the server's only accept() before the real client.
 set -euo pipefail
-diamond="${DIAMOND_BIN:-./build/diamond}"
+diamond="${DIAMOND_BIN:-./build/d6}"
 export DIAMOND_NO_CACHE=1
 signal_port=18749
 signal_out="$(mktemp)"

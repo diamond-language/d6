@@ -2,7 +2,7 @@
 # page that exists, and every #fragment an id on that page. Links that leave
 # the docs (http, mailto, or ../../ up to the homepage) are not checked.
 #
-#   build/diamond tests/docsite/links_test.d6 build/docsite
+#   build/d6 tests/docsite/links_test.d6 build/docsite
 
 HREF = Regexp.new("href=\"([^\"]+)\"")
 ID = Regexp.new("\\sid=\"([^\"]+)\"")

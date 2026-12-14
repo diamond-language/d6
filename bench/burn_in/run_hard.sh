@@ -18,7 +18,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-diamond="${DIAMOND_BIN:-./build/diamond}"
+diamond="${DIAMOND_BIN:-./build/d6}"
 if [[ ! -x "$diamond" ]]; then
     echo "diamond binary not found at $diamond -- run 'make release' first" >&2
     exit 1

@@ -16,7 +16,7 @@ mkdir -p data/blobs data/staging
 export REGISTRY_ROOT="$PWD/data"
 export REGISTRY_FACET="$(cd ../.. && pwd)/build/facet"
 export REGISTRY_PORT=18120
-../../build/diamond app.d6
+../../build/d6 app.d6
 ```
 
 Schema migration runs at startup. `REGISTRY_ROOT` must point to private storage
@@ -112,10 +112,10 @@ it is an operator-supplied label, not an authentication mechanism.
 ```sh
 export REGISTRY_OPERATOR="operator@example.com"
 umask 077
-../../build/diamond credentials.d6 issue alice 3600 'publish:greeter,manage:greeter' 'initial access' > credential.json
-../../build/diamond credentials.d6 list
-../../build/diamond credentials.d6 rotate 1 3600 'routine rotation' > replacement.json
-../../build/diamond credentials.d6 revoke 2 'access removed'
+../../build/d6 credentials.d6 issue alice 3600 'publish:greeter,manage:greeter' 'initial access' > credential.json
+../../build/d6 credentials.d6 list
+../../build/d6 credentials.d6 rotate 1 3600 'routine rotation' > replacement.json
+../../build/d6 credentials.d6 revoke 2 'access removed'
 ```
 
 Use the actual IDs returned by your commands. Issuance and rotation print the

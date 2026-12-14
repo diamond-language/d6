@@ -32,7 +32,7 @@ export DIAMOND_NO_CACHE=1
 # for the default (no print) unsets this.
 export DIAMOND_PRINT_RESULT=1
 
-diamond=./build/diamond
+diamond=./build/d6
 # Process.executable() names this d6, so a program can start another script with it.
 executable_output="$("$diamond" -e 'puts(Process.run([Process.executable(), "-e", "puts(6 * 7)"]).stdout().split("\n")[0])')"
 [[ "$executable_output" == $'42\nnil' ]] || { echo "Process.executable spawn: $executable_output" >&2; exit 1; }

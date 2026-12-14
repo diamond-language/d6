@@ -2,10 +2,10 @@
 # Checks the agenda, the month calendar, and a shifted offset against
 # expected output (interpreted and as a `diamond build` binary), plus a few
 # calendar edge cases and the error exits. Set DIAMOND_BIN to use a diamond
-# other than ../../build/diamond.
+# other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

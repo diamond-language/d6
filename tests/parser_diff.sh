@@ -28,7 +28,7 @@
 # per-scenario `diamond` invocations.
 set -euo pipefail
 
-diamond=./build/diamond
+diamond=./build/d6
 
 case_files=(tests/parser_cases/*.d6)
 "$diamond" selfhost/parser_positive_suite.d6 "${case_files[@]}"

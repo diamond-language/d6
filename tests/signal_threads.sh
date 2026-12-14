@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A worker without a trap must leave the owner's pending signal intact.
 set -euo pipefail
-diamond="${1:-./build/diamond}"
+diamond="${1:-./build/d6}"
 output="$(mktemp)"
 signalled="$(mktemp -u)"
 pid=""

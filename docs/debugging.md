@@ -32,7 +32,7 @@ Limits:
 ## Building it
 
 ```sh
-make dap        # build/diamond-dap, with build/d6-dap linked to it
+make dap        # build/d6-dap, with build/diamond-dap linked to it
 make test-dap   # tests/dap_test.sh: a scripted setBreakpoints, launch,
                  # configurationDone and continue session against a fixture
 ```

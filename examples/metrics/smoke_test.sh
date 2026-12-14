@@ -5,11 +5,11 @@
 # the final totals and exits 0 while the server is blocked in receive) and by
 # a !stop datagram. Client calls are still wrapped in `timeout` as a
 # backstop, though the client's own IO.poll timeout should fire first.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond, and
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6, and
 # METRICS_PORT to pick the port.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 port="${METRICS_PORT:-18100}"
 work="$(mktemp -d)"
 server_pid=""

@@ -6,7 +6,7 @@ set -euo pipefail
 # this never touches the network (matching how the HTTP tests avoid the
 # real internet by running an in-process server instead).
 
-diamond="$(realpath ./build/diamond)"
+diamond="$(realpath ./build/d6)"
 facet="$(realpath ./build/facet)"
 source_root="$(pwd)"
 

@@ -1,6 +1,6 @@
 # Tests for tools/docsite/highlight.d6.
 #
-#   build/diamond tests/docsite/highlight_test.d6
+#   build/d6 tests/docsite/highlight_test.d6
 
 require "../../tools/docsite/highlight"
 

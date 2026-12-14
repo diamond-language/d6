@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 bash ../../tools/install_local_cuts.sh . >/dev/null
 DIAMOND_ENV=test "$diamond" setup_db.d6 >/tmp/pheint-test-setup.ndjson
 DIAMOND_ENV=test "$diamond" smoke_test.d6

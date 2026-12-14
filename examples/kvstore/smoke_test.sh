@@ -3,10 +3,10 @@
 # it with kvclient and raw /dev/tcp: commands, expiry, split and pipelined
 # requests, concurrent clients, log compaction, SIGTERM shutdown, and
 # reloading the log after a restart. Set DIAMOND_BIN to use a diamond
-# other than ../../build/diamond, and KV_PORT to pick the port.
+# other than ../../build/d6, and KV_PORT to pick the port.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 port="${KV_PORT:-18000}"
 work="$(mktemp -d)"
 server_pid=""

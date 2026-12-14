@@ -10,7 +10,7 @@ set -euo pipefail
 # isn't installed).
 #
 # Usage: bash test_postgres_dialect.sh
-#   (or DIAMOND_BIN=../../build/diamond bash test_postgres_dialect.sh)
+#   (or DIAMOND_BIN=../../build/d6 bash test_postgres_dialect.sh)
 
 diamond="${DIAMOND_BIN:-diamond}"
 cd "$(dirname "$0")"

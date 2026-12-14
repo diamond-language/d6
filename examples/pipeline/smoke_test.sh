@@ -6,10 +6,10 @@
 # restarts the worker, and a permanently crashing item is dead-lettered after
 # max_attempts. A second manifest withholds the `filesystem` grant to show
 # that the allow-list, not the stage, decides what a stage may do.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

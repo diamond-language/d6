@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-diamond="${DIAMOND_BIN:-$PWD/build/diamond}"
+diamond="${DIAMOND_BIN:-$PWD/build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export DIAMOND_CACHE_DIR="$work/cache-dir"

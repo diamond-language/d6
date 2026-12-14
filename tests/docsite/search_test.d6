@@ -3,7 +3,7 @@
 # pages it describes. Every entry must link to a page that exists and an id on
 # that page, and every page must have at least one entry.
 #
-#   build/diamond tests/docsite/search_test.d6 build/docsite
+#   build/d6 tests/docsite/search_test.d6 build/docsite
 
 require "../../tools/docsite/search"
 

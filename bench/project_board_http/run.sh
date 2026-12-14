@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-diamond="${DIAMOND_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/build/diamond}"
+diamond="${DIAMOND_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/build/d6}"
 bench_dir="$(cd "$(dirname "$0")" && pwd)"
 app_dir="$(cd "$bench_dir/../../examples/project_board" && pwd)"
 server_threads="${SERVER_THREADS:-6}"

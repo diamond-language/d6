@@ -89,7 +89,7 @@ Build the exact candidate without publishing anything:
 
 ```sh
 make facet
-build/diamond tools/prepare_registry_seed.d6 /tmp/registry-launch-seed \
+build/d6 tools/prepare_registry_seed.d6 /tmp/registry-launch-seed \
   --expect docs/registry-launch-inventory.json
 ```
 
@@ -160,7 +160,7 @@ The selected version is 0.7.0.
   changelog entries under the version/date heading.
 - [x] Verify the final release commit: inspect the complete CI results, run the
   QEMU registry gate (`tools/test_registry_vm.sh`), and run
-  `build/diamond tools/verify_registry_launch.d6 https://cuts.rolld6.codes`.
+  `build/d6 tools/verify_registry_launch.d6 https://cuts.rolld6.codes`.
   Record the tested SHA and outcomes; earlier runs do not certify a later commit.
   Verified 2026-09-23 on `b98f27cc`: all nine CI jobs passed (run 35922577277);
   `tools/test_registry_vm.sh all` passed (seed, nginx proxy, HTTP, Caddy, systemd

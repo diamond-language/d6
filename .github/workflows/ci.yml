@@ -382,7 +382,7 @@ jobs:
       - name: Build a standalone binary with GCC 14
         run: |
           printf 'puts("built with gcc 14")\n' > /tmp/hello.d6
-          build/diamond build /tmp/hello.d6 -o /tmp/hello --cc=gcc-14
+          build/d6 build /tmp/hello.d6 -o /tmp/hello --cc=gcc-14
           test "$(/tmp/hello)" = "built with gcc 14"
 
   # The SQL the database packages generate, run against real MariaDB, MySQL and PostgreSQL servers. The build needs a newer gcc than this

@@ -3,10 +3,10 @@
 # checks a long scripted session (purchases, change, sold-out, rejected
 # coins, refunds, wrong and right service keys, restocking), then a script
 # of malformed commands whose errors go to stderr and set exit status 1.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

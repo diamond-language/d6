@@ -12,9 +12,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-diamond=./build/diamond
+diamond=./build/d6
 if [[ ! -x "$diamond" ]]; then
-    echo "build/diamond not found -- run 'make release' first" >&2
+    echo "build/d6 not found -- run 'make release' first" >&2
     exit 1
 fi
 

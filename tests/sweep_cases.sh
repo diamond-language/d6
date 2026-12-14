@@ -10,14 +10,14 @@
 #   tests/sweep_cases.sh                      # default sweep, 6 jobs, 120 s per run
 #   SWEEP_ENV='DIAMOND_STRESS_MINOR_GC=1' tests/sweep_cases.sh 8 60
 #
-# Uses build/diamond (a release build is much faster). Cases that listen on
+# Uses build/d6 (a release build is much faster). Cases that listen on
 # fixed ports can collide when run in parallel: re-run reported cases with
 # JOBS=1 before treating them as findings.
 set -uo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo_dir"
-diamond="$repo_dir/build/diamond"
+diamond="$repo_dir/build/d6"
 # Cases assert through their final top-level value, which a script run
 # prints only with DIAMOND_PRINT_RESULT set.
 export DIAMOND_PRINT_RESULT=1

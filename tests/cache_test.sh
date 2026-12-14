@@ -11,7 +11,7 @@ set -euo pipefail
 # tests/exit_test.sh already use for whatever they can't express as an
 # ordinary corpus case either.
 
-diamond="$(realpath ./build/diamond)"
+diamond="$(realpath ./build/d6)"
 # The fixtures below assert through their final top-level value, which a
 # script run prints only with DIAMOND_PRINT_RESULT set.
 export DIAMOND_PRINT_RESULT=1

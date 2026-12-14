@@ -2,10 +2,10 @@
 # Exercises the vault end to end under the interpreter and as a
 # `diamond build` binary: storing and reading secrets, wrong passwords,
 # and two kinds of tampering with the file. Set DIAMOND_BIN to use a
-# diamond other than ../../build/diamond.
+# diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # Cheap settings so the test is fast; real use keeps the defaults.

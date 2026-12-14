@@ -12,7 +12,7 @@
 # won't be caught here; run `make test-self-host` for that.
 set -euo pipefail
 
-diamond=./build/diamond
+diamond=./build/d6
 
 # find_builtin_class in selfhost/parser.d6 hardcodes the VM's builtin
 # exception classes and their indices; it has fallen behind the native table

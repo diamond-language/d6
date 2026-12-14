@@ -1,6 +1,6 @@
 # Run the Diamond code blocks in Markdown files and check them.
 #
-#   build/diamond tools/check_doc_examples.d6 FILE.md...
+#   build/d6 tools/check_doc_examples.d6 FILE.md...
 #
 # A ```ruby or ```diamond block with `code  # => value` lines must reach each
 # such line and produce that value: its inspect() or to_s(), optionally
@@ -26,7 +26,7 @@
 #
 # Each block runs in its own temporary directory with cuts/ pointing at the
 # repository's packages, under a timeout. DIAMOND_BIN names the interpreter
-# (default: the one running this script, via build/diamond).
+# (default: the one running this script, via build/d6).
 
 TIMEOUT_SECONDS = "10"
 SKIP_MARKER = "<!-- doc-check: skip -->"
@@ -339,7 +339,7 @@ if ARGV.length() == 0
   exit(2)
 end
 root = File.expand_path(File.dirname(__FILE__) + "/..")
-diamond = ENV["DIAMOND_BIN"] == nil ? root + "/build/diamond" : File.expand_path(ENV["DIAMOND_BIN"])
+diamond = ENV["DIAMOND_BIN"] == nil ? root + "/build/d6" : File.expand_path(ENV["DIAMOND_BIN"])
 cuts = root + "/packages"
 failures = []
 block_count = 0

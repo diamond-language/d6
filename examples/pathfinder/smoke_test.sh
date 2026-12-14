@@ -2,10 +2,10 @@
 # Runs pathfinder through the interpreter and as a `diamond build` binary:
 # every algorithm on an open maze and on weighted ground, diagonal moves,
 # stdin input, the unreachable-goal exit status, and the map errors.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

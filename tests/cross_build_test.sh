@@ -58,7 +58,7 @@ if [ -n "${DIAMOND_CROSS_SYSROOT:-}" ] && [ -n "${DIAMOND_CROSS_TARGET:-}" ]; th
         TARGET_TRIPLE="$DIAMOND_CROSS_TARGET" SYSROOT="$DIAMOND_CROSS_SYSROOT" \
         CROSS_FLAGS_EXTRA="${DIAMOND_CROSS_FLAGS_EXTRA:-}" \
         ${DIAMOND_CROSS_MAKE_ARGS:-} > "$test_dir/kit.log"
-    DIAMOND_AOT_KIT= "$repo_dir/build/diamond" build app.d6 -o cross \
+    DIAMOND_AOT_KIT= "$repo_dir/build/d6" build app.d6 -o cross \
         --target="$DIAMOND_CROSS_TARGET" > cross.log
     grep -q "built 'cross' for $DIAMOND_CROSS_TARGET" cross.log
     case "$(file cross)" in
@@ -96,7 +96,7 @@ puts("sqlite: #{db.query("SELECT 1 + 1 AS n")[0]["n"]}")
 puts("gzip: #{Gzip.decompress(Gzip.compress("ok"), 1024)}")
 puts("sha256: #{Digest.sha256("abc").slice(0, 8)}")
 EOF
-            DIAMOND_AOT_KIT= "$repo_dir/build/diamond" build libraries.d6 -o libraries \
+            DIAMOND_AOT_KIT= "$repo_dir/build/d6" build libraries.d6 -o libraries \
                 --target="$DIAMOND_CROSS_TARGET" > libraries.log
             if [ -n "${DIAMOND_CROSS_RUN:-}" ]; then
                 # shellcheck disable=SC2086

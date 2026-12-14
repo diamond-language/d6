@@ -9,10 +9,10 @@
 # with SIGTERM. A second server run with --client-ca then does mutual TLS: a
 # client certificate from the trusted CA is admitted and identified, while no
 # certificate and one from another CA are refused. Set DIAMOND_BIN to use a diamond other than
-# ../../build/diamond, and TLSECHO_PORT to pick the port.
+# ../../build/d6, and TLSECHO_PORT to pick the port.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 port="${TLSECHO_PORT:-18200}"
 work="$(mktemp -d)"
 server_pid=""

@@ -32,14 +32,14 @@ make -j"$JOBS" "$@" facet lsp dap
 
 # One directory per architecture with the four tools under their installed
 # names, and the same as a release tarball.
-version="$(build/diamond --version | cut -d' ' -f2)"
+version="$(build/d6 --version | cut -d' ' -f2)"
 dir="/out/d6-linux-$ARCH"
 rm -rf "$dir"
 mkdir -p "$dir"
-cp build/diamond "$dir/d6"
+cp build/d6 "$dir/d6"
 cp build/facet "$dir/facet"
-cp build/diamond-lsp "$dir/d6-lsp"
-cp build/diamond-dap "$dir/d6-dap"
+cp build/d6-lsp "$dir/d6-lsp"
+cp build/d6-dap "$dir/d6-dap"
 strip "$dir"/*
 for tool in "$dir"/*; do
     if ! file "$tool" | grep -q "static"; then

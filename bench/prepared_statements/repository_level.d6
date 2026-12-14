@@ -9,7 +9,7 @@
 # SQL-layer numbers cached_query.d6/uncached_query.d6 measure --
 # reading the caching win off *this* number would understate it.
 #
-# Usage: ./build/diamond bench/prepared_statements/repository_level.d6 ITERATIONS
+# Usage: ./build/d6 bench/prepared_statements/repository_level.d6 ITERATIONS
 require "../../packages/active_record/lib/active_record"
 require "./setup"
 

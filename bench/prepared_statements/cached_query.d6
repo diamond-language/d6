@@ -4,7 +4,7 @@
 # iteration) and every later call reuses that same compiled Statement,
 # just binding the new parameter and stepping it.
 #
-# Usage: ./build/diamond bench/prepared_statements/cached_query.d6 ITERATIONS
+# Usage: ./build/d6 bench/prepared_statements/cached_query.d6 ITERATIONS
 require "../../packages/arel/lib/arel"
 require "./setup"
 

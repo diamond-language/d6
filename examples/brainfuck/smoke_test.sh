@@ -3,10 +3,10 @@
 # as `diamond build` binaries. hello.bf (906 instructions) and busy.bf
 # (326765) both run in a single call frame, far past the ordinary depth
 # limit of 95; depth.d6 shows which recursion shapes get that treatment.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

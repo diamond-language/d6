@@ -31,7 +31,7 @@ output="$({
     send '{"jsonrpc":"2.0","id":5,"method":"textDocument/completion","params":{"textDocument":{"uri":"untitled:cache"},"position":{"line":4,"character":6}}}'
     send '{"jsonrpc":"2.0","id":6,"method":"shutdown","params":{}}'
     send '{"jsonrpc":"2.0","method":"exit","params":{}}'
-} | DIAMOND_TRACE_COMPILE=1 ./build/diamond-lsp 2>"$trace")"
+} | DIAMOND_TRACE_COMPILE=1 ./build/d6-lsp 2>"$trace")"
 [[ "$output" == *'"id":2,"result":['* ]]
 [[ "$output" == *'"label":"bark","kind":3'* ]]
 [[ "$output" == *'"id":3,"result":{"contents":'* ]]

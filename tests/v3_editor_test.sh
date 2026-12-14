@@ -91,7 +91,7 @@ check_query() {
     [[ "$(compile_count)" == "$count" ]]
 }
 
-coproc LSP { DIAMOND_TRACE_COMPILE=1 ./build/diamond-lsp 2>"$work/trace"; }
+coproc LSP { DIAMOND_TRACE_COMPILE=1 ./build/d6-lsp 2>"$work/trace"; }
 lsp_pid="$LSP_PID"
 send '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file://'"$work"'","name":"V3"}]}}'
 read_response 1 >/dev/null

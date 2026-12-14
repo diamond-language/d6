@@ -5,7 +5,7 @@
 # not under timeout(1), which forwards only the first TERM; the waits below
 # bound the test instead.
 set -euo pipefail
-diamond="${DIAMOND_BIN:-./build/diamond}"
+diamond="${DIAMOND_BIN:-./build/d6}"
 export DIAMOND_NO_CACHE=1
 out="$(mktemp)"
 pid=""

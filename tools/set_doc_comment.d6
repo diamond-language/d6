@@ -3,7 +3,7 @@
 # indentation. Used to rewrite cut API docs without hand-editing comment
 # prefixes.
 #
-#   build/diamond tools/set_doc_comment.d6 SOURCE.d6 "def self.call(" DOC.md [--drop-comment]
+#   build/d6 tools/set_doc_comment.d6 SOURCE.d6 "def self.call(" DOC.md [--drop-comment]
 #
 # The second argument is matched against the start of each stripped line; the
 # first match is the declaration. An existing `##` block directly above it is

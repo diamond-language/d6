@@ -3,7 +3,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-diamond="${DIAMOND_BIN:-$root/build/diamond}"
+diamond="${DIAMOND_BIN:-$root/build/d6}"
 tool="$root/tools/prepare_registry_seed.d6"
 expected="$root/docs/registry-launch-inventory.json"
 work="$(mktemp -d)"

@@ -15,7 +15,7 @@ with none of that confound.
   (`LIVE_SET_SIZE` distinct keys, cycling) gets one entry wholesale-replaced
   per iteration, `ITERATIONS` times total.
   ```
-  DIAMOND_TRACE_GC=1 ./build/diamond bench/gc_churn/session_churn.d6 LIVE_SET_SIZE ITERATIONS
+  DIAMOND_TRACE_GC=1 ./build/d6 bench/gc_churn/session_churn.d6 LIVE_SET_SIZE ITERATIONS
   ```
 - **`pure_churn.d6`**: the control -- identical per-iteration
   `build_payload` allocation, but nothing is kept alive across iterations.
@@ -23,7 +23,7 @@ with none of that confound.
   allocation volume, by holding the latter comparable while zeroing the
   live set.
   ```
-  DIAMOND_TRACE_GC=1 ./build/diamond bench/gc_churn/pure_churn.d6 ITERATIONS
+  DIAMOND_TRACE_GC=1 ./build/d6 bench/gc_churn/pure_churn.d6 ITERATIONS
   ```
 
 ## Results: pre-generational baseline
@@ -176,11 +176,11 @@ different reasons:
 ```
 make debug
 for size in 1000 5000 10000 20000 40000; do
-  DIAMOND_TRACE_GC=1 ./build/diamond bench/gc_churn/session_churn.d6 "$size" 200000
+  DIAMOND_TRACE_GC=1 ./build/d6 bench/gc_churn/session_churn.d6 "$size" 200000
 done
 for iters in 50000 100000 200000 400000; do
-  DIAMOND_TRACE_GC=1 ./build/diamond bench/gc_churn/session_churn.d6 20000 "$iters"
-  DIAMOND_TRACE_GC=1 ./build/diamond bench/gc_churn/pure_churn.d6 "$iters"
+  DIAMOND_TRACE_GC=1 ./build/d6 bench/gc_churn/session_churn.d6 20000 "$iters"
+  DIAMOND_TRACE_GC=1 ./build/d6 bench/gc_churn/pure_churn.d6 "$iters"
 done
 ```
 

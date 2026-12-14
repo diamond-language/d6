@@ -2,10 +2,10 @@
 # Runs a scripted notes session through the interpreter and as a
 # `diamond build` binary, checks it against testdata/session.expected, and
 # checks that an old (version 1) database is migrated on open. Set
-# DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export work

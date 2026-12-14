@@ -9,7 +9,7 @@ set -euo pipefail
 # JSON-RPC), so each read waits for the REPL's own "{> "/"... " prompt to
 # reappear, byte by byte, rather than a length-prefixed body.
 
-diamond="$(realpath ./build/diamond)"
+diamond="$(realpath ./build/d6)"
 count=0
 
 read_until_prompt() {

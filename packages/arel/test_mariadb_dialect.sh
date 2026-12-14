@@ -8,7 +8,7 @@ set -euo pipefail
 # requires podman (skips, not fails, if it isn't installed).
 #
 # Usage: bash test_mariadb_dialect.sh
-#   (or DIAMOND_BIN=../../build/diamond bash test_mariadb_dialect.sh)
+#   (or DIAMOND_BIN=../../build/d6 bash test_mariadb_dialect.sh)
 
 diamond="${DIAMOND_BIN:-diamond}"
 cd "$(dirname "$0")"

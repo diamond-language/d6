@@ -26,7 +26,7 @@ if ! command -v taskset >/dev/null 2>&1; then
     exit 0
 fi
 
-diamond="$(realpath ./build/diamond)"
+diamond="$(realpath ./build/d6)"
 # Cases assert through their final top-level value, which a script run
 # prints only with DIAMOND_PRINT_RESULT set.
 export DIAMOND_PRINT_RESULT=1

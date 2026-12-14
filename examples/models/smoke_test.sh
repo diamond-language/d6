@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs the models demo interpreted and as a `diamond build` binary against
 # expected.txt, then checks that a different schema changes what gets
-# generated. Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# generated. Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

@@ -5,7 +5,7 @@
 # statement shape every time. See cached_query.d6 for the same workload
 # through Arel::PreparedStatements.for instead.
 #
-# Usage: ./build/diamond bench/prepared_statements/uncached_query.d6 ITERATIONS
+# Usage: ./build/d6 bench/prepared_statements/uncached_query.d6 ITERATIONS
 require "./setup"
 
 iterations = ARGV[0].to_i()

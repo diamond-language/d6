@@ -313,7 +313,7 @@ examples() {
     step_in "$work/examples/chat" 300 "$work/build/facet" install
     seconds=$STEP_SECONDS
     if [ "$STEP_STATUS" -eq 0 ]; then
-        step_in "$work/examples/chat" 300 "$work/build/diamond" smoke_test.d6
+        step_in "$work/examples/chat" 300 "$work/build/d6" smoke_test.d6
         seconds=$((seconds + STEP_SECONDS))
     fi
     verdict="passed"
@@ -339,7 +339,7 @@ benchmarks() {
         return
     fi
     record "release build: ${STEP_SECONDS}s"
-    local diamond="$work/build/diamond"
+    local diamond="$work/build/d6"
     export DIAMOND_NO_CACHE=1
     record "benchmark                   repeats  seconds/run"
     for entry in $BENCHMARKS; do
@@ -409,7 +409,7 @@ threaded_cases() {
 # lacks. Oversubscribe the machine with busy processes instead, so threads interleave
 # unevenly. Apple Silicon's weak memory model is the reason this is worth running here.
 stress_threads() {
-    local work="$1" runs=20 cores diamond="$1/build/diamond" started source stem attempt
+    local work="$1" runs=20 cores diamond="$1/build/d6" started source stem attempt
     local expected output status count=0 failed=0 verdict i failures="" line
     section "Threaded stress (Apple Silicon memory ordering)"
     cores="$(cpu_count)"
@@ -463,7 +463,7 @@ $(printf '%s\n' "$output" | tail -n 6)"
 # The JIT is x86-64 only. On Apple Silicon asking for it must be a quiet no-op that still
 # prints the right answer, never a crash.
 jit_probe() {
-    local work="$1" diamond="$1/build/diamond" program="$1/bench/dispatch_monomorphic.d6"
+    local work="$1" diamond="$1/build/d6" program="$1/bench/dispatch_monomorphic.d6"
     local plain_status plain_output status output trace verdict same=0
     section "JIT request on this CPU"
     plain_output="$(DIAMOND_NO_CACHE=1 run_limited 300 "$diamond" "$program" 2>&1)"

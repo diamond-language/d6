@@ -6,7 +6,7 @@ set -euo pipefail
 # every `make test`; this checks that the read-back path and the constraint-message matching hold on the databases they are for.
 #
 # Usage: bash test_dialects.sh [mariadb|mysql|postgres ...]   (default: all three)
-#   (or DIAMOND_BIN=../../build/diamond bash test_dialects.sh)
+#   (or DIAMOND_BIN=../../build/d6 bash test_dialects.sh)
 
 diamond="${DIAMOND_BIN:-diamond}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -3,10 +3,10 @@
 # and checks the rendered invoice plus every error path: a mismatched
 # closing tag, an unclosed section, an unmatched closing tag, a missing
 # file, and bad JSON.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

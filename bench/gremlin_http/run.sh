@@ -16,7 +16,7 @@ set -euo pipefail
 # Bench (`ab`, `dnf install httpd-tools` on Fedora) -- no wrk/hey
 # available in this environment.
 
-diamond="${DIAMOND_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/build/diamond}"
+diamond="${DIAMOND_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/build/d6}"
 cd "$(dirname "$0")"
 
 wait_for_port() {

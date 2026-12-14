@@ -2,10 +2,10 @@
 # Runs tictactoe through the interpreter and as a `diamond build` binary,
 # and checks a full self-play game (perfect play must draw), --best on a
 # forced win, a forced block, and an empty board, and every error path.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

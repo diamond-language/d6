@@ -1,6 +1,6 @@
 # Builds the documentation site from docs/ into a directory of static HTML.
 #
-#   build/diamond tools/docsite/build.d6 [OUTPUT]     # default: build/docsite
+#   build/d6 tools/docsite/build.d6 [OUTPUT]     # default: build/docsite
 #
 # docs/docsite.txt lists the pages in sidebar order. Each page is written one
 # directory deep (guide/NAME.html, api/NAME.html or reference/NAME.html) and every link
