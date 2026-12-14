@@ -54,5 +54,6 @@ else
   puts("FAIL window desktop test")
   puts("  expected: #{expected.inspect()}")
   puts("  actual:   #{RESULTS.inspect()}")
+  puts("  window closed: #{window.closed?()}, helper exit status: #{window.exit_status().inspect()}")
   exit(1)
 end
