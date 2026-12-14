@@ -985,15 +985,9 @@ The 2.4.0 release (tag `v2.4.0`, main `745e91fd`, 2026-12-13 UTC) published no c
 releases since 2.3.0 (graphql 0.4.2, heimdall 0.2.0, deploy 0.5.1) were published earlier.
 
 `window` 0.1.0 (new: desktop windows showing a web page that calls d6, #787; its helper ships as
-
 the `d6-lang-window` package, #789) was published on 2026-12-14 UTC from main `52ce6d05`
-
 (archive sha256 `56a21e41574f4dba1343551d641fc4b67d11ec447d5fb6070399602623700628`), after a
-
 verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-14-215932-pre-window`). The seed
-
 matched the inventory and was trimmed to window. Credential 82 (30 minutes, `publish:window`) was
-
 issued with `tools/deploy_registry.sh run`, revoked afterwards, and its local file shredded.
-
 `tools/verify_registry_launch.d6` passed for all 33 public cuts.
