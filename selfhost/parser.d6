@@ -833,6 +833,8 @@ class Parser
     # against.
     @instance_methods = []
     @classes_with_includes = []
+    # [class index, module index] for each `include`, in order.
+    @class_includes = []
     # -1 targets the ProgramBuilder entry function; a real function's own
     # index once compile_definition switches into its body. Every
     # emit_byte/add_constant/add_string/patch_byte call routes through
@@ -4109,6 +4111,7 @@ class Parser
       @builder.include_module(@current_class_index, module_index)
       @included_modules.push([@classes[@current_class_entry][0], self.module_name_at(module_index)])
       @classes_with_includes.push(@current_class_index)
+      @class_includes.push([@current_class_index, module_index])
       index = 0
       while index < @modules.length()
         @current_class_included_method_names = @current_class_included_method_names + @modules[index][3] if @modules[index][1] == module_index
@@ -5570,14 +5573,14 @@ class Parser
         @builder.declare_method(@current_class_index, name, function_index, arity, required_arity, @current_class_methods_private)
         self.mark_protected_method(name)
       else
-        self.register_module_method(name, function_index, arity, required_arity)
+        self.register_module_method(name, function_index, arity, required_arity, signature)
       end
     end
   end
 
-  def register_module_method(name, function_index, arity, required_arity)
+  def register_module_method(name, function_index, arity, required_arity, signature = nil)
     @modules[@current_module_entry][3].push(name)
-    descriptor = [name, function_index, arity, @current_method_uses_state, required_arity]
+    descriptor = [name, function_index, arity, @current_method_uses_state, required_arity, signature]
     @modules[@current_module_entry][6].push(descriptor)
     @builder.declare_module_method(@current_module_index, name, function_index,
       arity, required_arity, @modules[@current_module_entry][4][0])
@@ -6299,11 +6302,12 @@ class Parser
     destination
   end
 
-  # A module_function export reserves register 0 for an implicit receiver,
-  # so its argument Array gets a leading nil there.
+  # `Owner.method(*args)`: CALL_SINGLETON_SPREAD (143) / CALL_TYPED_SINGLETON_SPREAD (147)
+  # fill the receiver slot from their operands, as CALL_SINGLETON_KEYWORDS does
+  # (compiler_calls.c's parse_singleton_spread_call). needs_receiver is false, true (a
+  # module_function export) or the index of the class whose singleton is called.
   # A trailing block goes by CALL_SINGLETON_KEYWORDS' block flag with the
-  # spread Array as the positional arguments, as in compiler_calls.c;
-  # `block_context` types it.
+  # spread Array as the positional arguments; `block_context` types it.
   def emit_singleton_spread_call(function_index, needs_receiver, type_arguments, block_context = nil)
     collected = [nil, [], block_context]
     arguments = self.parse_spread_call_arguments(collected)
@@ -6312,16 +6316,19 @@ class Parser
       return self.compile_singleton_keyword_call(function_index, needs_receiver, type_arguments,
         [arguments, [], collected[1][0][1]])
     end
-    if needs_receiver != false
-      receiver = self.allocate_register()
-      if needs_receiver == true
-        self.emit_instruction1(Opcode::NIL, receiver)
-      else
-        self.emit_instruction2(Opcode::LOAD_CLASS, receiver, needs_receiver)
-      end
-      arguments = self.emit_build_spread_arguments([receiver], arguments, [], false)
+    destination = self.allocate_register()
+    self.emit_call_opcode(if type_arguments.length() == 0 then 143 else 147 end)
+    self.emit_register(destination)
+    self.emit_function_index(function_index)
+    self.emit_register(arguments)
+    if needs_receiver == true || needs_receiver == false
+      self.emit_register(65535)
+    else
+      self.emit_register(needs_receiver)
     end
-    self.emit_call_spread(function_index, arguments, type_arguments)
+    self.emit_byte(if needs_receiver == false then 0 else 1 end)
+    self.emit_type_argument_trailer(type_arguments)
+    destination
   end
 
   # A leading `&` forwards a block and must finish the argument list.
@@ -6409,7 +6416,9 @@ class Parser
       return 0 if arguments == nil
       return self.publish_call_return(function_entry, self.emit_call_spread(function_entry[1], arguments, type_arguments)) if keywords.length() == 0
       destination = self.allocate_register()
-      self.emit_call_opcode(148) # CALL_KEYWORD_SPREAD
+      # CALL_KEYWORD_SPREAD (148), or CALL_TYPED_KEYWORD_SPREAD (149) with explicit type
+      # arguments, which follow the keywords.
+      self.emit_call_opcode(if type_arguments.length() == 0 then 148 else 149 end)
       self.emit_register(destination)
       self.emit_function_index(function_entry[1])
       self.emit_register(arguments)
@@ -6420,6 +6429,7 @@ class Parser
         self.emit_register(keywords[index][1])
         index = index + 1
       end
+      self.emit_type_argument_trailer(type_arguments)
       return self.publish_call_return(function_entry, destination)
     end
     parsed_arguments = self.parse_keyword_call_arguments(function_entry, name_token)
@@ -6704,8 +6714,29 @@ class Parser
     flag_block = nil
     if self.at_block_do?()
       variadic = self.variadic_function?(function_entry[1])
+      # Every filled slot may still be a bare local the block is about to capture and box:
+      # snapshot each into a temp first, as compiler.c does.
+      contiguous = true
+      index = 0
+      while index < argument_count
+        if slot_filled[index]
+          snapshot = self.allocate_register()
+          self.emit_instruction2(Opcode::MOVE, snapshot, slot_values[index])
+          fact = self.type_fact(slot_values[index])
+          self.set_type_fact(snapshot, fact) if fact != nil
+          declared = self.declared_type(slot_values[index])
+          @declared_types.push([snapshot, declared]) if declared != nil
+          slot_values[index] = snapshot
+        else
+          contiguous = false
+        end
+        index = index + 1
+      end
       block_slot = argument_count
       block_slot = arity - 1 if !variadic && arity - 1 > argument_count
+      # The block goes by the flag when the arguments stop short of its slot, or, with a
+      # gap among them, reach just up to it: then no slot is named after the gap.
+      by_flag = !variadic && (argument_count < arity - 1 || (!contiguous && argument_count == arity - 1))
       if block_slot >= arity
         self.fail("too many call arguments")
         return nil
@@ -6716,7 +6747,7 @@ class Parser
       else
         contextual_block_member(function_entry, block_slot)
       end
-      if block_slot > argument_count
+      if by_flag
         flag_block = self.compile_block()
       else
         slot_values[block_slot] = self.compile_block()
@@ -8318,7 +8349,7 @@ class Parser
       fact = Type::CLASS_BASE + @current_class_index
     end
     entry = nil
-    entry = self.case_pattern_reader(fact - Type::CLASS_BASE, name) if fact != nil && fact >= Type::CLASS_BASE && fact < 57344
+    entry = self.instance_method_entry(fact - Type::CLASS_BASE, name) if fact != nil && fact >= Type::CLASS_BASE && fact < 57344
     entry = nil if entry != nil && entry.length() < 7
     expectation = if entry == nil
       nil
@@ -9273,6 +9304,51 @@ class Parser
         index = index - 1
       end
       walk = self.superclass_of(walk)
+    end
+    nil
+  end
+
+  # An instance method's entry as case_pattern_reader gives it, also finding one a
+  # class gets from an included module: at each class, its own methods, then its
+  # modules, latest include first, as compiler.c's instance_call_signature looks.
+  def instance_method_entry(class_index, name)
+    walk = class_index
+    while walk != nil
+      index = @instance_methods.length() - 1
+      while index >= 0
+        entry = @instance_methods[index]
+        return entry if entry[0] == walk && entry[1] == name
+        index = index - 1
+      end
+      include_index = @class_includes.length() - 1
+      while include_index >= 0
+        found = self.included_method_entry(walk, @class_includes[include_index], name)
+        return found if found != nil
+        include_index = include_index - 1
+      end
+      walk = self.superclass_of(walk)
+    end
+    nil
+  end
+
+  # The entry for `name` in the module that `include_pair` ([class index, module index])
+  # includes into `class_index`, or nil.
+  def included_method_entry(class_index, include_pair, name)
+    return nil if include_pair[0] != class_index
+    module_index = 0
+    while module_index < @modules.length()
+      if @modules[module_index][1] == include_pair[1]
+        descriptors = @modules[module_index][6]
+        index = descriptors.length() - 1
+        while index >= 0
+          descriptor = descriptors[index]
+          if descriptor[0] == name && descriptor.length() > 5 && descriptor[5] != nil
+            return [class_index, name, false, descriptor[4], descriptor[1], descriptor[2], descriptor[5]]
+          end
+          index = index - 1
+        end
+      end
+      module_index = module_index + 1
     end
     nil
   end
@@ -10883,9 +10959,9 @@ class Parser
 
   # `Owner.respond_to?(name)` when the owner defines no respond_to? of its own:
   # `[names].include?(name.to_s())`, names being the singleton functions declared
-  # so far. src/compiler_names.c's parse_singleton_respond_to sees every singleton
-  # and also folds a Symbol literal; the answers differ only for a singleton
-  # declared below the call. The current token follows `respond_to?`.
+  # so far, and a Symbol literal folds against the same names. src/compiler_names.c's
+  # parse_singleton_respond_to sees every singleton; the answers differ only for a
+  # singleton declared below the call. The current token follows `respond_to?`.
   def compile_singleton_respond_to(names)
     if @current.kind() != :left_paren
       self.fail("expected '(' after respond_to?")
@@ -10893,6 +10969,17 @@ class Parser
     end
     self.advance_token()
     self.skip_newlines()
+    # A Symbol literal folds to true or false, as compiler.c folds it.
+    literal = self.token_text(@current)
+    if @current.kind() == :symbol && literal.length() > 1 && literal[1] != "\"" &&
+       @lexer.clone().next_token().kind() == :right_paren
+      self.advance_token()
+      self.advance_token()
+      folded = self.allocate_register()
+      self.emit_instruction2(Opcode::BOOL, folded, if names.include?(literal.slice(1, literal.length() - 1)) then 1 else 0 end)
+      self.set_type_fact(folded, Type::BOOL)
+      return folded
+    end
     argument = self.parse_expression()
     self.skip_newlines()
     if @current.kind() != :right_paren
