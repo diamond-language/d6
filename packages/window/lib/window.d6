@@ -74,6 +74,7 @@ class Window
     @process = nil
     @closed = false
     @finished = false
+    @exit_status = nil
     @shown = false
     @queued = [{"op" => "title", "title" => title}, {"op" => "size", "width" => width, "height" => height}]
     @on_load = nil
@@ -152,6 +153,12 @@ class Window
 
   ## Whether the window has closed, by `close` or by the user.
   def closed?() -> Bool = @closed
+
+  ## How the helper exited once the window has closed: 0 normally, or the
+  ## signal number plus 128 when it crashed. `nil` while it runs.
+  def exit_status() -> Int | Nil
+    @exit_status
+  end
 
   ## Handles events until the window closes.
   def run()
@@ -287,6 +294,6 @@ class Window
     rescue e: StandardError
       nil
     end
-    @process.wait()
+    @exit_status = @process.wait()
   end
 end
