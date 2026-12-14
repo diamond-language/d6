@@ -5,7 +5,17 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime: none on the host. Since 2026-12-11 20:59 UTC the release is standalone `d6 build` programs
+Runtime: none on the host. Since 2026-12-14 00:03 UTC the release is standalone `d6 build` programs
+(`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) built by deploy 0.5.1's `[binary]` from
+`d6-lang_2.4.0-1_amd64.deb` (sha256 `5ffdb0785c0602e833b64fc3738a8c8ed4c7fb865aecb8287f6f5a19166562c3`) in
+`ubuntu:26.04`, plus `bin/facet` from the same package. App and cuts from main `57b4d5ef` (#783), in
+`/opt/diamond-registry/releases/57b4d5ef8b56-*`. The ship followed a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-13-235654-pre-ship`); the cut backed up the host data
+(`20261214T000351Z-before-57b4d5ef8b56`). It came up healthy at 23 MB resident, the outside checks
+passed, and `verify_registry_launch.d6` passed for all 32 public cuts.
+Operator programs run as `tools/deploy_registry.sh run REGISTRY_OPERATOR=you bin/credentials ...`.
+
+Previously, from 2026-12-11 20:59 UTC: d6 2.3.0. The release was standalone `d6 build` programs
 (`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) built by deploy 0.5.1's `[binary]` from
 `d6-lang_2.3.0-1_amd64.deb` (sha256 `a0f9dae3f5fdf6ced04c1e50e8b3557063d19c7e5e0478ad840878879a287279`) in
 `ubuntu:26.04`, each appended to a copy of d6 (no compiler in the build container), plus `bin/facet`
@@ -14,7 +24,6 @@ from the same package. App and cuts from main `add9d30d` (#772), in
 (`~/diamond-registry-backups/cutbackup-2026-12-11-205511-pre-ship`); the cut backed up the host data
 (`20261211T205931Z-before-add9d30d92be`). It came up healthy at 23 MB resident, the outside checks
 passed, and `verify_registry_launch.d6` passed for all 32 public cuts.
-Operator programs run as `tools/deploy_registry.sh run REGISTRY_OPERATOR=you bin/credentials ...`.
 
 Previously, from 2026-12-10 02:04 UTC: d6 2.1.0. The release was standalone `d6 build` programs
 (#762): `bin/registry` (the server), `bin/credentials`, `bin/backup` and `bin/scrub`, built by deploy
