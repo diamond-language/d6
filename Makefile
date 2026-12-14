@@ -1114,17 +1114,17 @@ INSTALL_TOOLS := $(TARGET) $(BUILD_DIR)/facet $(BUILD_DIR)/d6-lsp $(BUILD_DIR)/d
 install: aot-kit
 	@test -x $(TARGET) || { echo 'Build d6 first, e.g. make release' >&2; exit 1; }
 	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib/diamond/aot
-	# build/d6* install as d6*, with the former names as links.
+	# build/d6* install as d6*, with the former diamond* names as links to them.
 	for tool in $(INSTALL_TOOLS); do \
 		if [ -x "$$tool" ]; then \
 			name=$$(basename "$$tool"); \
+			rm -f "$(DESTDIR)$(PREFIX)/bin/$$name"; \
+			cp "$$tool" "$(DESTDIR)$(PREFIX)/bin/$$name"; \
 			case "$$name" in \
-			diamond*) \
-				new="d6$${name#diamond}"; \
-				rm -f "$(DESTDIR)$(PREFIX)/bin/$$name"; \
-				cp "$$tool" "$(DESTDIR)$(PREFIX)/bin/$$new"; \
-				ln -s "$$new" "$(DESTDIR)$(PREFIX)/bin/$$name" ;; \
-			*) cp "$$tool" "$(DESTDIR)$(PREFIX)/bin/" ;; \
+			d6*) \
+				former="diamond$${name#d6}"; \
+				rm -f "$(DESTDIR)$(PREFIX)/bin/$$former"; \
+				ln -s "$$name" "$(DESTDIR)$(PREFIX)/bin/$$former" ;; \
 			esac; \
 		fi; \
 	done
