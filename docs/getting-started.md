@@ -58,6 +58,11 @@ needs `gcc` (`gcc-14` on Ubuntu 24.04) and the libraries' development packages: 
 suggests them, which apt and dnf don't install by default, and `d6 build --link` prints the
 command that installs what it's missing.
 
+For [desktop windows](../packages/window/README.md), each release also has a `d6-lang-window`
+package beside each `d6-lang` one, named the same way. It holds `d6-window`, the helper the
+`window` cut drives, and brings in GTK 4 and WebKitGTK; install it from the same release as
+`d6-lang`. The mise tarball has no helper: build it with `make window` from a checkout.
+
 Each package is built for one distribution release and links that release's libraries, so it
 isn't supported on other releases, newer ones included; use mise or a source build there.
 There is no apt or dnf repository yet, so you upgrade by installing the next release's

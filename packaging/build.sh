@@ -65,6 +65,22 @@ trap 'rm -rf "$work"' EXIT
 stage="$work/stage"
 make CC="$cc" CFLAGS_DEBUG="$tools_flags" install DESTDIR="$stage" PREFIX=/usr >/dev/null
 
+# d6-window, the desktop window helper the window cut drives, goes in a package of its own,
+# d6-lang-window: it needs GTK 4 and WebKitGTK, which d6 itself doesn't. It is built after
+# the install above so that d6-lang doesn't pick it up, and only where the WebKitGTK headers
+# are (every .deb and .rpm build image has them; the tarball has no helper).
+window_stage=""
+if [[ "$format" != tar ]] && pkg-config --exists webkitgtk-6.0 gio-unix-2.0; then
+    make CC="$cc" WINDOW_EXTRA_CFLAGS="-g $march" window >/dev/null
+    window_stage="$work/window-stage"
+    mkdir -p "$window_stage/usr/bin"
+    cp build/d6-window "$window_stage/usr/bin/d6-window"
+    strip --strip-unneeded "$window_stage/usr/bin/d6-window"
+fi
+window_description="The desktop window helper for d6's window cut: a GTK 4 window holding a
+WebKitGTK web view, whose page calls d6 functions. It is separate from d6-lang
+because it needs GTK and WebKitGTK."
+
 # The binaries must not report themselves as debug builds.
 version_line="$("$stage/usr/bin/d6" --version)"
 if [[ "$version_line" != "d6 $version" ]]; then
@@ -163,6 +179,29 @@ elif [[ "$format" == deb ]]; then
     } > "$stage/DEBIAN/control"
     dpkg-deb --root-owner-group --build "$stage" "$out/d6-lang_${version}-${revision}_${arch}.deb" >/dev/null
     echo "$out/d6-lang_${version}-${revision}_${arch}.deb"
+    if [[ -n "$window_stage" ]]; then
+        mkdir -p "$window_stage/usr/share/doc/d6-lang-window" "$window_stage/DEBIAN"
+        cp LICENSE "$window_stage/usr/share/doc/d6-lang-window/copyright"
+        window_depends="$(cd "$work/shlibs" && dpkg-shlibdeps -O "$window_stage/usr/bin/d6-window" |
+            sed -n 's/^shlibs:Depends=//p')"
+        {
+            printf 'Package: d6-lang-window\n'
+            printf 'Version: %s-%s\n' "$package_version" "$revision"
+            printf 'Architecture: %s\n' "$arch"
+            printf 'Maintainer: d6 maintainers <https://github.com/diamond-language/d6/issues>\n'
+            printf 'Installed-Size: %s\n' "$(du -sk "$window_stage/usr" | cut -f1)"
+            # The cut and the helper speak one protocol, so they come from the same release.
+            printf 'Depends: %s, d6-lang (= %s-%s)\n' "$window_depends" "$package_version" "$revision"
+            printf 'Section: devel\n'
+            printf 'Priority: optional\n'
+            printf 'Homepage: https://rolld6.codes\n'
+            printf 'Description: Desktop windows for d6 programs\n'
+            sed 's/^/ /' <<<"$window_description"
+        } > "$window_stage/DEBIAN/control"
+        dpkg-deb --root-owner-group --build "$window_stage" \
+            "$out/d6-lang-window_${version}-${revision}_${arch}.deb" >/dev/null
+        echo "$out/d6-lang-window_${version}-${revision}_${arch}.deb"
+    fi
 else
     mkdir -p "$stage/usr/share/licenses/d6-lang" "$stage/usr/share/doc/d6-lang"
     cp LICENSE "$stage/usr/share/licenses/d6-lang/LICENSE"
@@ -174,4 +213,16 @@ else
         --define "diamond_version $package_version" \
         --define "diamond_stage $stage" >/dev/null
     ls "$out"/d6-lang-"$version"-*.rpm
+    if [[ -n "$window_stage" ]]; then
+        mkdir -p "$window_stage/usr/share/licenses/d6-lang-window"
+        cp LICENSE "$window_stage/usr/share/licenses/d6-lang-window/LICENSE"
+        rpmbuild -bb packaging/d6-lang-window.spec \
+            --define "_topdir $work/rpm-window" \
+            --define "_rpmdir $out" \
+            --define "_build_name_fmt %%{NAME}-${version}-%%{RELEASE}.%%{ARCH}.rpm" \
+            --define "diamond_version $package_version" \
+            --define "diamond_description $window_description" \
+            --define "diamond_stage $window_stage" >/dev/null
+        ls "$out"/d6-lang-window-"$version"-*.rpm
+    fi
 fi

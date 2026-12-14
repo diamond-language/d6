@@ -69,6 +69,8 @@ prepare_seed() {
 apt_install='sh /setup/apt_seed.sh'
 if [[ "$format" == deb || "$format" == tar ]]; then
     build_deps="$apt_install gcc make git dpkg-dev libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev libzstd-dev"
+    # d6-lang-window (packaging/build.sh) needs the WebKitGTK headers; the tarball has no helper.
+    [[ "$format" == deb ]] && build_deps="$build_deps pkg-config libwebkitgtk-6.0-dev"
     # The static OpenSSL link (the tarball, built on 26.04) needs libjitterentropy, which
     # Debian 13 and Ubuntu 24.04 don't package. Ubuntu 24.04's gcc is 13; d6 needs gcc-14.
     case "$image" in
@@ -76,7 +78,7 @@ if [[ "$format" == deb || "$format" == tar ]]; then
         ubuntu:24.04) build_deps="$build_deps gcc-14" ;;
     esac
 else
-    build_deps='dnf install -y gcc make git rpm-build openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel && dnf clean all'
+    build_deps='dnf install -y gcc make git rpm-build openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel pkgconf webkitgtk6.0-devel && dnf clean all'
 fi
 seed d6-package-build "$image" "$build_deps"
 build_image="$CI_IMAGE"
@@ -155,6 +157,16 @@ package_glob=$([[ "$format" == deb ]] && echo '/packages/d6-lang_*.deb' || echo 
 
 "$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$repo/packaging:/packaging:ro" "$install_image" \
     bash -c "set -e; $(install_from "$package_glob") >/dev/null; bash /packaging/smoke_test.sh $version"
+
+# d6-lang-window installs beside d6-lang from what it declares (the install image holds its
+# dependencies too: list_deps reads every package built), and the helper starts.
+window_glob=$([[ "$format" == deb ]] && echo '/packages/d6-lang-window_*.deb' || echo '/packages/d6-lang-window-*.rpm')
+"$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" "$install_image" \
+    bash -c "set -e; $(install_from "$package_glob $window_glob") >/dev/null
+        [ \"\$(readlink -f \"\$(command -v d6-window)\")\" = /usr/bin/d6-window ]
+        d6-window --version
+        [ ! -e /usr/bin/diamond-window ]
+        echo 'window package smoke test passed'"
 
 [[ -n "$former_file" ]] || exit 0
 "$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$repo/packaging:/packaging:ro" -v "$former:/former:ro" "$install_image" \

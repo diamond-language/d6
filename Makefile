@@ -1142,7 +1142,7 @@ install: aot-kit
 			rm -f "$(DESTDIR)$(PREFIX)/bin/$$name"; \
 			cp "$$tool" "$(DESTDIR)$(PREFIX)/bin/$$name"; \
 			case "$$name" in \
-			d6*) \
+			d6|d6-lsp|d6-dap) \
 				former="diamond$${name#d6}"; \
 				rm -f "$(DESTDIR)$(PREFIX)/bin/$$former"; \
 				ln -s "$$name" "$(DESTDIR)$(PREFIX)/bin/$$former" ;; \
