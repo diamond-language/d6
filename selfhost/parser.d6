@@ -7984,9 +7984,17 @@ class Parser
     if bound
       fact = self.type_fact(receiver)
       fact = self.annotation_single_type(self.declared_type(receiver)) if fact == nil
+      # `self.method` in an instance method: self is the class being compiled.
+      if fact == nil && receiver == 0 && @in_method && !@in_singleton_method && @current_class_index != nil
+        fact = Type::CLASS_BASE + @current_class_index
+      end
       if fact != nil && fact >= Type::CLASS_BASE && fact < 57344
         entry = self.case_pattern_reader(fact - Type::CLASS_BASE, target)
-        callee = entry if entry != nil && entry.length() > 6 && !@variadic_functions.include?(entry[4])
+        callee = entry if entry != nil && entry.length() > 6
+        if callee != nil && @variadic_functions.include?(callee[4])
+          owner = self.find_class_by_index(callee[0])
+          callee = nil if owner == nil || class_type_parameters(owner).length() > 0
+        end
       end
       captured = self.allocate_register()
       self.emit_instruction2(Opcode::MOVE, captured, receiver)
@@ -8071,11 +8079,12 @@ class Parser
   # function being compiled at the moment. Returns its index.
   def build_reference_function(bound, callee, target, type_annotations)
     variadic_singleton = !bound && @variadic_functions.include?(callee[4])
+    variadic_bound = bound && callee != nil && @variadic_functions.include?(callee[4])
     arity = if callee == nil then 1 else callee[5] end
     required_arity = if callee == nil then 0 else callee[3] end
     # compiler.c names a reference with a receiver "<bound method>".
     function_index = @builder.declare_function(if bound then "<bound method>" else "<method reference>" end, arity, required_arity)
-    @builder.set_parameter_flags(function_index, true, false) if (callee == nil || variadic_singleton) && !@failed
+    @builder.set_parameter_flags(function_index, true, false) if (callee == nil || variadic_singleton || variadic_bound) && !@failed
 
     outer_locals = @locals
     outer_loops = @loops
@@ -8150,6 +8159,8 @@ class Parser
       self.emit_instruction3(Opcode::COLLECT_VARIADIC, base, 0, 0)
       required_arity = arity
     end
+    # Before anything else reads the frame, as compiler.c orders it.
+    self.emit_instruction3(Opcode::COLLECT_VARIADIC, base + arity - 1, arity - 1, 0) if variadic_bound
     if bound
       bound_receiver = self.allocate_register()
       self.emit_instruction2(Opcode::GET_CAPTURE, bound_receiver, 0)
@@ -8158,7 +8169,10 @@ class Parser
     if variadic_singleton
       result = self.emit_variadic_singleton_call(base, arity, callee[4], target[1], type_arguments)
     end
-    count = if variadic_singleton then arity + 1 else required_arity end
+    if variadic_bound
+      result = self.emit_variadic_bound_call(base, arity, required_arity, bound_receiver, method_name_index, type_arguments)
+    end
+    count = if variadic_singleton || variadic_bound then arity + 1 else required_arity end
     while count <= arity
       skip = nil
       if count < arity
@@ -8207,6 +8221,38 @@ class Parser
     @pending_block_call = outer_pending_block_call
     @type_facts = outer_type_facts
     function_index
+  end
+
+  # A bound reference to a variadic method, as compiler_names.c's parse_bound_method_reference
+  # makes it: the fixed arguments stay parameters and the rest is collected after them; each
+  # defaulted fixed parameter left out calls with only the ones before it, so its default runs.
+  # build_reference_function has already collected the rest.
+  def emit_variadic_bound_call(base, arity, required_arity, receiver, method_name_index, type_arguments)
+    fixed = arity - 1
+    count = required_arity
+    while count <= fixed
+      skip = nil
+      if count < fixed
+        provided = self.allocate_register()
+        self.emit_instruction2(Opcode::ARGUMENT_PROVIDED, provided, count)
+        skip = self.emit_jump(Opcode::JUMP_IF_TRUE, provided)
+      end
+      spread = base + fixed
+      spread = self.emit_build_spread_arguments(contiguous_registers(base, count), spread, [], false) if count > 0
+      result = self.allocate_register()
+      self.emit_call_opcode(if type_arguments.length() == 0 then Opcode::INVOKE_SPREAD else Opcode::INVOKE_TYPED_SPREAD end)
+      self.emit_register(result)
+      self.emit_register(receiver)
+      self.emit_register(method_name_index)
+      self.emit_register(spread)
+      self.emit_type_argument_trailer(type_arguments)
+      if skip != nil
+        self.emit_instruction1(Opcode::RETURN, result)
+        self.patch_jump(skip, @code_count)
+      end
+      count = count + 1
+    end
+    result
   end
 
   # A reference's frame holds a variadic target's fixed arguments and rest in
@@ -8747,6 +8793,8 @@ class Parser
     @block_returns_early = true if @in_block
     self.advance_token()
     has_value = !self.at_statement_end?()
+    # The declared return type types a generic reference returned here.
+    self.expect_annotation(@current_return_type) if has_value && !@in_block
     value = if has_value
       self.parse_expression()
     else
