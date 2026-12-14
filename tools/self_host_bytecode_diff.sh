@@ -156,6 +156,11 @@ section_name() { head -1 "$1" | sed -E 's/^== (.*) ==$/\1/'; }
 # pair by it first, since the compilers can make them in a different order. A function
 # only one compiler made has "-" for the other file.
 pair_sections() {
+    pair_by_name "$@" | pair_by_similarity "$1"
+}
+
+# pair_sections' first pass: by name, position and occurrence.
+pair_by_name() {
     local work=$1 first=$2 side file index
     for side in n s; do
         index=0
@@ -191,6 +196,49 @@ pair_sections() {
             for (j = 1; j <= sc; j++)
                 if (!sused[j]) printf "-\t%s\t%s\n", sfile[j], sname[j]
         }'
+}
+
+# pair_sections' second pass. A name one compiler makes more often than the other (a
+# struct's generated == that its own == replaces, which only the native compiler still
+# compiles) pairs each of the other side's sections with the section it differs from least,
+# instead of by occurrence. Reads and writes pair_sections' lines.
+pair_by_similarity() {
+    local work=$1 native self name
+    local -a lines=()
+    local -A uneven=()
+    while IFS=$'\t' read -r native self name; do
+        lines+=("$native"$'\t'"$self"$'\t'"$name")
+        [[ "$native" == - || "$self" == - ]] && uneven[$name]=1
+    done
+    local line
+    for line in "${lines[@]}"; do
+        IFS=$'\t' read -r native self name <<< "$line"
+        [[ -n "${uneven[$name]:-}" ]] || printf '%s\n' "$line"
+    done
+    for name in "${!uneven[@]}"; do
+        local -a natives=() selves=()
+        for line in "${lines[@]}"; do
+            IFS=$'\t' read -r native self _ <<< "$line"
+            [[ "${line##*$'\t'}" == "$name" ]] || continue
+            [[ "$native" == - ]] || natives+=("$native")
+            [[ "$self" == - ]] || selves+=("$self")
+        done
+        local -A taken=()
+        for self in "${selves[@]}"; do
+            local best=- best_size=-1 size
+            for native in "${natives[@]}"; do
+                [[ -z "${taken[$native]:-}" ]] || continue
+                size=$(diff "$work/n/$native" "$work/s/$self" | wc -l)
+                if [[ "$best_size" -lt 0 || "$size" -lt "$best_size" ]]; then best=$native best_size=$size; fi
+            done
+            [[ "$best" == - ]] || taken[$best]=1
+            printf '%s\t%s\t%s\n' "$best" "$self" "$name"
+        done
+        for native in "${natives[@]}"; do
+            [[ -n "${taken[$native]:-}" ]] || printf '%s\t-\t%s\n' "$native" "$name"
+        done
+        unset taken natives selves
+    done
 }
 
 # Prints "identical", "calls", "code", "native only" or "self-hosted only" for one pair.
