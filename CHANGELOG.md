@@ -15,6 +15,9 @@ come only in minor releases, marked **Breaking** here.
   helper that `make window` builds and `make install` installs beside `d6`. d6 itself links
   no GUI libraries. Linux only for now. Only the app's own origin can call d6, and links to
   other sites open in the system browser. See `packages/window/README.md`.
+- Each release's `.deb` and `.rpm` now come with a `d6-lang-window` package holding
+  `d6-window`, which brings in GTK 4 and WebKitGTK; `d6-lang` itself still needs neither.
+  `make install` no longer makes a `diamond-*` link for tools that never had that name.
 
 ### Changed
 

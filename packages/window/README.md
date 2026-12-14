@@ -44,7 +44,11 @@ The window itself is drawn by `d6-window`, a small program built on GTK 4 and
 WebKitGTK 6.0. The cut starts it and talks to it over pipes, so your program
 keeps its own thread and d6 links no GUI libraries.
 
-Build it from a d6 checkout. It needs the WebKitGTK headers (Fedora:
+Installed from a `.deb` or `.rpm`, d6 has a companion package from the same
+[release](https://github.com/diamond-language/d6/releases): install
+`d6-lang-window` beside `d6-lang`, and the helper is in `/usr/bin`.
+
+Otherwise, build it from a d6 checkout. It needs the WebKitGTK headers (Fedora:
 `webkitgtk6.0-devel`; Debian and Ubuntu: `libwebkitgtk-6.0-dev`):
 
 ```sh
