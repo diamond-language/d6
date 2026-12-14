@@ -3619,8 +3619,26 @@ class Parser
       return
     end
     target = self.token_text(@current)
-    self.compile_generated_source("def " + name + parameters + " = " + target + "." + name + parameters + "\n")
+    self.compile_generated_source(self.delegate_source(name, parameters, target))
     self.advance_token() unless @failed
+  end
+
+  # The forwarding method `delegate` defines. With a final `&block` parameter it calls the
+  # target without the block when none was given and with it as the last argument
+  # otherwise, as compiler_classes.c's emit_delegate_forward does.
+  def delegate_source(name, parameters, target)
+    names = parameters.slice(1, parameters.length() - 2).split(",").map() do |part| part.strip() end
+    names = [] if names == [""]
+    if names.length() == 0 || !names[names.length() - 1].start_with?("&")
+      return "def " + name + parameters + " = " + target + "." + name + parameters + "\n"
+    end
+    block = names[names.length() - 1].slice(1, names[names.length() - 1].length() - 1)
+    rest = names.slice(0, names.length() - 1)
+    without = rest.join(", ")
+    with = (rest + [block]).join(", ")
+    "def " + name + parameters + "\n" +
+      "if " + block + " == nil\n" + target + "." + name + "(" + without + ")\n" +
+      "else\n" + target + "." + name + "(" + with + ")\nend\nend\n"
   end
 
   # The members of a class (or struct) body, up to its `end`.
@@ -8294,6 +8312,11 @@ class Parser
     # function's does (contextual_block_member).
     fact = self.type_fact(receiver)
     fact = self.annotation_single_type(self.declared_type(receiver)) if fact == nil
+    # `self.method(...)` in an instance method: self is the class being compiled, as
+    # compiler.c knows it.
+    if fact == nil && receiver == 0 && @in_method && !@in_singleton_method && @current_class_index != nil
+      fact = Type::CLASS_BASE + @current_class_index
+    end
     entry = nil
     entry = self.case_pattern_reader(fact - Type::CLASS_BASE, name) if fact != nil && fact >= Type::CLASS_BASE && fact < 57344
     entry = nil if entry != nil && entry.length() < 7
