@@ -387,10 +387,18 @@ jobs:
           make MINIMAL=1 -j"$(nproc)" debug
           make window WINDOW_EXTRA_CFLAGS=-Werror
       - name: Open a window and call d6 from the page
-        run: dbus-run-session -- xvfb-run -a make MINIMAL=1 test-window-desktop
+        # As an ordinary user, like a desktop session. Run as root, bubblewrap skips the user
+        # namespace and needs CAP_SYS_ADMIN, which a container's root doesn't have.
+        run: |
+          useradd -m tester
+          chown -R tester .
+          runuser -u tester -- dbus-run-session -- xvfb-run -a make MINIMAL=1 test-window-desktop
       - name: Show what the window helper needs from this machine
         if: always()
-        run: dbus-run-session -- xvfb-run -a tools/window_diagnose.sh
+        run: |
+          bwrap --unshare-pid --ro-bind / / --dev /dev true && echo "bubblewrap as root: ok" || echo "bubblewrap as root: refused"
+          id tester >/dev/null 2>&1 || useradd -m tester
+          runuser -u tester -- dbus-run-session -- xvfb-run -a tools/window_diagnose.sh
 
   # The oldest compiler d6 supports: GCC 14, as Debian 13 ships it. It has no #embed, so this
   # builds the byte-list fallback (build/embed/, docs/portability.md#toolchain-assumptions) and

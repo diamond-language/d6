@@ -13,6 +13,10 @@ for extra in --unshare-pid --unshare-net --unshare-ipc --unshare-uts --unshare-c
     bwrap --unshare-user $extra --ro-bind / / --dev /dev true 2>/dev/null \
         && echo "bubblewrap $extra: ok" || echo "bubblewrap $extra: refused"
 done
+# Run as root, bubblewrap skips the user namespace and needs CAP_SYS_ADMIN instead.
+bwrap --unshare-pid --ro-bind / / --dev /dev true 2>/dev/null \
+    && echo "bubblewrap as $(id -un), no user namespace: ok" \
+    || echo "bubblewrap as $(id -un), no user namespace: refused"
 df -h /dev/shm | tail -1 | awk '{print "/dev/shm: " $2 " total, " $4 " free"}'
 echo "display: ${DISPLAY:-none}, wayland: ${WAYLAND_DISPLAY:-none}"
 {
