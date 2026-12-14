@@ -86,6 +86,8 @@ opens it in the system browser.
 - `title = "..."` changes the title; `devtools` turns on the web inspector.
 - `run` handles calls and events until the window closes. `close` closes it,
   and `closed?` says whether it has closed.
+- `Window.wait_for_port(port, timeout = 5.0)` waits until a server listens on
+  `port` at 127.0.0.1, and returns whether one did in time.
 - `pump(timeout_ms)` and `output` are for programs that run their own
   `IO.poll` loop: when `output` is readable, `pump(0)` handles what arrived. It
   returns `false` once the window has closed.
@@ -96,8 +98,8 @@ is handling events, so the page waits on a slow handler.
 ## An app with its own server
 
 An existing web app can run in a window unchanged: serve it on a local port in
-a thread and point the window at it. The thread's function has to be a
-top-level `def` that captures no local variables.
+a thread, wait for it to listen, and point the window at it. The thread's
+function has to be a top-level `def` that captures no local variables.
 
 <!-- doc-check: skip -->
 ```ruby
@@ -115,6 +117,7 @@ def serve()
 end
 
 Thread.new(serve)
+Window.wait_for_port(PORT)
 window = Window.new("My app")
 window.load_url("http://127.0.0.1:#{PORT}/")
 window.run()

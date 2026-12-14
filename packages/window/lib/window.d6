@@ -39,6 +39,23 @@ class Window
     end
   end
 
+  ## Waits until something accepts connections on `port` at 127.0.0.1, such
+  ## as the app's own server starting in a thread, so `load_url` doesn't
+  ## show an error page. Returns whether it did within `timeout` seconds.
+  def self.wait_for_port(port: Int, timeout: Float = 5.0) -> Bool
+    deadline = Time.monotonic() + timeout
+    loop do
+      begin
+        TCPSocket.connect("127.0.0.1", port).close()
+        return true
+      rescue e: IOError
+        return false if Time.monotonic() >= deadline
+        sleep(0.02)
+      end
+    end
+    false
+  end
+
   ## A window that is not shown yet: `load_url` or `load_html` shows it, and
   ## `run` handles its events until it closes.
   ##

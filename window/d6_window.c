@@ -31,7 +31,7 @@
 
 #include <gio/gunixinputstream.h>
 #include <gtk/gtk.h>
-#include <jsc/jsc.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <webkit/webkit.h>
@@ -73,7 +73,6 @@ typedef struct {
     GtkWindow *window;
     WebKitWebView *view;
     GDataInputStream *input;
-    JSCContext *json;
     /* scheme://host:port of the app's own pages; NULL until a page loads. */
     char *origin;
     gboolean closed;
@@ -105,27 +104,157 @@ static void write_line(const char *json) {
     fflush(stdout);
 }
 
-/* Writes {"event": name} plus one optional string field. */
-static void write_event(App *app, const char *name, const char *key, const char *value) {
-    JSCValue *event = jsc_value_new_object(app->json, NULL, NULL);
-    JSCValue *name_value = jsc_value_new_string(app->json, name);
-    jsc_value_object_set_property(event, "event", name_value);
-    g_object_unref(name_value);
-    if (key != NULL) {
-        JSCValue *field = jsc_value_new_string(app->json, value == NULL ? "" : value);
-        jsc_value_object_set_property(event, key, field);
-        g_object_unref(field);
+/* Appends text to out as a JSON string literal. */
+static void append_json_string(GString *out, const char *text) {
+    g_string_append_c(out, '"');
+    for (const unsigned char *at = (const unsigned char *)text; *at != '\0'; at++) {
+        switch (*at) {
+        case '"': g_string_append(out, "\\\""); break;
+        case '\\': g_string_append(out, "\\\\"); break;
+        case '\n': g_string_append(out, "\\n"); break;
+        case '\r': g_string_append(out, "\\r"); break;
+        case '\t': g_string_append(out, "\\t"); break;
+        default:
+            if (*at < 0x20) {
+                g_string_append_printf(out, "\\u%04x", *at);
+            } else {
+                g_string_append_c(out, (char)*at);
+            }
+        }
     }
-    char *json = jsc_value_to_json(event, 0);
-    write_line(json);
-    g_free(json);
-    g_object_unref(event);
+    g_string_append_c(out, '"');
+}
+
+/* Writes {"event": name} plus one optional string field. */
+static void write_event(const char *name, const char *key, const char *value) {
+    GString *event = g_string_new("{\"event\":");
+    append_json_string(event, name);
+    if (key != NULL) {
+        g_string_append_c(event, ',');
+        append_json_string(event, key);
+        g_string_append_c(event, ':');
+        append_json_string(event, value == NULL ? "" : value);
+    }
+    g_string_append_c(event, '}');
+    write_line(event->str);
+    g_string_free(event, TRUE);
+}
+
+/* The ops d6 sends are flat JSON objects whose values are strings, numbers,
+ * Bools or null, so this small reader is all the helper needs. (A JSCContext
+ * would parse them too, but creating one in this process stops WebKit's
+ * pages from loading.) It fills fields with each key and its value as text,
+ * strings unescaped, and returns false on anything else. */
+static gboolean skip_space(const char **at) {
+    while (**at == ' ' || **at == '\t' || **at == '\r' || **at == '\n') (*at)++;
+    return **at != '\0';
+}
+
+static void append_utf8(GString *out, gunichar code) {
+    char buffer[6];
+    g_string_append_len(out, buffer, g_unichar_to_utf8(code, buffer));
+}
+
+static gboolean read_hex4(const char *at, gunichar *code) {
+    *code = 0;
+    for (int i = 0; i < 4; i++) {
+        int digit = g_ascii_xdigit_value(at[i]);
+        if (digit < 0) return FALSE;
+        *code = *code * 16 + (gunichar)digit;
+    }
+    return TRUE;
+}
+
+static char *read_json_string(const char **at) {
+    if (**at != '"') return NULL;
+    (*at)++;
+    GString *out = g_string_new(NULL);
+    while (**at != '"') {
+        char c = **at;
+        if (c == '\0') goto fail;
+        (*at)++;
+        if (c != '\\') {
+            g_string_append_c(out, c);
+            continue;
+        }
+        char escape = **at;
+        (*at)++;
+        switch (escape) {
+        case '"': g_string_append_c(out, '"'); break;
+        case '\\': g_string_append_c(out, '\\'); break;
+        case '/': g_string_append_c(out, '/'); break;
+        case 'b': g_string_append_c(out, '\b'); break;
+        case 'f': g_string_append_c(out, '\f'); break;
+        case 'n': g_string_append_c(out, '\n'); break;
+        case 'r': g_string_append_c(out, '\r'); break;
+        case 't': g_string_append_c(out, '\t'); break;
+        case 'u': {
+            gunichar code;
+            if (!read_hex4(*at, &code)) goto fail;
+            *at += 4;
+            gunichar low;
+            if (code >= 0xD800 && code < 0xDC00 && (*at)[0] == '\\' && (*at)[1] == 'u' &&
+                read_hex4(*at + 2, &low) && low >= 0xDC00 && low < 0xE000) {
+                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                *at += 6;
+            }
+            append_utf8(out, code);
+            break;
+        }
+        default: goto fail;
+        }
+    }
+    (*at)++;
+    return g_string_free(out, FALSE);
+fail:
+    g_string_free(out, TRUE);
+    return NULL;
+}
+
+static GHashTable *read_flat_object(const char *line) {
+    GHashTable *fields = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    const char *at = line;
+    if (!skip_space(&at) || *at != '{') goto fail;
+    at++;
+    if (!skip_space(&at)) goto fail;
+    if (*at == '}') return fields;
+    for (;;) {
+        if (!skip_space(&at)) goto fail;
+        char *key = read_json_string(&at);
+        if (key == NULL) goto fail;
+        if (!skip_space(&at) || *at != ':') {
+            g_free(key);
+            goto fail;
+        }
+        at++;
+        skip_space(&at);
+        char *value = NULL;
+        if (*at == '"') {
+            value = read_json_string(&at);
+        } else {
+            const char *start = at;
+            while (*at != '\0' && *at != ',' && *at != '}' && *at != ' ') at++;
+            if (at > start) value = g_strndup(start, (gsize)(at - start));
+        }
+        if (value == NULL) {
+            g_free(key);
+            goto fail;
+        }
+        g_hash_table_replace(fields, key, value);
+        if (!skip_space(&at)) goto fail;
+        if (*at == '}') return fields;
+        if (*at != ',') goto fail;
+        at++;
+    }
+fail:
+    g_hash_table_unref(fields);
+    return NULL;
 }
 
 static void close_app(App *app) {
     if (app->closed) return;
     app->closed = TRUE;
-    write_event(app, "closed", NULL, NULL);
+    write_event("closed", NULL, NULL);
     g_main_loop_quit(app->loop);
 }
 
@@ -152,9 +281,9 @@ static void on_script_message(WebKitUserContentManager *manager, JSCValue *messa
 }
 
 static void on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data) {
-    App *app = data;
+    (void)data;
     if (event != WEBKIT_LOAD_FINISHED) return;
-    write_event(app, "loaded", "url", webkit_web_view_get_uri(view));
+    write_event("loaded", "url", webkit_web_view_get_uri(view));
 }
 
 static gboolean same_origin(App *app, const char *uri) {
@@ -193,54 +322,40 @@ static gboolean on_decide_policy(WebKitWebView *view, WebKitPolicyDecision *deci
     return TRUE;
 }
 
-/* A string property of object, or NULL; the caller frees it. */
-static char *string_field(JSCValue *object, const char *name) {
-    JSCValue *value = jsc_value_object_get_property(object, name);
-    char *text = jsc_value_is_string(value) ? jsc_value_to_string(value) : NULL;
-    g_object_unref(value);
-    return text;
-}
-
-static int int_field(JSCValue *object, const char *name, int fallback) {
-    JSCValue *value = jsc_value_object_get_property(object, name);
-    int number = jsc_value_is_number(value) ? jsc_value_to_int32(value) : fallback;
-    g_object_unref(value);
-    return number;
+static int int_field(GHashTable *fields, const char *name, int fallback) {
+    const char *text = g_hash_table_lookup(fields, name);
+    if (text == NULL) return fallback;
+    char *end = NULL;
+    long number = strtol(text, &end, 10);
+    return end == text || number <= 0 || number > 100000 ? fallback : (int)number;
 }
 
 static void run_op(App *app, const char *line) {
-    JSCValue *message = jsc_value_new_from_json(app->json, line);
-    if (message == NULL || !jsc_value_is_object(message)) {
-        g_printerr("d6-window: not a JSON object: %s\n", line);
-        if (message != NULL) g_object_unref(message);
+    GHashTable *fields = read_flat_object(line);
+    if (fields == NULL) {
+        g_printerr("d6-window: not a flat JSON object: %s\n", line);
         return;
     }
-    char *op = string_field(message, "op");
+    const char *op = g_hash_table_lookup(fields, "op");
     if (g_strcmp0(op, "title") == 0) {
-        char *title = string_field(message, "title");
+        const char *title = g_hash_table_lookup(fields, "title");
         gtk_window_set_title(app->window, title == NULL ? "" : title);
-        g_free(title);
     } else if (g_strcmp0(op, "size") == 0) {
-        gtk_window_set_default_size(app->window, int_field(message, "width", 800),
-                                    int_field(message, "height", 600));
+        gtk_window_set_default_size(app->window, int_field(fields, "width", 800), int_field(fields, "height", 600));
     } else if (g_strcmp0(op, "url") == 0) {
-        char *url = string_field(message, "url");
+        const char *url = g_hash_table_lookup(fields, "url");
         if (url != NULL) {
             set_origin(app, url);
             webkit_web_view_load_uri(app->view, url);
         }
-        g_free(url);
     } else if (g_strcmp0(op, "html") == 0) {
-        char *html = string_field(message, "html");
-        char *base = string_field(message, "base");
+        const char *html = g_hash_table_lookup(fields, "html");
+        const char *base = g_hash_table_lookup(fields, "base");
         set_origin(app, base);
         webkit_web_view_load_html(app->view, html == NULL ? "" : html, base);
-        g_free(html);
-        g_free(base);
     } else if (g_strcmp0(op, "eval") == 0) {
-        char *js = string_field(message, "js");
+        const char *js = g_hash_table_lookup(fields, "js");
         if (js != NULL) webkit_web_view_evaluate_javascript(app->view, js, -1, NULL, NULL, NULL, NULL, NULL);
-        g_free(js);
     } else if (g_strcmp0(op, "devtools") == 0) {
         webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(app->view), TRUE);
     } else if (g_strcmp0(op, "show") == 0) {
@@ -250,8 +365,7 @@ static void run_op(App *app, const char *line) {
     } else {
         g_printerr("d6-window: unknown op: %s\n", op == NULL ? "(none)" : op);
     }
-    g_free(op);
-    g_object_unref(message);
+    g_hash_table_unref(fields);
 }
 
 static void read_next(App *app);
@@ -293,7 +407,6 @@ int main(int argc, char **argv) {
     gtk_init();
     App app = {0};
     app.loop = g_main_loop_new(NULL, FALSE);
-    app.json = jsc_context_new();
 
     app.window = GTK_WINDOW(gtk_window_new());
     gtk_window_set_default_size(app.window, 800, 600);
@@ -322,7 +435,6 @@ int main(int argc, char **argv) {
     if (!app.closed) close_app(&app);
     gtk_window_destroy(app.window);
     g_object_unref(app.input);
-    g_object_unref(app.json);
     g_main_loop_unref(app.loop);
     g_free(app.origin);
     return 0;
