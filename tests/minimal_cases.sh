@@ -5,7 +5,7 @@
 # still produces its expected output. Build first: make clean && make MINIMAL=1 debug
 set -uo pipefail
 cd "$(dirname "$0")/.."
-diamond="${DIAMOND_BIN:-build/diamond}"
+diamond="${DIAMOND_BIN:-build/d6}"
 # Cases assert through their final top-level value, which a script run
 # prints only with DIAMOND_PRINT_RESULT set.
 export DIAMOND_PRINT_RESULT=1

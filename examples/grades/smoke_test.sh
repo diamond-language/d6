@@ -2,10 +2,10 @@
 # Checks the grade report (interpreted and as a `diamond build` binary),
 # the exit codes, and that every program in rejected/ fails to compile with
 # the expected message. Set DIAMOND_BIN to use a diamond other than
-# ../../build/diamond.
+# ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

@@ -7,7 +7,7 @@
 # data size (the generational-GC hypothesis) or just raw allocation
 # volume, which this file holds comparable while zeroing out the live set.
 #
-# Usage: DIAMOND_TRACE_GC=1 ./build/diamond bench/gc_churn/pure_churn.d6 ITERATIONS
+# Usage: DIAMOND_TRACE_GC=1 ./build/d6 bench/gc_churn/pure_churn.d6 ITERATIONS
 
 def build_payload(seed)
   items = []

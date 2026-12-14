@@ -4,7 +4,7 @@ set -euo pipefail
 bench_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_dir="$(cd "$bench_dir/../.." && pwd)"
 config="${DATABASE_BENCH_CONFIG:-$bench_dir/config.json}"
-diamond="${DIAMOND_BIN:-$repo_dir/build/diamond}"
+diamond="${DIAMOND_BIN:-$repo_dir/build/d6}"
 results="${DATABASE_BENCH_RESULTS:-$bench_dir/results.jsonl}"
 engines="${DATABASE_BENCH_ENGINES:-sqlite sqlite_wal postgresql mariadb mysql}"
 

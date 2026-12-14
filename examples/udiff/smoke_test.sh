@@ -3,10 +3,10 @@
 # diffs at several context sizes, the ignore flags, exit codes, patch
 # apply / reverse / rejection, and (when diff(1) is installed) a check
 # that the output matches GNU diff byte for byte.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

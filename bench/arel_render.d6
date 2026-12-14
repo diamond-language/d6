@@ -17,7 +17,7 @@
 # parameters/locals don't satisfy Phase 9/10's JIT eligibility rules
 # either way, confirmed by DIAMOND_TRACE_JIT showing 0 compiled either
 # run, so this measures pure interpreter dispatch/allocation cost):
-#   ./build/diamond bench/arel_render.d6
+#   ./build/d6 bench/arel_render.d6
 require "../packages/arel/lib/arel"
 
 t = Arel.table("entries")

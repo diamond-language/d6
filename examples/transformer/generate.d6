@@ -3,7 +3,7 @@
 # real sampling with temperature/top-k is a natural follow-up, not
 # needed to prove the checkpoint round-trip and generation loop work).
 #
-# Usage: ../../build/diamond generate.d6 <checkpoint_path> <prompt> [num_tokens]
+# Usage: ../../build/d6 generate.d6 <checkpoint_path> <prompt> [num_tokens]
 require "./lib/rng"
 require "./lib/tensor_ops"
 require "./lib/var"

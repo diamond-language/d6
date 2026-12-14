@@ -233,7 +233,7 @@ CFLAGS_FUZZ := -std=c23 -Wall -Wextra -Wpedantic -Wconversion -Wshadow \
 	-O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer
 
 BUILD_DIR := build
-TARGET := $(BUILD_DIR)/diamond
+TARGET := $(BUILD_DIR)/d6
 SOURCES := $(wildcard src/*.c)
 OBJECTS := $(SOURCES:src/%.c=$(BUILD_DIR)/%.o)
 # The REPL's Tab-completion (lsp/repl_completion.c, called from src/repl.c) reuses lsp/completion.c's
@@ -381,9 +381,12 @@ $(REGINOLD_LIB): $(REGINOLD_DIR)/Makefile \
     $(filter-out $(REGINOLD_DIR)/test_%,$(wildcard $(REGINOLD_DIR)/*.c))
 	$(MAKE) -C $(REGINOLD_DIR) libreginold.a
 
+# d6 is the binary and diamond a link to it, as in the packages. A build tree from before
+# that has d6 as the link: remove it first, or the linker would write through it.
 $(TARGET): $(OBJECTS) $(REPL_COMPLETION_OBJECTS) $(REGINOLD_LIB)
+	@rm -f $@
 	$(CC) $(OBJECTS) $(REPL_COMPLETION_OBJECTS) $(LDFLAGS) $(LDLIBS) -o $@
-	ln -sf diamond $(BUILD_DIR)/d6
+	ln -sf d6 $(BUILD_DIR)/diamond
 
 # The bytecode cache (docs/caching.md) must not reuse a .d6c compiled by a
 # different compiler, even when the file format is unchanged. A checksum of
@@ -699,161 +702,162 @@ test-source-extensions: debug facet
 	bash tests/source_extensions_test.sh
 
 test-database-config-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/database_config/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/database_config/test.sh
 
 test-http-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/http/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/http/test.sh
 
 test-gremlin-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/gremlin/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/gremlin/test.sh
 
 test-websocket-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/websocket/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/websocket/test.sh
 
 .PHONY: test-live-package
 test-live-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/live/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/live/test.sh
 
 .PHONY: test-blobs-package
 test-blobs-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/blobs/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/blobs/test.sh
 
 .PHONY: test-deploy-package
 test-deploy-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/deploy/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/deploy/test.sh
 
 test-redis-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/redis/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/redis/test.sh
 
 test-rack-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/rack/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/rack/test.sh
 
 test-cookies-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/cookies/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/cookies/test.sh
 
 test-multipart-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/multipart/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/multipart/test.sh
 
 test-network-safety-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/network_safety/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/network_safety/test.sh
 
 test-div-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/div/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/div/test.sh
 
 test-dials-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/dials/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/dials/test.sh
 
 test-graphql-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/graphql/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/graphql/test.sh
 
 test-graphsql-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/graphsql/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/graphsql/test.sh
 
 test-mjolnir-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/mjolnir/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mjolnir/test.sh
 
 test-heimdall-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/heimdall/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/heimdall/test.sh
 
 test-logger-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/logger/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/logger/test.sh
 
 test-minitest-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/minitest/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/minitest/test.sh
 
 test-csv-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/csv/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/csv/test.sh
 
 test-toml-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/toml/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/toml/test.sh
 
 test-html-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/html/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/html/test.sh
 
 test-markdown-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/markdown/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/markdown/test.sh
 
 test-mustache-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/mustache/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mustache/test.sh
 
 test-terminal-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/terminal/test.sh </dev/null
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal/test.sh </dev/null
 
 test-log-viewer-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/log_viewer/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/log_viewer/test.sh
 
 test-active-karma-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/active_karma/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/active_karma/test.sh
 
 test-active-auth-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/active_auth/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/active_auth/test.sh
 
 test-active-social-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/active_social/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/active_social/test.sh
 
 test-active-tagging-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/active_tagging/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/active_tagging/test.sh
 
 test-active-discussion-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/active_discussion/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/active_discussion/test.sh
 
 .PHONY: test-cancellation-package test-job-service
 
 test-cancellation-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/cancellation/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/cancellation/test.sh
 
 test-job-service: $(TARGET) $(BUILD_DIR)/facet
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash examples/job_service/smoke_test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash examples/job_service/smoke_test.sh
 
 test-jobs-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/jobs/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/jobs/test.sh
 
 test-registry-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/registry/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/registry/test.sh
 
 test-registry-http: $(TARGET) $(BUILD_DIR)/facet
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/registry/backup_download_test.sh
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond $(CURDIR)/$(BUILD_DIR)/diamond packages/registry/http_test.d6
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/registry/backup_download_test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 $(CURDIR)/$(BUILD_DIR)/d6 packages/registry/http_test.d6
 
 # Opt-in staging gate: requires nginx and local sockets; run in a QEMU guest.
 test-registry-nginx: $(TARGET) $(BUILD_DIR)/facet
-	$(BUILD_DIR)/diamond packages/registry/nginx_test.d6
+	$(BUILD_DIR)/d6 packages/registry/nginx_test.d6
 
 # The reviewed launch inventory against freshly built archives. A changed package needs its version bumped and its inventory entry
 # regenerated (docs/registry-release-plan.md); this is the part of test-registry-seed that needs no nginx.
 test-registry-inventory: $(TARGET) $(BUILD_DIR)/facet
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/registry/seed_test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/registry/seed_test.sh
 
 # The setup-d6 action apps use in CI (.github/actions/setup-d6), with stand-ins for curl and apt-get.
 test-setup-d6-action:
 	bash tests/setup_d6_action_test.sh
 
 test-registry-seed: $(TARGET) $(BUILD_DIR)/facet
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/registry/seed_test.sh
-	REGISTRY_REHEARSE_SEED=1 $(BUILD_DIR)/diamond packages/registry/nginx_test.d6
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/registry/seed_test.sh
+	REGISTRY_REHEARSE_SEED=1 $(BUILD_DIR)/d6 packages/registry/nginx_test.d6
 
 # The same SQL against live MariaDB, MySQL and PostgreSQL servers in throwaway containers (podman, or docker through a `podman` on
 # PATH; each script skips when there is none). CI runs it in its own job; the default `make test` stays hermetic.
 test-database-dialects:
 	$(MAKE) debug
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/arel/test_mariadb_dialect.sh
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/arel/test_mysql_dialect.sh
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/arel/test_postgres_dialect.sh
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/active_record/test_postgres.sh
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/mjolnir/test_dialects.sh
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/live/test_dialects.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/arel/test_mariadb_dialect.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/arel/test_mysql_dialect.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/arel/test_postgres_dialect.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/active_record/test_postgres.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mjolnir/test_dialects.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/live/test_dialects.sh
 
 test-pheint-application: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash applications/pheint.dia/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash applications/pheint.dia/test.sh
 
 LSP_SOURCES := $(wildcard lsp/*.c)
 
-$(BUILD_DIR)/diamond-lsp: $(LSP_SOURCES) $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
+$(BUILD_DIR)/d6-lsp: $(LSP_SOURCES) $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
 	@mkdir -p $(BUILD_DIR)
+	@rm -f $@
 	$(CC) $(CPPFLAGS) -Ilsp $(CFLAGS_COMMON) $(CFLAGS_DEBUG) $(API_DBG_OBJECTS) $(LSP_SOURCES) $(LDLIBS) -o $@
-	ln -sf diamond-lsp $(BUILD_DIR)/d6-lsp
+	ln -sf d6-lsp $(BUILD_DIR)/diamond-lsp
 
-lsp: $(BUILD_DIR)/diamond-lsp
+lsp: $(BUILD_DIR)/d6-lsp
 
 $(BUILD_DIR)/receiver_test: tests/receiver_test.c lsp/receiver.c lsp/compile_buffer.c \
 		$(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
@@ -888,7 +892,7 @@ $(BUILD_DIR)/formatting_test: tests/formatting_test.c lsp/formatting.c lsp/forma
 test-formatting: $(BUILD_DIR)/formatting_test
 	$(BUILD_DIR)/formatting_test $$(find tests/cases examples packages lib -name '*.d6' | sort)
 
-test-lsp: $(BUILD_DIR)/diamond-lsp $(BUILD_DIR)/receiver_test $(BUILD_DIR)/json_test $(BUILD_DIR)/position_test $(BUILD_DIR)/analysis_cache_test $(BUILD_DIR)/formatting_test
+test-lsp: $(BUILD_DIR)/d6-lsp $(BUILD_DIR)/receiver_test $(BUILD_DIR)/json_test $(BUILD_DIR)/position_test $(BUILD_DIR)/analysis_cache_test $(BUILD_DIR)/formatting_test
 	$(BUILD_DIR)/receiver_test
 	$(BUILD_DIR)/json_test
 	$(BUILD_DIR)/position_test
@@ -907,20 +911,21 @@ DAP_SOURCES := $(wildcard dap/*.c)
 # main() (which would collide with this binary's own).
 DAP_JSON_SOURCES := lsp/json.c lsp/rpc.c
 
-$(BUILD_DIR)/diamond-dap: $(DAP_SOURCES) $(DAP_JSON_SOURCES) $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
+$(BUILD_DIR)/d6-dap: $(DAP_SOURCES) $(DAP_JSON_SOURCES) $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
 	@mkdir -p $(BUILD_DIR)
+	@rm -f $@
 	$(CC) $(CPPFLAGS) -Ilsp $(CFLAGS_COMMON) $(CFLAGS_DEBUG) $(API_DBG_OBJECTS) $(DAP_JSON_SOURCES) $(DAP_SOURCES) $(LDLIBS) -o $@
-	ln -sf diamond-dap $(BUILD_DIR)/d6-dap
+	ln -sf d6-dap $(BUILD_DIR)/diamond-dap
 
-dap: $(BUILD_DIR)/diamond-dap
+dap: $(BUILD_DIR)/d6-dap
 
 $(BUILD_DIR)/debug_frame_test: tests/debug_frame_test.c $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS_COMMON) $(CFLAGS_DEBUG) $(API_DBG_OBJECTS) $< $(LDLIBS) -o $@
 
-test-dap: $(BUILD_DIR)/diamond-dap $(BUILD_DIR)/debug_frame_test $(TARGET)
+test-dap: $(BUILD_DIR)/d6-dap $(BUILD_DIR)/debug_frame_test $(TARGET)
 	$(BUILD_DIR)/debug_frame_test
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash tests/dap_test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash tests/dap_test.sh
 
 # `diamond build` (src/main.c's own "build" subcommand) invokes this to
 # link a user's already-compiled program into a standalone executable --
@@ -1103,13 +1108,13 @@ aot-kit-cross:
 # Installs the tools that have been built plus the AOT kit. Build first, e.g.
 # `make release facet lsp dap && make install PREFIX=$HOME/.local`.
 PREFIX ?= /usr/local
-INSTALL_TOOLS := $(TARGET) $(BUILD_DIR)/facet $(BUILD_DIR)/diamond-lsp $(BUILD_DIR)/diamond-dap
+INSTALL_TOOLS := $(TARGET) $(BUILD_DIR)/facet $(BUILD_DIR)/d6-lsp $(BUILD_DIR)/d6-dap
 
 .PHONY: install
 install: aot-kit
 	@test -x $(TARGET) || { echo 'Build d6 first, e.g. make release' >&2; exit 1; }
 	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib/diamond/aot
-	# build/diamond* install as d6*, with the former names as links.
+	# build/d6* install as d6*, with the former names as links.
 	for tool in $(INSTALL_TOOLS); do \
 		if [ -x "$$tool" ]; then \
 			name=$$(basename "$$tool"); \
@@ -1164,15 +1169,15 @@ test-deploy-registry:
 	bash tests/registry_upgrade_test.sh
 
 test-monitor: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash tests/monitor_test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash tests/monitor_test.sh
 
 # guestbook, project_board, chat, library and bookmarks against the cuts in packages/ (the rest of the examples are test-examples).
 test-example-apps: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash tests/example_apps_test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash tests/example_apps_test.sh
 
 .PHONY: test-task-board
 test-task-board: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash examples/task_board/test.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash examples/task_board/test.sh
 
 # The ```ruby examples in the docs, the published cuts' READMEs and their API
 # reference (the `##` doc comments, via tools/docsite/cut_api_pages.d6): `# =>` claims
@@ -1183,19 +1188,19 @@ DOC_CHECK_FILES := $(wildcard docs/*.md) $(wildcard docs/guide/*.md) $(wildcard 
 # tools/check_builtin_api_docs.d6 then checks that docs/api/ has an entry for every method
 # the built-in value types implement, and none for a method they do not.
 test-docs: $(TARGET)
-	COOKIE_SECRET=doc-check-secret-0123456789abcdef $(BUILD_DIR)/diamond tools/check_doc_examples.d6 $(DOC_CHECK_FILES)
-	rm -rf $(BUILD_DIR)/cut-api && $(BUILD_DIR)/diamond tools/docsite/cut_api_pages.d6 $(BUILD_DIR)/cut-api
-	COOKIE_SECRET=doc-check-secret-0123456789abcdef $(BUILD_DIR)/diamond tools/check_doc_examples.d6 $(BUILD_DIR)/cut-api/*.md
-	$(BUILD_DIR)/diamond tools/check_builtin_api_docs.d6
+	COOKIE_SECRET=doc-check-secret-0123456789abcdef $(BUILD_DIR)/d6 tools/check_doc_examples.d6 $(DOC_CHECK_FILES)
+	rm -rf $(BUILD_DIR)/cut-api && $(BUILD_DIR)/d6 tools/docsite/cut_api_pages.d6 $(BUILD_DIR)/cut-api
+	COOKIE_SECRET=doc-check-secret-0123456789abcdef $(BUILD_DIR)/d6 tools/check_doc_examples.d6 $(BUILD_DIR)/cut-api/*.md
+	$(BUILD_DIR)/d6 tools/check_builtin_api_docs.d6
 
 # The documentation site generator (tools/docsite): its Markdown renderer (the markdown cut) and
 # highlighter tests, then a full build of docs/docsite.txt into build/docsite.
 test-docsite: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/diamond bash packages/markdown/test.sh
-	$(BUILD_DIR)/diamond tests/docsite/highlight_test.d6
-	$(BUILD_DIR)/diamond tools/docsite/build.d6 $(BUILD_DIR)/docsite
-	$(BUILD_DIR)/diamond tests/docsite/links_test.d6 $(BUILD_DIR)/docsite
-	$(BUILD_DIR)/diamond tests/docsite/search_test.d6 $(BUILD_DIR)/docsite
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/markdown/test.sh
+	$(BUILD_DIR)/d6 tests/docsite/highlight_test.d6
+	$(BUILD_DIR)/d6 tools/docsite/build.d6 $(BUILD_DIR)/docsite
+	$(BUILD_DIR)/d6 tests/docsite/links_test.d6 $(BUILD_DIR)/docsite
+	$(BUILD_DIR)/d6 tests/docsite/search_test.d6 $(BUILD_DIR)/docsite
 
 test-exit: debug
 	bash tests/exit_test.sh

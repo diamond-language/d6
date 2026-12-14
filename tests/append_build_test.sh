@@ -5,7 +5,7 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-d6="$repo_dir/build/diamond"
+d6="$repo_dir/build/d6"
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
 cd "$test_dir"

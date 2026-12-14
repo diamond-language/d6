@@ -3,7 +3,7 @@
 # body a byte at a time (just inside every socket timeout) is cut off by the overall deadline instead of holding the probe open.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-diamond="${DIAMOND_BIN:-./build/diamond}"
+diamond="${DIAMOND_BIN:-./build/d6}"
 work="$(mktemp -d)"
 server_pid=""
 cleanup() { [[ -n "$server_pid" ]] && kill "$server_pid" 2>/dev/null || true; rm -rf "$work"; }

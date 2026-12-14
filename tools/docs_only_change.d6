@@ -1,7 +1,7 @@
 # Checks that every change from BASE to HEAD (git revisions) is documentation, so a site built
 # from HEAD still describes the runtime and cuts released at BASE.
 #
-#   build/diamond tools/docs_only_change.d6 BASE HEAD
+#   build/d6 tools/docs_only_change.d6 BASE HEAD
 #
 # Documentation is Markdown anywhere, everything under docs/, the docs site generator in
 # tools/docsite/, and a `.d6` file under packages/ whose code is unchanged once comments are removed

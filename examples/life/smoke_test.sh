@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs life through the interpreter and as a `diamond build` binary, and
 # checks a glider over 4 generations plus every error path.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

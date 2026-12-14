@@ -13,7 +13,7 @@ set -euo pipefail
 # wrapped in its own set +e / set -e pair rather than relying on the
 # script-wide errexit.
 
-diamond="$(realpath ./build/diamond)"
+diamond="$(realpath ./build/d6)"
 count=0
 TMPDIR_EXIT="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_EXIT"' EXIT

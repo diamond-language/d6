@@ -13,7 +13,7 @@ set -euo pipefail
 # results-table structure) as closely as possible, parameterized by route
 # instead of by synthetic workload. Requires: `make release` build and
 # Apache Bench (`ab`, `dnf install httpd-tools` on Fedora).
-diamond="${DIAMOND_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/build/diamond}"
+diamond="${DIAMOND_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/build/d6}"
 lib_dir="$(cd "$(dirname "$0")/../../examples/library" && pwd)"
 cd "$(dirname "$0")"
 

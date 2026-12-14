@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 "$diamond" build databases.d6 -o "$work/databases" > "$work/build.log"

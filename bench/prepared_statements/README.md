@@ -15,21 +15,21 @@ networking, threading, or OS-scheduling noise mixed into the number.
   `sqlite3_prepare_v2`'s full parse/plan cost on every single call even
   though it's the same statement shape every time.
   ```
-  ./build/diamond bench/prepared_statements/uncached_query.d6 ITERATIONS
+  ./build/d6 bench/prepared_statements/uncached_query.d6 ITERATIONS
   ```
 - **`cached_query.d6`**: the same workload through
   `Arel::PreparedStatements.for(db, sql).query(params)` instead -- the
   statement is compiled once, on the first call, and every later call
   reuses it.
   ```
-  ./build/diamond bench/prepared_statements/cached_query.d6 ITERATIONS
+  ./build/d6 bench/prepared_statements/cached_query.d6 ITERATIONS
   ```
 - **`cached_query_many_shapes.d6`**: the cached path again, but rotating
   through `SHAPE_COUNT` distinct SQL strings instead of one -- checks the
   cache still wins once a real app's own handful of distinct query
   shapes is in play, not just the single-statement best case.
   ```
-  ./build/diamond bench/prepared_statements/cached_query_many_shapes.d6 ITERATIONS SHAPE_COUNT
+  ./build/d6 bench/prepared_statements/cached_query_many_shapes.d6 ITERATIONS SHAPE_COUNT
   ```
 - **`repository_level.d6`**: context, not a before/after -- the full
   `ActiveRecord`/`Arel` stack's own per-call cost (`Query` construction,
@@ -41,7 +41,7 @@ networking, threading, or OS-scheduling noise mixed into the number.
   the caching win off *this* number instead would understate it by an
   order of magnitude (see below).
   ```
-  ./build/diamond bench/prepared_statements/repository_level.d6 ITERATIONS
+  ./build/d6 bench/prepared_statements/repository_level.d6 ITERATIONS
   ```
 
 All four share `setup.d6`'s fixture: a single in-memory `items` table,
@@ -126,14 +126,14 @@ real request volumes -- consistent with, not contradicted by, the
 ```
 make release
 for iters in 1000 5000 20000 50000 100000; do
-  ./build/diamond bench/prepared_statements/uncached_query.d6 "$iters"
-  ./build/diamond bench/prepared_statements/cached_query.d6 "$iters"
+  ./build/d6 bench/prepared_statements/uncached_query.d6 "$iters"
+  ./build/d6 bench/prepared_statements/cached_query.d6 "$iters"
 done
 for shapes in 1 10 50 200; do
-  ./build/diamond bench/prepared_statements/cached_query_many_shapes.d6 50000 "$shapes"
+  ./build/d6 bench/prepared_statements/cached_query_many_shapes.d6 50000 "$shapes"
 done
 for iters in 1000 5000 20000 50000; do
-  ./build/diamond bench/prepared_statements/repository_level.d6 "$iters"
+  ./build/d6 bench/prepared_statements/repository_level.d6 "$iters"
 done
 ```
 

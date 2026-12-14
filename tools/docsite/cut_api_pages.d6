@@ -2,7 +2,7 @@
 # to OUTPUT/NAME.md, so tools/check_doc_examples.d6 can run the examples in the
 # cuts' `##` doc comments (make test-docs does).
 #
-#   build/diamond tools/docsite/cut_api_pages.d6 OUTPUT
+#   build/d6 tools/docsite/cut_api_pages.d6 OUTPUT
 
 require "cutdoc"
 

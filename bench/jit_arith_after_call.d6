@@ -15,8 +15,8 @@
 #
 # Not part of the automatic default-vs-quicken sweep bench/run.sh runs
 # -- DIAMOND_JIT is a separate opt-in tier, so compare by hand:
-#   ./build/diamond bench/jit_arith_after_call.d6
-#   DIAMOND_JIT=1 ./build/diamond bench/jit_arith_after_call.d6
+#   ./build/d6 bench/jit_arith_after_call.d6
+#   DIAMOND_JIT=1 ./build/d6 bench/jit_arith_after_call.d6
 def hydrate(hash, n: Int)
   index = 0
   count = 0

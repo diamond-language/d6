@@ -6,7 +6,7 @@
 # query shapes is in play, not just the single-statement best case
 # cached_query.d6 measures.
 #
-# Usage: ./build/diamond bench/prepared_statements/cached_query_many_shapes.d6 ITERATIONS SHAPE_COUNT
+# Usage: ./build/d6 bench/prepared_statements/cached_query_many_shapes.d6 ITERATIONS SHAPE_COUNT
 require "../../packages/arel/lib/arel"
 require "./setup"
 

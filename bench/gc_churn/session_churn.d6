@@ -12,7 +12,7 @@
 # print-at-exit path (src/run_source.c) reports direct collection
 # count/total-time evidence with none of that confound.
 #
-# Usage: DIAMOND_TRACE_GC=1 ./build/diamond bench/gc_churn/session_churn.d6 LIVE_SET_SIZE ITERATIONS
+# Usage: DIAMOND_TRACE_GC=1 ./build/d6 bench/gc_churn/session_churn.d6 LIVE_SET_SIZE ITERATIONS
 #
 # LIVE_SET_SIZE is the number of distinct session keys in rotation (the
 # size of the persistent, mostly-stable live set) -- ITERATIONS is how many

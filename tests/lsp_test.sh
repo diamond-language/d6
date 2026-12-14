@@ -9,7 +9,7 @@ set -euo pipefail
 # tests/parser_error_cases already relies on: exact key ordering isn't the
 # contract, the presence of the right fields and values is.
 
-diamond_lsp="$(realpath ./build/diamond-lsp)"
+diamond_lsp="$(realpath ./build/d6-lsp)"
 count=0
 
 # A real on-disk directory for the require-resolution cases below --
@@ -3300,7 +3300,7 @@ for entry in 'string_members|"abc"' 'array_members|[3, 1, 2]' 'hash_members|{"a"
         printf 'begin\n  %s.%s()\nrescue e\n  puts("%s: " + e.message()) if e.message().include?("undefined method \x27%s\x27")\nend\n' \
             "$literal" "$member" "$member" "${member}" >> "$script"
     done <<<"${!variable}"
-    undefined="$(./build/diamond "$script" 2>&1 | grep 'undefined method' || true)"
+    undefined="$(./build/d6 "$script" 2>&1 | grep 'undefined method' || true)"
     [[ -z "$undefined" ]] || { echo "lsp_test: $variable offers methods the VM lacks: $undefined" >&2; exit 1; }
     count=$((count + 1))
 done

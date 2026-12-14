@@ -5,10 +5,10 @@
 # plugin that doesn't handle denial crashes, the same plugin granted
 # `filesystem` succeeds, a plugin that rescues the denial itself degrades
 # gracefully, and a runaway plugin is stopped by its instruction budget.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

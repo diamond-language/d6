@@ -80,7 +80,7 @@ assert_definition_position() {
     echo "imported generics: declaration not found: $name" >&2; exit 1
 }
 
-coproc LSP { ./build/diamond-lsp; }
+coproc LSP { ./build/d6-lsp; }
 lsp_pid="$LSP_PID"
 send '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
 read_response 1 >/dev/null

@@ -1,7 +1,7 @@
 # Check that the builtin API pages (docs/api/) cover every method the built-in
 # value types and the prelude's classes answer, and document nothing they do not.
 #
-#   build/diamond tools/check_builtin_api_docs.d6 [ROOT]
+#   build/d6 tools/check_builtin_api_docs.d6 [ROOT]
 #
 # A value type's methods come from two places: the VM's native member list for
 # it in src/vm_types.c (NATIVE_MEMBERS_STRING and so on, the list editor

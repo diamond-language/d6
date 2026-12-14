@@ -40,9 +40,9 @@ if [[ "$2" == all ]]; then
     make test-registry-http
 fi
 if [[ "$2" == all || "$2" == proxy ]]; then
-    build/diamond packages/registry/nginx_test.d6
+    build/d6 packages/registry/nginx_test.d6
 fi
 if [[ "$2" == all || "$2" == systemd ]]; then
-    sudo -n env REGISTRY_QEMU_STAGING=1 build/diamond packages/registry/systemd_test.d6
+    sudo -n env REGISTRY_QEMU_STAGING=1 build/d6 packages/registry/systemd_test.d6
 fi
 REMOTE

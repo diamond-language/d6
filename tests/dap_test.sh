@@ -12,7 +12,7 @@ set -euo pipefail
 # own `test-dap` target sets it) -- diamond-dap execvp's it to actually run
 # the debuggee.
 
-dap="$(realpath ./build/diamond-dap)"
+dap="$(realpath ./build/d6-dap)"
 count=0
 
 work="$(realpath "$(mktemp -d)")"

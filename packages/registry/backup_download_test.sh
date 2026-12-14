@@ -4,7 +4,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-diamond="${DIAMOND_BIN:-$root/build/diamond}"
+diamond="${DIAMOND_BIN:-$root/build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 tool="$root/tools/fetch_registry_backup.sh"

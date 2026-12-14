@@ -3,7 +3,7 @@
 # arity, a closed handle), but never "undefined method". Also checks that
 # respond_to? agrees. PostgreSQL and MySQL need a server, so they are left out.
 #
-#   build/diamond tests/native_members_test.d6
+#   build/d6 tests/native_members_test.d6
 
 SOURCE = File.read("src/vm_types.c")
 

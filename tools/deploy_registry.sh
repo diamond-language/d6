@@ -41,7 +41,7 @@ case "$1" in
             --app /opt/diamond-registry/current/app --data /var/lib/diamond-registry
         deploy "$@"
         echo "== verify the public registry"
-        (cd "$repo" && build/diamond tools/verify_registry_launch.d6 https://cuts.rolld6.codes)
+        (cd "$repo" && build/d6 tools/verify_registry_launch.d6 https://cuts.rolld6.codes)
         for old in "$backups"/cutbackup-*; do [[ "$old" == "$snapshot" ]] || rm -rf -- "$old"; done ;;
     *) deploy "$@" ;;
 esac

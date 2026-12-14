@@ -31,11 +31,11 @@ cd "$1"
 }
 make -j2 CFLAGS_RELEASE='-O3 -DNDEBUG -march=x86-64-v3' CFLAGS_DEBUG='-O2 -g -march=x86-64-v3' release
 make CFLAGS_DEBUG='-O2 -g -march=x86-64-v3' facet
-FACET_BIN="$PWD/build/facet" DIAMOND_BIN="$PWD/build/diamond" build/diamond packages/registry/http_test.d6
+FACET_BIN="$PWD/build/facet" DIAMOND_BIN="$PWD/build/d6" build/d6 packages/registry/http_test.d6
 mkdir -p payload/bin payload/app payload/deploy
-cp build/diamond build/facet payload/bin/
+cp build/d6 build/facet payload/bin/
 FACET_BIN="$PWD/build/facet" applications/registry/deploy/assemble.sh payload/app
-build/diamond tools/prepare_registry_seed.d6 "$PWD/payload/seed" --expect docs/registry-launch-inventory.json
+build/d6 tools/prepare_registry_seed.d6 "$PWD/payload/seed" --expect docs/registry-launch-inventory.json
 cp applications/registry/deploy/{registry.service,registry.env.example,nginx.conf.example,nginx-host.conf.example} payload/deploy/
 printf '%s\n' "$2" > payload/REVISION
 (cd payload && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum) > payload/SHA256SUMS

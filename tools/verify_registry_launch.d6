@@ -51,7 +51,7 @@ def verify(root, registry, inventory_path)
       if locked["version"] != cut["version"] || locked["sha256"] != published_sha256 || locked["size"] != published_size
         raise ArgumentError.new("locked archive differs from inventory: " + cut["name"])
       end
-      run([root + "/build/diamond", "-e", "require_cut \"" + cut["name"] + "\"\n\"loaded\""], work)
+      run([root + "/build/d6", "-e", "require_cut \"" + cut["name"] + "\"\n\"loaded\""], work)
     end
     remove_tree(work + "/cuts")
     run([facet, "install"], work)

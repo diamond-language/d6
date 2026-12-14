@@ -4,10 +4,10 @@
 # underdetermined system, computes a determinant, inverts the order-5
 # Hilbert matrix (whose exact inverse is all integers, and which the tool
 # checks by multiplying back to the identity), and checks every error path.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

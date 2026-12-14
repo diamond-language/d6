@@ -12,7 +12,7 @@ dependencies beyond the rest of the repository's.
 make lsp
 ```
 
-That builds `build/diamond-lsp`, with `build/d6-lsp` linked to it. Point your editor's
+That builds `build/d6-lsp`, with `build/diamond-lsp` linked to it. Point your editor's
 custom language server setting at that binary for `.d6` files. Stdio is the only
 transport, so there is no `--stdio` flag. How to register a server is editor-specific;
 see your editor's LSP client documentation.

@@ -3,7 +3,7 @@
 # command line, a required file relative to the working directory when it lies
 # inside it, and the full path otherwise.
 set -euo pipefail
-d6="$(realpath "${D6:-build/diamond}")"
+d6="$(realpath "${D6:-build/d6}")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/app/lib" "$work/elsewhere"

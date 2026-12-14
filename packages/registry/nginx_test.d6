@@ -30,7 +30,7 @@ end
 class Drill
   def initialize(root: String)
     @root = root
-    @diamond = root + "/build/diamond"
+    @diamond = root + "/build/d6"
     @facet = root + "/build/facet"
     @nginx_path = ENV["NGINX"] == nil || ENV["NGINX"] == "" ? "nginx" : ENV["NGINX"]
     @work = Harness.make_temp_dir()

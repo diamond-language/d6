@@ -57,7 +57,7 @@ jobs:
         with:
           fetch-depth: 1
       - name: Build
-        run: make -j4 build/diamond
+        run: make -j4 build/d6
       # The largest programs (the GraphQL cases) take about 5 seconds each through the
       # self-hosted compiler on a laptop and over 30, the script's default limit, on a runner.
       - name: Survey

@@ -59,7 +59,7 @@ def run_error_cases()
     case_file = case_files[index]
     expected_path = case_file.slice(0, case_file.length() - 3) + ".err"
     expected = File.open(expected_path, "r").read().chomp()
-    native_result = Process.run(["./build/diamond", case_file])
+    native_result = Process.run(["./build/d6", case_file])
     self_hosted_message = check_message(case_file)
     suite.test(case_file,
       make_error_test(case_file, expected, native_result, self_hosted_message))

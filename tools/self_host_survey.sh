@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs every tests/cases program with an .expected file through the self-hosted compiler and tallies the results.
-#   tools/self_host_survey.sh [OUTPUT_FILE] [CASE_LIST_FILE]   (run from anywhere; needs a built build/diamond)
+#   tools/self_host_survey.sh [OUTPUT_FILE] [CASE_LIST_FILE]   (run from anywhere; needs a built build/d6)
 # OUTPUT_FILE gets one tab-separated line per case: pass, fail or skip, the case name, and the first error line.
 # CASE_LIST_FILE limits the run to the names it lists, one per line.
 # Options: SURVEY_JOBS (default 10), SURVEY_TIMEOUT seconds per case (default 30).
@@ -31,7 +31,7 @@ if [[ "${1:-}" == --case ]]; then
     status=0
     printf '%s\n' "tests/cases/$name.d6" |
         env ${env_args[@]+"${env_args[@]}"} timeout "${SURVEY_TIMEOUT:-30}" \
-        build/diamond selfhost/parser_run_with_core.d6 > "$work/out" 2> "$work/err" || status=$?
+        build/d6 selfhost/parser_run_with_core.d6 > "$work/out" 2> "$work/err" || status=$?
     # Compared without trailing newlines, as the test harness does.
     if [[ "$status" == 0 ]] && [[ "$(cat "$work/out")" == "$(cat "tests/cases/$name.expected")" ]]; then
         printf 'pass\t%s\t\n' "$name"

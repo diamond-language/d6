@@ -2,7 +2,7 @@
 # Stop while stdin is open and silent, then hand the pending line to another
 # reader. Keep the writer open throughout: EOF must not be what wakes gets().
 set -euo pipefail
-diamond="${DIAMOND_BIN:-./build/diamond}"
+diamond="${DIAMOND_BIN:-./build/d6}"
 export DIAMOND_NO_CACHE=1
 stdin_tmp="$(mktemp -d)"
 stdin_pid=""

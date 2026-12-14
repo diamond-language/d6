@@ -22,7 +22,7 @@
 #          [--warmup 5] [--measure 10] [--clients 3] [--concurrency 32]
 #          [--server-cpus 0-9] [--ab-cpus 10,11] [--workload mixed|hello|cpu]
 #          [--instrument]
-# Environment: DIAMOND_BIN (default: build/diamond, a `make release` build).
+# Environment: DIAMOND_BIN (default: build/d6, a `make release` build).
 # Needs `ab` (apache2-utils / httpd-tools) on PATH.
 
 require "../../tests/harness"
@@ -306,7 +306,7 @@ end
 
 def run(args: Array)
   root = File.dirname(File.dirname(__dir__))
-  diamond = ENV["DIAMOND_BIN"] || "#{root}/build/diamond"
+  diamond = ENV["DIAMOND_BIN"] || "#{root}/build/d6"
   instrument = args.include?("--instrument")
   options = {
     "rounds": option(args, "--rounds", instrument ? "2" : "5").to_i(),

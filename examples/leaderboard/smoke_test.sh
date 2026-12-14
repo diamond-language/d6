@@ -2,10 +2,10 @@
 # Runs leaderboard through the interpreter and as a `diamond build` binary
 # and checks the full event replay (rank-change announcements, ranking,
 # statistics, --versus), the --quiet form, and every error path.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

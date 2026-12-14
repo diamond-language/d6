@@ -62,8 +62,8 @@ fi
 make -j4 MINIMAL=1 build/compiled_prelude.bin
 JOBS=4 make test-wasm
 FACET_BIN="$runtime/bin/facet" bash tools/install_local_cuts.sh .
-ln -s "$runtime/bin/d6" "$site_build/diamond"
-DIAMOND_BIN="$runtime/bin/d6" make -o "$site_build/diamond" BUILD_DIR="$site_build" test-docs test-docsite
+ln -s "$runtime/bin/d6" "$site_build/d6"
+DIAMOND_BIN="$runtime/bin/d6" make -o "$site_build/d6" BUILD_DIR="$site_build" test-docs test-docsite
 
 output="build/site-release-$version"
 mkdir -p "$output"

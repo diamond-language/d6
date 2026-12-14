@@ -9,7 +9,7 @@
 # something afterward (generate.d6 loads a checkpoint and samples text
 # from it).
 #
-# Usage: ../../build/diamond train_corpus.d6 <folder> [checkpoint_path] [max_files] [max_stories]
+# Usage: ../../build/d6 train_corpus.d6 <folder> [checkpoint_path] [max_files] [max_stories]
 #
 # max_files/max_stories (both default to a small, fast-to-iterate-on
 # value -- see corpus.d6's own comment on why parsing is the real cost

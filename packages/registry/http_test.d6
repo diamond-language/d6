@@ -6,7 +6,7 @@
 require "../../tests/harness"
 
 root = File.dirname(File.dirname(__dir__))
-diamond = ENV["DIAMOND_BIN"] == nil ? root + "/build/diamond" : File.expand_path(ENV["DIAMOND_BIN"])
+diamond = ENV["DIAMOND_BIN"] == nil ? root + "/build/d6" : File.expand_path(ENV["DIAMOND_BIN"])
 facet = ENV["FACET_BIN"] == nil ? root + "/build/facet" : File.expand_path(ENV["FACET_BIN"])
 
 def check(condition, message)

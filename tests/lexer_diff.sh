@@ -10,6 +10,6 @@
 # before any parser/emitter work depends on it.
 set -euo pipefail
 
-diamond=./build/diamond
+diamond=./build/d6
 case_files=(tests/cases/*.d6)
 "$diamond" selfhost/lexer_diff_suite.d6 "${case_files[@]}"

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs the dispatcher demo interpreted and as a `diamond build` binary and
 # compares both with expected.txt. Set DIAMOND_BIN to use a diamond other
-# than ../../build/diamond.
+# than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

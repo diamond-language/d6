@@ -37,7 +37,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-diamond=build/diamond
+diamond=build/d6
 
 # Drops the instructions no branch reaches that follow an unconditional JUMP or
 # UNWIND_JUMP. A single-pass compiler emits each path a later declaration might choose

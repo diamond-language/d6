@@ -3,12 +3,12 @@
 #
 # Run from this directory after `facet install`:
 #
-#   ../../build/diamond smoke_test.d6
+#   ../../build/d6 smoke_test.d6
 #
 # Pass a different diamond binary as the first argument.
 require "../../tests/harness"
 
-diamond = ARGV.length() > 0 ? ARGV[0] : "../../build/diamond"
+diamond = ARGV.length() > 0 ? ARGV[0] : "../../build/d6"
 
 # Just enough RFC 6455 for text frames: masked sends, unmasked receives.
 class Client

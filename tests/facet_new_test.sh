@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
 facet="${FACET_BIN:-$root/build/facet}"
-diamond="${DIAMOND_BIN:-$root/build/diamond}"
+diamond="${DIAMOND_BIN:-$root/build/d6}"
 export DIAMOND_BIN="$diamond"
 export DIAMOND_NO_CACHE=1
 work="$(mktemp -d)"

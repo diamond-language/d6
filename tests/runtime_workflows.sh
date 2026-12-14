@@ -2,7 +2,7 @@
 # Cross-feature runtime contracts, with fresh/cached bytecode and GC/JIT modes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-diamond=$(realpath "${DIAMOND_BIN:-build/diamond}")
+diamond=$(realpath "${DIAMOND_BIN:-build/d6}")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cases=(runtime_workflow_json runtime_workflow_collections runtime_workflow_numbers

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-diamond_bin="$repo_dir/build/diamond"
+diamond_bin="$repo_dir/build/d6"
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
 export AOT_CACHE_ROOT="$test_dir/aot-cache"

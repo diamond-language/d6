@@ -19,7 +19,7 @@ this project does not render HTML or own frontend assets.
 
 ```sh
 cd applications/pheint.dia
-../../build/diamond app.d6
+../../build/d6 app.d6
 ```
 
 The server listens on <http://127.0.0.1:18100> by default. `PORT` overrides
@@ -28,7 +28,7 @@ the port, `DIAMOND_ENV` selects `development`, `test`, or `production`, and
 be formatted during development with `packages/log_viewer`:
 
 ```sh
-../../build/diamond app.d6 | DIAMOND_BIN=../../build/diamond ../../packages/log_viewer/bin/diamond-log
+../../build/d6 app.d6 | DIAMOND_BIN=../../build/d6 ../../packages/log_viewer/bin/diamond-log
 ```
 
 The API exposes:
@@ -45,7 +45,7 @@ The API exposes:
 Initialize the selected database with:
 
 ```sh
-../../build/diamond setup_db.d6
+../../build/d6 setup_db.d6
 ```
 
 This command recreates and seeds the selected database schema. Accounts store normalized
@@ -239,5 +239,5 @@ ordering; leaderboard score pages apply the offset after policy-aware ranking.
 Run the direct-dispatch smoke test with:
 
 ```sh
-DIAMOND_ENV=test ../../build/diamond smoke_test.d6
+DIAMOND_ENV=test ../../build/d6 smoke_test.d6
 ```

@@ -10,12 +10,12 @@
 #   duration_seconds: total sustained-load time, default 300 (5 min)
 #   concurrency:       ab -c value, default 20
 #
-# Requires: `ab` (apache2-utils) on PATH, and build/diamond already built
+# Requires: `ab` (apache2-utils) on PATH, and build/d6 already built
 # (release build recommended -- `make release`).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-diamond="${DIAMOND_BIN:-./build/diamond}"
+diamond="${DIAMOND_BIN:-./build/d6}"
 if [[ ! -x "$diamond" ]]; then
     echo "diamond binary not found at $diamond -- run 'make release' first" >&2
     exit 1

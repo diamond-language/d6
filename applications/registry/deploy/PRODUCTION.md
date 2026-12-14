@@ -579,9 +579,9 @@ first (`tools/fetch_registry_backup.sh`, below). Then:
        diamond-language 1800 "publish:<name>" "<reason>" > credential.json)
    ```
 
-2. Prepare the seed (`build/diamond tools/prepare_registry_seed.d6 DIR --expect
+2. Prepare the seed (`build/d6 tools/prepare_registry_seed.d6 DIR --expect
    docs/registry-launch-inventory.json`) and trim it to the cuts being published with
-   `build/diamond tools/trim_seed_to.d6 DIR NEW_SEED CUT...`, which checks each archive against its
+   `build/d6 tools/trim_seed_to.d6 DIR NEW_SEED CUT...`, which checks each archive against its
    inventory entry; `tools/publish_registry_seed.d6` publishes every cut in the seed it
    is given. Never publish the whole seed again: versions are immutable.
 3. Verify with `tools/verify_registry_launch.d6 https://cuts.rolld6.codes`, delete

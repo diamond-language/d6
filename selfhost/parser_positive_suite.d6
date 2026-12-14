@@ -21,7 +21,7 @@ end
 def run_positive_cases()
   case_files = ARGV
   batch_argv = []
-  batch_argv.push("./build/diamond")
+  batch_argv.push("./build/d6")
   batch_argv.push("selfhost/parser_run_batch.d6")
   index = 0
   while index < case_files.length()
@@ -37,7 +37,7 @@ def run_positive_cases()
     self_hosted_output = segments[index + 1]
     # Scripts no longer print their final value; the batch side prints it
     # explicitly, so ask the native side for it too.
-    native_output = Process.run(["./build/diamond", case_file],
+    native_output = Process.run(["./build/d6", case_file],
       {"env": {"DIAMOND_PRINT_RESULT": "1"}}).stdout()
     suite.test(case_file, make_positive_test(case_file, native_output, self_hosted_output))
     index = index + 1

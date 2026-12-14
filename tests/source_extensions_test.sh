@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 unset DIAMOND_NO_CACHE
-diamond="$(realpath ./build/diamond)"
+diamond="$(realpath ./build/d6)"
 facet="$(realpath ./build/facet)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

@@ -2,10 +2,10 @@
 # Runs huffman through the interpreter and as a `diamond build` binary,
 # checks the compressed output is byte-for-byte reproducible and decodes
 # back to the exact original, a single-symbol file, and every error path.
-# Set DIAMOND_BIN to use a diamond other than ../../build/diamond.
+# Set DIAMOND_BIN to use a diamond other than ../../build/d6.
 set -euo pipefail
 cd "$(dirname "$0")"
-diamond="${DIAMOND_BIN:-../../build/diamond}"
+diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

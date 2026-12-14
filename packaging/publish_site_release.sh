@@ -81,7 +81,7 @@ test "$(git -C "$(dirname "$0")/.." rev-parse "refs/tags/v$version^{commit}")" =
 if [[ $docs_revision != "$runtime_revision" ]]; then
     checkout="$(dirname "$0")/.."
     git -C "$checkout" merge-base --is-ancestor "$runtime_revision" "$docs_revision"
-    (cd "$checkout" && build/diamond tools/docs_only_change.d6 "$runtime_revision" "$docs_revision")
+    (cd "$checkout" && build/d6 tools/docs_only_change.d6 "$runtime_revision" "$docs_revision")
 fi
 verify_homepage "$marketing/index.html"
 cmp "$artifact/diamond.wasm" "$marketing/wasm/diamond.wasm"
