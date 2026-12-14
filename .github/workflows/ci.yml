@@ -373,9 +373,11 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
-      # WebKit runs each page in a bubblewrap sandbox, which needs user namespaces; Docker's
-      # default seccomp and AppArmor profiles refuse them, and the helper then aborts.
-      options: --init --security-opt seccomp=unconfined --security-opt apparmor=unconfined
+      # WebKit runs each page in a bubblewrap sandbox: user, PID and network namespaces with
+      # a fresh /proc. Docker's default seccomp and AppArmor profiles refuse the namespaces,
+      # and its masked /proc paths stop a fresh /proc mounting in a new PID namespace; the
+      # helper then aborts. Only this job's container lifts those three; WebKit's sandbox stays on.
+      options: --init --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
