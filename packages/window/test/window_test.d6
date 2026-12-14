@@ -1,0 +1,59 @@
+# Tests for the window cut against test/fake_helper.sh, which stands in for
+# d6-window: `bash test.sh`. Trying the real window needs a desktop; see the
+# README.
+
+require "../lib/window"
+
+STATS = {"checks" => 0, "failures" => 0}
+
+def check(name: String, expected, actual)
+  STATS["checks"] += 1
+  return if actual == expected
+  STATS["failures"] += 1
+  puts("FAIL #{name}")
+  puts("  expected: #{expected.inspect()}")
+  puts("  actual:   #{actual.inspect()}")
+end
+
+def add(a, b) = a + b
+
+def fail()
+  raise RuntimeError.new("no good")
+end
+
+helper = File.join(File.dirname(__FILE__), "fake_helper.sh")
+window = Window.new("Test", width: 320, height: 200, helper: helper)
+window.bind("add", add)
+window.bind("fail", fail)
+loads = []
+window.on_load() do |url|
+  loads.push(url)
+  window.emit("ready", {"loads" => loads.length()})
+end
+window.load_html("<p>hi</p>")
+window.run()
+
+check("closed", true, window.closed?())
+check("one load", ["about:blank"], loads)
+
+ops = JSON.parse_all(File.read(ENV["WINDOW_TEST_LOG"]))
+check("title first", {"op" => "title", "title" => "Test"}, ops[0])
+check("then size", {"op" => "size", "width" => 320, "height" => 200}, ops[1])
+check("then the page", {"op" => "html", "html" => "<p>hi</p>"}, ops[2])
+check("then show", {"op" => "show"}, ops[3])
+scripts = ops.drop(4).map() do |op| op["js"] end
+check("emit", "window.d6._emit(\"ready\", {\"loads\":1})", scripts[0])
+check("a result", "window.d6._settle(1, true, 5)", scripts[1])
+check("a raise", "window.d6._settle(2, false, \"no good\")", scripts[2])
+check("an unbound name", "window.d6._settle(3, false, \"no d6 function is bound to \\\"missing\\\"\")", scripts[3])
+
+missing = begin
+  Window.new(helper: "/nonexistent/d6-window").run()
+  "no error"
+rescue e: WindowError
+  e.message()
+end
+check("a helper that won't start", true, missing.start_with?("could not start"))
+
+puts("#{STATS["checks"]} checks, #{STATS["failures"]} failures")
+exit(1) if STATS["failures"] > 0

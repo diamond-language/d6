@@ -257,7 +257,7 @@ REPL_COMPLETION_SOURCES := lsp/completion.c lsp/compile_buffer.c lsp/analysis_ca
 REPL_COMPLETION_OBJECTS := $(REPL_COMPLETION_SOURCES:lsp/%.c=$(BUILD_DIR)/lsp-%.o)
 DEPS := $(OBJECTS:.o=.d) $(REPL_COMPLETION_OBJECTS:.o=.d)
 
-.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
+.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap window test-window-package aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
 
 all: debug
 
@@ -782,6 +782,9 @@ test-mustache-package: $(TARGET)
 test-terminal-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal/test.sh </dev/null
 
+test-window-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/window/test.sh
+
 test-log-viewer-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/log_viewer/test.sh
 
@@ -918,6 +921,18 @@ $(BUILD_DIR)/d6-dap: $(DAP_SOURCES) $(DAP_JSON_SOURCES) $(API_DBG_OBJECTS) $(REG
 	ln -sf d6-dap $(BUILD_DIR)/diamond-dap
 
 dap: $(BUILD_DIR)/d6-dap
+
+# d6-window: the desktop window helper the `window` cut drives (see window/d6_window.c).
+# It needs GTK 4 and WebKitGTK 6.0 (Fedora: webkitgtk6.0-devel; Debian/Ubuntu:
+# libwebkitgtk-6.0-dev), so it is not part of `all`. d6 itself links neither.
+WINDOW_PKGS := webkitgtk-6.0 gio-unix-2.0
+
+$(BUILD_DIR)/d6-window: window/d6_window.c
+	@mkdir -p $(BUILD_DIR)
+	@pkg-config --exists $(WINDOW_PKGS) || { echo 'd6-window needs WebKitGTK 6.0 headers (webkitgtk6.0-devel or libwebkitgtk-6.0-dev)' >&2; exit 1; }
+	$(CC) -std=c23 -Wall -Wextra -O2 $$(pkg-config --cflags $(WINDOW_PKGS)) $< $$(pkg-config --libs $(WINDOW_PKGS)) -o $@
+
+window: $(BUILD_DIR)/d6-window
 
 $(BUILD_DIR)/debug_frame_test: tests/debug_frame_test.c $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
 	@mkdir -p $(BUILD_DIR)
@@ -1108,7 +1123,7 @@ aot-kit-cross:
 # Installs the tools that have been built plus the AOT kit. Build first, e.g.
 # `make release facet lsp dap && make install PREFIX=$HOME/.local`.
 PREFIX ?= /usr/local
-INSTALL_TOOLS := $(TARGET) $(BUILD_DIR)/facet $(BUILD_DIR)/d6-lsp $(BUILD_DIR)/d6-dap
+INSTALL_TOOLS := $(TARGET) $(BUILD_DIR)/facet $(BUILD_DIR)/d6-lsp $(BUILD_DIR)/d6-dap $(BUILD_DIR)/d6-window
 
 .PHONY: install
 install: aot-kit
@@ -1369,6 +1384,7 @@ test-integration:
 	$(MAKE) test-markdown-package
 	$(MAKE) test-mustache-package
 	$(MAKE) test-terminal-package
+	$(MAKE) test-window-package
 	$(MAKE) test-log-viewer-package
 	$(MAKE) test-active-karma-package
 	$(MAKE) test-active-auth-package
