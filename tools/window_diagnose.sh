@@ -7,6 +7,12 @@
 helper="${1:-build/d6-window}"
 unshare --user true && echo "user namespaces: ok" || echo "user namespaces: refused"
 bwrap --unshare-user --ro-bind / / true && echo "bubblewrap: ok" || echo "bubblewrap: refused"
+# WebKit's sandbox asks for more than a user namespace: try each piece alone.
+for extra in --unshare-pid --unshare-net --unshare-ipc --unshare-uts --unshare-cgroup-try "--proc /proc" "--unshare-pid --proc /proc"; do
+    # shellcheck disable=SC2086
+    bwrap --unshare-user $extra --ro-bind / / --dev /dev true 2>/dev/null \
+        && echo "bubblewrap $extra: ok" || echo "bubblewrap $extra: refused"
+done
 df -h /dev/shm | tail -1 | awk '{print "/dev/shm: " $2 " total, " $4 " free"}'
 echo "display: ${DISPLAY:-none}, wayland: ${WAYLAND_DISPLAY:-none}"
 {
