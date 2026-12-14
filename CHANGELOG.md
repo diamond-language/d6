@@ -7,6 +7,14 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Changed
+
+- The self-hosted compiler builds a struct's `==` the way the native one does: an exact-class
+  check, then `GET_IVAR` on both instances for each field. It no longer generates a hidden
+  `__diamond_field_*` reader per field, so those readers are gone from the program. This
+  removes every struct `==` from `tools/self_host_bytecode_diff.sh --survey`'s "calls differ"
+  list. `tests/parser_diff.sh` also expects the after-`require` line numbers that #736 fixed.
+
 ## 2.4.0
 
 ### Added

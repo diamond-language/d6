@@ -110,7 +110,7 @@ native_runtime="$($diamond "$runtime_fixture" 2>&1 || true)"
 selfhost_runtime="$(echo "$runtime_fixture" | $diamond selfhost/parser_run.d6 2>&1 || true)"
 for output in "$native_runtime" "$selfhost_runtime"; do
     grep -Fq "at mapped_explode:2:10" <<<"$output"
-    grep -Fq "at tests/parser_runtime_fixtures/mapped_runtime_main.d6:1:19" <<<"$output"
+    grep -Fq "at tests/parser_runtime_fixtures/mapped_runtime_main.d6:2:19" <<<"$output"
 done
 
 echo "runtime source-map differential case passed"
@@ -138,7 +138,7 @@ stress_selfhost_runtime="$(echo "$runtime_fixture" | DIAMOND_STRESS_GC=1 \
     $diamond selfhost/parser_run.d6 2>&1 || true)"
 for output in "$stress_native_runtime" "$stress_selfhost_runtime"; do
     grep -Fq "at mapped_explode:2:10" <<<"$output"
-    grep -Fq "at tests/parser_runtime_fixtures/mapped_runtime_main.d6:1:19" \
+    grep -Fq "at tests/parser_runtime_fixtures/mapped_runtime_main.d6:2:19" \
         <<<"$output"
 done
 
@@ -150,7 +150,7 @@ selfhost_nested_runtime="$(echo "$nested_runtime_fixture" | \
     $diamond selfhost/parser_run.d6 2>&1 || true)"
 for output in "$native_nested_runtime" "$selfhost_nested_runtime"; do
     grep -Fq "at nested_explode:2:10" <<<"$output"
-    grep -Fq "at nested_runtime_mid:1:46" <<<"$output"
+    grep -Fq "at nested_runtime_mid:2:46" <<<"$output"
     grep -Fq "at tests/parser_runtime_fixtures/nested_runtime_main.d6:" <<<"$output"
 done
 
@@ -237,7 +237,7 @@ selfhost_nested_interpolation="$(echo "$nested_interpolation_fixture" | \
     $diamond selfhost/parser_run.d6 2>&1 || true)"
 for output in "$native_nested_interpolation" "$selfhost_nested_interpolation"; do
     grep -Fq "at nested_interpolation_explode:2:19" <<<"$output"
-    grep -Fq "at nested_interpolation_mid:1:66" <<<"$output"
+    grep -Fq "at nested_interpolation_mid:2:66" <<<"$output"
     grep -Fq "at tests/parser_runtime_fixtures/nested_interpolation_main.d6:" \
         <<<"$output"
 done
@@ -291,7 +291,7 @@ selfhost_package_local_interpolation_runtime="$(echo "$package_local_interpolati
 for output in "$native_package_local_interpolation_runtime" \
         "$selfhost_package_local_interpolation_runtime"; do
     grep -Fq "at interpolation_local_helper_explode:2:19" <<<"$output"
-    grep -Fq "at interpolation_local_pkg_mid:1:75" <<<"$output"
+    grep -Fq "at interpolation_local_pkg_mid:2:75" <<<"$output"
     grep -Fq "at $package_local_interpolation_runtime_fixture:" <<<"$output"
 done
 
