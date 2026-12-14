@@ -27,17 +27,6 @@ ActiveRecord in the background. Let measurements guide further JIT work.
 These are possible next steps, not commitments. Start with a measured need or
 a concrete application gap.
 
-### Finish the move to the d6 name
-
-The language, commands, packages, logo, site (rolld6.codes), registry (cuts.rolld6.codes) and
-the repository (diamond-language/d6) carry the d6 name. Left:
-
-- **GitHub:** the org (`diamond-language`) becomes `rolld6`, relying on GitHub forwarding the old
-  name. Rename it last.
-- **Unchanged:** the **cut** and **facet** names, and `DIAMOND_` constants, environment
-  variables and internal identifiers. Avoid plumbing changes whose only purpose would be
-  to replace the codename.
-
 ### `struct` declarations
 
 Current behavior: [classes and modules](classes-and-modules.md).
