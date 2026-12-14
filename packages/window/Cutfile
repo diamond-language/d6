@@ -1,0 +1,1 @@
+{"name": "window", "version": "0.1.0", "summary": "Desktop windows showing a web page that can call d6 functions", "license": "MIT", "d6": ">=2.4.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}

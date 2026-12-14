@@ -1,0 +1,292 @@
+## A desktop window showing a web page, with JavaScript able to call d6 functions.
+##
+## The window is drawn by `d6-window`, a small helper this cut starts and talks
+## to over pipes, so the d6 program keeps its own thread and d6 links no GUI
+## libraries. The page gets `window.d6`:
+##
+## - `d6.call(name, ...args)` calls the function bound to `name` and returns a
+##   Promise of its result, rejected with an `Error` when the function raises;
+## - `d6.on(name, listener)` runs `listener(data)` for each `emit(name, data)`.
+##
+## Arguments and results cross as JSON, so they are `nil`, Bools, numbers,
+## Strings, Arrays and Hashes with String keys.
+
+## Raised when the window helper can't be found or started.
+class WindowError < StandardError
+end
+
+class Window
+  ## Where `d6-window` is looked for, in order:
+  ##
+  ## 1. `helper:` passed to `Window.new`;
+  ## 2. the `D6_WINDOW` environment variable;
+  ## 3. next to the running d6 (`make window` builds it into `build/`, and
+  ##    `make install` puts it beside `d6`);
+  ## 4. each directory on `PATH`.
+  def self.find_helper(helper: String | Nil = nil) -> String | Nil
+    return helper if helper != nil
+    from_env = ENV["D6_WINDOW"]
+    return from_env if from_env != nil && from_env != ""
+    candidates = []
+    executable = Process.executable()
+    candidates.push(File.join(File.dirname(executable), "d6-window")) if executable != nil
+    path = ENV["PATH"] || ""
+    path.split(":").each() do |directory|
+      candidates.push(File.join(directory, "d6-window")) if directory != ""
+    end
+    candidates.find() do |candidate|
+      File.exist?(candidate)
+    end
+  end
+
+  ## Waits until something accepts connections on `port` at 127.0.0.1, such
+  ## as the app's own server starting in a thread, so `load_url` doesn't
+  ## show an error page. Returns whether it did within `timeout` seconds.
+  def self.wait_for_port(port: Int, timeout: Float = 5.0) -> Bool
+    deadline = Time.monotonic() + timeout
+    loop do
+      begin
+        TCPSocket.connect("127.0.0.1", port).close()
+        return true
+      rescue e: IOError
+        return false if Time.monotonic() >= deadline
+        sleep(0.02)
+      end
+    end
+    false
+  end
+
+  ## A window that is not shown yet: `load_url` or `load_html` shows it, and
+  ## `run` handles its events until it closes.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## require_cut "window"
+  ##
+  ## window = Window.new("Notes", width: 900, height: 700)
+  ## ```
+  def initialize(title: String = "d6", width: Int = 800, height: Int = 600, helper: String | Nil = nil)
+    @title = title
+    @width = width
+    @height = height
+    @helper = helper
+    @handlers = {}
+    @process = nil
+    @closed = false
+    @finished = false
+    @shown = false
+    @queued = [{"op" => "title", "title" => title}, {"op" => "size", "width" => width, "height" => height}]
+    @on_load = nil
+  end
+
+  ## Lets the page call `handler` as `d6.call(name, ...args)`. The page's
+  ## arguments become the handler's, and what it returns resolves the Promise.
+  ## Binding a name again replaces the handler.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## def add(a, b) = a + b
+  ## window.bind("add", add)
+  ## # In the page: await d6.call("add", 2, 3)  // 5
+  ## ```
+  def bind(name: String, handler)
+    @handlers[name] = handler
+    self
+  end
+
+  ## Calls `handler(url)` each time a page finishes loading.
+  def on_load(handler)
+    @on_load = handler
+    self
+  end
+
+  ## Shows the page at `url`: an app's own server on `http://127.0.0.1:PORT/`,
+  ## or a `file://` path. Links to other sites open in the system browser.
+  def load_url(url: String)
+    self.send_op({"op" => "url", "url" => url})
+    self.show()
+  end
+
+  ## Shows `html`. Relative links and assets resolve against `base:`, a URL;
+  ## without one, the page can only use what it embeds and links open in the
+  ## system browser.
+  def load_html(html: String, base: String | Nil = nil)
+    op = {"op" => "html", "html" => html}
+    op["base"] = base if base != nil
+    self.send_op(op)
+    self.show()
+  end
+
+  ## Sets the window title.
+  def title=(title: String)
+    @title = title
+    self.send_op({"op" => "title", "title" => title})
+  end
+
+  ## The window title.
+  def title() -> String = @title
+
+  ## Runs `listeners` the page registered with `d6.on(name, ...)`, each with
+  ## `data`.
+  def emit(name: String, data = nil)
+    script = "window.d6._emit(#{JSON.stringify(name)}, #{JSON.stringify(data)})"
+    self.eval(script)
+  end
+
+  ## Runs JavaScript in the page without waiting for it. Use `bind` and
+  ## `d6.call` for answers that need to come back.
+  def eval(js: String)
+    self.send_op({"op" => "eval", "js" => js})
+  end
+
+  ## Turns on the web inspector (right-click, Inspect Element).
+  def devtools()
+    self.send_op({"op" => "devtools"})
+  end
+
+  ## Closes the window. `run` returns once it has.
+  def close()
+    return if @closed || @process == nil
+    self.send_op({"op" => "close"})
+  end
+
+  ## Whether the window has closed, by `close` or by the user.
+  def closed?() -> Bool = @closed
+
+  ## Handles events until the window closes.
+  def run()
+    self.start()
+    while !@closed
+      self.pump(-1)
+    end
+    self.finish()
+  end
+
+  ## The helper's output, for programs with their own `IO.poll` loop: when it
+  ## is readable, call `pump(0)`.
+  def output()
+    self.start()
+    @process.stdout()
+  end
+
+  ## Handles the events that arrive within `timeout_ms` milliseconds (`-1`
+  ## waits for one, `0` takes only what is ready). Returns `false` once the
+  ## window has closed.
+  def pump(timeout_ms: Int) -> Bool
+    self.start()
+    stream = @process.stdout()
+    wait = timeout_ms
+    while !@closed
+      ready = IO.poll([stream], [], wait)
+      break unless ready["readable"][0]
+      line = stream.gets()
+      if line == nil
+        @closed = true
+      elsif line != ""
+        self.handle_line(line)
+      end
+      wait = 0
+    end
+    self.finish() if @closed
+    !@closed
+  end
+
+  private
+
+  # Starts the helper and sends what was queued before it ran.
+  def start()
+    return if @process != nil
+    helper = Window.find_helper(@helper)
+    if helper == nil
+      raise WindowError.new("d6-window not found: build it with `make window`, or set D6_WINDOW to its path")
+    end
+    @process = begin
+      Process.spawn([helper], {"stdin" => true})
+    rescue e: StandardError
+      raise WindowError.new("could not start #{helper}: #{e.message()}")
+    end
+    queued = @queued
+    @queued = []
+    queued.each() do |op|
+      self.write_op(op)
+    end
+  end
+
+  def show()
+    return if @shown
+    @shown = true
+    self.send_op({"op" => "show"})
+  end
+
+  def send_op(op: Hash)
+    return if @closed
+    if @process == nil
+      @queued.push(op)
+    else
+      self.write_op(op)
+    end
+  end
+
+  def write_op(op: Hash)
+    begin
+      @process.stdin().write(JSON.stringify(op) + "\n")
+    rescue e: StandardError
+      # The helper is gone; the next pump sees its output end.
+      nil
+    end
+  end
+
+  def handle_line(line: String)
+    event = begin
+      JSON.parse(line)
+    rescue e: JSONError
+      STDERR.puts("window: ignoring #{line.inspect()}")
+      return
+    end
+    kind = event["event"]
+    if kind == "call"
+      self.answer(event["id"], event["name"], event["args"] || [])
+    elsif kind == "loaded"
+      handler = @on_load
+      handler(event["url"]) if handler != nil
+    elsif kind == "closed"
+      @closed = true
+    end
+  end
+
+  def answer(id: Int, name: String, args: Array)
+    handler = @handlers[name]
+    if handler == nil
+      self.settle(id, false, "no d6 function is bound to #{name.inspect()}")
+      return
+    end
+    begin
+      self.settle(id, true, handler(*args))
+    rescue e: StandardError
+      self.settle(id, false, e.message())
+    rescue other
+      self.settle(id, false, other.to_s())
+    end
+  end
+
+  def settle(id: Int, ok: Bool, value)
+    encoded = begin
+      JSON.stringify(value)
+    rescue e: StandardError
+      ok = false
+      JSON.stringify("#{value.class()} can't be sent as JSON")
+    end
+    self.eval("window.d6._settle(#{id}, #{ok}, #{encoded})")
+  end
+
+  def finish()
+    return if @process == nil || @finished
+    @finished = true
+    begin
+      @process.stdin().close()
+    rescue e: StandardError
+      nil
+    end
+    @process.wait()
+  end
+end

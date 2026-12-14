@@ -7,6 +7,15 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- Desktop apps: the new `window` cut opens a window showing a web page, and the page's
+  JavaScript calls bound d6 functions with `d6.call(name, ...args)`. d6 talks back with
+  `emit` and `eval`. The window is drawn by `d6-window`, a small GTK 4 and WebKitGTK 6.0
+  helper that `make window` builds and `make install` installs beside `d6`. d6 itself links
+  no GUI libraries. Linux only for now. Only the app's own origin can call d6, and links to
+  other sites open in the system browser. See `packages/window/README.md`.
+
 ### Changed
 
 - The self-hosted compiler builds a struct's `==` the way the native one does: an exact-class
