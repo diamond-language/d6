@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 0; padding: 20px; background: #f6f5f2; color: #222; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  form { display: flex; gap: 8px; margin-bottom: 16px; }
+  input { flex: 1; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #3b5bdb; color: white; font: inherit; cursor: pointer; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; align-items: start; gap: 8px; background: white; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; box-shadow: 0 1px 2px #0001; }
+  li span { flex: 1; white-space: pre-wrap; }
+  li small { display: block; color: #888; margin-top: 4px; }
+  li button { background: none; color: #c92a2a; padding: 0 4px; }
+  #error { color: #c92a2a; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<h1>Notes</h1>
+<form id="form">
+  <input id="text" placeholder="Write a note" autofocus>
+  <button>Add</button>
+</form>
+<p id="error"></p>
+<ul id="list"></ul>
+<script>
+  // Every change goes through d6, which answers with the whole list.
+  function show(notes) {
+    list.replaceChildren(...notes.map((note, index) => {
+      const item = document.createElement("li");
+      const body = document.createElement("span");
+      body.textContent = note.text;
+      const added = document.createElement("small");
+      added.textContent = note.added;
+      body.append(added);
+      const remove = document.createElement("button");
+      remove.textContent = "✕";
+      remove.title = "Remove";
+      remove.onclick = () => run(d6.call("remove", index));
+      item.append(body, remove);
+      return item;
+    }));
+  }
+
+  // Shows the new list, or the message of what d6 raised.
+  async function run(call) {
+    try {
+      show(await call);
+      error.textContent = "";
+    } catch (e) {
+      error.textContent = e.message;
+    }
+  }
+
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    run(d6.call("add", text.value).then((notes) => { text.value = ""; return notes; }));
+  };
+
+  run(d6.call("notes"));
+</script>
+</body>
+</html>

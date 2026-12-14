@@ -1,0 +1,48 @@
+# A small desktop notes app: the page in notes.html is the interface, and
+# these functions keep the notes in a JSON file.
+#
+#   make window                              # once, from the d6 checkout
+#   d6 packages/window/example/notes.d6
+
+require "../lib/window"
+
+# Notes live in ~/.local/share/d6-notes/notes.json.
+DATA_DIR = File.join(ENV["HOME"] || ".", ".local/share/d6-notes")
+DATA_FILE = File.join(DATA_DIR, "notes.json")
+
+def load_notes() -> Array
+  return [] unless File.exist?(DATA_FILE)
+  JSON.parse(File.read(DATA_FILE))
+end
+
+def save_notes(notes: Array)
+  Dir.mkdir_p(DATA_DIR)
+  File.write(DATA_FILE, JSON.stringify(notes, {"indent" => 2}))
+end
+
+# The page calls these with d6.call("notes"), d6.call("add", text), and so on.
+def notes() = load_notes()
+
+def add(text: String) -> Array
+  notes = load_notes()
+  text = text.strip()
+  raise ArgumentError.new("a note needs some text") if text == ""
+  notes.push({"text" => text, "added" => Time.now().to_s()})
+  save_notes(notes)
+  notes
+end
+
+def remove(index: Int) -> Array
+  notes = load_notes()
+  raise ArgumentError.new("no note #{index}") if index < 0 || index >= notes.length()
+  notes.delete_at(index)
+  save_notes(notes)
+  notes
+end
+
+window = Window.new("Notes", width: 520, height: 640)
+window.bind("notes", notes)
+window.bind("add", add)
+window.bind("remove", remove)
+window.load_html(File.embed("notes.html"))
+window.run()

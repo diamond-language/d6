@@ -22,6 +22,9 @@ window.load_html(page)
 window.run()
 ```
 
+`example/notes.d6` is a small notes app: the page in `example/notes.html`
+is the interface, and d6 keeps the notes in a JSON file.
+
 ## Installation
 
 A project needs a `Cutfile` first: `facet new` creates one along with the project, and
