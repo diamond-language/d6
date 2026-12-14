@@ -13,7 +13,7 @@ source tools/ci_image.sh
 if [[ $# -gt 0 ]]; then
     recipes=("$@")
 elif [[ "$(uname -m)" == x86_64 ]]; then
-    recipes=(ubuntu ubuntu_minimal fedora fedora_cross debian_gcc14 dialects)
+    recipes=(ubuntu ubuntu_minimal fedora fedora_cross debian_gcc14 dialects window)
 else
     recipes=(ubuntu dialects)
 fi

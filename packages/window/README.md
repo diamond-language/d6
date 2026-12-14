@@ -131,3 +131,7 @@ exit(0)
 
 `bash test.sh` checks the cut against a stand-in for the helper, so it needs no
 desktop.
+
+From a d6 checkout, `make test-window-desktop` opens a real window with the
+helper and checks calls both ways; CI runs it on a virtual X server
+(`xvfb-run`).

@@ -45,6 +45,7 @@ jobs:
       fedora_cross: ${{ steps.images.outputs.fedora_cross }}
       debian_gcc14: ${{ steps.images.outputs.debian_gcc14 }}
       dialects: ${{ steps.images.outputs.dialects }}
+      window: ${{ steps.images.outputs.window }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -355,6 +356,34 @@ jobs:
           fetch-depth: 1
       - name: Build and check the minimal configuration
         run: make MINIMAL=1 test-minimal
+
+  # The desktop window helper (window/d6_window.c, GTK 4 + WebKitGTK 6.0): builds it with
+  # warnings as errors and opens a real window on a virtual X server, with calls both ways
+  # between the page and a minimal d6.
+  test-window:
+    needs: ci-images
+    # Pulling the image from ghcr.io needs packages: read while it is private.
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ${{ needs.ci-images.outputs.window }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Build d6 and the window helper
+        run: |
+          make MINIMAL=1 -j"$(nproc)" debug
+          make window CC="gcc -Werror"
+      - name: Open a window and call d6 from the page
+        run: dbus-run-session -- xvfb-run -a make MINIMAL=1 test-window-desktop
 
   # The oldest compiler d6 supports: GCC 14, as Debian 13 ships it. It has no #embed, so this
   # builds the byte-list fallback (build/embed/, docs/portability.md#toolchain-assumptions) and

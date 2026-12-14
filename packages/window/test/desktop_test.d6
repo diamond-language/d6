@@ -1,0 +1,58 @@
+# Opens a real window with the d6-window helper and checks calls both ways.
+# Needs a display (CI runs it under xvfb-run) and the helper: `make window`,
+# then `make test-window-desktop`, which sets D6_WINDOW.
+
+require "../lib/window"
+
+RESULTS = []
+
+def add(a, b) = a + b
+
+def fail()
+  raise RuntimeError.new("no good")
+end
+
+def report(what)
+  RESULTS.push(what)
+  nil
+end
+
+window = Window.new("d6 window test", width: 400, height: 300)
+window.bind("add", add)
+window.bind("fail", fail)
+window.bind("report", report)
+window.bind("done") do
+  window.close()
+  nil
+end
+window.on_load() do |url|
+  window.emit("hello", {"n" => 7})
+end
+
+page = "<h1>test</h1><script>
+d6.on('hello', async (data) => {
+  await d6.call('report', 'emit:' + data.n)
+  await d6.call('report', 'add:' + await d6.call('add', 2, 3))
+  try { await d6.call('fail') } catch (e) { await d6.call('report', 'fail:' + e.message) }
+  try { await d6.call('nope') } catch (e) { await d6.call('report', 'nope:' + e.message) }
+  await d6.call('report', 'text:' + await d6.call('add', 'é😀', '\\n'))
+  await d6.call('done')
+})
+</script>"
+window.load_html(page)
+
+# A window that never answers shouldn't hang the test run.
+deadline = Time.monotonic() + 30.0
+while !window.closed?() && Time.monotonic() < deadline
+  window.pump(250)
+end
+
+expected = ["emit:7", "add:5", "fail:no good", "nope:no d6 function is bound to \"nope\"", "text:é😀\n"]
+if RESULTS == expected
+  puts("window desktop test: #{expected.length()} checks passed")
+else
+  puts("FAIL window desktop test")
+  puts("  expected: #{expected.inspect()}")
+  puts("  actual:   #{RESULTS.inspect()}")
+  exit(1)
+end
