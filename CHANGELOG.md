@@ -14,6 +14,20 @@ come only in minor releases, marked **Breaking** here.
   `__diamond_field_*` reader per field, so those readers are gone from the program. This
   removes every struct `==` from `tools/self_host_bytecode_diff.sh --survey`'s "calls differ"
   list. `tests/parser_diff.sh` also expects the after-`require` line numbers that #736 fixed.
+- The self-hosted compiler makes the same calls as the native one in 26 more test programs.
+  This covers:
+  - blocks passed to closures, keyword calls and `&block` forwarding past defaulted
+    parameters;
+  - spread calls to class and module methods;
+  - method signatures from included modules;
+  - `respond_to?(:name)`, which is now decided at compile time;
+  - generic method references that take their type arguments from the expected Callable type,
+    in arguments, Array and Hash literals, spreads and `return`;
+  - bound references to `self` and to variadic methods.
+
+  `tools/self_host_bytecode_diff.sh` pairs reordered wrappers and a struct's replaced
+  `==`/`to_s` correctly. Seven programs still differ: six call a function defined later in the
+  file, which the single-pass compiler can't see yet (their output already matches).
 - A source build names its programs as the packages do: `make` links `build/d6`, `make lsp`
   `build/d6-lsp` and `make dap` `build/d6-dap`, and `build/diamond`, `build/diamond-lsp` and
   `build/diamond-dap` are links to them (it was the other way round). The tests, tools and
