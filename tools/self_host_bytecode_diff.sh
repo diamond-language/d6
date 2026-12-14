@@ -108,6 +108,11 @@ split_functions() {
     awk -v dir="$2" '/^== / { n++; file = sprintf("%s/%04d", dir, n) } { print > file }' "$1"
 }
 
+# Each section's number and the source position (line:col) of its first instruction.
+first_positions() {
+    awk '/^== / { n++; want = 1; next } want && /^[0-9]{4} +[0-9]+:[0-9]+ / { print n "\t" $2; want = 0 }'
+}
+
 # Writes WORK/native and WORK/self, the normalized complete dumps of FILE; on failure
 # prints the reason and returns 1.
 dump_both() {
@@ -128,6 +133,8 @@ dump_both() {
     rm -rf "$work/n" "$work/s"
     split_functions "$work/native" "$work/n"
     split_functions "$work/self" "$work/s"
+    first_positions < "$work/native.raw" > "$work/n.positions"
+    first_positions < "$work/self.raw" > "$work/s.positions"
 }
 
 # The number of sections (the top level and each function) the prelude alone makes, which
@@ -145,26 +152,93 @@ section_name() { head -1 "$1" | sed -E 's/^== (.*) ==$/\1/'; }
 # The sections to compare, as tab-separated lines: the native section's file, the
 # self-hosted one's, and the name. Section 1 (the top level) pairs with section 1, and each
 # compiler's sections from FIRST on (the program's own functions) pair by name and
-# occurrence: the second `x` with the second `x`. A function only one compiler made has
-# "-" for the other file.
+# occurrence: the second `x` with the second `x`. Wrappers made at one source position
+# pair by it first, since the compilers can make them in a different order. A function
+# only one compiler made has "-" for the other file.
 pair_sections() {
+    pair_by_name "$@" | pair_by_similarity "$1"
+}
+
+# pair_sections' first pass: by name, position and occurrence.
+pair_by_name() {
     local work=$1 first=$2 side file index
     for side in n s; do
         index=0
         for file in $(find "$work/$side" -type f -printf '%f\n' | sort); do
             index=$((index + 1))
             [[ "$index" == 1 || "$index" -ge "$first" ]] || continue
-            printf '%s\t%s\t%s\n' "$side" "$file" "$(section_name "$work/$side/$file")"
+            printf '%s\t%s\t%s\t%s\n' "$side" "$file" "$(section_name "$work/$side/$file")" \
+                "$(awk -v n="$((10#$file))" '$1 == n { print $2 }' "$work/$side.positions")"
         done
     done | awk -F'\t' '
-        $1 == "n" { key = $3 SUBSEP (++native_seen[$3]); native[key] = $2; order[++count] = key; name[key] = $3 }
-        $1 == "s" { key = $3 SUBSEP (++self_seen[$3]); self[key] = $2; if (!(key in native)) { order[++count] = key; name[key] = $3 } }
+        $1 == "n" { nfile[++nc] = $2; nname[nc] = $3; npos[nc] = $4; nseen[$3 SUBSEP $4]++ }
+        $1 == "s" { sfile[++sc] = $2; sname[sc] = $3; spos[sc] = $4; sseen[$3 SUBSEP $4]++ }
         END {
-            for (i = 1; i <= count; i++) {
-                key = order[i]
-                printf "%s\t%s\t%s\n", (key in native) ? native[key] : "-", (key in self) ? self[key] : "-", name[key]
+            # A wrapper ("<bound method>", "<method reference>", ...) pairs with the one made
+            # at the same source position first, when that position is one of a kind on both
+            # sides: the compilers can make the wrappers of one program in a different order...
+            for (i = 1; i <= nc; i++) {
+                key = nname[i] SUBSEP npos[i]
+                if (npos[i] == "" || nseen[key] != 1 || sseen[key] != 1 || nname[i] !~ /^</) continue
+                for (j = 1; j <= sc; j++)
+                    if (!sused[j] && sname[j] == nname[i] && spos[j] == npos[i]) {
+                        mate[i] = j; sused[j] = 1; break
+                    }
             }
+            # ...then the rest of each name by occurrence.
+            for (i = 1; i <= nc; i++) {
+                if (i in mate) continue
+                for (j = 1; j <= sc; j++)
+                    if (!sused[j] && sname[j] == nname[i]) { mate[i] = j; sused[j] = 1; break }
+            }
+            for (i = 1; i <= nc; i++)
+                printf "%s\t%s\t%s\n", nfile[i], (i in mate) ? sfile[mate[i]] : "-", nname[i]
+            for (j = 1; j <= sc; j++)
+                if (!sused[j]) printf "-\t%s\t%s\n", sfile[j], sname[j]
         }'
+}
+
+# pair_sections' second pass. A name one compiler makes more often than the other (a
+# struct's generated == that its own == replaces, which only the native compiler still
+# compiles) pairs each of the other side's sections with the section it differs from least,
+# instead of by occurrence. Reads and writes pair_sections' lines.
+pair_by_similarity() {
+    local work=$1 native self name
+    local -a lines=()
+    local -A uneven=()
+    while IFS=$'\t' read -r native self name; do
+        lines+=("$native"$'\t'"$self"$'\t'"$name")
+        [[ "$native" == - || "$self" == - ]] && uneven[$name]=1
+    done
+    local line
+    for line in "${lines[@]}"; do
+        IFS=$'\t' read -r native self name <<< "$line"
+        [[ -n "${uneven[$name]:-}" ]] || printf '%s\n' "$line"
+    done
+    for name in "${!uneven[@]}"; do
+        local -a natives=() selves=()
+        for line in "${lines[@]}"; do
+            IFS=$'\t' read -r native self _ <<< "$line"
+            [[ "${line##*$'\t'}" == "$name" ]] || continue
+            [[ "$native" == - ]] || natives+=("$native")
+            [[ "$self" == - ]] || selves+=("$self")
+        done
+        local -A taken=()
+        for self in "${selves[@]}"; do
+            local best=- best_size=-1 size
+            for native in "${natives[@]}"; do
+                [[ -z "${taken[$native]:-}" ]] || continue
+                size=$(diff "$work/n/$native" "$work/s/$self" | wc -l)
+                if [[ "$best_size" -lt 0 || "$size" -lt "$best_size" ]]; then best=$native best_size=$size; fi
+            done
+            [[ "$best" == - ]] || taken[$best]=1
+            printf '%s\t%s\t%s\n' "$best" "$self" "$name"
+        done
+        for native in "${natives[@]}"; do
+            [[ -n "${taken[$native]:-}" ]] || printf '%s\t-\t%s\n' "$native" "$name"
+        done
+        unset taken natives selves
+    done
 }
 
 # Prints "identical", "calls", "code", "native only" or "self-hosted only" for one pair.

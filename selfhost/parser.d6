@@ -766,6 +766,7 @@ class Parser
     # [annotation, offset]: the type the expression starting at offset is
     # expected to have, so a bare generic function there can be specialized.
     @expected_annotation = nil
+    @expected_elements = nil
     # Whether the block being compiled returns early (`next value`), so its
     # result type can't be read off the body alone.
     @block_returns_early = false
@@ -833,6 +834,8 @@ class Parser
     # against.
     @instance_methods = []
     @classes_with_includes = []
+    # [class index, module index] for each `include`, in order.
+    @class_includes = []
     # -1 targets the ProgramBuilder entry function; a real function's own
     # index once compile_definition switches into its body. Every
     # emit_byte/add_constant/add_string/patch_byte call routes through
@@ -3619,8 +3622,26 @@ class Parser
       return
     end
     target = self.token_text(@current)
-    self.compile_generated_source("def " + name + parameters + " = " + target + "." + name + parameters + "\n")
+    self.compile_generated_source(self.delegate_source(name, parameters, target))
     self.advance_token() unless @failed
+  end
+
+  # The forwarding method `delegate` defines. With a final `&block` parameter it calls the
+  # target without the block when none was given and with it as the last argument
+  # otherwise, as compiler_classes.c's emit_delegate_forward does.
+  def delegate_source(name, parameters, target)
+    names = parameters.slice(1, parameters.length() - 2).split(",").map() do |part| part.strip() end
+    names = [] if names == [""]
+    if names.length() == 0 || !names[names.length() - 1].start_with?("&")
+      return "def " + name + parameters + " = " + target + "." + name + parameters + "\n"
+    end
+    block = names[names.length() - 1].slice(1, names[names.length() - 1].length() - 1)
+    rest = names.slice(0, names.length() - 1)
+    without = rest.join(", ")
+    with = (rest + [block]).join(", ")
+    "def " + name + parameters + "\n" +
+      "if " + block + " == nil\n" + target + "." + name + "(" + without + ")\n" +
+      "else\n" + target + "." + name + "(" + with + ")\nend\nend\n"
   end
 
   # The members of a class (or struct) body, up to its `end`.
@@ -4091,6 +4112,7 @@ class Parser
       @builder.include_module(@current_class_index, module_index)
       @included_modules.push([@classes[@current_class_entry][0], self.module_name_at(module_index)])
       @classes_with_includes.push(@current_class_index)
+      @class_includes.push([@current_class_index, module_index])
       index = 0
       while index < @modules.length()
         @current_class_included_method_names = @current_class_included_method_names + @modules[index][3] if @modules[index][1] == module_index
@@ -5552,14 +5574,14 @@ class Parser
         @builder.declare_method(@current_class_index, name, function_index, arity, required_arity, @current_class_methods_private)
         self.mark_protected_method(name)
       else
-        self.register_module_method(name, function_index, arity, required_arity)
+        self.register_module_method(name, function_index, arity, required_arity, signature)
       end
     end
   end
 
-  def register_module_method(name, function_index, arity, required_arity)
+  def register_module_method(name, function_index, arity, required_arity, signature = nil)
     @modules[@current_module_entry][3].push(name)
-    descriptor = [name, function_index, arity, @current_method_uses_state, required_arity]
+    descriptor = [name, function_index, arity, @current_method_uses_state, required_arity, signature]
     @modules[@current_module_entry][6].push(descriptor)
     @builder.declare_module_method(@current_module_index, name, function_index,
       arity, required_arity, @modules[@current_module_entry][4][0])
@@ -6054,6 +6076,9 @@ class Parser
           end
           self.advance_token()
           self.skip_newlines()
+          if expectation != nil
+            self.expect_spread_elements(self.expected_slot_types(expectation, positional), positional.length())
+          end
           spread = self.parse_expression()
           spread_at = positional.length()
         elsif positional.length() == 32
@@ -6173,7 +6198,8 @@ class Parser
   # nil names, keywords stay rejected and a trailing block lands there as
   # [-1, register] instead of joining the Array; a third element is that
   # block's context (see contextual_block_member).
-  def parse_spread_call_arguments(keywords = nil)
+  # slot_types, an annotation or nil per parameter, types a spread Array literal's elements.
+  def parse_spread_call_arguments(keywords = nil, take_block = true, slot_types = nil)
     prefix = []
     suffix = []
     spread = nil
@@ -6212,6 +6238,7 @@ class Parser
         end
         self.advance_token()
         self.skip_newlines()
+        self.expect_spread_elements(slot_types, prefix.length())
         spread = self.parse_expression()
       else
         forwarded_block = @current.kind() == :ampersand
@@ -6245,7 +6272,7 @@ class Parser
     else
       self.emit_build_spread_arguments(prefix, spread, suffix, optional_block)
     end
-    if self.at_block_do?()
+    if take_block && self.at_block_do?()
       @block_context = keywords[2] if keywords != nil && keywords.length() > 2
       block = self.compile_block()
       # With keywords the block fills the last parameter by slot, as in
@@ -6281,29 +6308,34 @@ class Parser
     destination
   end
 
-  # A module_function export reserves register 0 for an implicit receiver,
-  # so its argument Array gets a leading nil there.
+  # `Owner.method(*args)`: CALL_SINGLETON_SPREAD (143) / CALL_TYPED_SINGLETON_SPREAD (147)
+  # fill the receiver slot from their operands, as CALL_SINGLETON_KEYWORDS does
+  # (compiler_calls.c's parse_singleton_spread_call). needs_receiver is false, true (a
+  # module_function export) or the index of the class whose singleton is called.
   # A trailing block goes by CALL_SINGLETON_KEYWORDS' block flag with the
-  # spread Array as the positional arguments, as in compiler_calls.c;
-  # `block_context` types it.
-  def emit_singleton_spread_call(function_index, needs_receiver, type_arguments, block_context = nil)
+  # spread Array as the positional arguments; `block_context` types it.
+  def emit_singleton_spread_call(function_index, needs_receiver, type_arguments, block_context = nil, signature = nil)
     collected = [nil, [], block_context]
-    arguments = self.parse_spread_call_arguments(collected)
+    slot_types = if signature == nil then nil else self.signature_slot_types(signature) end
+    arguments = self.parse_spread_call_arguments(collected, true, slot_types)
     return 0 if arguments == nil
     if collected[1].length() > 0
       return self.compile_singleton_keyword_call(function_index, needs_receiver, type_arguments,
         [arguments, [], collected[1][0][1]])
     end
-    if needs_receiver != false
-      receiver = self.allocate_register()
-      if needs_receiver == true
-        self.emit_instruction1(Opcode::NIL, receiver)
-      else
-        self.emit_instruction2(Opcode::LOAD_CLASS, receiver, needs_receiver)
-      end
-      arguments = self.emit_build_spread_arguments([receiver], arguments, [], false)
+    destination = self.allocate_register()
+    self.emit_call_opcode(if type_arguments.length() == 0 then 143 else 147 end)
+    self.emit_register(destination)
+    self.emit_function_index(function_index)
+    self.emit_register(arguments)
+    if needs_receiver == true || needs_receiver == false
+      self.emit_register(65535)
+    else
+      self.emit_register(needs_receiver)
     end
-    self.emit_call_spread(function_index, arguments, type_arguments)
+    self.emit_byte(if needs_receiver == false then 0 else 1 end)
+    self.emit_type_argument_trailer(type_arguments)
+    destination
   end
 
   # A leading `&` forwards a block and must finish the argument list.
@@ -6386,12 +6418,14 @@ class Parser
       # Keywords alongside a spread fill their slots by index
       # (CALL_KEYWORD_SPREAD), as in compiler.c's parse_spread_function_call.
       collected = [function_entry[3], []]
-      arguments = self.parse_spread_call_arguments(collected)
+      arguments = self.parse_spread_call_arguments(collected, true, self.function_slot_types(function_entry))
       keywords = collected[1]
       return 0 if arguments == nil
       return self.publish_call_return(function_entry, self.emit_call_spread(function_entry[1], arguments, type_arguments)) if keywords.length() == 0
       destination = self.allocate_register()
-      self.emit_call_opcode(148) # CALL_KEYWORD_SPREAD
+      # CALL_KEYWORD_SPREAD (148), or CALL_TYPED_KEYWORD_SPREAD (149) with explicit type
+      # arguments, which follow the keywords.
+      self.emit_call_opcode(if type_arguments.length() == 0 then 148 else 149 end)
       self.emit_register(destination)
       self.emit_function_index(function_entry[1])
       self.emit_register(arguments)
@@ -6402,21 +6436,31 @@ class Parser
         self.emit_register(keywords[index][1])
         index = index + 1
       end
+      self.emit_type_argument_trailer(type_arguments)
       return self.publish_call_return(function_entry, destination)
     end
     parsed_arguments = self.parse_keyword_call_arguments(function_entry, name_token)
     return 0 if parsed_arguments == nil
     slot_values = parsed_arguments[0]
     argument_count = parsed_arguments[1]
-    if parsed_arguments[2] != nil
+    flag_block = parsed_arguments[3]
+    # CALL_CLOSURE_KEYWORDS can't carry explicit type arguments: with them the block is
+    # just the next argument, as in compiler.c.
+    if flag_block != nil && type_arguments.length() > 0
+      slot_values[argument_count] = flag_block
+      argument_count = argument_count + 1
+      flag_block = nil
+    end
+    if parsed_arguments[2] != nil || flag_block != nil
       if type_arguments.length() > 0
-        # CALL_CLOSURE_KEYWORDS can't carry explicit type arguments.
         self.fail_at(name_token.start(), name_token.line(), name_token.column(),
           "missing argument")
         return 0
       end
+      slot_filled = parsed_arguments[2]
+      slot_filled = Array.new(argument_count, true) if slot_filled == nil
       destination = self.emit_sparse_keyword_call(function_entry, slot_values,
-        parsed_arguments[2], argument_count)
+        slot_filled, argument_count, flag_block)
       return self.publish_call_return(function_entry, destination)
     end
     argument_base = self.allocate_register()
@@ -6472,9 +6516,9 @@ class Parser
   # contiguous, so this goes through CALL_CLOSURE_KEYWORDS instead: the slots
   # before the first gap are positional and every later filled slot is passed
   # by name. The VM leaves each gap undefined, so its default runs. Mirrors
-  # compiler.c's emit_sparse_keyword_call; a trailing block here is just
-  # another filled slot, passed by name.
-  def emit_sparse_keyword_call(function_entry, slot_values, slot_filled, argument_count)
+  # compiler.c's emit_sparse_keyword_call: `block`, a trailing block, goes by the
+  # block flag.
+  def emit_sparse_keyword_call(function_entry, slot_values, slot_filled, argument_count, block = nil)
     parameter_names = function_entry[3]
     first_gap = 0
     while first_gap < argument_count && slot_filled[first_gap]
@@ -6516,13 +6560,14 @@ class Parser
     self.emit_register(destination)
     self.emit_register(callable)
     self.emit_register(positional)
-    self.emit_byte(names.length())
+    self.emit_byte(names.length() | if block == nil then 0 else 128 end)
     i = 0
     while i < names.length()
       self.emit_register(names[i])
       self.emit_register(registers[i])
       i = i + 1
     end
+    self.emit_register(block) if block != nil
     destination
   end
 
@@ -6669,21 +6714,36 @@ class Parser
       argument_count = index + 1 if slot_filled[index]
       index = index + 1
     end
-    # A trailing block fills the next unfilled slot -- the callee's own
-    # declared arity already accounts for it (a direct call takes a
-    # block by having a Callable-typed trailing parameter, same as any
-    # other argument), so this needs no register-contiguity workaround
-    # unlike compile_invoke: slot_values isn't materialized into
-    # registers until after this function returns. Mirrors compiler.c's
-    # own parse_call fix exactly (block goes into the next slot right
-    # after argument_count is computed, before the "every slot below the
-    # highest filled one must be filled" check below).
-    # With a `&block` parameter (entry[8]) the block fills that last slot,
-    # leaving defaulted parameters before it to their defaults.
+    # A trailing block is meant for the last parameter. When the arguments stop short of
+    # it, the block goes by CALL_CLOSURE_KEYWORDS' block flag (flag_block below) and the
+    # parameters between keep their defaults, as compiler.c's parse_call does; otherwise
+    # it fills the next slot. The callee's declared arity already counts it.
+    flag_block = nil
     if self.at_block_do?()
+      variadic = self.variadic_function?(function_entry[1])
+      # Every filled slot may still be a bare local the block is about to capture and box:
+      # snapshot each into a temp first, as compiler.c does.
+      contiguous = true
+      index = 0
+      while index < argument_count
+        if slot_filled[index]
+          snapshot = self.allocate_register()
+          self.emit_instruction2(Opcode::MOVE, snapshot, slot_values[index])
+          fact = self.type_fact(slot_values[index])
+          self.set_type_fact(snapshot, fact) if fact != nil
+          declared = self.declared_type(slot_values[index])
+          @declared_types.push([snapshot, declared]) if declared != nil
+          slot_values[index] = snapshot
+        else
+          contiguous = false
+        end
+        index = index + 1
+      end
       block_slot = argument_count
-      block_slot = arity - 1 if function_entry.length() > 8 && function_entry[8] &&
-        !self.variadic_function?(function_entry[1]) && arity - 1 > argument_count
+      block_slot = arity - 1 if !variadic && arity - 1 > argument_count
+      # The block goes by the flag when the arguments stop short of its slot, or, with a
+      # gap among them, reach just up to it: then no slot is named after the gap.
+      by_flag = !variadic && (argument_count < arity - 1 || (!contiguous && argument_count == arity - 1))
       if block_slot >= arity
         self.fail("too many call arguments")
         return nil
@@ -6694,9 +6754,13 @@ class Parser
       else
         contextual_block_member(function_entry, block_slot)
       end
-      slot_values[block_slot] = self.compile_block()
-      slot_filled[block_slot] = true
-      argument_count = block_slot + 1
+      if by_flag
+        flag_block = self.compile_block()
+      else
+        slot_values[block_slot] = self.compile_block()
+        slot_filled[block_slot] = true
+        argument_count = block_slot + 1
+      end
     end
     # A slot below the highest filled one may stay empty only when its
     # parameter has a default (index >= required arity); compile_call then
@@ -6715,7 +6779,8 @@ class Parser
       end
       index = index + 1
     end
-    if (!has_gap && argument_count < function_entry[6]) || argument_count > arity
+    # compiler.c leaves a flagged block call's arity to the VM.
+    if (flag_block == nil && !has_gap && argument_count < function_entry[6]) || argument_count > arity
       self.fail_at(name_token.start(), name_token.line(), name_token.column(),
         "wrong number of arguments")
       return nil
@@ -6725,7 +6790,7 @@ class Parser
     else
       nil
     end
-    [slot_values, argument_count, gaps]
+    [slot_values, argument_count, gaps, flag_block]
   end
 
   # Calling a closure-valued local (see compile_definition's nested-`def`
@@ -6766,8 +6831,23 @@ class Parser
       return destination
     end
     if self.call_arguments_have_spread?()
-      arguments = self.parse_spread_call_arguments()
+      arguments = self.parse_spread_call_arguments(nil, false)
       return 0 if arguments == nil
+      # A trailing block goes by CALL_CLOSURE_KEYWORDS' block flag, with the spread as
+      # the positional array, as in compiler_calls.c's callable spread call.
+      if self.at_block_do?()
+        declaration = self.declared_type(callable)
+        snapshot = self.allocate_register()
+        self.emit_instruction2(Opcode::MOVE, snapshot, callable)
+        @block_context = self.callable_union_block_context(declaration) if declaration != nil
+        block = self.compile_block()
+        destination = self.allocate_register()
+        self.emit_call_opcode(Opcode::CALL_CLOSURE_KEYWORDS)
+        self.emit_register(destination)
+        self.emit_register(snapshot)
+        self.emit_keyword_trailer([arguments, [], block])
+        return destination
+      end
       destination = self.allocate_register()
       self.emit_call_opcode(Opcode::CALL_CLOSURE_SPREAD)
       self.emit_register(destination)
@@ -6777,16 +6857,22 @@ class Parser
     end
     parsed = self.parse_call_arguments()
     return 0 if parsed == nil
-    # A declared `Callable[[params], R]` types a trailing block from its
-    # last parameter, and fewer arguments than that leave the ones before it
-    # to their defaults: the block then goes by CALL_CLOSURE_KEYWORDS' block
-    # flag (compiler.c's compile_callable_value_block).
+    # A trailing block goes by CALL_CLOSURE_KEYWORDS' block flag, as in compiler_calls.c's
+    # parse_closure_call_arguments, unless the callable is one declared
+    # `Callable[[params], R]` whose last parameter the arguments already reach: then the
+    # block is one more argument. The declared Callable (or a union of them) types the block
+    # (compile_callable_value_block).
     declaration = self.declared_type(callable)
-    if self.at_block_do?() && declaration != nil && declaration.length() == 1 &&
-       declaration[0][0] == "Callable" && declaration[0][5] != nil && declaration[0][5].length() > 0
-      slot = declaration[0][5].length() - 1
-      @block_context = contextual_block_member([nil, nil, nil, nil, nil, nil, nil, declaration[0][5]], slot)
-      if parsed[1] < slot
+    if self.at_block_do?()
+      slot = nil
+      if declaration != nil && declaration.length() == 1 &&
+         declaration[0][0] == "Callable" && declaration[0][5] != nil && declaration[0][5].length() > 0
+        slot = declaration[0][5].length() - 1
+        @block_context = contextual_block_member([nil, nil, nil, nil, nil, nil, nil, declaration[0][5]], slot)
+      elsif declaration != nil && declaration.length() > 1
+        @block_context = self.callable_union_block_context(declaration)
+      end
+      if slot == nil || parsed[1] < slot
         positional = self.allocate_register()
         self.emit_instruction3(Opcode::ARRAY, positional, parsed[0], parsed[1])
         block_result = self.compile_block()
@@ -6797,9 +6883,6 @@ class Parser
         self.emit_keyword_trailer([positional, [], block_result])
         return destination
       end
-    end
-    if self.at_block_do?() && declaration != nil && declaration.length() > 1
-      @block_context = self.callable_union_block_context(declaration)
     end
     argument_count = self.append_trailing_block(parsed)[1]
     destination = self.allocate_register()
@@ -7901,15 +7984,27 @@ class Parser
     if bound
       fact = self.type_fact(receiver)
       fact = self.annotation_single_type(self.declared_type(receiver)) if fact == nil
+      # `self.method` in an instance method: self is the class being compiled.
+      if fact == nil && receiver == 0 && @in_method && !@in_singleton_method && @current_class_index != nil
+        fact = Type::CLASS_BASE + @current_class_index
+      end
       if fact != nil && fact >= Type::CLASS_BASE && fact < 57344
         entry = self.case_pattern_reader(fact - Type::CLASS_BASE, target)
-        callee = entry if entry != nil && entry.length() > 6 && !@variadic_functions.include?(entry[4])
+        callee = entry if entry != nil && entry.length() > 6
+        if callee != nil && @variadic_functions.include?(callee[4])
+          owner = self.find_class_by_index(callee[0])
+          callee = nil if owner == nil || class_type_parameters(owner).length() > 0
+        end
       end
       captured = self.allocate_register()
       self.emit_instruction2(Opcode::MOVE, captured, receiver)
       self.emit_instruction1(Opcode::BOX_LOCAL, captured)
     else
       callee = singleton_reference_callee(target[0])
+    end
+    if type_annotations.length() == 0
+      bindings = self.expected_reference_bindings(callee)
+      type_annotations = bindings if bindings != nil
     end
     function_index = self.build_reference_function(bound, callee, target, type_annotations)
     destination = self.allocate_register()
@@ -7921,18 +8016,75 @@ class Parser
       self.emit_register(captured)
     else
       self.emit_byte(0)
+      declaration = self.singleton_reference_annotation(callee, type_annotations)
+      @declared_types.push([destination, declaration]) if declaration != nil
     end
     destination
+  end
+
+  # A generic method referenced without type arguments (`recv.method`, `Owner.method`)
+  # where a typed Callable is expected: its type arguments, matched from that Callable's
+  # parameter and result types as compiler.c's infer_reference_type_arguments does.
+  # The expectation counts only when it was set at this reference's own start: the source
+  # between them is just the receiver and its dot. Nil otherwise, or when any stays
+  # unbound.
+  def expected_reference_bindings(callee)
+    expected = @expected_annotation
+    return nil if expected == nil || callee == nil || callee.length() < 7 || callee[6] == nil
+    signature = callee[6]
+    names = signature[2]
+    return nil if names == nil || names.length() == 0 || @variadic_functions.include?(callee[4])
+    # A generic class's own type variables come from the receiver, not from here.
+    if callee[0] != nil
+      owner = self.find_class_by_index(callee[0])
+      return nil if owner == nil || class_type_parameters(owner).length() > 0
+    end
+    return nil if expected[1] >= @previous.start() || !self.expression_ends_here?()
+    receiver = @source.byteslice(expected[1], @previous.start() - expected[1])
+    return nil if !receiver.match?(/^@{0,2}[A-Za-z_][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*\.$/)
+    @expected_annotation = nil
+    return nil if expected[0].length() != 1
+    member = expected[0][0]
+    return nil if member[0] != "Callable" || member[5] == nil
+    count = member[5].length()
+    return nil if count < callee[3] || count > callee[5]
+    types = signature[0]
+    return nil if types == nil
+    bound = names.map() do |name| nil end
+    index = 0
+    while index < count && index < types.length()
+      self.unify_annotation(types[index], member[5][index], names, bound)
+      index = index + 1
+    end
+    self.unify_annotation(signature[1], member[4], names, bound)
+    return nil if bound.include?(nil)
+    bound
+  end
+
+  # An `Owner.method` reference's type as a value, `Callable[[params], R]`, when the
+  # method is not generic or variadic and every parameter is typed: compiler.c publishes
+  # the same from the wrapper (publish_function_callable_type), and a trailing block on a
+  # call of the value is placed by it.
+  def singleton_reference_annotation(callee, type_annotations)
+    return nil if callee == nil || callee.length() < 7 || callee[6] == nil
+    return nil if type_annotations.length() > 0 || @variadic_functions.include?(callee[4])
+    signature = callee[6]
+    return nil if signature[2] != nil && signature[2].length() > 0
+    types = signature[0]
+    return nil if types == nil || types.length() != callee[5] || types.include?(nil)
+    [["Callable", nil, nil, callee[5], signature[1], types]]
   end
 
   # The function a method reference closes over, compiled aside from the
   # function being compiled at the moment. Returns its index.
   def build_reference_function(bound, callee, target, type_annotations)
     variadic_singleton = !bound && @variadic_functions.include?(callee[4])
+    variadic_bound = bound && callee != nil && @variadic_functions.include?(callee[4])
     arity = if callee == nil then 1 else callee[5] end
     required_arity = if callee == nil then 0 else callee[3] end
-    function_index = @builder.declare_function("<method reference>", arity, required_arity)
-    @builder.set_parameter_flags(function_index, true, false) if (callee == nil || variadic_singleton) && !@failed
+    # compiler.c names a reference with a receiver "<bound method>".
+    function_index = @builder.declare_function(if bound then "<bound method>" else "<method reference>" end, arity, required_arity)
+    @builder.set_parameter_flags(function_index, true, false) if (callee == nil || variadic_singleton || variadic_bound) && !@failed
 
     outer_locals = @locals
     outer_loops = @loops
@@ -8007,6 +8159,8 @@ class Parser
       self.emit_instruction3(Opcode::COLLECT_VARIADIC, base, 0, 0)
       required_arity = arity
     end
+    # Before anything else reads the frame, as compiler.c orders it.
+    self.emit_instruction3(Opcode::COLLECT_VARIADIC, base + arity - 1, arity - 1, 0) if variadic_bound
     if bound
       bound_receiver = self.allocate_register()
       self.emit_instruction2(Opcode::GET_CAPTURE, bound_receiver, 0)
@@ -8015,7 +8169,10 @@ class Parser
     if variadic_singleton
       result = self.emit_variadic_singleton_call(base, arity, callee[4], target[1], type_arguments)
     end
-    count = if variadic_singleton then arity + 1 else required_arity end
+    if variadic_bound
+      result = self.emit_variadic_bound_call(base, arity, required_arity, bound_receiver, method_name_index, type_arguments)
+    end
+    count = if variadic_singleton || variadic_bound then arity + 1 else required_arity end
     while count <= arity
       skip = nil
       if count < arity
@@ -8064,6 +8221,38 @@ class Parser
     @pending_block_call = outer_pending_block_call
     @type_facts = outer_type_facts
     function_index
+  end
+
+  # A bound reference to a variadic method, as compiler_names.c's parse_bound_method_reference
+  # makes it: the fixed arguments stay parameters and the rest is collected after them; each
+  # defaulted fixed parameter left out calls with only the ones before it, so its default runs.
+  # build_reference_function has already collected the rest.
+  def emit_variadic_bound_call(base, arity, required_arity, receiver, method_name_index, type_arguments)
+    fixed = arity - 1
+    count = required_arity
+    while count <= fixed
+      skip = nil
+      if count < fixed
+        provided = self.allocate_register()
+        self.emit_instruction2(Opcode::ARGUMENT_PROVIDED, provided, count)
+        skip = self.emit_jump(Opcode::JUMP_IF_TRUE, provided)
+      end
+      spread = base + fixed
+      spread = self.emit_build_spread_arguments(contiguous_registers(base, count), spread, [], false) if count > 0
+      result = self.allocate_register()
+      self.emit_call_opcode(if type_arguments.length() == 0 then Opcode::INVOKE_SPREAD else Opcode::INVOKE_TYPED_SPREAD end)
+      self.emit_register(result)
+      self.emit_register(receiver)
+      self.emit_register(method_name_index)
+      self.emit_register(spread)
+      self.emit_type_argument_trailer(type_arguments)
+      if skip != nil
+        self.emit_instruction1(Opcode::RETURN, result)
+        self.patch_jump(skip, @code_count)
+      end
+      count = count + 1
+    end
+    result
   end
 
   # A reference's frame holds a variadic target's fixed arguments and rest in
@@ -8251,8 +8440,13 @@ class Parser
     # function's does (contextual_block_member).
     fact = self.type_fact(receiver)
     fact = self.annotation_single_type(self.declared_type(receiver)) if fact == nil
+    # `self.method(...)` in an instance method: self is the class being compiled, as
+    # compiler.c knows it.
+    if fact == nil && receiver == 0 && @in_method && !@in_singleton_method && @current_class_index != nil
+      fact = Type::CLASS_BASE + @current_class_index
+    end
     entry = nil
-    entry = self.case_pattern_reader(fact - Type::CLASS_BASE, name) if fact != nil && fact >= Type::CLASS_BASE && fact < 57344
+    entry = self.instance_method_entry(fact - Type::CLASS_BASE, name) if fact != nil && fact >= Type::CLASS_BASE && fact < 57344
     entry = nil if entry != nil && entry.length() < 7
     expectation = if entry == nil
       nil
@@ -8278,7 +8472,8 @@ class Parser
     end
     if self.call_arguments_have_spread?()
       collected = [nil, [], block_context]
-      arguments = self.parse_spread_call_arguments(collected)
+      slot_types = if expectation == nil then nil else self.expected_slot_types(expectation, []) end
+      arguments = self.parse_spread_call_arguments(collected, true, slot_types)
       return 0 if arguments == nil
       # A trailing block goes by INVOKE_KEYWORDS' block flag, with the spread
       # Array as the positional arguments, as in compiler.c.
@@ -8598,6 +8793,8 @@ class Parser
     @block_returns_early = true if @in_block
     self.advance_token()
     has_value = !self.at_statement_end?()
+    # The declared return type types a generic reference returned here.
+    self.expect_annotation(@current_return_type) if has_value && !@in_block
     value = if has_value
       self.parse_expression()
     else
@@ -9211,6 +9408,51 @@ class Parser
     nil
   end
 
+  # An instance method's entry as case_pattern_reader gives it, also finding one a
+  # class gets from an included module: at each class, its own methods, then its
+  # modules, latest include first, as compiler.c's instance_call_signature looks.
+  def instance_method_entry(class_index, name)
+    walk = class_index
+    while walk != nil
+      index = @instance_methods.length() - 1
+      while index >= 0
+        entry = @instance_methods[index]
+        return entry if entry[0] == walk && entry[1] == name
+        index = index - 1
+      end
+      include_index = @class_includes.length() - 1
+      while include_index >= 0
+        found = self.included_method_entry(walk, @class_includes[include_index], name)
+        return found if found != nil
+        include_index = include_index - 1
+      end
+      walk = self.superclass_of(walk)
+    end
+    nil
+  end
+
+  # The entry for `name` in the module that `include_pair` ([class index, module index])
+  # includes into `class_index`, or nil.
+  def included_method_entry(class_index, include_pair, name)
+    return nil if include_pair[0] != class_index
+    module_index = 0
+    while module_index < @modules.length()
+      if @modules[module_index][1] == include_pair[1]
+        descriptors = @modules[module_index][6]
+        index = descriptors.length() - 1
+        while index >= 0
+          descriptor = descriptors[index]
+          if descriptor[0] == name && descriptor.length() > 5 && descriptor[5] != nil
+            return [class_index, name, false, descriptor[4], descriptor[1], descriptor[2], descriptor[5]]
+          end
+          index = index - 1
+        end
+      end
+      module_index = module_index + 1
+    end
+    nil
+  end
+
   def superclass_of(class_index)
     index = 0
     while index < @classes.length()
@@ -9740,12 +9982,13 @@ class Parser
     if then_fact != nil && then_fact == else_fact
       self.set_type_fact(destination, then_fact)
     end
-    if then_declaration != nil && then_declaration == else_declaration
-      @declared_types.push([destination, then_declaration])
-    elsif self.single_callable?(then_declaration) && self.single_callable?(else_declaration)
-      # Two different Callables join as a union, which a trailing block on
-      # the result is typed against (callable_union_block_context).
+    if self.single_callable?(then_declaration) && self.single_callable?(else_declaration)
+      # Two Callables join as a union, which a trailing block on the result is
+      # typed against (callable_union_block_context). Equal ones too: compiler.c
+      # gives each its own type sets, so its union keeps both members.
       @declared_types.push([destination, [then_declaration[0], else_declaration[0]]])
+    elsif then_declaration != nil && then_declaration == else_declaration
+      @declared_types.push([destination, then_declaration])
     end
     destination
   end
@@ -10263,6 +10506,8 @@ class Parser
     # `[head, *rest, tail]`: at most one splat, whose Array's elements are
     # spliced in place; spread_at is its position among elements.
     spread_at = nil
+    # A typed Callable expected of each element lets a generic reference there specialize.
+    element_expectation = self.literal_element_expectation("Array")
     self.skip_newlines()
     while !@failed && @current.kind() != :right_bracket
       # DIAMOND_MAX_LITERAL_ENTRIES, as in compiler_expressions.c.
@@ -10284,6 +10529,12 @@ class Parser
           break
         end
       else
+        per_element = element_expectation[0]
+        expected = element_expectation[1]
+        if per_element != nil
+          expected = if elements.length() < per_element.length() then per_element[elements.length()] else nil end
+        end
+        self.expect_annotation(expected) if expected != nil
         elements.push(self.parse_expression())
         self.skip_newlines()
         if @current.kind() == :comma
@@ -10345,6 +10596,8 @@ class Parser
   def parse_hash()
     keys = []
     values = []
+    # A typed Callable expected of each value lets a generic reference there specialize.
+    value_expectation = self.literal_element_expectation("Hash")[1]
     self.skip_newlines()
     while !@failed && @current.kind() != :right_brace
       if keys.length() == 512
@@ -10355,6 +10608,7 @@ class Parser
           self.fail("expected ':' or '=>' after hash key")
         else
           self.advance_token()
+          self.expect_annotation(value_expectation) if value_expectation != nil
           values.push(self.parse_expression())
           self.skip_newlines()
           if @current.kind() == :comma
@@ -10508,6 +10762,54 @@ class Parser
   # The expression about to be parsed is expected to have `annotation`.
   def expect_annotation(annotation)
     @expected_annotation = if annotation == nil then nil else [annotation, @current.start()] end
+  end
+
+  # `*[a, b]` spread into parameters whose types are known: the Array literal's
+  # elements expect those types, one each from the slot the spread starts at
+  # (`slot_types`, an annotation or nil per parameter).
+  def expect_spread_elements(slot_types, first_slot)
+    @expected_elements = nil
+    return if slot_types == nil || @current.kind() != :left_bracket || first_slot >= slot_types.length()
+    @expected_elements = [slot_types.slice(first_slot, slot_types.length()), @current.start()]
+  end
+
+  # A call expectation's annotation for every parameter slot.
+  def expected_slot_types(expectation, arguments)
+    (0...expectation[0].length()).map() do |slot| self.expected_slot_annotation(expectation, arguments, slot) end
+  end
+
+  # A top-level function's concrete parameter annotations, by slot.
+  def function_slot_types(function_entry)
+    return nil if function_entry.length() < 10 || function_entry[7] == nil
+    (0...function_entry[7].length()).map() do |slot|
+      self.concrete_parameter_annotation(function_entry[7], slot, function_entry[9])
+    end
+  end
+
+  # A method signature's ([parameter types, return type, type variables, names])
+  # concrete parameter annotations, by slot.
+  def signature_slot_types(signature)
+    return nil if signature[0] == nil
+    (0...signature[0].length()).map() do |slot|
+      self.concrete_parameter_annotation(signature[0], slot, signature[2])
+    end
+  end
+
+  # What an Array or Hash literal's elements expect, from an expectation set at the
+  # literal's opening bracket or brace (the previous token): a list of annotations by
+  # element for a spread (nil past its end), or one for every element. Returns
+  # [per_element, every] and clears both.
+  def literal_element_expectation(kind)
+    start = @previous.start()
+    elements = @expected_elements
+    @expected_elements = nil
+    return [elements[0], nil] if kind == "Array" && elements != nil && elements[1] == start
+    expected = @expected_annotation
+    return [nil, nil] if expected == nil || expected[1] != start || expected[0].length() != 1
+    @expected_annotation = nil
+    member = expected[0][0]
+    return [nil, nil] if member[0] != kind
+    [nil, if kind == "Array" then member[1] else member[2] end]
   end
 
   # A parameter's declared type when it names none of the callee's own type
@@ -10816,9 +11118,9 @@ class Parser
 
   # `Owner.respond_to?(name)` when the owner defines no respond_to? of its own:
   # `[names].include?(name.to_s())`, names being the singleton functions declared
-  # so far. src/compiler_names.c's parse_singleton_respond_to sees every singleton
-  # and also folds a Symbol literal; the answers differ only for a singleton
-  # declared below the call. The current token follows `respond_to?`.
+  # so far, and a Symbol literal folds against the same names. src/compiler_names.c's
+  # parse_singleton_respond_to sees every singleton; the answers differ only for a
+  # singleton declared below the call. The current token follows `respond_to?`.
   def compile_singleton_respond_to(names)
     if @current.kind() != :left_paren
       self.fail("expected '(' after respond_to?")
@@ -10826,6 +11128,17 @@ class Parser
     end
     self.advance_token()
     self.skip_newlines()
+    # A Symbol literal folds to true or false, as compiler.c folds it.
+    literal = self.token_text(@current)
+    if @current.kind() == :symbol && literal.length() > 1 && literal[1] != "\"" &&
+       @lexer.clone().next_token().kind() == :right_paren
+      self.advance_token()
+      self.advance_token()
+      folded = self.allocate_register()
+      self.emit_instruction2(Opcode::BOOL, folded, if names.include?(literal.slice(1, literal.length() - 1)) then 1 else 0 end)
+      self.set_type_fact(folded, Type::BOOL)
+      return folded
+    end
     argument = self.parse_expression()
     self.skip_newlines()
     if @current.kind() != :right_paren
@@ -10914,13 +11227,16 @@ class Parser
     self.skip_newlines()
     if self.call_arguments_have_keyword?()
       return self.compile_singleton_keyword_call(exported[1], true, type_arguments) if exported != nil
-      return self.compile_singleton_keyword_call(declared[1], false, type_arguments, nil, singleton_block_context(declared))
+      return self.compile_singleton_keyword_call(declared[1], false, type_arguments, nil, singleton_block_context(declared),
+        if declared.length() > 4 then declared[4] else nil end)
     end
     if self.call_arguments_have_spread?()
       return self.emit_singleton_spread_call(exported[1], true, type_arguments) if exported != nil
-      return self.emit_singleton_spread_call(declared[1], false, type_arguments, singleton_block_context(declared))
+      return self.emit_singleton_spread_call(declared[1], false, type_arguments, singleton_block_context(declared),
+        if declared.length() > 4 then declared[4] else nil end)
     end
-    parsed = self.parse_call_arguments()
+    declared_signature = if exported == nil && declared.length() > 4 then declared[4] else nil end
+    parsed = self.parse_call_arguments(self.singleton_expectation(declared_signature, type_arguments))
     return 0 if parsed == nil
     if exported == nil
       result = self.compile_singleton_block_call(declared, false, type_arguments, parsed)
@@ -10972,8 +11288,18 @@ class Parser
   # needs_receiver -- compiler_calls.c's parse_singleton_keyword_call.
   # needs_receiver is false, true (a module_function export) or the index
   # of the class whose singleton is called.
-  def compile_singleton_keyword_call(function_index, needs_receiver, type_arguments, arguments = nil, block_context = nil)
-    arguments = self.parse_dynamic_keyword_arguments(block_context) if arguments == nil
+  # A singleton method's call expectation (see call_expectation) from its signature
+  # ([parameter types, return type, type variables, names]), with no type variable bound
+  # unless explicit type arguments bind them all. Nil when unknown.
+  def singleton_expectation(signature, type_arguments)
+    return nil if signature == nil || signature[0] == nil
+    return nil if type_arguments.length() > 0
+    [signature[0], signature[2], signature[2].map() do |name| nil end, signature[3]]
+  end
+
+  # `signature`, the method's when known, types its arguments (singleton_expectation).
+  def compile_singleton_keyword_call(function_index, needs_receiver, type_arguments, arguments = nil, block_context = nil, signature = nil)
+    arguments = self.parse_dynamic_keyword_arguments(block_context, self.singleton_expectation(signature, type_arguments)) if arguments == nil
     return 0 if arguments == nil
     destination = self.allocate_register()
     # CALL_SINGLETON_KEYWORDS (154) / CALL_TYPED_SINGLETON_KEYWORDS (155).
@@ -11062,12 +11388,14 @@ class Parser
     self.advance_token()
     self.skip_newlines()
     if self.call_arguments_have_keyword?()
-      return self.compile_singleton_keyword_call(descriptor[1], class_entry[1], type_arguments, nil, singleton_block_context(descriptor))
+      return self.compile_singleton_keyword_call(descriptor[1], class_entry[1], type_arguments, nil, singleton_block_context(descriptor),
+        if descriptor.length() > 4 then descriptor[4] else nil end)
     end
     if self.call_arguments_have_spread?()
-      return self.emit_singleton_spread_call(descriptor[1], class_entry[1], type_arguments, singleton_block_context(descriptor))
+      return self.emit_singleton_spread_call(descriptor[1], class_entry[1], type_arguments, singleton_block_context(descriptor),
+        if descriptor.length() > 4 then descriptor[4] else nil end)
     end
-    parsed = self.parse_call_arguments()
+    parsed = self.parse_call_arguments(self.singleton_expectation(if descriptor.length() > 4 then descriptor[4] else nil end, type_arguments))
     return 0 if parsed == nil
     result = self.compile_singleton_block_call(descriptor, class_entry[1], type_arguments, parsed)
     return result if result != nil
