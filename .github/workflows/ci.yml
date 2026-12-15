@@ -436,6 +436,55 @@ jobs:
           DIAMOND_BIN="$PWD/build-asan/d6" bash packages/ffi/test.sh
           DIAMOND_JIT=1 DIAMOND_BIN="$PWD/build-asan/d6" bash packages/ffi/test.sh
 
+  # FFI on arm64 Linux: another calling convention for libffi's calls, callbacks and
+  # structs by value. The JIT is x86-64-only, so the interpreter runs everything.
+  test-ffi-arm64:
+    needs: ci-images-arm64
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    container:
+      image: ${{ needs.ci-images-arm64.outputs.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Build d6 with FFI
+        run: make CC=gcc MINIMAL=1 FFI=1 -j"$(nproc)" debug
+      - name: FFI tests
+        run: make CC=gcc MINIMAL=1 FFI=1 test-ffi-package
+      - name: FFI tests under ASan and UBSan
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          make CC=gcc MINIMAL=1 FFI=1 BUILD_DIR=build-asan -j"$(nproc)" sanitize
+          DIAMOND_BIN="$PWD/build-asan/d6" bash packages/ffi/test.sh
+
+  # FFI on macOS (arm64, clang, libSystem), with Homebrew's libffi.
+  test-ffi-macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Install dependencies (Homebrew)
+        run: brew install libffi pkgconf
+      - name: Build d6 with FFI
+        run: |
+          export PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig"
+          make CC=clang LDLIBS_CRYPT= MINIMAL=1 FFI=1 -j"$(sysctl -n hw.ncpu)" debug
+      - name: FFI tests
+        run: |
+          export PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig"
+          make CC=clang LDLIBS_CRYPT= MINIMAL=1 FFI=1 test-ffi-package
+
   # The oldest compiler d6 supports: GCC 14, as Debian 13 ships it. It has no #embed, so this
   # builds the byte-list fallback (build/embed/, docs/portability.md#toolchain-assumptions) and
   # links a `d6 build` binary through the same fallback.

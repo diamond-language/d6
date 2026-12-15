@@ -726,6 +726,8 @@ typedef enum {
     DIAMOND_FFI_ERRNO,      /* errno right after this thread's last call */
     DIAMOND_FFI_CALLBACK,   /* closure, [return, args...] -> C function pointer */
     DIAMOND_FFI_CALLBACK_FREE, /* that pointer */
+    DIAMOND_FFI_CALLBACK_QUEUED, /* as CALLBACK, also callable from C's own threads */
+    DIAMOND_FFI_DISPATCH,   /* timeout or nil -> queued callback calls run */
     DIAMOND_FFI_KIND_COUNT,
 } DiamondFfiFunction;
 

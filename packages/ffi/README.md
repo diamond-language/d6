@@ -100,21 +100,52 @@ qsort.call(numbers, count, 4, compare)
 ```
 
 - The block gets its arguments as their types say, with `"pointer"` ones as
-  `FFI::Pointer`; its result converts to `returns:` (`"void"` by default).
-  A `"string"` result is refused, since nothing would own its memory.
-- C may call it only during an FFI call on the same thread: the call it was
+  `FFI::Pointer` and structs as Hashes; its result converts to `returns:`
+  (`"void"` by default). A `"string"` result is refused, since nothing would
+  own its memory.
+- C may call it during an FFI call on the same thread: the call it was
   passed to, or any later one, such as `g_application_run`, inside which GTK
-  calls its signal handlers. Called from anywhere else, it prints a warning
-  and C gets a zero result.
+  calls its signal handlers.
 - If the block raises, C gets a zero result, any further callbacks during that
   FFI call are skipped, and the exception is raised from the FFI call once C
   returns.
 - Keep the `FFI::Callback` referenced while C may call it, and `free()` it
   when C no longer can.
 
+### Calls from C's own threads
+
+A library that calls back from a thread it started can't run d6 there. Make
+the callback with `any_thread: true`: such a call then waits in a queue until
+the thread that made the callback runs it with `FFI.dispatch`, and C gets the
+block's result as usual.
+
+<!-- doc-check: skip -->
+```ruby
+on_done = FFI::Callback.new(["pointer"], any_thread: true) do |job|
+  puts("finished #{job}")
+end
+start_work.call(on_done)
+while waiting
+  FFI.dispatch(0.5)                  # waits up to 0.5 s for a call, runs what came
+end
+```
+
+- `FFI.dispatch(timeout = nil)` runs every queued call and returns how many
+  ran. It first waits up to `timeout` seconds for one to arrive; with `nil`
+  or `0` it doesn't wait.
+- A raise in a queued call comes out of `FFI.dispatch`. The C thread that
+  made the call gets a zero result, and the calls queued after it wait for
+  the next `FFI.dispatch`.
+- The C thread is blocked until its call runs. If the d6 thread is itself
+  waiting on that C thread (joining it, or holding a lock it needs), neither
+  moves: run `FFI.dispatch` before waiting on C.
+- Called on the d6 thread outside any FFI call, a callback still only warns
+  and returns zero to C, since a queued call would wait for itself.
+
 ## Structs
 
-`FFI::Layout` works out a C struct's field offsets with C's alignment rules:
+`FFI::Layout` describes a C struct. libffi works out its field offsets with
+this platform's alignment rules:
 
 <!-- doc-check: skip -->
 ```ruby
@@ -126,17 +157,38 @@ seconds = FFI::Pointer.alloc(timeval.size()) do |tv|
 end
 ```
 
-`layout.size()`, `layout.align()`, `layout.offset(name)`,
-`layout.read(pointer, name)` and `layout.write(pointer, name, value)`.
-Structs are passed by pointer; passing or returning one by value is not
-supported yet.
+- A field is `[name, type]`, or `[name, type, count]` for a fixed-size array.
+  A type may be another `FFI::Layout`, for a struct inside a struct.
+- `layout.read(pointer, name)` reads a field: a nested struct as a Hash, an
+  array as an Array. `layout.write(pointer, name, value)` takes the same
+  shapes.
+- `layout.string(pointer, name)` reads a `char` array as text, up to its
+  first NUL.
+- `layout.to_h(pointer)` reads every field. `layout.fill(pointer, hash)`
+  writes the fields the Hash names and leaves the rest alone.
+- `layout.size()`, `layout.align()`, `layout.offset(name)` and
+  `layout.names()`.
+
+### Structs by value
+
+A Layout is also a type. Put one in a function's or a callback's signature to
+pass or return that struct by value:
+
+<!-- doc-check: skip -->
+```ruby
+div_t = FFI::Layout.new([["quot", "int"], ["rem", "int"]])
+div = libc.function("div", ["int", "int"], returns: div_t)
+div.call(17, 5)                      # {"quot" => 3, "rem" => 2}
+```
+
+- An argument is a Hash of field values. A field the Hash leaves out is zero.
+  An `FFI::Pointer` to the struct's bytes works too.
+- A result comes back as a Hash.
+- A callback gets struct arguments as Hashes, and returns a struct as a Hash.
 
 ## Not yet
 
-- Callbacks on C's own threads, or while no FFI call is running on the d6
-  thread (a library that keeps a callback and calls it later from its own event
-  loop works only while that loop runs inside an FFI call, as GTK's does).
-- Structs by value, arrays inside structs, and unions.
+- Unions, and bit-fields in structs.
 - Finalizers: memory from `alloc` is freed only by `free()`.
-- macOS and other platforms are untested; it is built and tested on Linux
-  x86-64 only.
+- CI tests it on Linux x86-64, Linux arm64 and macOS on Apple silicon. Other
+  platforms are untested.

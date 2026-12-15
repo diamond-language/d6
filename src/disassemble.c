@@ -1337,7 +1337,7 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
         }
         case DIAMOND_OP_FFI: {
             static const char *const ffi_names[]={"open","symbol","close","prepare","call",
-                "alloc","free","read","write","bytes","put_bytes","layout","errno","callback","callback_free"};
+                "alloc","free","read","write","bytes","put_bytes","layout","errno","callback","callback_free","callback_queued","dispatch"};
             static_assert(sizeof ffi_names/sizeof ffi_names[0]==DIAMOND_FFI_KIND_COUNT,
                 "one name per FFI kind");
             if(!require_bytes(stream,chunk,offset,8)){valid=false;offset=chunk->code_count;break;}

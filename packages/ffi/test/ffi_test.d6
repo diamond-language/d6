@@ -25,7 +25,13 @@ def raises(label, &block) -> String
 end
 
 libc = FFI::Library.new()
-libm = FFI::Library.new("libm.so.6")
+# Linux keeps the maths functions in libm; macOS has them in libSystem, which
+# the running program already links.
+libm = begin
+  FFI::Library.new("libm.so.6")
+rescue e: RuntimeError
+  libc
+end
 
 # Numbers both ways, and a String argument.
 check("cos", libm.function("cos", ["double"], returns: "double").call(0.0), 1.0)
@@ -158,6 +164,69 @@ end.start_with?("an FFI callback cannot return"), true)
 by_value.free()
 by_text.free()
 nested.free()
+
+# Structs by value: results from libc's div and ldiv, an argument to inet_ntoa.
+div_t = FFI::Layout.new([["quot", "int"], ["rem", "int"]])
+check("div", libc.function("div", ["int", "int"], returns: div_t).call(17, 5), {"quot" => 3, "rem" => 2})
+ldiv_t = FFI::Layout.new([["quot", "long"], ["rem", "long"]])
+check("ldiv", libc.function("ldiv", ["long", "long"], returns: ldiv_t).call(-17, 5), {"quot" => -3, "rem" => -2})
+in_addr = FFI::Layout.new([["s_addr", "uint32"]])
+inet_ntoa = libc.function("inet_ntoa", [in_addr], returns: "string")
+check("struct argument", inet_ntoa.call({"s_addr" => 16777343}), "127.0.0.1")
+
+# Nested structs and arrays: offsets as C lays them out.
+inner = FFI::Layout.new([["s", "short"], ["d", "double"]])
+outer = FFI::Layout.new([["c", "char"], ["inner", inner], ["a", "int32", 3]])
+check("nested offset", outer.offset("inner"), 8)
+check("array offset", outer.offset("a"), 24)
+check("nested size", outer.size(), 40)
+FFI::Pointer.alloc(outer.size()) do |memory|
+  outer.fill(memory, {"c" => 7, "inner" => {"s" => -2, "d" => 1.5}, "a" => [10, 20, 30]})
+  check("nested round trip", outer.to_h(memory), {"c" => 7, "inner" => {"s" => -2, "d" => 1.5}, "a" => [10, 20, 30]})
+end
+
+# Char arrays: uname fills struct utsname, whose first field is the system's name.
+utsname = FFI::Layout.new([["sysname", "char", 65]])
+uname = libc.function("uname", ["pointer"], returns: "int")
+system_name = FFI::Pointer.alloc(6 * 256) do |buffer|
+  uname.call(buffer)
+  utsname.string(buffer, "sysname")
+end
+check("uname", system_name.size() > 0 && !system_name.include?("\0"), true)
+
+# Structs both ways through libffi, of every class C passes differently:
+# small mixed, large (passed in memory), and floats with nesting and arrays.
+point = FFI::Layout.new([["x", "float"], ["y", "float"]])
+shapes = [
+  FFI::Layout.new([["tag", "int8"], ["value", "double"]]),
+  FFI::Layout.new([["a", "double"], ["b", "double"], ["c", "double"], ["d", "double"], ["e", "int64"]]),
+  FFI::Layout.new([["at", point], ["ids", "uint16", 3], ["scale", "float"]])
+]
+inputs = [
+  {"tag" => -5, "value" => 2.25},
+  {"a" => 1.0, "b" => 2.0, "c" => 3.0, "d" => 4.0, "e" => 123456789012},
+  {"at" => {"x" => 1.5, "y" => -2.5}, "ids" => [1, 2, 65535], "scale" => 0.5}
+]
+shapes.each_with_index() do |shape, index|
+  echo = FFI::Callback.new([shape, "int32"], returns: shape) do |value, marker|
+    value
+  end
+  through = FFI::Function.new("echo", echo.address(), [shape, "int32"], shape)
+  check("struct shape #{index} both ways", through.call(inputs[index], 9), inputs[index])
+  echo.free()
+end
+
+# Fields a Hash leaves out are zero, in arguments and in callback results alike.
+tagged = shapes[0]
+calls = 0
+partial = FFI::Callback.new([tagged], returns: tagged) do |value|
+  calls = calls + 1
+  if calls == 1 then {"tag" => 1, "value" => 9.5} else {"tag" => 2} end
+end
+through_partial = FFI::Function.new("partial", partial.address(), [tagged], tagged)
+check("full struct result", through_partial.call({"tag" => 3}), {"tag" => 1, "value" => 9.5})
+check("partial struct result", through_partial.call({"tag" => 3}), {"tag" => 2, "value" => 0.0})
+partial.free()
 
 if FAILURES.empty?()
   puts("ffi: #{CHECKS[0]} checks passed")
