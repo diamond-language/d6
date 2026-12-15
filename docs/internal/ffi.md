@@ -30,7 +30,9 @@ open before it could be on by default.
   `ffi`.
 - **Opt-in.** `FFI=1` adds `-DDIAMOND_FFI` and libffi's flags; without it `ffi_helper`
   raises a `RuntimeError` naming the switch. No CI image, release package or `MINIMAL`
-  build changes.
+  build changes. CI's `test-ffi` job builds with `FFI=1` in the `window` image (which has
+  libffi's headers through GLib, GTK 4 and xvfb) and runs `make test-ffi-package`
+  interpreted, with the JIT and under ASan/UBSan, plus `make test-ffi-gtk`.
 
 ## Cost
 

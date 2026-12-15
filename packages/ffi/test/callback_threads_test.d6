@@ -1,0 +1,56 @@
+# Callbacks under threads: d6 threads (each its own VM) sorting through their
+# own callbacks at once, and a thread C starts itself calling a d6 callback,
+# which is refused with a warning rather than run on a VM it does not own.
+# Needs a d6 built with `make FFI=1`; test.sh runs it.
+
+require "../lib/ffi"
+
+def sort_in_thread(seed)
+  lib = FFI::Library.new()
+  qsort = lib.function("qsort", ["pointer", "size_t", "size_t", "pointer"])
+  compare = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+    a.read("int32") - b.read("int32")
+  end
+  count = 2000
+  ok = true
+  20.times() do |round|
+    FFI::Pointer.alloc(4 * count) do |numbers|
+      count.times() do |i| numbers.write("int32", (i * 7919 + seed * 31 + round) % 10007, 4 * i) end
+      qsort.call(numbers, count, 4, compare)
+      (1...count).each() do |i|
+        if numbers.read("int32", 4 * (i - 1)) > numbers.read("int32", 4 * i)
+          ok = false
+        end
+      end
+    end
+  end
+  compare.free()
+  ok
+end
+
+threads = [1, 2, 3, 4].map() do |seed| Thread.new(sort_in_thread, seed) end
+results = threads.map() do |thread| thread.join() end
+
+libc = FFI::Library.new()
+pthread_create = libc.function("pthread_create", ["pointer", "pointer", "pointer", "pointer"], returns: "int")
+pthread_join = libc.function("pthread_join", ["uint64", "pointer"], returns: "int")
+ran = [false]
+worker = FFI::Callback.new(["pointer"], returns: "pointer") do |argument|
+  ran[0] = true
+  nil
+end
+FFI::Pointer.alloc(8) do |thread_id|
+  pthread_create.call(thread_id, nil, worker, nil)
+  pthread_join.call(thread_id.read("int64"), nil)
+end
+worker.free()
+
+if results != [true, true, true, true]
+  puts("callback threads: sorting went wrong: #{results}")
+  exit(1)
+end
+if ran[0]
+  puts("callback threads: a d6 block ran on a thread C started")
+  exit(1)
+end
+puts("callback threads: 4 threads sorted, foreign thread refused")

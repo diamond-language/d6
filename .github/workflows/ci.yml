@@ -399,6 +399,43 @@ jobs:
           id tester >/dev/null 2>&1 || useradd -m tester
           runuser -u tester -- dbus-run-session -- xvfb-run -a tools/window_diagnose.sh
 
+  # Experimental FFI (make FFI=1, packages/ffi): the window image already has libffi's
+  # headers (through GLib), GTK 4 and xvfb. Runs the cut's tests interpreted and with the
+  # JIT, a GTK 4 window written in d6 whose button is clicked through callbacks, then the
+  # tests again under AddressSanitizer and UndefinedBehaviorSanitizer.
+  test-ffi:
+    needs: ci-images
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ${{ needs.ci-images.outputs.window }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Build d6 with FFI
+        run: make MINIMAL=1 FFI=1 -j"$(nproc)" debug
+      - name: FFI tests
+        run: |
+          make MINIMAL=1 FFI=1 test-ffi-package
+          DIAMOND_JIT=1 make MINIMAL=1 FFI=1 test-ffi-package
+      - name: A GTK 4 window written in d6
+        run: dbus-run-session -- xvfb-run -a make MINIMAL=1 FFI=1 test-ffi-gtk
+      - name: FFI tests under ASan and UBSan
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          make MINIMAL=1 FFI=1 BUILD_DIR=build-asan -j"$(nproc)" sanitize
+          DIAMOND_BIN="$PWD/build-asan/d6" bash packages/ffi/test.sh
+          DIAMOND_JIT=1 DIAMOND_BIN="$PWD/build-asan/d6" bash packages/ffi/test.sh
+
   # The oldest compiler d6 supports: GCC 14, as Debian 13 ships it. It has no #embed, so this
   # builds the byte-list fallback (build/embed/, docs/portability.md#toolchain-assumptions) and
   # links a `d6 build` binary through the same fallback.
