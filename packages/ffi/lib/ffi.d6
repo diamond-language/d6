@@ -15,7 +15,7 @@ module FFI
 
   # `__diamond_ffi(kind, a, b)` takes a literal kind (src/vm.h, DiamondFfiFunction): 0 open,
   # 1 symbol, 2 close, 3 prepare, 4 call, 5 alloc, 6 free, 7 read, 8 write, 9 bytes,
-  # 10 put_bytes, 11 layout, 12 errno.
+  # 10 put_bytes, 11 layout, 12 errno, 13 callback, 14 callback_free.
 
   ## The size of a C type in bytes: `FFI.size_of("double")` is 8.
   def self.size_of(type: String) -> Int = __diamond_ffi(11, type, nil)[0]
@@ -25,6 +25,17 @@ module FFI
 
   ## `errno` as it was right after this thread's last FFI call.
   def self.errno() -> Int = __diamond_ffi(12, nil, nil)
+
+  # The address behind an FFI::Pointer or FFI::Callback; any other value as it is.
+  def self.address_of(value)
+    if value is FFI::Pointer
+      return value.address()
+    end
+    if value is FFI::Callback
+      return value.address()
+    end
+    value
+  end
 
   ## A shared library opened with dlopen. `FFI::Library.new()` with no path
   ## is the running program and the libraries it already links, libc among
@@ -77,13 +88,15 @@ module FFI
     def name() = @name
 
     def call(*arguments)
-      # Only a "pointer" parameter can be given an FFI::Pointer to unwrap.
+      # Only a "pointer" parameter can be given an FFI::Pointer or FFI::Callback to
+      # unwrap. `arguments` stays referenced through the call, keeping a callback's
+      # d6 function alive while C may call it.
+      values = arguments
       if @takes_pointer
-        arguments = arguments.map() do |argument|
-          if argument is FFI::Pointer then argument.address() else argument end
-        end
+        values = arguments.map() do |argument| FFI.address_of(argument) end
       end
-      result = __diamond_ffi(4, @id, arguments)
+      result = __diamond_ffi(4, @id, values)
+      arguments.size()
       if @returns_pointer
         return FFI::Pointer.new(result)
       end
@@ -133,10 +146,7 @@ module FFI
     def read(type: String, offset = 0) = __diamond_ffi(7, @address + offset, type)
 
     def write(type: String, value, offset = 0)
-      if value is FFI::Pointer
-        value = value.address()
-      end
-      __diamond_ffi(8, @address + offset, [type, value])
+      __diamond_ffi(8, @address + offset, [type, FFI.address_of(value)])
       nil
     end
 
@@ -163,6 +173,63 @@ module FFI
     end
 
     def to_s() -> String = "#<FFI::Pointer 0x#{@address.to_s(16)}>"
+  end
+
+  ## A d6 block C can call through a function pointer, for `qsort`'s
+  ## comparison or a library's "call me back" parameter. Pass it where a
+  ## "pointer" goes:
+  ##
+  ##     compare = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  ##       a.read("int32") - b.read("int32")
+  ##     end
+  ##     qsort.call(numbers, 5, 4, compare)
+  ##
+  ## C may call it only during an FFI call on the same thread (the call it
+  ## was passed to, or a later one that C calls it from); anywhere else it
+  ## prints a warning and C gets a zero result. Its arguments arrive as their
+  ## types say, with "pointer" ones as FFI::Pointer. If the block raises, C
+  ## gets a zero result, later calls of any callback in that FFI call are
+  ## skipped, and the exception is raised from the FFI call once C returns.
+  ## Keep the Callback referenced while C may call it, and `free()` it when C
+  ## no longer can.
+  class Callback
+    def initialize(arguments: Array = [], returns: String = "void", &block)
+      if block == nil
+        raise ArgumentError.new("FFI::Callback.new needs a block")
+      end
+      @block = block
+      pointers = []
+      arguments.each_with_index() do |type, index|
+        if type == "pointer"
+          pointers.push(index)
+        end
+      end
+      @pointers = pointers
+      signature = [returns]
+      arguments.each() do |type| signature.push(type) end
+      # C holds this closure, which this object keeps alive.
+      @invoke = self.invoke
+      @address = __diamond_ffi(13, @invoke, signature)
+    end
+
+    def address() -> Int = @address
+
+    # Called from C: wraps "pointer" arguments, then runs the block.
+    def invoke(*arguments)
+      @pointers.each() do |index|
+        arguments[index] = FFI::Pointer.new(arguments[index])
+      end
+      FFI.address_of(@block.call(*arguments))
+    end
+
+    ## Releases the C function pointer. C must not call it afterwards.
+    def free()
+      if @address != 0
+        __diamond_ffi(14, @address, nil)
+        @address = 0
+      end
+      nil
+    end
   end
 
   ## The layout of a C struct, worked out with C's alignment rules:

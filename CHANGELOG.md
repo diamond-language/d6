@@ -19,8 +19,10 @@ come only in minor releases, marked **Breaking** here.
   (`FFI::Library.new("libm.so.6").function("cos", ["double"], returns: "double")`), with
   `FFI::Pointer` for C memory and `FFI::Layout` for structs. It uses dlopen and libffi and is
   only in builds made with `make FFI=1`; others raise. `--sandbox` denies it unless
-  `DIAMOND_SANDBOX_ALLOW` names the new `ffi` category. Callbacks and structs by value are not
-  supported yet. See `packages/ffi/README.md`.
+  `DIAMOND_SANDBOX_ALLOW` names the new `ffi` category. `FFI::Callback` turns a d6 block into a
+  C function pointer (for `qsort`, or GTK signals: `example/gtk_counter.d6` is a GTK 4 window
+  written in d6); C may call it while an FFI call is running on the same thread. Structs by
+  value are not supported yet. See `packages/ffi/README.md`.
 - Each release's `.deb` and `.rpm` now come with a `d6-lang-window` package holding
   `d6-window`, which brings in GTK 4 and WebKitGTK; `d6-lang` itself still needs neither.
   `make install` no longer makes a `diamond-*` link for tools that never had that name.

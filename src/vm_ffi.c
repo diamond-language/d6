@@ -426,8 +426,179 @@ static DiamondVmStatus ffi_prepare(DiamondVm *vm,DiamondValue address_value,Diam
     return DIAMOND_VM_OK;
 }
 
-static DiamondVmStatus ffi_call_function(DiamondVm *vm,DiamondValue id,DiamondValue arguments,
-        DiamondValue *out) {
+/* The FFI calls waiting on C on this thread, innermost first. A callback
+ * runs d6 code only while the call it was passed to is in progress, on the
+ * same thread and VM; a failure there is kept here and raised once C returns,
+ * since an exception cannot unwind through C's frames. */
+typedef struct FfiCallContext {
+    DiamondVm *vm;
+    /* The chunk of the waiting FFI instruction. A chunk can be a view built on
+     * the stack for one call (function_call_chunk), so a callback cannot keep
+     * the one it was made in; this one is live until C returns, and every view
+     * shares the program's function table. */
+    const DiamondChunk *chunk;
+    size_t depth;
+    DiamondVmStatus status;
+    struct FfiCallContext *outer;
+} FfiCallContext;
+
+static thread_local FfiCallContext *ffi_active_call;
+
+/* A C function pointer that calls a d6 closure: a libffi closure whose
+ * handler is ffi_callback_entry. The d6 closure is not rooted here: the
+ * FFI::Callback object holding it must stay alive while C may call it. */
+typedef struct FfiCallback {
+    ffi_closure *closure;
+    void *code;
+    ffi_cif cif;
+    size_t argc;
+    FfiKind return_kind;
+    FfiKind *kinds;
+    ffi_type **types;
+    DiamondVm *vm;
+    DiamondObject *function;
+    struct FfiCallback *next;
+} FfiCallback;
+
+static pthread_mutex_t ffi_callbacks_lock=PTHREAD_MUTEX_INITIALIZER;
+static FfiCallback *ffi_callbacks;
+
+/* A result slot for C: libffi wants integers narrower than ffi_arg widened
+ * to it, and everything else at its own size. */
+static void ffi_store_result(FfiKind kind,const FfiSlot *slot,void *ret) {
+    switch(kind) {
+        case FFI_KIND_VOID: return;
+        case FFI_KIND_BOOL: case FFI_KIND_UINT8: *(ffi_arg *)ret=slot->u8;return;
+        case FFI_KIND_INT8: *(ffi_sarg *)ret=slot->i8;return;
+        case FFI_KIND_INT16: *(ffi_sarg *)ret=slot->i16;return;
+        case FFI_KIND_UINT16: *(ffi_arg *)ret=slot->u16;return;
+        case FFI_KIND_INT32: *(ffi_sarg *)ret=slot->i32;return;
+        case FFI_KIND_UINT32: *(ffi_arg *)ret=slot->u32;return;
+        default: memcpy(ret,slot,ffi_type_of(kind)->size);return;
+    }
+}
+
+static void ffi_callback_entry(ffi_cif *cif,void *ret,void **args,void *user_data) {
+    (void)cif;
+    const FfiCallback *callback=user_data;
+    FfiSlot zero;
+    memset(&zero,0,sizeof zero);
+    ffi_store_result(callback->return_kind,&zero,ret);
+    FfiCallContext *context=ffi_active_call;
+    if(context==nullptr||context->vm!=callback->vm) {
+        fprintf(stderr,"d6: an FFI callback was called outside the FFI call it was passed to, "
+            "or on another thread; C gets a zero result\n");
+        return;
+    }
+    if(context->status!=DIAMOND_VM_OK)return;
+    DiamondVm *vm=context->vm;
+    DiamondValue window[DIAMOND_MAX_ARGUMENTS+1];
+    const size_t saved=vm->gc_protected_count;
+    window[0]=DIAMOND_OBJECT(callback->function);
+    DiamondVmStatus status=gc_protect(vm,window[0])?DIAMOND_VM_OK:DIAMOND_VM_OUT_OF_MEMORY;
+    for(size_t index=0;status==DIAMOND_VM_OK&&index<callback->argc;index++) {
+        status=ffi_from_c(vm,callback->kinds[index],args[index],&window[index+1]);
+        if(status==DIAMOND_VM_OK&&!gc_protect(vm,window[index+1]))status=DIAMOND_VM_OUT_OF_MEMORY;
+    }
+    DiamondValue result=DIAMOND_NIL;
+    if(status==DIAMOND_VM_OK)
+        status=call_closure_value(vm,context->chunk,window,0,1,(uint8_t)callback->argc,
+            context->depth+1,&result);
+    gc_unprotect(vm,saved);
+    if(status==DIAMOND_VM_OK&&callback->return_kind!=FFI_KIND_VOID) {
+        FfiSlot slot;
+        char *owned=nullptr;
+        status=ffi_to_c(vm,"FFI callback result",callback->return_kind,result,&slot,&owned);
+        if(status==DIAMOND_VM_OK)ffi_store_result(callback->return_kind,&slot,ret);
+    }
+    if(status!=DIAMOND_VM_OK)context->status=status;
+}
+
+static void ffi_callback_free(FfiCallback *callback) {
+    if(callback==nullptr)return;
+    if(callback->closure!=nullptr)ffi_closure_free(callback->closure);
+    free(callback->kinds);
+    free(callback->types);
+    free(callback);
+}
+
+/* CALLBACK(closure, [return_type, argument types...]): a C function pointer
+ * that calls the closure. "string" arguments arrive as Strings (nil for
+ * NULL); a "string" result is refused, since nothing would own its memory. */
+static DiamondVmStatus ffi_callback_new(DiamondVm *vm,DiamondValue function,DiamondValue signature,DiamondValue *out) {
+    if(function.kind!=DIAMOND_VALUE_OBJECT||function.as.object->kind!=DIAMOND_OBJECT_CLOSURE)
+        return ffi_type_error(vm,"FFI callback","a function or block",function);
+    if(!value_is_array(signature))
+        return ffi_type_error(vm,"FFI callback signature","an Array of type names",signature);
+    const DiamondArray *types=(const DiamondArray *)signature.as.object;
+    if(types->count==0||types->count>DIAMOND_MAX_ARGUMENTS+1) {
+        snprintf(vm->error,sizeof vm->error,"FFI callback signature needs a return type and at most %d arguments",
+            DIAMOND_MAX_ARGUMENTS);
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    FfiCallback *callback=calloc(1,sizeof *callback);
+    if(callback==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    callback->vm=vm;
+    callback->function=function.as.object;
+    callback->kinds=calloc(types->count,sizeof *callback->kinds);
+    callback->types=calloc(types->count,sizeof *callback->types);
+    if(callback->kinds==nullptr||callback->types==nullptr) {
+        ffi_callback_free(callback);
+        return DIAMOND_VM_OUT_OF_MEMORY;
+    }
+    DiamondVmStatus status=ffi_kind_argument(vm,types->values[0],true,&callback->return_kind);
+    if(status==DIAMOND_VM_OK&&callback->return_kind==FFI_KIND_STRING) {
+        snprintf(vm->error,sizeof vm->error,
+            "an FFI callback cannot return a \"string\": return a \"pointer\" to memory C may keep");
+        status=DIAMOND_VM_ARITY_ERROR;
+    }
+    for(size_t index=1;status==DIAMOND_VM_OK&&index<types->count;index++) {
+        status=ffi_kind_argument(vm,types->values[index],false,&callback->kinds[callback->argc]);
+        if(status==DIAMOND_VM_OK)
+            callback->types[callback->argc]=ffi_type_of(callback->kinds[callback->argc]);
+        callback->argc++;
+    }
+    if(status!=DIAMOND_VM_OK) {ffi_callback_free(callback);return status;}
+    callback->closure=ffi_closure_alloc(sizeof(ffi_closure),&callback->code);
+    if(callback->closure==nullptr) {ffi_callback_free(callback);return DIAMOND_VM_OUT_OF_MEMORY;}
+    if(ffi_prep_cif(&callback->cif,FFI_DEFAULT_ABI,(unsigned)callback->argc,
+            ffi_type_of(callback->return_kind),callback->types)!=FFI_OK||
+       ffi_prep_closure_loc(callback->closure,&callback->cif,ffi_callback_entry,callback,
+            callback->code)!=FFI_OK) {
+        ffi_callback_free(callback);
+        snprintf(vm->error,sizeof vm->error,"libffi cannot make a callback with that signature");
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    pthread_mutex_lock(&ffi_callbacks_lock);
+    callback->next=ffi_callbacks;
+    ffi_callbacks=callback;
+    pthread_mutex_unlock(&ffi_callbacks_lock);
+    *out=DIAMOND_INT((int64_t)(uintptr_t)callback->code);
+    return DIAMOND_VM_OK;
+}
+
+/* CALLBACK_FREE(code): releases a callback made by this VM. */
+static DiamondVmStatus ffi_callback_release(DiamondVm *vm,DiamondValue code_value) {
+    void *code=nullptr;
+    DiamondVmStatus status=ffi_address(vm,"FFI callback",code_value,false,&code);
+    if(status!=DIAMOND_VM_OK)return status;
+    pthread_mutex_lock(&ffi_callbacks_lock);
+    FfiCallback **link=&ffi_callbacks;
+    while(*link!=nullptr&&!((*link)->code==code&&(*link)->vm==vm))link=&(*link)->next;
+    FfiCallback *found=*link;
+    if(found!=nullptr)*link=found->next;
+    pthread_mutex_unlock(&ffi_callbacks_lock);
+    if(found==nullptr) {
+        snprintf(vm->error,sizeof vm->error,"no FFI callback at that address");
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    ffi_callback_free(found);
+    return DIAMOND_VM_OK;
+}
+
+static DiamondVmStatus ffi_call_function(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
+        DiamondValue id,
+        DiamondValue arguments,DiamondValue *out) {
     if(id.kind!=DIAMOND_VALUE_INT)return ffi_type_error(vm,"FFI function","a prepared function id",id);
     pthread_mutex_lock(&ffi_functions_lock);
     FfiFunction *function=id.as.integer>=1&&(uint64_t)id.as.integer<=ffi_function_count?
@@ -461,11 +632,17 @@ static DiamondVmStatus ffi_call_function(DiamondVm *vm,DiamondValue id,DiamondVa
     if(status==DIAMOND_VM_OK) {
         FfiSlot result;
         memset(&result,0,sizeof result);
+        FfiCallContext context={.vm=vm,.chunk=chunk,.depth=depth,.status=DIAMOND_VM_OK,.outer=ffi_active_call};
+        ffi_active_call=&context;
         errno=0;
         ffi_call(&function->cif,FFI_FN(function->address),&result,pointers);
         ffi_last_errno=errno;
-        ffi_narrow_result(function->return_kind,&result);
-        status=ffi_from_c(vm,function->return_kind,&result,out);
+        ffi_active_call=context.outer;
+        if(context.status!=DIAMOND_VM_OK)status=context.status;
+        else {
+            ffi_narrow_result(function->return_kind,&result);
+            status=ffi_from_c(vm,function->return_kind,&result,out);
+        }
     }
     if(owned!=nullptr)
         for(size_t index=0;index<function->argc;index++)free(owned[index]);
@@ -486,8 +663,8 @@ static DiamondVmStatus ffi_size_argument(DiamondVm *vm,const char *what,DiamondV
     return DIAMOND_VM_OK;
 }
 
-DiamondVmStatus ffi_helper(DiamondVm *vm,uint8_t selector,DiamondValue first,DiamondValue second,
-        DiamondValue *out) {
+DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,uint8_t selector,
+        DiamondValue first,DiamondValue second,DiamondValue *out) {
     *out=DIAMOND_NIL;
     DiamondVmStatus status=DIAMOND_VM_OK;
     switch((DiamondFfiFunction)selector) {
@@ -500,7 +677,7 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,uint8_t selector,DiamondValue first,Dia
             return status;
         }
         case DIAMOND_FFI_PREPARE: return ffi_prepare(vm,first,second,out);
-        case DIAMOND_FFI_CALL: return ffi_call_function(vm,first,second,out);
+        case DIAMOND_FFI_CALL: return ffi_call_function(vm,chunk,depth,first,second,out);
         case DIAMOND_FFI_ALLOC: {
             size_t size=0;
             status=ffi_size_argument(vm,"FFI allocation size",first,&size);
@@ -588,6 +765,8 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,uint8_t selector,DiamondValue first,Dia
         case DIAMOND_FFI_ERRNO:
             *out=DIAMOND_INT(ffi_last_errno);
             return DIAMOND_VM_OK;
+        case DIAMOND_FFI_CALLBACK: return ffi_callback_new(vm,first,second,out);
+        case DIAMOND_FFI_CALLBACK_FREE: return ffi_callback_release(vm,first);
         case DIAMOND_FFI_KIND_COUNT: break;
     }
     snprintf(vm->error,sizeof vm->error,"invalid FFI operation %u",(unsigned)selector);
@@ -596,9 +775,9 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,uint8_t selector,DiamondValue first,Dia
 
 #else
 
-DiamondVmStatus ffi_helper(DiamondVm *vm,uint8_t selector,DiamondValue first,DiamondValue second,
-        DiamondValue *out) {
-    (void)selector;(void)first;(void)second;
+DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,uint8_t selector,
+        DiamondValue first,DiamondValue second,DiamondValue *out) {
+    (void)chunk;(void)depth;(void)selector;(void)first;(void)second;
     *out=DIAMOND_NIL;
     snprintf(vm->error,sizeof vm->error,
         "FFI is not compiled into this build of d6 (it is experimental: build with make FFI=1)");

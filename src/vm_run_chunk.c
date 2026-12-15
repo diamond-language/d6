@@ -2692,7 +2692,7 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
                 break;
             }
             case DIAMOND_OP_FFI: op_FFI: {
-                ip_slot=ip;const DiamondVmStatus helper_status=outlined_ffi(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_ffi(vm,chunk,registers,depth,&ip_slot);ip=ip_slot;
                 VM_PROPAGATE(helper_status);
                 break;
             }

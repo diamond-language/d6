@@ -3243,7 +3243,7 @@ DiamondVmStatus diamond_jit_outlined(DiamondVm *vm,const DiamondChunk *chunk,
         case DIAMOND_OP_SUPERVISOR_NEW: return outlined_supervisor_new(vm,chunk,registers,&ip);
         case DIAMOND_OP_DIR_ENTRIES: return outlined_dir_entries(vm,chunk,registers,&ip);
         case DIAMOND_OP_SEMVER: return outlined_semver(vm,chunk,registers,&ip);
-        case DIAMOND_OP_FFI: return outlined_ffi(vm,chunk,registers,&ip);
+        case DIAMOND_OP_FFI: return outlined_ffi(vm,chunk,registers,depth,&ip);
         case DIAMOND_OP_FILE_PATH: return outlined_file_path(vm,chunk,registers,&ip);
         case DIAMOND_OP_POSTGRES_OPEN: return outlined_postgres_open(vm,chunk,registers,&ip);
         case DIAMOND_OP_MYSQL_OPEN: return outlined_mysql_open(vm,chunk,registers,&ip);

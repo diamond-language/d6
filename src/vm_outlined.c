@@ -806,13 +806,13 @@ DiamondVmStatus outlined_semver(DiamondVm *vm,const DiamondChunk *chunk,DiamondV
  * `ffi` is allowed. */
 __attribute__((noinline))
 DiamondVmStatus outlined_ffi(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
-        size_t *ip_ref) {
+        size_t depth,size_t *ip_ref) {
     size_t ip=*ip_ref;
     uint16_t dest=0,first=0,second=0;uint8_t selector=0;
     READ_SHORT(dest);READ_SHORT(first);READ_SHORT(second);READ_BYTE(selector);
     VM_SANDBOX_GUARD("FFI","ffi");
     DiamondValue result=DIAMOND_NIL;
-    VM_PROPAGATE(ffi_helper(vm,selector,registers[first],registers[second],&result));
+    VM_PROPAGATE(ffi_helper(vm,chunk,depth,selector,registers[first],registers[second],&result));
     registers[dest]=result;
     HELPER_DONE;
 }

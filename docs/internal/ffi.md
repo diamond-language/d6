@@ -42,11 +42,17 @@ matters.
 
 ## Open before it could be on by default
 
-1. **Callbacks** (C calling d6: `qsort`, GTK signals, any event loop). libffi closures give
-   a C function pointer; the hard part is the VM side: the callback may arrive on a thread
-   with no VM, or re-enter the VM in the middle of an `FFI` instruction. A first version
-   could allow callbacks only synchronously, on the calling thread, during the call that
-   passed them.
+1. **Callbacks on other threads or outside an FFI call.** Callbacks (`FFI::Callback`, kinds
+   13 and 14) are libffi closures whose handler, `ffi_callback_entry`, runs the d6 closure
+   through `call_closure_value`. They run only while an FFI call is waiting on C on the same
+   thread and VM: `ffi_call_function` pushes a thread-local context (VM, chunk, depth) for
+   the handler to use. The chunk comes from that waiting call, not from where the callback
+   was made, because a chunk can be a per-call view on the stack (AddressSanitizer caught the
+   first version keeping one). A raise is kept in the context and returned once C does,
+   since it cannot unwind through C frames. Anything else (a thread C started, a library
+   calling back from its own event loop with no FFI call running) prints a warning and
+   returns zero to C. Supporting those would need a queue that the d6 thread drains, like
+   the window helper's pipe.
 2. **Structs by value** (libffi supports them with `FFI_TYPE_STRUCT` descriptions built
    from an `FFI::Layout`), arrays in structs, and unions.
 3. **Memory ownership.** `alloc` memory is freed only by `free()`; there are no

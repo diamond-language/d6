@@ -21,7 +21,9 @@ strlen = libc.function("strlen", ["string"], returns: "size_t")
 puts(strlen.call("héllo"))           # 6: C counts bytes
 ```
 
-`example/notify.d6` shows a desktop notification through libnotify.
+`example/notify.d6` shows a desktop notification through libnotify, and
+`example/gtk_counter.d6` is a native GTK 4 window, a label and a button, written
+entirely in d6.
 
 ## Building d6 with FFI
 
@@ -82,6 +84,34 @@ to get the same bits.
 - `FFI.size_of(type)` and `FFI.align_of(type)`.
 - `FFI.errno()` is `errno` right after this thread's last FFI call.
 
+## Callbacks
+
+`FFI::Callback` turns a d6 block into a C function pointer, for `qsort`'s
+comparison, GTK's signals, or any "call me back" parameter. Pass it where a
+`"pointer"` goes:
+
+<!-- doc-check: skip -->
+```ruby
+qsort = libc.function("qsort", ["pointer", "size_t", "size_t", "pointer"])
+compare = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  a.read("int32") - b.read("int32")
+end
+qsort.call(numbers, count, 4, compare)
+```
+
+- The block gets its arguments as their types say, with `"pointer"` ones as
+  `FFI::Pointer`; its result converts to `returns:` (`"void"` by default).
+  A `"string"` result is refused, since nothing would own its memory.
+- C may call it only during an FFI call on the same thread: the call it was
+  passed to, or any later one, such as `g_application_run`, inside which GTK
+  calls its signal handlers. Called from anywhere else, it prints a warning
+  and C gets a zero result.
+- If the block raises, C gets a zero result, any further callbacks during that
+  FFI call are skipped, and the exception is raised from the FFI call once C
+  returns.
+- Keep the `FFI::Callback` referenced while C may call it, and `free()` it
+  when C no longer can.
+
 ## Structs
 
 `FFI::Layout` works out a C struct's field offsets with C's alignment rules:
@@ -103,7 +133,9 @@ supported yet.
 
 ## Not yet
 
-- Callbacks: C calling a d6 function (for `qsort`, or GTK signals).
+- Callbacks on C's own threads, or while no FFI call is running on the d6
+  thread (a library that keeps a callback and calls it later from its own event
+  loop works only while that loop runs inside an FFI call, as GTK's does).
 - Structs by value, arrays inside structs, and unions.
 - Finalizers: memory from `alloc` is freed only by `free()`.
 - macOS and other platforms are untested; it is built and tested on Linux

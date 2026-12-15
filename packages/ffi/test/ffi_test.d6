@@ -97,6 +97,68 @@ check("bad type name", raises("bad type") do libc.function("abs", ["integer"]) e
   "unknown FFI type 'integer'")
 check("missing library", raises("missing library") do FFI::Library.new("libnot-here-ffi.so") end.start_with?("cannot open library:"), true)
 
+# Callbacks: qsort calling a d6 block.
+qsort = libc.function("qsort", ["pointer", "size_t", "size_t", "pointer"])
+by_value = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  a.read("int32") - b.read("int32")
+end
+def sorted_by(qsort, compare, values)
+  FFI::Pointer.alloc(4 * values.size()) do |numbers|
+    values.each_with_index() do |value, index| numbers.write("int32", value, 4 * index) end
+    qsort.call(numbers, values.size(), 4, compare)
+    (0...values.size()).map() do |index| numbers.read("int32", 4 * index) end
+  end
+end
+check("qsort", sorted_by(qsort, by_value, [42, -3, 17, 0, 99, 5]), [-3, 0, 5, 17, 42, 99])
+
+# Strings through a callback, and heavy allocation inside it, so collections run while
+# C is waiting: qsort over C strings, comparing with d6's <=>.
+words = ["pear", "fig", "apple", "kiwi", "banana", "cherry", "date", "grape"]
+by_text = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  garbage = (1..200).map() do |n| "#{n}-#{a.address()}" end
+  left = a.read_pointer().string()
+  right = b.read_pointer().string()
+  left <=> right
+end
+strings = words.map() do |word| FFI::Pointer.from_string(word) end
+sorted_words = FFI::Pointer.alloc(8 * words.size()) do |table|
+  strings.each_with_index() do |pointer, index| table.write("pointer", pointer, 8 * index) end
+  qsort.call(table, words.size(), 8, by_text)
+  (0...words.size()).map() do |index| table.read_pointer(8 * index).string() end
+end
+strings.each() do |pointer| pointer.free() end
+check("qsort strings", sorted_words, words.sort())
+
+# A callback that calls C itself (nested FFI calls), and a callback called
+# directly through its own address.
+nested = FFI::Callback.new(["string"], returns: "size_t") do |text| strlen.call(text) * 2 end
+direct = FFI::Function.new("callback", nested.address(), ["string"], "size_t")
+check("callback through its address", direct.call("four"), 8)
+
+# A raise inside a callback comes out of the FFI call once C returns.
+calls = [0]
+failing = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  calls[0] = calls[0] + 1
+  raise ArgumentError.new("no comparing today")
+end
+check("callback raise", raises("callback raise") do sorted_by(qsort, failing, [3, 1, 2]) end,
+  "no comparing today")
+check("one callback call after a raise", calls[0], 1)
+check("callbacks work after a raise", sorted_by(qsort, by_value, [2, 1]), [1, 2])
+
+# A callback result of the wrong type raises; a "string" result is refused up front.
+check("callback result type", raises("callback result type") do
+  bad = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b| "not an int" end
+  sorted_by(qsort, bad, [2, 1])
+end, "FFI callback result must be an Int, got String")
+check("string result refused", raises("string result") do
+  FFI::Callback.new([], returns: "string") do "x" end
+end.start_with?("an FFI callback cannot return"), true)
+
+by_value.free()
+by_text.free()
+nested.free()
+
 if FAILURES.empty?()
   puts("ffi: #{CHECKS[0]} checks passed")
 else

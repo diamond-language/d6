@@ -2170,7 +2170,7 @@ uint16_t parse_diamond_ffi_call(Compiler *compiler) {
         }
     }
     if(kind>=DIAMOND_FFI_KIND_COUNT) {
-        fail(compiler,compiler->current.span,"__diamond_ffi takes a literal kind from 0 to 12");
+        fail(compiler,compiler->current.span,"__diamond_ffi takes a literal kind from 0 to 14");
         return 0;
     }
     advance_token(compiler);
