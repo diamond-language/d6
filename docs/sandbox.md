@@ -58,7 +58,7 @@ through instead:
 DIAMOND_SANDBOX=1 DIAMOND_SANDBOX_ALLOW=network d6 app.d6   # filesystem/database/subprocess still denied
 ```
 
-Five categories, comma-separated when combining more than one:
+Six categories, comma-separated when combining more than one:
 
 - `filesystem` -- `File.open`/`.publish`/`.sync`/`.delete`/`.directory?`/`.expand_path`, every `Dir` function
 - `network` -- `TCPSocket.connect`, `TCPServer.listen`/`listen_nonblocking`,
@@ -72,6 +72,9 @@ Five categories, comma-separated when combining more than one:
   `SIGINT` or `SIGTERM` does to the whole process, which is why it is not on by default
   under `--sandbox`. A program that has to run a shutdown handler needs
   `DIAMOND_SANDBOX_ALLOW=signals`.
+- `ffi` -- the experimental `ffi` cut (builds made with `make FFI=1`). Calling C can do anything
+  the process can, so allowing it gives up the sandbox entirely; it exists so a trusted program
+  can still be run with `--sandbox` for its other limits.
 
 **Deliberately an allow-list, not a deny-list.** An unrecognized or misspelled category
 name in `DIAMOND_SANDBOX_ALLOW` (a typo, a name from some future category that doesn't

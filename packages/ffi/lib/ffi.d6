@@ -1,0 +1,219 @@
+## Calls functions in C libraries from d6, without compiling anything.
+##
+## Experimental: it needs a d6 built with `make FFI=1`, and a wrong
+## signature or a bad pointer crashes the process rather than raising.
+##
+##     libm = FFI::Library.new("libm.so.6")
+##     cos = libm.function("cos", ["double"], returns: "double")
+##     cos.call(0.0)   # => 1.0
+##
+## Types are names: "void" (results only), "bool", "int8" to "int64",
+## "uint8" to "uint64", "float", "double", "pointer" and "string", plus C's
+## "char", "short", "int", "long", "size_t" and their "u" forms, sized for
+## this platform.
+module FFI
+
+  # `__diamond_ffi(kind, a, b)` takes a literal kind (src/vm.h, DiamondFfiFunction): 0 open,
+  # 1 symbol, 2 close, 3 prepare, 4 call, 5 alloc, 6 free, 7 read, 8 write, 9 bytes,
+  # 10 put_bytes, 11 layout, 12 errno.
+
+  ## The size of a C type in bytes: `FFI.size_of("double")` is 8.
+  def self.size_of(type: String) -> Int = __diamond_ffi(11, type, nil)[0]
+
+  ## The alignment of a C type in bytes.
+  def self.align_of(type: String) -> Int = __diamond_ffi(11, type, nil)[1]
+
+  ## `errno` as it was right after this thread's last FFI call.
+  def self.errno() -> Int = __diamond_ffi(12, nil, nil)
+
+  ## A shared library opened with dlopen. `FFI::Library.new()` with no path
+  ## is the running program and the libraries it already links, libc among
+  ## them.
+  class Library
+    def initialize(path = nil)
+      @path = path
+      @handle = __diamond_ffi(0, path, nil)
+    end
+
+    def path() = @path
+
+    ## The address of a symbol, as an FFI::Pointer. Raises RuntimeError if
+    ## the library has none by that name.
+    def address(name: String) -> FFI::Pointer
+      FFI::Pointer.new(__diamond_ffi(1, @handle, name))
+    end
+
+    ## A callable C function. `arguments` lists its parameter types; in a
+    ## variadic function, "..." ends the fixed ones and the types after it
+    ## are what this declaration passes there:
+    ##
+    ##     libc.function("printf", ["string", "...", "int"], returns: "int")
+    def function(name: String, arguments: Array = [], returns: String = "void") -> FFI::Function
+      FFI::Function.new(name, __diamond_ffi(1, @handle, name), arguments, returns)
+    end
+
+    ## Closes the library. Functions taken from it must not be called after.
+    def close()
+      __diamond_ffi(2, @handle, nil)
+      nil
+    end
+  end
+
+  ## A C function with a fixed signature. Arguments convert by their
+  ## declared type: an Int or Float for numbers, true or false for "bool",
+  ## a String or nil for "string" (copied in for the call), and an
+  ## FFI::Pointer, an Int address or nil for "pointer". A "pointer" result
+  ## comes back as an FFI::Pointer, a "string" one as a String or nil.
+  class Function
+    def initialize(name, address, arguments, returns)
+      @name = name
+      @takes_pointer = arguments.include?("pointer")
+      @returns_pointer = returns == "pointer"
+      signature = [returns]
+      arguments.each() do |type| signature.push(type) end
+      @id = __diamond_ffi(3, address, signature)
+    end
+
+    def name() = @name
+
+    def call(*arguments)
+      # Only a "pointer" parameter can be given an FFI::Pointer to unwrap.
+      if @takes_pointer
+        arguments = arguments.map() do |argument|
+          if argument is FFI::Pointer then argument.address() else argument end
+        end
+      end
+      result = __diamond_ffi(4, @id, arguments)
+      if @returns_pointer
+        return FFI::Pointer.new(result)
+      end
+      result
+    end
+  end
+
+  ## An address in C memory. Reads and writes go through a type name, at an
+  ## optional byte offset. Memory from `alloc` is zeroed and belongs to d6
+  ## until `free`; the block form frees it when the block ends.
+  class Pointer
+    def initialize(address: Int)
+      @address = address
+    end
+
+    ## `size` zeroed bytes. With a block, yields the pointer and frees the
+    ## memory afterwards, returning the block's value.
+    def self.alloc(size: Int, &block)
+      pointer = FFI::Pointer.new(__diamond_ffi(5, size, nil))
+      if block == nil
+        return pointer
+      end
+      begin
+        block.call(pointer)
+      ensure
+        pointer.free()
+      end
+    end
+
+    ## A NUL-terminated copy of `text` in new C memory, to free afterwards.
+    def self.from_string(text: String) -> FFI::Pointer
+      pointer = FFI::Pointer.alloc(text.bytesize() + 1)
+      pointer.put_bytes(text)
+      pointer
+    end
+
+    def self.null() -> FFI::Pointer = FFI::Pointer.new(0)
+
+    def address() -> Int = @address
+    def null?() -> Bool = @address == 0
+
+    ## A pointer `offset` bytes further on.
+    def +(offset: Int) -> FFI::Pointer = FFI::Pointer.new(@address + offset)
+
+    def ==(other) -> Bool = other is FFI::Pointer && other.address() == @address
+
+    def read(type: String, offset = 0) = __diamond_ffi(7, @address + offset, type)
+
+    def write(type: String, value, offset = 0)
+      if value is FFI::Pointer
+        value = value.address()
+      end
+      __diamond_ffi(8, @address + offset, [type, value])
+      nil
+    end
+
+    ## The pointer stored at this address, as an FFI::Pointer.
+    def read_pointer(offset = 0) -> FFI::Pointer
+      FFI::Pointer.new(__diamond_ffi(7, @address + offset, "pointer"))
+    end
+
+    ## `count` bytes as a String, or up to the first NUL without a count.
+    def bytes(count = nil) -> String = __diamond_ffi(9, @address, count)
+
+    ## The NUL-terminated text that starts here.
+    def string() -> String = __diamond_ffi(9, @address, nil)
+
+    ## Copies the String's bytes here (no NUL added); returns how many.
+    def put_bytes(text: String, offset = 0) -> Int = __diamond_ffi(10, @address + offset, text)
+
+    ## Frees memory from `alloc` or `from_string`, or any malloc'd memory C
+    ## hands over for the caller to free.
+    def free()
+      __diamond_ffi(6, @address, nil)
+      @address = 0
+      nil
+    end
+
+    def to_s() -> String = "#<FFI::Pointer 0x#{@address.to_s(16)}>"
+  end
+
+  ## The layout of a C struct, worked out with C's alignment rules:
+  ##
+  ##     timespec = FFI::Layout.new([["tv_sec", "long"], ["tv_nsec", "long"]])
+  ##     FFI::Pointer.alloc(timespec.size()) do |ts|
+  ##       clock_gettime.call(0, ts)
+  ##       timespec.read(ts, "tv_sec")
+  ##     end
+  class Layout
+    def initialize(fields: Array)
+      @types = {}
+      @offsets = {}
+      @names = []
+      offset = 0
+      widest = 1
+      fields.each() do |field|
+        name = field[0]
+        type = field[1]
+        align = FFI.align_of(type)
+        offset = Layout.round_up(offset, align)
+        @types[name] = type
+        @offsets[name] = offset
+        @names.push(name)
+        offset = offset + FFI.size_of(type)
+        if align > widest
+          widest = align
+        end
+      end
+      @size = Layout.round_up(offset, widest)
+      @align = widest
+    end
+
+    def self.round_up(value: Int, align: Int) -> Int = (value + align - 1) / align * align
+
+    def size() -> Int = @size
+    def align() -> Int = @align
+    def names() -> Array = @names
+
+    def offset(name: String) -> Int
+      found = @offsets[name]
+      if found == nil
+        raise ArgumentError.new("no field '#{name}' in this layout")
+      end
+      found
+    end
+
+    def read(pointer: FFI::Pointer, name: String) = pointer.read(@types[name], self.offset(name))
+
+    def write(pointer: FFI::Pointer, name: String, value)
+      pointer.write(@types[name], value, self.offset(name))
+    end
+  end
+end

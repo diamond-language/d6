@@ -1,0 +1,29 @@
+# Shows a desktop notification through libnotify, a C library d6 has no
+# built-in support for. Needs a d6 built with `make FFI=1` and libnotify
+# (Fedora: libnotify; Debian and Ubuntu: libnotify4).
+#
+#   d6 example/notify.d6 "Build finished" "All 33 checks passed"
+
+require "../lib/ffi"
+
+title = ARGV[0] || "Hello from d6"
+body = ARGV[1] || "This notification came through FFI."
+
+notify = FFI::Library.new("libnotify.so.4")
+gobject = FFI::Library.new("libgobject-2.0.so.0")
+
+init = notify.function("notify_init", ["string"], returns: "bool")
+create = notify.function("notify_notification_new", ["string", "string", "string"], returns: "pointer")
+show = notify.function("notify_notification_show", ["pointer", "pointer"], returns: "bool")
+uninit = notify.function("notify_uninit")
+unref = gobject.function("g_object_unref", ["pointer"])
+
+if !init.call("d6")
+  warn("cannot reach the notification service")
+  exit(1)
+end
+notification = create.call(title, body, "dialog-information")
+shown = show.call(notification, nil)
+unref.call(notification)
+uninit.call()
+puts(if shown then "notification shown" else "the notification service refused it" end)

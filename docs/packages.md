@@ -403,6 +403,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `deploy` | Ship a web app to a Linux host from one `deploy.toml`: health-checked releases with rollback, backups, nginx and certbot |
 | `dials` | HTTP routing and controller responses (not published) |
 | `div` | Compile view templates into d6 source |
+| `ffi` | Call functions in C libraries (experimental: needs a d6 built with `make FFI=1`) |
 | `graphql` | GraphQL schema, query execution, and a `POST /graphql` endpoint |
 | `graphsql` | GraphQL-aware SQL selection and association preloading |
 | `gremlin` | Concurrent fiber-based HTTP server with [keep-alive and timing events](networking.md#gremlin-http-and-timing) |

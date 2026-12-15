@@ -2787,7 +2787,7 @@ static bool builtin_operand_layout(DiamondOpCode opcode, bool *writes_dest, uint
         case DIAMOND_OP_TCP_LISTEN: case DIAMOND_OP_TCP_LISTEN_NONBLOCK:
             *shorts = 2; return true;
         case DIAMOND_OP_THREAD_NEW:     /* dest, callable, base, argc */
-        case DIAMOND_OP_SEMVER: case DIAMOND_OP_FILE_PATH:   /* dest, two operands, selector */
+        case DIAMOND_OP_SEMVER: case DIAMOND_OP_FILE_PATH: case DIAMOND_OP_FFI: /* dest, two operands, selector */
             *shorts = 2; *bytes = 1; return true;
         case DIAMOND_OP_DNS_RESOLVE: case DIAMOND_OP_HMAC_VERIFY: case DIAMOND_OP_TCP_CONNECT:
         case DIAMOND_OP_TENSOR_RANDOM: case DIAMOND_OP_CHANNEL_SELECT_SEND:

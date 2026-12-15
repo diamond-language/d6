@@ -1,0 +1,1 @@
+{"name": "ffi", "version": "0.1.0", "summary": "Call functions in C libraries (experimental; needs d6 built with FFI=1)", "license": "MIT", "d6": ">=2.5.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}

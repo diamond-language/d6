@@ -701,8 +701,31 @@ typedef enum DiamondOpCode : uint8_t {
      * defaults stay (INVOKE_KEYWORDS' block flag, without its argument Array
      * and synthetic frame on the common path). */
     DIAMOND_OP_INVOKE_BLOCK,
+    /* dest, first, second, selector: calls into C libraries (src/vm_ffi.c), a
+     * DiamondFfiFunction selector. Only the private `__diamond_ffi(kind, a, b)`
+     * builtin emits it, and the `ffi` cut wraps that. Experimental: builds made
+     * without `make FFI=1` raise. */
+    DIAMOND_OP_FFI,
     DIAMOND_OP_COUNT,
 } DiamondOpCode;
+
+/* Selector for DIAMOND_OP_FFI, numbered as `__diamond_ffi`'s literal kind. */
+typedef enum {
+    DIAMOND_FFI_OPEN,       /* path or nil -> library handle */
+    DIAMOND_FFI_SYMBOL,     /* handle, name -> address */
+    DIAMOND_FFI_CLOSE,      /* handle */
+    DIAMOND_FFI_PREPARE,    /* address, [return, args...] -> function id */
+    DIAMOND_FFI_CALL,       /* function id, [args...] -> result */
+    DIAMOND_FFI_ALLOC,      /* size -> zeroed memory */
+    DIAMOND_FFI_FREE,       /* address or nil */
+    DIAMOND_FFI_READ,       /* address, type -> value */
+    DIAMOND_FFI_WRITE,      /* address, [type, value] */
+    DIAMOND_FFI_BYTES,      /* address, length or nil (up to the NUL) -> String */
+    DIAMOND_FFI_PUT_BYTES,  /* address, String -> bytes written */
+    DIAMOND_FFI_LAYOUT,     /* type -> [size, alignment] */
+    DIAMOND_FFI_ERRNO,      /* errno right after this thread's last call */
+    DIAMOND_FFI_KIND_COUNT,
+} DiamondFfiFunction;
 
 /* Selector for DIAMOND_OP_SEMVER. */
 typedef enum {

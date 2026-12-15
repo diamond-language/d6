@@ -1335,6 +1335,20 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
                 (unsigned)chunk->code[offset+7]);
             offset+=8;break;
         }
+        case DIAMOND_OP_FFI: {
+            static const char *const ffi_names[]={"open","symbol","close","prepare","call",
+                "alloc","free","read","write","bytes","put_bytes","layout","errno"};
+            static_assert(sizeof ffi_names/sizeof ffi_names[0]==DIAMOND_FFI_KIND_COUNT,
+                "one name per FFI kind");
+            if(!require_bytes(stream,chunk,offset,8)){valid=false;offset=chunk->code_count;break;}
+            const uint8_t kind=chunk->code[offset+7];
+            out_printf(stream,"%-18s r%u, r%u, r%u, %s\n","FFI",
+                checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
+                checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
+                checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),
+                kind<DIAMOND_FFI_KIND_COUNT?ffi_names[kind]:"<invalid FFI kind>");
+            offset+=8;break;
+        }
         case DIAMOND_OP_FILE_PATH: {
             if(!require_bytes(stream,chunk,offset,8)){valid=false;offset=chunk->code_count;break;}
             out_printf(stream,"%-18s r%u, r%u, r%u, %s\n","FILE_PATH",

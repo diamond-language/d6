@@ -2155,6 +2155,49 @@ uint16_t parse_diamond_terminal_call(Compiler *compiler) {
     return dest;
 }
 
+/* `__diamond_ffi(kind, a, b)`: DIAMOND_OP_FFI, kind a literal DiamondFfiFunction (src/vm.h).
+ * Only the `ffi` cut calls it; FFI::Library, FFI::Function and FFI::Pointer are the public
+ * names. */
+uint16_t parse_diamond_ffi_call(Compiler *compiler) {
+    advance_token(compiler); /* consume '(' */
+    skip_newlines(compiler);
+    unsigned kind=DIAMOND_FFI_KIND_COUNT;
+    if(compiler->current.kind==DIAMOND_TOKEN_INTEGER&&compiler->current.span.length<=2) {
+        kind=0;
+        for(size_t index=0;index<compiler->current.span.length;index++) {
+            const char digit=compiler->source[compiler->current.span.start+index];
+            kind=digit>='0'&&digit<='9'?kind*10+(unsigned)(digit-'0'):DIAMOND_FFI_KIND_COUNT;
+        }
+    }
+    if(kind>=DIAMOND_FFI_KIND_COUNT) {
+        fail(compiler,compiler->current.span,"__diamond_ffi takes a literal kind from 0 to 12");
+        return 0;
+    }
+    advance_token(compiler);
+    uint16_t operands[2];
+    for(size_t index=0;index<2;index++) {
+        skip_newlines(compiler);
+        if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
+            fail(compiler,compiler->current.span,"__diamond_ffi takes a kind and two values");
+            return 0;
+        }
+        advance_token(compiler);
+        skip_newlines(compiler);
+        operands[index]=parse_expression(compiler);
+    }
+    skip_newlines(compiler);
+    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
+        fail(compiler,compiler->current.span,"expected ')' after arguments");
+        return 0;
+    }
+    advance_token(compiler);
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_FFI);
+    emit_register(compiler,dest);emit_register(compiler,operands[0]);
+    emit_register(compiler,operands[1]);emit_byte(compiler,(uint8_t)kind);
+    return dest;
+}
+
 /* p(value): puts(value.inspect()) that then evaluates to value, so it can wrap an
  * expression while debugging. Takes exactly one argument; a user-defined `p` (function
  * or local) takes precedence over it, as for puts. */

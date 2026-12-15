@@ -1,0 +1,105 @@
+# Calls real C functions in libc and libm through the ffi cut. Needs a d6
+# built with `make FFI=1`; test.sh runs it.
+
+require "../lib/ffi"
+
+FAILURES = []
+CHECKS = [0]
+
+def check(label, actual, expected)
+  CHECKS[0] = CHECKS[0] + 1
+  if actual != expected
+    FAILURES.push("#{label}: expected #{expected.inspect()}, got #{actual.inspect()}")
+  end
+end
+
+def raises(label, &block) -> String
+  CHECKS[0] = CHECKS[0] + 1
+  begin
+    block.call()
+  rescue e: StandardError
+    return e.message()
+  end
+  FAILURES.push("#{label}: expected an error")
+  ""
+end
+
+libc = FFI::Library.new()
+libm = FFI::Library.new("libm.so.6")
+
+# Numbers both ways, and a String argument.
+check("cos", libm.function("cos", ["double"], returns: "double").call(0.0), 1.0)
+check("pow from Ints", libm.function("pow", ["double", "double"], returns: "double").call(2, 10), 1024.0)
+check("abs", libc.function("abs", ["int"], returns: "int").call(-42), 42)
+strlen = libc.function("strlen", ["string"], returns: "size_t")
+check("strlen counts bytes", strlen.call("héllo"), 6)
+
+# A "string" result, and a variadic function writing into C memory.
+check("getenv", libc.function("getenv", ["string"], returns: "string").call("FFI_TEST_VALUE"), "set")
+check("getenv unset", libc.function("getenv", ["string"], returns: "string").call("FFI_TEST_UNSET_X"), nil)
+snprintf = libc.function("snprintf", ["pointer", "size_t", "string", "...", "int", "double", "string"],
+  returns: "int")
+text = FFI::Pointer.alloc(64) do |buffer|
+  written = snprintf.call(buffer, 64, "%d|%.2f|%s", 42, 3.14159, "ok")
+  check("snprintf count", written, 10)
+  buffer.string()
+end
+check("snprintf text", text, "42|3.14|ok")
+
+# Memory: typed reads and writes at offsets, and bytes.
+FFI::Pointer.alloc(16) do |memory|
+  memory.write("int32", -7)
+  memory.write("uint16", 65535, 4)
+  memory.write("double", 2.5, 8)
+  check("int32", memory.read("int32"), -7)
+  check("uint16", memory.read("uint16", 4), 65535)
+  check("double", memory.read("double", 8), 2.5)
+  check("bytes", memory.bytes(2), "\xF9\xFF")
+  check("pointer arithmetic", (memory + 8).read("double"), 2.5)
+end
+
+# A C struct through a layout, filled in by C (gettimeofday's timeval).
+timeval = FFI::Layout.new([["tv_sec", "long"], ["tv_usec", "long"]])
+check("timeval size", timeval.size(), 16)
+check("timeval offset", timeval.offset("tv_usec"), 8)
+gettimeofday = libc.function("gettimeofday", ["pointer", "pointer"], returns: "int")
+seconds = FFI::Pointer.alloc(timeval.size()) do |tv|
+  check("gettimeofday", gettimeofday.call(tv, nil), 0)
+  timeval.read(tv, "tv_sec")
+end
+check("time agrees", (seconds - Time.now().to_i()).abs() <= 1, true)
+
+# Mixed alignment: a char then a double is padded to 16.
+check("padded layout", FFI::Layout.new([["c", "char"], ["d", "double"]]).offset("d"), 8)
+
+# qsort-free sorting check: memcmp through pointers from strings.
+left = FFI::Pointer.from_string("abc")
+right = FFI::Pointer.from_string("abd")
+memcmp = libc.function("memcmp", ["pointer", "pointer", "size_t"], returns: "int")
+check("memcmp", memcmp.call(left, right, 3) < 0, true)
+left.free()
+right.free()
+
+# errno after a failing call.
+open = libc.function("open", ["string", "int"], returns: "int")
+check("open fails", open.call("/no/such/ffi/file", 0), -1)
+check("errno is ENOENT", FFI.errno(), 2)
+
+# Errors are d6 exceptions, not crashes.
+check("missing symbol", raises("missing symbol") do libc.function("no_such_function_x", []) end,
+  "no symbol 'no_such_function_x' in the library")
+check("wrong type", raises("wrong type") do strlen.call(5) end,
+  "FFI argument 1 must be a String or nil, got Int")
+check("arity", raises("arity") do strlen.call() end, "FFI function takes 1 argument, got 0")
+check("range", raises("range") do libc.function("abs", ["int8"], returns: "int").call(300) end,
+  "FFI argument 1 300 does not fit its C type")
+check("bad type name", raises("bad type") do libc.function("abs", ["integer"]) end,
+  "unknown FFI type 'integer'")
+check("missing library", raises("missing library") do FFI::Library.new("libnot-here-ffi.so") end.start_with?("cannot open library:"), true)
+
+if FAILURES.empty?()
+  puts("ffi: #{CHECKS[0]} checks passed")
+else
+  FAILURES.each() do |failure| puts(failure) end
+  exit(1)
+end
