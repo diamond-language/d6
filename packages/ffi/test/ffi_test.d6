@@ -165,6 +165,59 @@ by_value.free()
 by_text.free()
 nested.free()
 
+# Managed memory: the GC frees it once no Pointer into it is left. A pointer
+# made with + keeps the whole block alive, and the churn below makes the GC
+# run several times while it is the only reference (ASan in CI catches a
+# use-after-free here).
+# Made in a function, so no register of this frame holds the original pointer.
+def pointer_into_block() -> FFI::Pointer
+  start = FFI::Pointer.alloc(64)
+  start + 8
+end
+inner_pointer = pointer_into_block()
+inner_pointer.write("int64", 4242)
+block = "x" * (4 * 1024 * 1024)
+200.times() do |round|
+  churn = FFI::Pointer.alloc(block.bytesize())
+  churn.put_bytes(block)
+end
+check("pointer + keeps memory", inner_pointer.read("int64"), 4242)
+# 800 MB was written into managed memory; on Linux, check it was given back.
+if File.exist?("/proc/self/status")
+  resident = File.read("/proc/self/status").lines().find() do |line| line.start_with?("VmRSS:") end
+  kilobytes = resident.split(" ")[1].to_i()
+  check("GC frees managed memory", kilobytes < 400 * 1024, true)
+end
+unmanaged = FFI::Pointer.alloc(16, managed: false)
+unmanaged.write("int32", 7)
+check("unmanaged memory", unmanaged.read("int32"), 7)
+unmanaged.free()
+early = FFI::Pointer.alloc(16)
+early.free()
+check("free early", early.null?(), true)
+
+# Unions: every field at offset 0, sized for the largest.
+number = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
+check("union size", number.size(), 8)
+check("union offsets", number.offset("d"), 0)
+FFI::Pointer.alloc(number.size()) do |memory|
+  number.write(memory, "d", 1.0)
+  check("union views the same bytes", number.read(memory, "i"), 4607182418800017408)
+end
+padded = FFI::Union.new([["c", "char", 5], ["n", "int32"]])
+check("union rounds up", padded.size(), 8)
+check("union align", padded.align(), 4)
+# By value through libffi: integer and floating-point unions, both ways.
+real = FFI::Union.new([["f", "float"], ["d", "double"]])
+[[number, {"i" => -77}], [real, {"d" => 2.5}], [padded, {"n" => 123456}]].each() do |pair|
+  union = pair[0]
+  echo = FFI::Callback.new([union], returns: union) do |value| value end
+  through = FFI::Function.new("echo", echo.address(), [union], union)
+  name = pair[1].keys()[0]
+  check("union #{name} both ways", through.call(pair[1])[name], pair[1][name])
+  echo.free()
+end
+
 # Structs by value: results from libc's div and ldiv, an argument to inet_ntoa.
 div_t = FFI::Layout.new([["quot", "int"], ["rem", "int"]])
 check("div", libc.function("div", ["int", "int"], returns: div_t).call(17, 5), {"quot" => 3, "rem" => 2})

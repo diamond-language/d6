@@ -945,6 +945,28 @@ static DiamondVmStatus ffi_layout(DiamondVm *vm,DiamondValue description,Diamond
     return status;
 }
 
+static bool value_is_ffi_memory(DiamondValue value) {
+    return value.kind==DIAMOND_VALUE_OBJECT&&value.as.object->kind==DIAMOND_OBJECT_FFI_MEMORY;
+}
+
+/* MEMORY(size): zeroed memory owned by a GC object, freed when the object is swept
+ * (or early, by FREE on it). Its size counts toward the next collection. */
+static DiamondVmStatus ffi_memory_new(DiamondVm *vm,DiamondValue size_value,DiamondValue *out) {
+    size_t size=0;
+    DiamondVmStatus status=ffi_size_argument(vm,"FFI allocation size",size_value,&size);
+    if(status!=DIAMOND_VM_OK)return status;
+    if(!maybe_collect(vm))return DIAMOND_VM_OUT_OF_MEMORY;
+    DiamondFfiMemory *handle=malloc(sizeof *handle);
+    void *memory=calloc(1,size==0?1:size);
+    if(handle==nullptr||memory==nullptr) {free(handle);free(memory);return DIAMOND_VM_OUT_OF_MEMORY;}
+    *handle=(DiamondFfiMemory){.object={.next=vm->young_objects,.kind=DIAMOND_OBJECT_FFI_MEMORY},
+        .memory=memory,.size=size};
+    vm->young_objects=&handle->object;
+    vm->bytes_allocated+=sizeof *handle+size;
+    *out=DIAMOND_OBJECT(handle);
+    return DIAMOND_VM_OK;
+}
+
 DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,uint8_t selector,
         DiamondValue first,DiamondValue second,DiamondValue *out) {
     *out=DIAMOND_NIL;
@@ -970,6 +992,12 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
             return DIAMOND_VM_OK;
         }
         case DIAMOND_FFI_FREE: {
+            if(value_is_ffi_memory(first)) {
+                DiamondFfiMemory *handle=(DiamondFfiMemory *)first.as.object;
+                free(handle->memory);
+                handle->memory=nullptr;
+                return DIAMOND_VM_OK;
+            }
             void *memory=nullptr;
             status=ffi_address(vm,"FFI memory",first,true,&memory);
             if(status==DIAMOND_VM_OK)free(memory);
@@ -1040,6 +1068,11 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
         case DIAMOND_FFI_CALLBACK_FREE: return ffi_callback_release(vm,first);
         case DIAMOND_FFI_CALLBACK_QUEUED: return ffi_callback_new(vm,first,second,true,out);
         case DIAMOND_FFI_DISPATCH: return ffi_dispatch(vm,chunk,depth,first,out);
+        case DIAMOND_FFI_MEMORY: return ffi_memory_new(vm,first,out);
+        case DIAMOND_FFI_MEMORY_ADDRESS:
+            if(!value_is_ffi_memory(first))return ffi_type_error(vm,"FFI memory","an FFI memory handle",first);
+            *out=DIAMOND_INT((int64_t)(uintptr_t)((DiamondFfiMemory *)first.as.object)->memory);
+            return DIAMOND_VM_OK;
         case DIAMOND_FFI_KIND_COUNT: break;
     }
     snprintf(vm->error,sizeof vm->error,"invalid FFI operation %u",(unsigned)selector);

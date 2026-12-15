@@ -16,7 +16,7 @@ module FFI
   # `__diamond_ffi(kind, a, b)` takes a literal kind (src/vm.h, DiamondFfiFunction): 0 open,
   # 1 symbol, 2 close, 3 prepare, 4 call, 5 alloc, 6 free, 7 read, 8 write, 9 bytes,
   # 10 put_bytes, 11 layout, 12 errno, 13 callback, 14 callback_free, 15 callback_queued,
-  # 16 dispatch.
+  # 16 dispatch, 17 memory, 18 memory_address.
 
   ## The size of a C type in bytes: `FFI.size_of("double")` is 8. A Layout
   ## is its struct's size.
@@ -165,17 +165,28 @@ module FFI
   end
 
   ## An address in C memory. Reads and writes go through a type name, at an
-  ## optional byte offset. Memory from `alloc` is zeroed and belongs to d6
-  ## until `free`; the block form frees it when the block ends.
+  ## optional byte offset. Memory from `alloc` is zeroed and freed by the GC
+  ## once no Pointer into it is left, or earlier by `free`; the block form
+  ## frees it when the block ends.
   class Pointer
-    def initialize(address: Int)
+    # `owner` is the GC handle of managed memory this points into, kept so the
+    # memory lives as long as any pointer into it.
+    def initialize(address: Int, owner = nil)
       @address = address
+      @owner = owner
     end
 
-    ## `size` zeroed bytes. With a block, yields the pointer and frees the
-    ## memory afterwards, returning the block's value.
-    def self.alloc(size: Int, &block)
-      pointer = FFI::Pointer.new(__diamond_ffi(5, size, nil))
+    ## `size` zeroed bytes, freed by the GC when no Pointer into them is left.
+    ## With `managed: false` they are plain malloc memory that only `free`
+    ## (or C) frees, for C to keep. With a block, yields the pointer and frees
+    ## the memory afterwards, returning the block's value.
+    def self.alloc(size: Int, managed: Bool = true, &block)
+      pointer = if managed
+        owner = __diamond_ffi(17, size, nil)
+        FFI::Pointer.new(__diamond_ffi(18, owner, nil), owner)
+      else
+        FFI::Pointer.new(__diamond_ffi(5, size, nil))
+      end
       if block == nil
         return pointer
       end
@@ -186,9 +197,9 @@ module FFI
       end
     end
 
-    ## A NUL-terminated copy of `text` in new C memory, to free afterwards.
-    def self.from_string(text: String) -> FFI::Pointer
-      pointer = FFI::Pointer.alloc(text.bytesize() + 1)
+    ## A NUL-terminated copy of `text` in new C memory, managed as `alloc`'s is.
+    def self.from_string(text: String, managed: Bool = true) -> FFI::Pointer
+      pointer = FFI::Pointer.alloc(text.bytesize() + 1, managed: managed)
       pointer.put_bytes(text)
       pointer
     end
@@ -199,7 +210,7 @@ module FFI
     def null?() -> Bool = @address == 0
 
     ## A pointer `offset` bytes further on.
-    def +(offset: Int) -> FFI::Pointer = FFI::Pointer.new(@address + offset)
+    def +(offset: Int) -> FFI::Pointer = FFI::Pointer.new(@address + offset, @owner)
 
     def ==(other) -> Bool = other is FFI::Pointer && other.address() == @address
 
@@ -224,10 +235,16 @@ module FFI
     ## Copies the String's bytes here (no NUL added); returns how many.
     def put_bytes(text: String, offset = 0) -> Int = __diamond_ffi(10, @address + offset, text)
 
-    ## Frees memory from `alloc` or `from_string`, or any malloc'd memory C
-    ## hands over for the caller to free.
+    ## Frees memory from `alloc` or `from_string` now (for managed memory, all
+    ## of it, from any pointer into it), or any malloc'd memory C hands over
+    ## for the caller to free. Other pointers into it must not be used after.
     def free()
-      __diamond_ffi(6, @address, nil)
+      if @owner != nil
+        __diamond_ffi(6, @owner, nil)
+        @owner = nil
+      else
+        __diamond_ffi(6, @address, nil)
+      end
       @address = 0
       nil
     end
@@ -450,6 +467,93 @@ module FFI
         return type.fill(pointer, value)
       end
       pointer.write(type, value)
+    end
+  end
+
+  ## A C union: every field starts at offset 0, and its size is the largest
+  ## field's, rounded up to the strictest alignment. Fields take the same
+  ## forms as a Layout's, and it reads and writes the same way:
+  ##
+  ##     value = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
+  ##
+  ## Passed by value, a union whose fields are all floating-point goes as its
+  ## largest field; any other goes as integers. That matches how x86-64 and
+  ## arm64 pass the common unions, but a union mixing floating-point and
+  ## integer fields of different sizes may not match the platform's ABI.
+  class Union < Layout
+    def initialize(fields: Array)
+      @types = {}
+      @offsets = {}
+      @counts = {}
+      @names = []
+      largest = nil
+      largest_size = 0
+      widest = 1
+      floating = true
+      fields.each() do |field|
+        name = field[0]
+        type = field[1]
+        count = if field.size() > 2 then field[2] else nil end
+        if count != nil && count < 1
+          raise ArgumentError.new("FFI::Union field '#{name}' needs a count of at least 1")
+        end
+        size = FFI.size_of(type) * (if count == nil then 1 else count end)
+        align = FFI.align_of(type)
+        @types[name] = type
+        @offsets[name] = 0
+        @counts[name] = count
+        @names.push(name)
+        if size > largest_size || (size == largest_size && align > FFI.align_of(largest[1]))
+          largest = field
+          largest_size = size
+        end
+        if align > widest
+          widest = align
+        end
+        if !Union.floating?(type)
+          floating = false
+        end
+      end
+      @size = (largest_size + widest - 1) / widest * widest
+      @align = widest
+      @largest = largest
+      @floating = floating
+    end
+
+    # True if every scalar in the type is a float or double.
+    def self.floating?(type) -> Bool
+      if type is FFI::Layout
+        return type.description().drop(1).all?() do |leaf| Union.floating?(leaf) end
+      end
+      if type is Array
+        return type.drop(1).all?() do |leaf| Union.floating?(leaf) end
+      end
+      type == "float" || type == "double"
+    end
+
+    ## The struct libffi passes this union as (see the class comment).
+    def description() -> Array
+      if @floating
+        type = FFI.type_of(@largest[1])
+        if FFI.align_of(@largest[1]) != @align
+          raise ArgumentError.new("FFI::Union: this union cannot be passed by value (its largest field is not its most aligned)")
+        end
+        copies = if @largest.size() > 2 then @largest[2] else 1 end
+        result = ["struct"]
+        copies.times() do |copy| result.push(type) end
+        return result
+      end
+      filler = "uint64"
+      if @align == 1
+        filler = "uint8"
+      elsif @align == 2
+        filler = "uint16"
+      elsif @align == 4
+        filler = "uint32"
+      end
+      result = ["struct"]
+      (@size / FFI.size_of(filler)).times() do |copy| result.push(filler) end
+      result
     end
   end
 end

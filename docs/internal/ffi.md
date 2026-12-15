@@ -10,7 +10,7 @@ open before it could be on by default.
   `DIAMOND_OP_FFI dest, a, b, kind`, the same "opcode + selector byte" form as `FILE_PATH`
   and `SEMVER`. The kinds (`DiamondFfiFunction`, src/vm.h) are open, symbol, close,
   prepare, call, alloc, free, read, write, bytes, put_bytes, layout, errno, callback,
-  callback_free, callback_queued and dispatch. The opcode
+  callback_free, callback_queued, dispatch, memory and memory_address. The opcode
   is appended after `INVOKE_BLOCK`, so no existing opcode number moves. The body is
   `outlined_ffi` (src/vm_outlined.c, which holds the sandbox guard) calling `ffi_helper`
   (src/vm_ffi.c), so the JIT runs it through `diamond_jit_outlined` like other outlined
@@ -82,12 +82,33 @@ At the opcode, a struct value is always an address: an argument is a pointer to 
 arrives as the address libffi gives, and a callback result is copied from the address the
 block returns. The cut converts between those and Hashes.
 
+## Managed memory
+
+`FFI::Pointer.alloc` memory is owned by a GC object, `DIAMOND_OBJECT_FFI_MEMORY` (kinds 17
+and 18): a handle holding the malloc'd block and its size. The Pointer keeps the handle in
+`@owner`, and a pointer made with `+` copies it, so the block lives while any pointer into
+it does. The sweep (and VM teardown) frees the block, and its size counts toward
+`bytes_allocated`, so a loop of large allocations triggers collections. `free()` on the
+handle frees early and leaves the handle to be swept. `managed: false` is plain malloc, for
+memory C takes over.
+
+## Unions
+
+`FFI::Union` is an `FFI::Layout` subclass with every offset 0. libffi has no union type, so
+for passing by value it is described as a struct: its largest field when every field is
+floating-point (so x86-64 passes it in SSE registers and arm64 sees a homogeneous
+floating-point aggregate), otherwise a run of unsigned integers of the union's alignment.
+That matches both ABIs for all-integer and all-floating unions. A union mixing
+floating-point and integer fields of different sizes can differ per eightbyte on x86-64; it
+is passed as integers. A floating union whose largest field is not its most aligned is
+refused.
+
 ## Open before it could be on by default
 
-1. **Unions and bit-fields.** libffi has no union type; a union could be described as a
-   struct of its largest member, with the strictest alignment of all of them.
-2. **Memory ownership.** `alloc` memory is freed only by `free()`; there are no
-   finalizers.
+1. **Bit-fields.** libffi has no bit-field type; they would be read and written with masks
+   in the cut.
+2. **Union classification.** See Unions above: a union mixing floating-point and integer
+   fields of different sizes is passed as integers.
 3. **Platforms.** CI runs it on Linux x86-64 (`test-ffi`, with the JIT, ASan/UBSan and a
    GTK 4 window), Linux arm64 (`test-ffi-arm64`, interpreter and ASan/UBSan) and macOS on
    Apple silicon (`test-ffi-macos`, Homebrew libffi). The WebAssembly and static musl

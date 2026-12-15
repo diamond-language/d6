@@ -70,10 +70,16 @@ to get the same bits.
 
 ## Memory
 
-- `FFI::Pointer.alloc(size)` returns zeroed memory that d6 owns until
-  `free()`. With a block, it yields the pointer, frees the memory when the
-  block ends and returns the block's value.
-- `FFI::Pointer.from_string(text)` is a NUL-terminated copy to free later.
+- `FFI::Pointer.alloc(size)` returns zeroed memory that the GC frees once no
+  `FFI::Pointer` into it is left. A pointer made with `+` counts, so
+  `alloc(64) + 8` keeps all 64 bytes alive. Keep a Pointer referenced while
+  C uses the memory.
+- `free()` frees it early. With a block, `alloc` yields the pointer, frees
+  the memory when the block ends and returns the block's value.
+- `alloc(size, managed: false)` is plain malloc memory that only `free()`,
+  or C, frees: use it for memory you hand over to C for keeps.
+- `FFI::Pointer.from_string(text)` is a NUL-terminated copy, managed the
+  same way (and takes `managed: false` too).
 - `pointer.read(type, offset = 0)` and `pointer.write(type, value, offset = 0)`
   read and write one C value. `pointer.read_pointer(offset)` reads a pointer.
 - `pointer.bytes(count)` copies bytes out as a String; without a count, up to
@@ -169,6 +175,14 @@ end
 - `layout.size()`, `layout.align()`, `layout.offset(name)` and
   `layout.names()`.
 
+`FFI::Union` takes the same fields and works the same way, with every field
+at offset 0:
+
+<!-- doc-check: skip -->
+```ruby
+number = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
+```
+
 ### Structs by value
 
 A Layout is also a type. Put one in a function's or a callback's signature to
@@ -185,10 +199,13 @@ div.call(17, 5)                      # {"quot" => 3, "rem" => 2}
   An `FFI::Pointer` to the struct's bytes works too.
 - A result comes back as a Hash.
 - A callback gets struct arguments as Hashes, and returns a struct as a Hash.
+- A union passed by value goes as its largest field if all its fields are
+  floating-point, and as integers otherwise. That matches x86-64 and arm64 for
+  the common cases. A union mixing floating-point and integer fields of
+  different sizes may not match the platform's ABI.
 
 ## Not yet
 
-- Unions, and bit-fields in structs.
-- Finalizers: memory from `alloc` is freed only by `free()`.
+- Bit-fields in structs.
 - CI tests it on Linux x86-64, Linux arm64 and macOS on Apple silicon. Other
   platforms are untested.

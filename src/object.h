@@ -77,6 +77,8 @@ typedef enum DiamondObjectKind : uint8_t {
     DIAMOND_OBJECT_TENSOR,
     DIAMOND_OBJECT_CHANNEL,
     DIAMOND_OBJECT_SUPERVISOR,
+    /* C memory an FFI::Pointer owns (src/vm_ffi.c): freed when the handle is swept. */
+    DIAMOND_OBJECT_FFI_MEMORY,
 } DiamondObjectKind;
 
 typedef struct DiamondObject {
@@ -582,6 +584,14 @@ typedef struct DiamondTensor {
     size_t cols;
     double data[];
 } DiamondTensor;
+
+/* Memory from FFI.alloc that the GC frees: the FFI::Pointer holding this handle keeps it
+ * alive. `memory` is null once freed early; `size` stays for bytes_allocated. */
+typedef struct DiamondFfiMemory {
+    DiamondObject object;
+    void *memory;
+    size_t size;
+} DiamondFfiMemory;
 
 typedef struct DiamondDbPrepared {
     struct DiamondDbPrepared *next;
