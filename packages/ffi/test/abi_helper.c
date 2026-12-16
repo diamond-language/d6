@@ -59,3 +59,14 @@ union Floats abi_floats(union Floats in) {
     in.two[1] = in.two[1] + in.two[0];
     return in;
 }
+
+/* 64-bit bit-fields, one of them sharing its unit with an int. */
+struct Wide { int a; uint64_t b:20; uint64_t c:44; int64_t d:64; };
+
+struct Wide abi_wide(struct Wide in) {
+    in.a = in.a * 2;
+    in.b = in.b + 1;
+    in.c = in.c - 1;
+    in.d = in.d + 1;
+    return in;
+}

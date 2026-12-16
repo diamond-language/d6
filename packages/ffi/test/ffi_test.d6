@@ -208,7 +208,15 @@ bit_cases = [
   ["mixed unit sizes", [["a", "uint8:1"], ["b", "uint32:31"], ["c", "uint16:3"]],
     {"a" => 1, "b" => 2147483632, "c" => 6}, "e1ffffff06000000"],
   ["full-width bit-fields", [["x", "int:5"], ["y", "uint8:8"], ["z", "int16:16"]],
-    {"x" => -16, "y" => 255, "z" => -2}, "10fffeff"]
+    {"x" => -16, "y" => 255, "z" => -2}, "10fffeff"],
+  ["64-bit bit-fields", [["lo", "uint64:40"], ["mid", "int64:20"], ["hi", "uint64:30"], ["tag", "int8"]],
+    {"lo" => 737894404660, "mid" => -300000, "hi" => 1073741808, "tag" => -7}, "3412efcdab206c0bf0ffff3ff9000000"],
+  ["64-bit unit over an int", [["a", "int"], ["b", "uint64:20"], ["c", "uint64:44"]],
+    {"a" => -2, "b" => 1043915, "c" => 17592186044415}, "feffffffcbed0f00ffffffffff0f0000"],
+  ["full 64-bit bit-fields", [["all", "uint64:64"], ["neg", "int64:64"]],
+    {"all" => 18446744073709551615, "neg" => -9223372036854775808}, "ffffffffffffffff0000000000000080"],
+  ["long bit-fields", [["c", "uint8"], ["x", "long:7"], ["y", "ulong:60"]],
+    {"c" => 9, "x" => -64, "y" => 1152921504606846975}, "0940000000000000ffffffffffffff0f"]
 ]
 bit_cases.each() do |entry|
   layout = FFI::Layout.new(entry[1])
@@ -226,6 +234,12 @@ FFI::Pointer.alloc(flags.size()) do |memory|
 end
 check("bit-field type", raises("bit-field type") do FFI::Layout.new([["x", "char:3"]]) end.start_with?("FFI::Layout bit-field 'x' must be an integer type"), true)
 check("bit-field width", raises("bit-field width") do FFI::Layout.new([["x", "uint8:9"]]) end, "FFI::Layout bit-field 'x' needs a width from 1 to 8, got 'uint8:9'")
+wide_flags = FFI::Layout.new([["all", "uint64:64"], ["neg", "int64:64"]])
+FFI::Pointer.alloc(wide_flags.size()) do |memory|
+  check("64-bit bit-field too large", raises("64-bit bit-field too large") do wide_flags.write(memory, "all", 18446744073709551616) end, "FFI::Layout bit-field 'all' holds 0 to 18446744073709551615, got 18446744073709551616")
+  check("64-bit bit-field too small", raises("64-bit bit-field too small") do wide_flags.write(memory, "neg", -9223372036854775809) end, "FFI::Layout bit-field 'neg' holds -9223372036854775808 to 9223372036854775807, got -9223372036854775809")
+end
+check("64-bit bit-field width", raises("64-bit bit-field width") do FFI::Layout.new([["x", "long:65"]]) end, "FFI::Layout bit-field 'x' needs a width from 1 to 64, got 'long:65'")
 # By value: units go to libffi as unsigned integers of their size.
 bit_cases.each() do |entry|
   layout = FFI::Layout.new(entry[1])
@@ -234,10 +248,13 @@ bit_cases.each() do |entry|
   check("#{entry[0]}: by value", through.call(entry[2]), entry[2])
   echo.free()
 end
-# A byte sharing an int's unit goes as that int; a nested struct sharing one cannot.
+# A byte sharing an int's unit, before or inside it, goes as that int; a nested struct
+# sharing one cannot.
 shared = FFI::Layout.new([["c", "int8"], ["x", "int:4"]])
 check("shared unit size", shared.size(), 4)
 check("shared unit by value", shared.description(), ["struct", "uint32"])
+inside = FFI::Layout.new([["x", "uint:3"], ["c", "uint8"]])
+check("byte inside a unit by value", inside.description(), ["struct", "uint32"])
 tiny = FFI::Layout.new([["b", "uint8"]])
 nested_shared = FFI::Layout.new([["t", tiny], ["x", "int:4"]])
 check("bit-fields by value refused", raises("bit-fields by value refused") do nested_shared.description() end.start_with?("FFI::Layout: this struct's bit-fields cannot be passed by value"), true)
@@ -339,6 +356,9 @@ if abi_path != nil && abi_path != ""
   straddle = FFI::Layout.new([["s", "short:9"], ["t", "short:9"], ["i", "int:20"], ["d", "double"]])
   check("C ABI: bit-fields with a double", abi.function("abi_straddle", [straddle, "double"], returns: straddle).call({"s" => -200, "t" => 255, "i" => -1000, "d" => 1.5}, 4.0),
     {"s" => -199, "t" => 255, "i" => -1001, "d" => 6.0})
+  wide = FFI::Layout.new([["a", "int"], ["b", "uint64:20"], ["c", "uint64:44"], ["d", "int64:64"]])
+  check("C ABI: 64-bit bit-fields", abi.function("abi_wide", [wide], returns: wide).call({"a" => -21, "b" => 1048574, "c" => 17592186044415, "d" => -9223372036854775808}),
+    {"a" => -42, "b" => 1048575, "c" => 17592186044414, "d" => -9223372036854775807})
   tagged_abi = FFI::Layout.new([["tag", "int8"], ["value", "double"]])
   check("C ABI: mixed struct", abi.function("abi_tagged", [tagged_abi], returns: tagged_abi).call({"tag" => -5, "value" => 2.0}),
     {"tag" => -10, "value" => 2.25})

@@ -112,8 +112,11 @@ libffi has no bit-field type, so `FFI::Layout` places them itself when a struct 
 takes the next free bits unless that would straddle a unit of its type's size, and then
 starts the next unit. Bits fill a unit from the least significant end, so reads and writes
 are a shift and a mask on that unit. For passing by value, each unit goes to libffi as an
-unsigned integer of its size, a unit covering earlier integer storage replaces it, and
+unsigned integer of its size, a unit covering earlier integer storage replaces it, an
+integer field inside a unit's spare bytes goes as part of the unit, and
 bytes fill the gaps. The result is checked against libffi's layout of it before use.
+Units of 64-bit types work the same way; d6's Ints grow past 64 bits, so the masks need
+no special case, and a `uint64:64` field reads its full range.
 
 `test/abi_helper.c`, built by `test.sh` with the platform's compiler when there is one,
 checks bit-fields, structs and unions by value against C itself, including a struct passed
@@ -121,8 +124,7 @@ to a d6 callback by C.
 
 ## Open before it could be on by default
 
-1. **Wide bit-fields.** Bit-fields of 64-bit types are refused: the masks would overflow
-   d6's Int arithmetic. Unions take no bit-fields.
+1. **Bit-fields in unions** are refused.
 2. **Union classification.** See Unions above: a union mixing floating-point and integer
    fields of different sizes is passed as integers.
 3. **Platforms.** CI runs it on Linux x86-64 (`test-ffi`, with the JIT, ASan/UBSan and a

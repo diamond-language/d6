@@ -175,10 +175,11 @@ end
 - `layout.to_h(pointer)` reads every field. `layout.fill(pointer, hash)`
   writes the fields the Hash names and leaves the rest alone.
 - A bit-field's type is `"type:width"`, such as `["mode", "uint:3"]`. The type is
-  `int8` to `int32`, `short`, `int`, or their `u` forms (not `char`, whose
+  `int8` to `int64`, `short`, `int`, `long`, or their `u` forms (not `char`, whose
   signedness differs between platforms). Fields are placed as GCC and Clang place
   them, and reading or writing one masks its bits, raising `RangeError` for a value
-  that doesn't fit. `layout.offset(name)` of a bit-field is its storage unit's.
+  that doesn't fit. A 64-bit field reads and writes the whole range of its C type,
+  up to 2⁶⁴ − 1 for `uint64:64`. `layout.offset(name)` of a bit-field is its storage unit's.
 - `layout.size()`, `layout.align()`, `layout.offset(name)` and
   `layout.names()`.
 
@@ -216,6 +217,6 @@ div.call(17, 5)                      # {"quot" => 3, "rem" => 2}
 
 ## Not yet
 
-- Bit-fields wider than 32 bits, and bit-fields in unions.
+- Bit-fields in unions.
 - CI tests it on Linux x86-64, Linux arm64 and macOS on Apple silicon. Other
   platforms are untested.

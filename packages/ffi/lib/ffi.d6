@@ -403,9 +403,9 @@ module FFI
       end
       parts = type.split(":")
       base = parts[0]
-      allowed = ["int8", "uint8", "int16", "uint16", "int32", "uint32", "short", "ushort", "int", "uint"]
+      allowed = ["int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "short", "ushort", "int", "uint", "long", "ulong"]
       if !allowed.include?(base)
-        raise ArgumentError.new("FFI::Layout bit-field '#{name}' must be an integer type of at most 32 bits with its signedness spelled out (int8 to int32, short, int, or their u forms), got '#{base}'")
+        raise ArgumentError.new("FFI::Layout bit-field '#{name}' must be an integer type with its signedness spelled out (int8 to int64, short, int, long, or their u forms), got '#{base}'")
       end
       size = FFI.size_of(base)
       width = if parts.size() == 2 then parts[1].to_i() else 0 end
@@ -467,7 +467,8 @@ module FFI
     # The struct libffi passes a layout with bit-fields as. Each piece of storage is a
     # region: a bit-field's unit, as an unsigned integer of its size, or another field as
     # itself. A unit that covers earlier integer storage (a byte or a smaller unit it
-    # shares bits with) replaces it, which gives the struct its alignment as in C; bytes
+    # shares bits with) replaces it, which gives the struct its alignment as in C, and an
+    # integer field that falls inside a unit's spare bytes goes as part of it; bytes
     # fill the gaps. libffi must lay the result out as place_with_bits did, or passing by
     # value is refused.
     def bit_description() -> Array
@@ -488,12 +489,12 @@ module FFI
         covered = false
         while !covered && !regions.empty?() && regions.last()[0] + regions.last()[1] > region[0]
           last = regions.last()
-          if last[0] <= region[0] && last[0] + last[1] >= region[0] + region[1] && spec != nil && last[2].size() == 1 && last[3]
+          if last[0] <= region[0] && last[0] + last[1] >= region[0] + region[1] && region[3] && last[2].size() == 1 && last[3]
             covered = true
           elsif spec != nil && region[0] <= last[0] && region[0] + region[1] >= last[0] + last[1] && last[3]
             regions.pop()
           else
-            raise ArgumentError.new("FFI::Layout: this struct's bit-fields cannot be passed by value (bit-field '#{name}' shares its storage with a field libffi cannot merge it with)")
+            raise ArgumentError.new("FFI::Layout: this struct's bit-fields cannot be passed by value (field '#{name}' shares its storage with a field libffi cannot merge it with)")
           end
         end
         if !covered
@@ -521,7 +522,7 @@ module FFI
       result
     end
 
-    def self.integer_names() -> Array = ["bool", "char", "uchar", "short", "ushort", "int", "uint", "int8", "uint8", "int16", "uint16", "int32", "uint32"]
+    def self.integer_names() -> Array = ["bool", "char", "uchar", "short", "ushort", "int", "uint", "long", "ulong", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64"]
 
     def self.unit_type(size: Int, signed: Bool) -> String
       bits = (size * 8).to_s()
