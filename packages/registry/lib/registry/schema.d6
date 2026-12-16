@@ -54,6 +54,11 @@ module Registry
         "CREATE TABLE release_details (release_id INTEGER PRIMARY KEY, summary TEXT, license TEXT, homepage TEXT, source TEXT, documentation TEXT, issues TEXT, readme TEXT, FOREIGN KEY(release_id) REFERENCES releases(id))"])
       # The range of d6 versions a release works with; NULL for releases that don't say.
       self.migrate(db, "2026112101", ["ALTER TABLE releases ADD COLUMN d6 TEXT"])
+      # Whether a release is experimental, and the d6 build features it requires as a JSON
+      # Array; 0 and NULL for releases from before these fields.
+      self.migrate(db, "2026121601", [
+        "ALTER TABLE releases ADD COLUMN experimental INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE releases ADD COLUMN requires TEXT"])
     end
   end
 end

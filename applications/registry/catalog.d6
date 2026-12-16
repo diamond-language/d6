@@ -23,13 +23,14 @@ def registry_cut_details(db, api, name)
   headers = {"Content-Type": "application/json", "Cache-Control": "no-store"}
   not_found = [404, headers, JSON.stringify({"protocol": 1, "error": "not_found", "message": "not_found"})]
   unless registry_cut_name?(name) then return not_found end
-  rows = db.query("SELECT releases.id, releases.version, releases.dependencies, releases.maintainers, releases.yanked, releases.sha256, releases.size, releases.created_at FROM releases JOIN cuts ON cuts.id = releases.cut_id WHERE cuts.name = ? AND releases.takedown_reason IS NULL", [name])
+  rows = db.query("SELECT releases.id, releases.version, releases.dependencies, releases.maintainers, releases.yanked, releases.sha256, releases.size, releases.created_at, releases.experimental, releases.requires FROM releases JOIN cuts ON cuts.id = releases.cut_id WHERE cuts.name = ? AND releases.takedown_reason IS NULL", [name])
   if rows.length() == 0 then return not_found end
   versions = []
   rows.each() do |row|
     versions.push({"id": row["id"], "version": row["version"], "yanked": row["yanked"] == 1, "published_at": row["created_at"],
       "dependencies": JSON.parse(row["dependencies"]), "maintainers": JSON.parse(if row["maintainers"] == nil then "[]" else row["maintainers"] end),
-      "sha256": row["sha256"], "size": row["size"]})
+      "sha256": row["sha256"], "size": row["size"], "experimental": row["experimental"] == 1,
+      "requires": JSON.parse(if row["requires"] == nil then "[]" else row["requires"] end)})
   end
   versions = versions.sort() do |a, b| SemVer.compare(b["version"], a["version"]) end
   latest = versions.find() do |version| !version["yanked"] end
@@ -89,7 +90,7 @@ def registry_catalog(request, db, base, api)
   if cuts.length() > 0
     ids = cuts.map() do |cut| cut["id"] end
     marks = ids.map() do |id| "?" end
-    releases = db.query("SELECT cuts.id, cuts.name, releases.version, releases.dependencies, releases.maintainers, releases.yanked, releases.sha256, releases.size FROM releases JOIN cuts ON cuts.id = releases.cut_id WHERE cuts.id IN (#{marks.join(",")}) AND releases.takedown_reason IS NULL", ids)
+    releases = db.query("SELECT cuts.id, cuts.name, releases.version, releases.dependencies, releases.maintainers, releases.yanked, releases.sha256, releases.size, releases.experimental, releases.requires FROM releases JOIN cuts ON cuts.id = releases.cut_id WHERE cuts.id IN (#{marks.join(",")}) AND releases.takedown_reason IS NULL", ids)
     best = {}
     releases.each() do |release|
       key = "#{release["id"]}"

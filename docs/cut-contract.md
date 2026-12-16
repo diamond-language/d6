@@ -70,6 +70,8 @@ the same rules before publishing.
 | `maintainers` | 1–8 Hashes, each with exactly a `name` and a distinct `contact` (below). |
 | `dependencies` | Optional. Cut name to version range: runtime dependencies only. |
 | `d6` | Optional. The range of d6 versions the cut works with (below). |
+| `experimental` | Optional. `true` when the cut's API may change in any release (below). |
+| `requires` | Optional. d6 build features the cut needs, such as `["ffi"]` (below). |
 
 ### Maintainers
 
@@ -112,6 +114,24 @@ facet before 1.4.0 rejects a manifest with a `d6` key. Those versions also send 
 on metadata requests, so the registry hides releases that have a range from them, and they
 keep resolving to the last release without one.
 
+### `experimental` and `requires`
+
+`"experimental": true` says the cut's API may change in any release, patch releases
+included. The registry catalog marks such a cut, and facet prints a note when it installs
+one. Leave it out, or set it to `false`, for a cut that follows SemVer.
+
+`"requires": ["ffi"]` lists d6 build features the cut can't work without. The only one so
+far is `ffi`: a d6 built with `make FFI=1`. Release packages are built without it.
+
+- facet refuses to install a cut that requires a feature its d6 lacks, and says how to get
+  it. It checks the registry's release record before downloading, and the cut's own
+  `Cutfile` before installing from any source, `Cutfile.lock` included.
+- `facet check`, `facet pack` and `facet publish` reject a feature they don't know, and
+  one named twice.
+
+facet before 2.5.0 rejects a manifest with either key, so a cut with them should also say
+`"d6": ">=2.5.0"`. The registry then hides it from older facets.
+
 Releases published before the rename contain `diamond.cut` instead of `Cutfile`, and tools
 still read them. A directory or archive with both is rejected.
 
@@ -124,7 +144,7 @@ There is no field yet for external system libraries.
 The local preflight before publishing. It checks:
 
 - the name, directory and strict version;
-- the summary, license, maintainers and dependency ranges, and rejects unknown keys;
+- the summary, license, maintainers, dependency ranges, `experimental` and `requires`, and rejects unknown keys;
 - that `Cutfile`, `README.md`, `LICENSE` and `lib/<name>.d6` exist as regular files;
 - the files that would be published (`--files` lists them);
 - literal imports: a path that escapes the cut, or a `require_cut` of a cut the manifest
@@ -173,7 +193,8 @@ With `--sha256`, the archive must match that digest. Use that form to confirm an
 matches a lockfile or registry record; a plain `verify` only inspects it.
 
 `--json` prints one JSON object on success, with the protocol, name, version, SHA-256,
-size, maintainers and dependency ranges, and nothing for an invalid archive. The registry
+size, maintainers and dependency ranges, `"experimental": true` and `requires` when the cut
+sets them, and nothing for an invalid archive. The registry
 publisher reads this output.
 
 ## Release and install guarantees

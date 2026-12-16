@@ -27,7 +27,7 @@ static bool regular_file(const char *path) {
  * manifests; both validators share this list so they cannot drift. */
 static const char *const MANIFEST_KEYS[] = {
     "name", "version", "summary", "license", "dependencies", "maintainers",
-    "homepage", "source", "documentation", "issues", "d6"};
+    "homepage", "source", "documentation", "issues", "d6", "experimental", "requires"};
 
 enum { FACET_MAX_MAINTAINERS = 8, FACET_MAX_MAINTAINER_NAME = 80,
        FACET_MAX_CONTACT = 200 };
@@ -109,6 +109,38 @@ static bool valid_d6_range(const DiamondManifestValue *manifest) {
     SemverConstraint range;
     return d6 == NULL || (d6->kind == DIAMOND_MANIFEST_STRING &&
                           semver_constraint_parse(d6->string, &range));
+}
+
+/* `experimental`, when present, is a Bool: true marks a cut whose API may change in
+ * any release (the registry shows it, facet notes it on install). `requires`, when
+ * present, lists distinct d6 build features the cut needs, from the ones facet knows
+ * ("ffi"); a facet whose d6 lacks one refuses to install the cut. */
+static bool validate_flags(const DiamondManifestValue *manifest, char *error, size_t error_size) {
+    const DiamondManifestValue *experimental = diamond_manifest_get(manifest, "experimental");
+    if (experimental != NULL && experimental->kind != DIAMOND_MANIFEST_BOOLEAN) {
+        (void)snprintf(error, error_size, "'experimental' must be true or false");
+        return false;
+    }
+    const DiamondManifestValue *requires = diamond_manifest_get(manifest, "requires");
+    if (requires == NULL) return true;
+    if (requires->kind != DIAMOND_MANIFEST_ARRAY) {
+        (void)snprintf(error, error_size, "'requires' must be an Array of d6 build features, such as [\"ffi\"]");
+        return false;
+    }
+    for (const DiamondManifestValue *item = requires->children; item != NULL; item = item->next) {
+        if (item->kind != DIAMOND_MANIFEST_STRING || !facet_known_feature(item->string)) {
+            (void)snprintf(error, error_size, "'requires' names an unknown d6 build feature (known: \"ffi\")");
+            return false;
+        }
+        for (const DiamondManifestValue *earlier = requires->children; earlier != item;
+             earlier = earlier->next) {
+            if (strcmp(earlier->string, item->string) == 0) {
+                (void)snprintf(error, error_size, "'requires' lists \"%s\" twice", item->string);
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /* `maintainers` is public display metadata: 1-8 {name, contact} Hashes with
@@ -985,6 +1017,13 @@ static bool validate_archive_manifest(const DiamondManifestValue *manifest,
     }
     if (ok) {
         char detail[256];
+        if (!validate_flags(manifest, detail, sizeof detail)) {
+            (void)snprintf(error, error_size, "archive manifest %s", detail);
+            ok = false;
+        }
+    }
+    if (ok) {
+        char detail[256];
         if (!validate_maintainers(manifest, false, detail, sizeof detail)) {
             (void)snprintf(error, error_size, "archive manifest %s", detail);
             ok = false;
@@ -1029,6 +1068,18 @@ static void print_verify_json(const DiamondManifestValue *manifest,
     if (d6 != NULL) {
         fputs(",\"d6\":", stdout);
         print_json_string(d6->string);
+    }
+    bool experimental = false;
+    if (diamond_manifest_get_bool(manifest, "experimental", &experimental) && experimental)
+        fputs(",\"experimental\":true", stdout);
+    const DiamondManifestValue *requires = diamond_manifest_get(manifest, "requires");
+    if (requires != NULL && requires->children != NULL) {
+        fputs(",\"requires\":[", stdout);
+        for (const DiamondManifestValue *item = requires->children; item != NULL; item = item->next) {
+            if (item != requires->children) putchar(',');
+            print_json_string(item->string);
+        }
+        putchar(']');
     }
     fputs(",\"dependencies\":{", stdout);
     const DiamondManifestValue *dependencies = diamond_manifest_get(manifest, "dependencies");
@@ -1285,6 +1336,10 @@ int cmd_check(int argc, char **argv) {
     }
     if (!valid_d6_range(manifest)) {
         fputs("facet: 'd6' must be a SemVer range String, such as \">=1.4.0\"\n", stderr);
+        goto done;
+    }
+    if (!validate_flags(manifest, error, sizeof error)) {
+        fprintf(stderr, "facet: %s\n", error);
         goto done;
     }
     if (!validate_maintainers(manifest, true, error, sizeof error)) {

@@ -51,6 +51,11 @@ function copyButton(getText) {
   return button;
 }
 
+// The d6 build features a release requires, in words.
+function requirement(features) {
+  return features.map(feature => feature === 'ffi' ? 'a d6 built with FFI (make FFI=1)' : `the d6 build feature ${feature}`).join(', ');
+}
+
 function field(parent, label, value) {
   const paragraph = parent.appendChild(node('p'));
   paragraph.append(node('span', label + ' ', 'label'));
@@ -72,6 +77,8 @@ function render(cut) {
 
   const install = document.querySelector('#install');
   const registry = base.href.replace(/\/$/, '');
+  if (latest.experimental) install.append(node('p', 'Experimental: its API may change in any release.', 'experimental-note'));
+  if (latest.requires.length) install.append(node('p', `Needs ${requirement(latest.requires)}; facet refuses to install it into a d6 without that.`, 'experimental-note'));
   if (latest.yanked) {
     install.append(node('p', 'Every release is yanked; existing Cutfile.lock files can still install them.', 'empty'));
   } else {
@@ -97,6 +104,7 @@ function render(cut) {
     return index ? [', ', anchor] : [anchor];
   }).flat();
   field(about, 'Dependencies', dependencies.length ? dependencies : 'None');
+  if (latest.requires.length) field(about, 'Requires', requirement(latest.requires));
   ['homepage', 'source', 'documentation', 'issues'].forEach(key => {
     if (cut[key] && safeHref(cut[key])) field(about, key[0].toUpperCase() + key.slice(1), link(cut[key].replace(/^https:\/\//, ''), cut[key]));
   });
@@ -113,6 +121,7 @@ function render(cut) {
     label.append(metadata);
     if (version.version === cut.latest) label.append(node('span', 'latest', 'tag latest'));
     if (version.yanked) label.append(node('span', 'yanked', 'tag yanked-tag'));
+    if (version.experimental) label.append(node('span', 'experimental', 'tag yanked-tag'));
     item.append(label, node('span', formatDate(version.published_at), 'when'));
     versions.append(item);
   });

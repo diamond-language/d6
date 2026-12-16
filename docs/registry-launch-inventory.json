@@ -284,14 +284,14 @@
     },
     {
       "archive": "registry.tar",
-      "code_sha256": "1049dc1600f20b0a55b262c1c850c7f8282e5f8e2e07313dfdbb9287412c08fa",
+      "code_sha256": "4756202dd3d90d3c60bd5513de4a5286de3a9fb599cbc4bdc56b6a5fb0ed6aaa",
       "dependencies": {
         "mjolnir": ">=0.4.0 <0.8.0"
       },
       "name": "registry",
-      "sha256": "320a4fe1937b747d4245aabdbce3466ed44aa32fe4926d1e058fff765e9f09cd",
-      "size": 71168,
-      "version": "0.3.9"
+      "sha256": "990a0e5a120698e4259801fcb43f2f7ac13b7392bd0d48a8ca7ac4117a9af760",
+      "size": 73216,
+      "version": "0.4.0"
     },
     {
       "archive": "resend.tar",

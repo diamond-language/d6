@@ -757,13 +757,13 @@ static bool registry_release(const FacetPendingSemver *entry, const char *versio
     DiamondManifestValue *root = fetch_registry_hash(url, path, error, error_size);
     if (root == NULL) return false;
     const char *root_keys[] = {"protocol", "name", "version", "dependencies",
-                               "yanked", "archive", "d6"};
+                               "yanked", "archive", "d6", "experimental", "requires"};
     uint64_t protocol = 0;
     char name[FACET_MAX_NAME], returned_version[FACET_MAX_REF];
     bool yanked = true;
     const DiamondManifestValue *dependencies = diamond_manifest_get(root, "dependencies");
     const DiamondManifestValue *archive = diamond_manifest_get(root, "archive");
-    bool ok = only_keys(root, root_keys, 7, error, error_size) &&
+    bool ok = only_keys(root, root_keys, 9, error, error_size) &&
         diamond_manifest_get_u64(root, "protocol", &protocol) && protocol == 1 &&
         diamond_manifest_get_string(root, "name", name, sizeof name) &&
         diamond_manifest_get_string(root, "version", returned_version,
@@ -786,6 +786,13 @@ static bool registry_release(const FacetPendingSemver *entry, const char *versio
             diamond_manifest_free(root);
             return false;
         }
+    }
+    /* Refused before the download when this d6 lacks a build feature the release needs;
+     * install_resolution checks the archive's own Cutfile again. */
+    if (ok && !facet_requires_satisfied(entry->name, diamond_manifest_get(root, "requires"),
+                                        error, error_size)) {
+        diamond_manifest_free(root);
+        return false;
     }
     const char *archive_keys[] = {"path", "sha256", "size"};
     char archive_path[FACET_MAX_PATH];
@@ -1306,6 +1313,7 @@ static bool install_resolution(const FacetResolution *resolution,
                                const char *scratch_root, char *error,
                                size_t error_size) {
     bool had_previous[FACET_MAX_DEPENDENCIES] = {0};
+    bool experimental[FACET_MAX_DEPENDENCIES] = {0};
     for (size_t index = 0; index < resolution->count; index++) {
         const FacetResolved *resolved = &resolution->packages[index];
         char scratch_path[FACET_MAX_PATH];
@@ -1330,6 +1338,20 @@ static bool install_resolution(const FacetResolution *resolution,
             (void)snprintf(error, error_size, "cannot remove '.git' from '%s'",
                            scratch_path);
             return false;
+        }
+        /* The staged cut's own manifest, whatever its source (registry, git, or a
+         * Cutfile.lock install that skipped resolution): refuse it when this d6 lacks a
+         * build feature it requires, before anything in cuts/ changes. */
+        char manifest_path[FACET_MAX_PATH];
+        if (diamond_cut_manifest_find(scratch_path, manifest_path, sizeof manifest_path) ==
+            DIAMOND_CUT_MANIFEST_FOUND) {
+            DiamondManifestValue *staged = facet_read_hash(manifest_path, error, error_size);
+            if (staged == NULL) return false;
+            bool satisfied = facet_requires_satisfied(resolved->name,
+                diamond_manifest_get(staged, "requires"), error, error_size);
+            (void)diamond_manifest_get_bool(staged, "experimental", &experimental[index]);
+            diamond_manifest_free(staged);
+            if (!satisfied) return false;
         }
     }
     size_t backed_up = 0;
@@ -1408,6 +1430,9 @@ static bool install_resolution(const FacetResolution *resolution,
         }
         printf("facet: installed %s (%s)\n", resolved->name,
                resolved->source == FACET_SOURCE_REGISTRY ? resolved->version : resolved->commit);
+        if (experimental[index])
+            printf("facet: note: '%s' is experimental; its API may change in any release\n",
+                   resolved->name);
     }
     return true;
 }

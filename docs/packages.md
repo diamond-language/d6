@@ -120,6 +120,8 @@ manifest at a dependency's repository root and, unchanged, after facet installs 
 | `name` | Must match the cut's directory exactly. A mismatch fails `require_cut`, which catches a cut copied or renamed by hand. |
 | `version` | A String. The loader only checks its type, but facet requires a valid version (no leading `v`) to check, pack or publish a cut, the registry stores it as the release version, and `d6 build` records it in a binary's `--version`. |
 | `d6` | The d6 versions the cut works with, as a range: `">=1.4.0"`. |
+| `experimental` | `true` when the cut's API may change in any release. The registry marks it, and `facet` notes it on install. |
+| `requires` | d6 build features the cut needs, such as `["ffi"]` (a d6 built with `make FFI=1`). `facet` refuses to install it into a d6 without them. |
 | `dependencies` | What `facet` fetches; see below. The loader ignores it. |
 
 A cut with no `Cutfile` loads as if manifests didn't exist.
