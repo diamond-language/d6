@@ -730,6 +730,7 @@ typedef enum {
     DIAMOND_FFI_DISPATCH,   /* timeout or nil -> queued callback calls run */
     DIAMOND_FFI_MEMORY,     /* size -> memory the GC frees, as a handle */
     DIAMOND_FFI_MEMORY_ADDRESS, /* that handle -> its address (0 once freed) */
+    DIAMOND_FFI_PLATFORM,   /* -> [architecture, operating system] */
     DIAMOND_FFI_KIND_COUNT,
 } DiamondFfiFunction;
 

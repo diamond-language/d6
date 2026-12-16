@@ -16,7 +16,7 @@ module FFI
   # `__diamond_ffi(kind, a, b)` takes a literal kind (src/vm.h, DiamondFfiFunction): 0 open,
   # 1 symbol, 2 close, 3 prepare, 4 call, 5 alloc, 6 free, 7 read, 8 write, 9 bytes,
   # 10 put_bytes, 11 layout, 12 errno, 13 callback, 14 callback_free, 15 callback_queued,
-  # 16 dispatch, 17 memory, 18 memory_address.
+  # 16 dispatch, 17 memory, 18 memory_address, 19 platform.
 
   ## The size of a C type in bytes: `FFI.size_of("double")` is 8. A Layout
   ## is its struct's size.
@@ -34,6 +34,12 @@ module FFI
     end
     __diamond_ffi(11, type, nil)[1]
   end
+
+  ## This d6's architecture: "x86_64", "aarch64" or "unknown".
+  def self.arch() -> String = __diamond_ffi(19, nil, nil)[0]
+
+  ## This d6's operating system: "linux", "macos", "freebsd" or "unknown".
+  def self.os() -> String = __diamond_ffi(19, nil, nil)[1]
 
   ## `errno` as it was right after this thread's last FFI call.
   def self.errno() -> Int = __diamond_ffi(12, nil, nil)
@@ -665,9 +671,10 @@ module FFI
   ##     value = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
   ##
   ## Passed by value, a union whose fields are all floating-point goes as its
-  ## largest field; any other goes as integers. That matches how x86-64 and
-  ## arm64 pass the common unions, but a union mixing floating-point and
-  ## integer fields of different sizes may not match the platform's ABI.
+  ## largest field (on arm64, only if they are all the same floating type);
+  ## any other goes as integers. That matches how x86-64 and arm64 pass
+  ## unions, except that one mixing floating-point and integer fields of
+  ## different sizes may not match x86-64's ABI.
   class Union < Layout
     def initialize(fields: Array)
       @types = {}
@@ -679,6 +686,7 @@ module FFI
       largest_size = 0
       widest = 1
       floating = true
+      leaves = []
       fields.each() do |field|
         name = field[0]
         type = field[1]
@@ -702,11 +710,30 @@ module FFI
         if !Union.floating?(type)
           floating = false
         end
+        Union.leaves(type).each() do |leaf|
+          if !leaves.include?(leaf)
+            leaves.push(leaf)
+          end
+        end
       end
       @size = (largest_size + widest - 1) / widest * widest
       @align = widest
       @largest = largest
-      @floating = floating
+      # A union of floating-point fields goes in floating-point registers as its largest
+      # field: on x86-64 always, on arm64 only if every field has the same floating type
+      # (a homogeneous floating-point aggregate); otherwise arm64 passes it as integers.
+      @floating = floating && (leaves.size() == 1 || FFI.arch() == "x86_64")
+    end
+
+    # The scalar type names inside a type.
+    def self.leaves(type) -> Array
+      if type is FFI::Layout
+        return type.description().drop(1).flat_map() do |leaf| Union.leaves(leaf) end
+      end
+      if type is Array
+        return type.drop(1).flat_map() do |leaf| Union.leaves(leaf) end
+      end
+      [type]
     end
 
     # True if every scalar in the type is a float or double.

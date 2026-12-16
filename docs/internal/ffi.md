@@ -10,7 +10,7 @@ open before it could be on by default.
   `DIAMOND_OP_FFI dest, a, b, kind`, the same "opcode + selector byte" form as `FILE_PATH`
   and `SEMVER`. The kinds (`DiamondFfiFunction`, src/vm.h) are open, symbol, close,
   prepare, call, alloc, free, read, write, bytes, put_bytes, layout, errno, callback,
-  callback_free, callback_queued, dispatch, memory and memory_address. The opcode
+  callback_free, callback_queued, dispatch, memory, memory_address and platform. The opcode
   is appended after `INVOKE_BLOCK`, so no existing opcode number moves. The body is
   `outlined_ffi` (src/vm_outlined.c, which holds the sandbox guard) calling `ffi_helper`
   (src/vm_ffi.c), so the JIT runs it through `diamond_jit_outlined` like other outlined
@@ -96,9 +96,11 @@ memory C takes over.
 
 `FFI::Union` is an `FFI::Layout` subclass with every offset 0. libffi has no union type, so
 for passing by value it is described as a struct: its largest field when every field is
-floating-point (so x86-64 passes it in SSE registers and arm64 sees a homogeneous
-floating-point aggregate), otherwise a run of unsigned integers of the union's alignment.
-That matches both ABIs for all-integer and all-floating unions. A union mixing
+floating-point, otherwise a run of unsigned integers of the union's alignment. On arm64 the
+floating case applies only when every field has the same floating type: AAPCS64 treats
+`union { float f; double d; }` as a plain composite, passed in general registers, not as a
+homogeneous floating-point aggregate (the C ABI check caught this on arm64 Linux and
+macOS). The cut asks the core which platform it is on (kind 19, `FFI.arch`). A union mixing
 floating-point and integer fields of different sizes can differ per eightbyte on x86-64; it
 is passed as integers. A floating union whose largest field is not its most aligned is
 refused.

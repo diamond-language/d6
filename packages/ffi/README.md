@@ -89,6 +89,8 @@ to get the same bits.
   `FFI::Pointer.null()`.
 - `FFI.size_of(type)` and `FFI.align_of(type)`.
 - `FFI.errno()` is `errno` right after this thread's last FFI call.
+- `FFI.arch()` (`"x86_64"`, `"aarch64"`) and `FFI.os()` (`"linux"`, `"macos"`,
+  `"freebsd"`) name the platform, for the choices C makes per platform.
 
 ## Callbacks
 
@@ -208,9 +210,9 @@ div.call(17, 5)                      # {"quot" => 3, "rem" => 2}
   integer. A struct where that can't give C's layout (a nested struct sharing
   a bit-field's unit) raises `ArgumentError` when passed by value.
 - A union passed by value goes as its largest field if all its fields are
-  floating-point, and as integers otherwise. That matches x86-64 and arm64 for
-  the common cases. A union mixing floating-point and integer fields of
-  different sizes may not match the platform's ABI.
+  floating-point (on arm64, only if they are all the same floating type), and
+  as integers otherwise. That matches both ABIs, except that a union mixing
+  floating-point and integer fields of different sizes may not match x86-64's.
 
 ## Not yet
 

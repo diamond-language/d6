@@ -51,3 +51,11 @@ float abi_call_point(struct Point (*callback)(struct Point, int), struct Point p
     struct Point result = callback(point, 3);
     return result.x + result.y;
 }
+
+/* All fields the same floating type: a homogeneous floating-point aggregate on arm64. */
+union Floats { float one; float two[2]; };
+
+union Floats abi_floats(union Floats in) {
+    in.two[1] = in.two[1] + in.two[0];
+    return in;
+}

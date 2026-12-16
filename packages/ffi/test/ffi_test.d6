@@ -253,6 +253,7 @@ end
 padded = FFI::Union.new([["c", "char", 5], ["n", "int32"]])
 check("union rounds up", padded.size(), 8)
 check("union align", padded.align(), 4)
+check("platform", ["x86_64", "aarch64", "unknown"].include?(FFI.arch()) && ["linux", "macos", "freebsd", "unknown"].include?(FFI.os()), true)
 # By value through libffi: integer and floating-point unions, both ways.
 real = FFI::Union.new([["f", "float"], ["d", "double"]])
 [[number, {"i" => -77}], [real, {"d" => 2.5}], [padded, {"n" => 123456}]].each() do |pair|
@@ -346,6 +347,8 @@ if abi_path != nil && abi_path != ""
     {"a" => 5.0, "b" => 4.0, "c" => 3.0, "d" => 2.0, "e" => 1})
   real_abi = FFI::Union.new([["f", "float"], ["d", "double"]])
   check("C ABI: floating-point union", abi.function("abi_real", [real_abi], returns: real_abi).call({"d" => 1.25})["d"], 2.5)
+  floats_abi = FFI::Union.new([["one", "float"], ["two", "float", 2]])
+  check("C ABI: same-type floating union", abi.function("abi_floats", [floats_abi], returns: floats_abi).call({"two" => [1.5, 2.0]})["two"], [1.5, 3.5])
   number_abi = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
   check("C ABI: integer union", abi.function("abi_number", [number_abi], returns: number_abi).call({"i" => 41})["i"], 42)
   point = FFI::Layout.new([["x", "float"], ["y", "float"]])

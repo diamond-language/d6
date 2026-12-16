@@ -967,6 +967,41 @@ static DiamondVmStatus ffi_memory_new(DiamondVm *vm,DiamondValue size_value,Diam
     return DIAMOND_VM_OK;
 }
 
+/* PLATFORM: [architecture, operating system], for choices the C ABI makes per platform. */
+static DiamondVmStatus ffi_platform(DiamondVm *vm,DiamondValue *out) {
+#if defined(__x86_64__)
+    const char *arch="x86_64";
+#elif defined(__aarch64__)
+    const char *arch="aarch64";
+#else
+    const char *arch="unknown";
+#endif
+#if defined(__APPLE__)
+    const char *os="macos";
+#elif defined(__linux__)
+    const char *os="linux";
+#elif defined(__FreeBSD__)
+    const char *os="freebsd";
+#else
+    const char *os="unknown";
+#endif
+    DiamondString *arch_string=allocate_string(vm,arch,strlen(arch));
+    if(arch_string==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    DiamondValue names[2]={DIAMOND_OBJECT(arch_string),DIAMOND_NIL};
+    const size_t saved=vm->gc_protected_count;
+    if(!gc_protect(vm,names[0]))return DIAMOND_VM_OUT_OF_MEMORY;
+    DiamondString *os_string=allocate_string(vm,os,strlen(os));
+    DiamondArray *pair=nullptr;
+    if(os_string!=nullptr) {
+        names[1]=DIAMOND_OBJECT(os_string);
+        if(gc_protect(vm,names[1]))pair=allocate_array(vm,names,2);
+    }
+    gc_unprotect(vm,saved);
+    if(pair==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    *out=DIAMOND_OBJECT(pair);
+    return DIAMOND_VM_OK;
+}
+
 DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,uint8_t selector,
         DiamondValue first,DiamondValue second,DiamondValue *out) {
     *out=DIAMOND_NIL;
@@ -1069,6 +1104,7 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
         case DIAMOND_FFI_CALLBACK_QUEUED: return ffi_callback_new(vm,first,second,true,out);
         case DIAMOND_FFI_DISPATCH: return ffi_dispatch(vm,chunk,depth,first,out);
         case DIAMOND_FFI_MEMORY: return ffi_memory_new(vm,first,out);
+        case DIAMOND_FFI_PLATFORM: return ffi_platform(vm,out);
         case DIAMOND_FFI_MEMORY_ADDRESS:
             if(!value_is_ffi_memory(first))return ffi_type_error(vm,"FFI memory","an FFI memory handle",first);
             *out=DIAMOND_INT((int64_t)(uintptr_t)((DiamondFfiMemory *)first.as.object)->memory);
