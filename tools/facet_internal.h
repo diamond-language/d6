@@ -130,6 +130,10 @@ bool parse_dependencies(const DiamondManifestValue *dependencies,
                                size_t error_size);
 const char *facet_d6_version(void);
 bool facet_d6_satisfies(const char *cut, const char *range, char *error, size_t error_size);
+bool facet_known_feature(const char *name);
+const char *facet_d6_features(void);
+bool facet_requires_satisfied(const char *cut, const DiamondManifestValue *requires,
+                              char *error, size_t error_size);
 bool parse_manifest(const char *path, FacetManifest *manifest,
                            char *error, size_t error_size);
 bool parse_dev_manifest(const char *path, FacetManifest *manifest,

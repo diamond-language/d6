@@ -511,6 +511,34 @@ class Scenario
     self.check(File.read(newer + "/Cutfile").include?("\"version\": \"^1.0.0\""), "facet add on d6 9.1.0 did not pick 1.0.0")
   end
 
+  # A release's `experimental` and `requires` reach its release document and the catalog
+  # only when set, and facet refuses a release requiring a build feature its d6 lacks.
+  def build_flags()
+    token = @f.credential(["issue", "test-owner", "3600", "publish:native", "build flags test"])["token"]
+    cut = write_package(@work, "native", "0.1.0", "def native_value() = 1\n", {}, {"experimental": true, "requires": ["ffi"]})
+    @f.facet(["publish", cut, "--registry", @url, "--token", token], nil)
+    answer = @f.get("/v1/cuts/native/versions/0.1.0?d6=1.4.0")
+    self.check(answer[0] == 200 && answer[1]["experimental"] == true && answer[1]["requires"] == ["ffi"],
+      "the release document lost the flags: #{answer[1]}")
+    plain = @f.get("/v1/cuts/future/versions/0.1.0?d6=1.4.0")[1]
+    self.check(!plain.key?("experimental") && !plain.key?("requires"), "a release without flags reported them: #{plain}")
+    shown = @f.get("/catalog/native.json")[1]["versions"][0]
+    self.check(shown["experimental"] == true && shown["requires"] == ["ffi"], "the catalog lost the flags: #{shown}")
+    plain_shown = @f.get("/catalog/future.json")[1]["versions"][0]
+    self.check(plain_shown["experimental"] == false && plain_shown["requires"] == [], "the catalog flagged a plain cut: #{plain_shown}")
+    listed = @f.get("/catalog.json")[1]["releases"].find() do |row| row["name"] == "native" end
+    self.check(listed != nil && listed["experimental"] == 1 && listed["requires"] == "[\"ffi\"]", "the catalog list lost the flags: #{listed}")
+    project = @work + "/flags_consumer"
+    Dir.mkdir(project)
+    @f.facet(["init", "consumer"], project)
+    @f.facet(["add", "native", "--registry", @url], project)
+    refused = Harness.run([@facet, "update"], @f.env().merge({"FACET_D6_FEATURES": ""}), project)
+    self.check(!refused.success?() && refused.stderr().include?("'native' requires a d6 built with FFI (make FFI=1)"),
+      "a d6 without FFI was not refused: #{refused.stderr()}")
+    installed = @f.facet(["update"], project, {"FACET_D6_FEATURES": "ffi"})
+    self.check(installed.stdout().include?("facet: note: 'native' is experimental"), "no experimental note: #{installed.stdout()}")
+  end
+
   # --- ownership, yanking, credentials ---------------------------------------------------------
 
   def manage(action: String, credential_token: String, reason: String)
@@ -815,6 +843,7 @@ class Scenario
     self.catalog_pages()
     self.consumer_install()
     self.d6_ranges()
+    self.build_flags()
     self.ownership()
     self.yanking()
     self.credentials()

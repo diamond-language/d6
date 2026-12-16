@@ -524,6 +524,69 @@ bool facet_d6_satisfies(const char *cut, const char *range, char *error, size_t 
     return false;
 }
 
+#ifndef FACET_D6_FEATURES
+#define FACET_D6_FEATURES ""
+#endif
+
+/* The build features a cut's `requires` may name. A d6 built without one has a
+ * facet that refuses cuts requiring it. */
+static const char *const FACET_KNOWN_FEATURES[] = {"ffi"};
+
+bool facet_known_feature(const char *name) {
+    for (size_t i = 0; i < sizeof FACET_KNOWN_FEATURES / sizeof FACET_KNOWN_FEATURES[0]; i++)
+        if (strcmp(name, FACET_KNOWN_FEATURES[i]) == 0) return true;
+    return false;
+}
+
+/* The build features of the d6 this facet installs for, space-separated: those it was
+ * built with (FACET_D6_FEATURES, from the Makefile: "ffi" in a FFI=1 build), or
+ * $FACET_D6_FEATURES, which the tests use to play another build. */
+const char *facet_d6_features(void) {
+    const char *override = getenv("FACET_D6_FEATURES");
+    if (override != NULL) return override;
+    return FACET_D6_FEATURES;
+}
+
+static bool facet_d6_has_feature(const char *feature) {
+    const char *list = facet_d6_features();
+    size_t length = strlen(feature);
+    while (*list != '\0') {
+        while (*list == ' ') list++;
+        size_t word = strcspn(list, " ");
+        if (word == length && strncmp(list, feature, length) == 0) return true;
+        list += word;
+    }
+    return false;
+}
+
+/* Whether this d6 has every build feature a cut's `requires` names (nil `requires`
+ * needs none). On false, `error` says which is missing and how to get it. */
+bool facet_requires_satisfied(const char *cut, const DiamondManifestValue *requires,
+                              char *error, size_t error_size) {
+    if (requires == NULL) return true;
+    if (requires->kind != DIAMOND_MANIFEST_ARRAY) {
+        (void)snprintf(error, error_size, "'%s' has an invalid 'requires' (an Array of feature names)", cut);
+        return false;
+    }
+    for (const DiamondManifestValue *item = requires->children; item != NULL; item = item->next) {
+        if (item->kind != DIAMOND_MANIFEST_STRING) {
+            (void)snprintf(error, error_size, "'%s' has an invalid 'requires' (an Array of feature names)", cut);
+            return false;
+        }
+        if (facet_d6_has_feature(item->string)) continue;
+        if (strcmp(item->string, "ffi") == 0)
+            (void)snprintf(error, error_size,
+                           "'%s' requires a d6 built with FFI (make FFI=1); this d6 %s was built without it",
+                           cut, facet_d6_version());
+        else
+            (void)snprintf(error, error_size,
+                           "'%s' requires the d6 build feature '%s', which this d6 %s does not have",
+                           cut, item->string, facet_d6_version());
+        return false;
+    }
+    return true;
+}
+
 bool parse_manifest(const char *path, FacetManifest *manifest,
                            char *error, size_t error_size) {
     memset(manifest, 0, sizeof *manifest);

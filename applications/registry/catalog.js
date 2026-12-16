@@ -49,6 +49,11 @@ function copyButton(getText) {
   });
   return button;
 }
+// The d6 build features a release requires, in words.
+function requirement(features) {
+  return features.map(feature => feature === 'ffi' ? 'a d6 built with FFI (make FFI=1)' : `the d6 build feature ${feature}`).join(', ');
+}
+
 function field(label, value) {
   const paragraph = node('p', '');
   paragraph.append(node('span', label + ' ', 'label'));
@@ -113,6 +118,9 @@ function render() {
     card.append(head);
     card.append(previewBox(release.name));
     if (release.yanked) card.append(node('span', 'Yanked', 'yanked'));
+    if (release.experimental) card.append(node('span', 'Experimental', 'experimental'));
+    const features = JSON.parse(release.requires || '[]');
+    if (features.length) card.append(field('Requires', requirement(features)));
     const dependencies = Object.entries(JSON.parse(release.dependencies)).map(([name, range]) => name + ' ' + range).join(', ');
     card.append(field('Dependencies', dependencies || 'None'));
     const maintainers = JSON.parse(release.maintainers || '[]');

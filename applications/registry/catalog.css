@@ -67,7 +67,8 @@ section{padding:92px 0}
 .release-card p{margin:0;color:var(--text-dim);font-size:17px}
 .release-card .label{color:var(--text-faint);font-weight:600}
 .release-card a{color:var(--cyan);font-weight:600}
-.yanked{color:var(--warn);background:rgba(240,184,110,.08);border:1px solid rgba(240,184,110,.3);border-radius:999px;padding:2px 10px;font-size:15px;font-weight:600;align-self:flex-start}
+.yanked,.experimental{color:var(--warn);background:rgba(240,184,110,.08);border:1px solid rgba(240,184,110,.3);border-radius:999px;padding:2px 10px;font-size:15px;font-weight:600;align-self:flex-start}
+.experimental-note{color:var(--warn);font-size:17px;font-weight:600;margin:0 0 12px}
 .command{background:var(--bg-raised);border:1px solid var(--border-soft);border-radius:var(--radius-sm)}
 .command-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--border-soft);color:var(--text-faint);font-size:14.5px;font-weight:600}
 .command-bar .copy-btn{padding:3px 10px;font-size:14px}

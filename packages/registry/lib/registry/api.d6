@@ -80,6 +80,10 @@ module Registry
         "archive": {"path": "/v1/blobs/sha256/#{found.sha256()}", "sha256": found.sha256(), "size": found.size()}}
       range = found.d6()
       if range != nil then body["d6"] = range end
+      # Only when set, so facets from before these fields still read every other release.
+      if found.experimental?() then body["experimental"] = true end
+      features = found.required_features()
+      if !features.empty?() then body["requires"] = features end
       self.json(200, body)
     end
 

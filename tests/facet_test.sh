@@ -745,6 +745,17 @@ if grep -q single "$work/curl.log"; then
 fi
 rm -f "$work/curl.log"
 
+# A release record that requires a build feature this d6 lacks is refused before its
+# archive is fetched.
+cp -r "$FACET_TEST_METADATA" "$work/registry_metadata_ffi"
+sed -i 's/"yanked": false/"yanked": false, "experimental": true, "requires": ["ffi"]/' "$work/registry_metadata_ffi/logger-release"
+grep -q '"requires": \["ffi"\]' "$work/registry_metadata_ffi/logger-release"
+if flag_output="$(cd project21_registry && FACET_D6_FEATURES= FACET_TEST_METADATA="$work/registry_metadata_ffi" "$facet" update 2>&1)"; then
+    echo "facet resolved a registry release that requires FFI into a d6 without it" >&2
+    exit 1
+fi
+grep -q "'logger' requires a d6 built with FFI (make FFI=1)" <<<"$flag_output"
+(cd project21_registry && FACET_D6_FEATURES=ffi FACET_TEST_METADATA="$work/registry_metadata_ffi" "$facet" update >/dev/null)
 # facet add without --version depends on the newest non-yanked release; without
 # --registry it uses the public registry.
 mkdir project21_latest
@@ -1435,4 +1446,53 @@ fi
 grep -q "'d6' must be a SemVer range String" <<<"$d6_output"
 [[ ! -e d6cut_bad.tar ]]
 
+
+# --- experimental and requires: flags for cuts that need a special d6 build ---
+
+# A cut that requires a build feature this d6 lacks is refused, with how to get it;
+# FACET_D6_FEATURES plays the build. An experimental cut installs with a note.
+mkdir ffi_repo
+printf 'def ffi_thing() = 1\n' > ffi_repo/ffi_thing.d6
+echo '{"name": "ffi_thing", "version": "0.1.0", "experimental": true, "requires": ["ffi"]}' > ffi_repo/Cutfile
+commit_repo ffi_repo
+(cd ffi_repo && git tag v0.1.0)
+mkdir project_ffi
+echo "{\"name\": \"myapp\", \"dependencies\": {\"ffi_thing\": {\"git\": \"$work/ffi_repo\", \"tag\": \"v0.1.0\"}}}" > project_ffi/Cutfile
+if flag_output="$(cd project_ffi && FACET_D6_FEATURES= "$facet" install 2>&1)"; then
+    echo "facet installed a cut that requires FFI into a d6 without it" >&2
+    exit 1
+fi
+grep -q "'ffi_thing' requires a d6 built with FFI (make FFI=1); this d6 .* was built without it" <<<"$flag_output"
+[[ ! -e project_ffi/cuts/ffi_thing ]]
+flag_output="$(cd project_ffi && FACET_D6_FEATURES=ffi "$facet" install 2>&1)"
+[[ -f project_ffi/cuts/ffi_thing/ffi_thing.d6 ]]
+grep -q "facet: note: 'ffi_thing' is experimental; its API may change in any release" <<<"$flag_output"
+# Installing again from Cutfile.lock checks the cut's own Cutfile too.
+rm -rf project_ffi/cuts
+if flag_output="$(cd project_ffi && FACET_D6_FEATURES= "$facet" install 2>&1)"; then
+    echo "facet installed a cut that requires FFI from Cutfile.lock into a d6 without it" >&2
+    exit 1
+fi
+grep -q "'ffi_thing' requires a d6 built with FFI" <<<"$flag_output"
+[[ ! -e project_ffi/cuts/ffi_thing ]]
+
+# Pack keeps both flags and verify reports them; a non-Bool experimental, an unknown
+# feature or a repeated one is refused before anything is written.
+mkdir flagpack && cp -r registry_source/logger flagpack/logger
+sed -i 's/"license": "MIT"/"license": "MIT", "experimental": true, "requires": ["ffi"]/' flagpack/logger/Cutfile
+"$facet" pack flagpack/logger flagcut.tar >/dev/null
+flag_json="$("$facet" verify flagcut.tar --json)"
+[[ "$flag_json" == *'"experimental":true,"requires":["ffi"]'* ]]
+[[ "$("$facet" verify d6cut.tar --json)" != *'experimental'* ]]
+cp registry_source/logger/Cutfile flagpack/plain_Cutfile
+for bad in '"experimental": "yes"' '"requires": ["gpu"]' '"requires": ["ffi", "ffi"]' '"requires": "ffi"'; do
+    sed "s/\"license\": \"MIT\"/\"license\": \"MIT\", $bad/" flagpack/plain_Cutfile > flagpack/logger/Cutfile
+    grep -qF "$bad" flagpack/logger/Cutfile
+    if flag_output="$("$facet" pack flagpack/logger flagcut_bad.tar 2>&1)"; then
+        echo "facet packed a bad flag: $bad" >&2
+        exit 1
+    fi
+    grep -q "'experimental' must be true or false\|'requires' names an unknown d6 build feature\|'requires' lists \"ffi\" twice\|'requires' must be an Array" <<<"$flag_output"
+    [[ ! -e flagcut_bad.tar ]]
+done
 echo "all facet tests passed"

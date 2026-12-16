@@ -15,6 +15,15 @@ come only in minor releases, marked **Breaking** here.
   helper that `make window` builds and `make install` installs beside `d6`. d6 itself links
   no GUI libraries. Linux only for now. Only the app's own origin can call d6, and links to
   other sites open in the system browser. See `packages/window/README.md`.
+- Two new `Cutfile` keys. `"experimental": true` marks a cut whose API may change in any
+  release: the registry catalog shows it, and facet prints a note when it installs one.
+  `"requires": ["ffi"]` names d6 build features a cut needs. facet refuses to install such a
+  cut into a d6 built without the feature, and says how to get it. It checks the registry's
+  release record before downloading, and the cut's own `Cutfile` from any source, including
+  `Cutfile.lock` installs. The registry (cut `registry` 0.4.0) stores both and serves them in
+  release records only when set, so older facets keep reading every other release. facet
+  before 2.5.0 rejects either key, so cuts that use them should also say `"d6": ">=2.5.0"`.
+  See `docs/cut-contract.md`.
 - **Experimental, not in release builds:** FFI. The new `ffi` cut calls functions in C
   libraries with no C to write
   (`FFI::Library.new("libm.so.6").function("cos", ["double"], returns: "double")`). It works
