@@ -172,6 +172,11 @@ end
   first NUL.
 - `layout.to_h(pointer)` reads every field. `layout.fill(pointer, hash)`
   writes the fields the Hash names and leaves the rest alone.
+- A bit-field's type is `"type:width"`, such as `["mode", "uint:3"]`. The type is
+  `int8` to `int32`, `short`, `int`, or their `u` forms (not `char`, whose
+  signedness differs between platforms). Fields are placed as GCC and Clang place
+  them, and reading or writing one masks its bits, raising `RangeError` for a value
+  that doesn't fit. `layout.offset(name)` of a bit-field is its storage unit's.
 - `layout.size()`, `layout.align()`, `layout.offset(name)` and
   `layout.names()`.
 
@@ -199,6 +204,9 @@ div.call(17, 5)                      # {"quot" => 3, "rem" => 2}
   An `FFI::Pointer` to the struct's bytes works too.
 - A result comes back as a Hash.
 - A callback gets struct arguments as Hashes, and returns a struct as a Hash.
+- A struct with bit-fields is passed with each bit-field unit as an unsigned
+  integer. A struct where that can't give C's layout (a nested struct sharing
+  a bit-field's unit) raises `ArgumentError` when passed by value.
 - A union passed by value goes as its largest field if all its fields are
   floating-point, and as integers otherwise. That matches x86-64 and arm64 for
   the common cases. A union mixing floating-point and integer fields of
@@ -206,6 +214,6 @@ div.call(17, 5)                      # {"quot" => 3, "rem" => 2}
 
 ## Not yet
 
-- Bit-fields in structs.
+- Bit-fields wider than 32 bits, and bit-fields in unions.
 - CI tests it on Linux x86-64, Linux arm64 and macOS on Apple silicon. Other
   platforms are untested.

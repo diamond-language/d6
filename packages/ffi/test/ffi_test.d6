@@ -196,6 +196,52 @@ early = FFI::Pointer.alloc(16)
 early.free()
 check("free early", early.null?(), true)
 
+# Bit-fields: each struct filled through its Layout must hold the bytes C puts
+# there (printed by a C program built with GCC and Clang on x86-64), and read back.
+bit_cases = [
+  ["bit-fields packed", [["a", "uint:3"], ["b", "uint:5"], ["c", "uint:24"], ["d", "uint8"]],
+    {"a" => 5, "b" => 17, "c" => 703710, "d" => 200}, "8ddebc0ac8000000"],
+  ["bit-field after a byte, then a new unit", [["c", "int8"], ["x", "int:4"], ["y", "int:30"]],
+    {"c" => 7, "x" => -3, "y" => -123456}, "070d0000c01dfe3f"],
+  ["short bit-fields that straddle", [["s", "short:9"], ["t", "short:9"], ["i", "int:20"], ["d", "double"]],
+    {"s" => -200, "t" => 255, "i" => -1000, "d" => 1.5}, "3801ff0018fc0f00000000000000f83f"],
+  ["mixed unit sizes", [["a", "uint8:1"], ["b", "uint32:31"], ["c", "uint16:3"]],
+    {"a" => 1, "b" => 2147483632, "c" => 6}, "e1ffffff06000000"],
+  ["full-width bit-fields", [["x", "int:5"], ["y", "uint8:8"], ["z", "int16:16"]],
+    {"x" => -16, "y" => 255, "z" => -2}, "10fffeff"]
+]
+bit_cases.each() do |entry|
+  layout = FFI::Layout.new(entry[1])
+  FFI::Pointer.alloc(layout.size()) do |memory|
+    layout.fill(memory, entry[2])
+    hex = memory.bytes(layout.size()).bytes().map() do |byte| byte.to_s(16).rjust(2, "0") end.join("")
+    check("#{entry[0]}: bytes", hex, entry[3])
+    check("#{entry[0]}: read back", layout.to_h(memory), entry[2])
+  end
+end
+flags = FFI::Layout.new([["low", "uint:3"], ["signed", "int:4"]])
+FFI::Pointer.alloc(flags.size()) do |memory|
+  check("bit-field too large", raises("bit-field too large") do flags.write(memory, "low", 8) end, "FFI::Layout bit-field 'low' holds 0 to 7, got 8")
+  check("bit-field too small", raises("bit-field too small") do flags.write(memory, "signed", -9) end, "FFI::Layout bit-field 'signed' holds -8 to 7, got -9")
+end
+check("bit-field type", raises("bit-field type") do FFI::Layout.new([["x", "char:3"]]) end.start_with?("FFI::Layout bit-field 'x' must be an integer type"), true)
+check("bit-field width", raises("bit-field width") do FFI::Layout.new([["x", "uint8:9"]]) end, "FFI::Layout bit-field 'x' needs a width from 1 to 8, got 'uint8:9'")
+# By value: units go to libffi as unsigned integers of their size.
+bit_cases.each() do |entry|
+  layout = FFI::Layout.new(entry[1])
+  echo = FFI::Callback.new([layout], returns: layout) do |value| value end
+  through = FFI::Function.new("echo", echo.address(), [layout], layout)
+  check("#{entry[0]}: by value", through.call(entry[2]), entry[2])
+  echo.free()
+end
+# A byte sharing an int's unit goes as that int; a nested struct sharing one cannot.
+shared = FFI::Layout.new([["c", "int8"], ["x", "int:4"]])
+check("shared unit size", shared.size(), 4)
+check("shared unit by value", shared.description(), ["struct", "uint32"])
+tiny = FFI::Layout.new([["b", "uint8"]])
+nested_shared = FFI::Layout.new([["t", tiny], ["x", "int:4"]])
+check("bit-fields by value refused", raises("bit-fields by value refused") do nested_shared.description() end.start_with?("FFI::Layout: this struct's bit-fields cannot be passed by value"), true)
+
 # Unions: every field at offset 0, sized for the largest.
 number = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
 check("union size", number.size(), 8)
@@ -280,6 +326,35 @@ through_partial = FFI::Function.new("partial", partial.address(), [tagged], tagg
 check("full struct result", through_partial.call({"tag" => 3}), {"tag" => 1, "value" => 9.5})
 check("partial struct result", through_partial.call({"tag" => 3}), {"tag" => 2, "value" => 0.0})
 partial.free()
+
+# Against C itself: functions from test/abi_helper.c, compiled by test.sh with this
+# platform's compiler, take and return structs, bit-fields and unions by value.
+abi_path = ENV["FFI_ABI_LIB"]
+if abi_path != nil && abi_path != ""
+  abi = FFI::Library.new(abi_path)
+  packed = FFI::Layout.new([["a", "uint:3"], ["b", "uint:5"], ["c", "uint:24"], ["d", "uint8"]])
+  check("C ABI: bit-fields", abi.function("abi_packed", [packed], returns: packed).call({"a" => 7, "b" => 17, "c" => 703710, "d" => 200}),
+    {"a" => 0, "b" => 17, "c" => 703711, "d" => 201})
+  straddle = FFI::Layout.new([["s", "short:9"], ["t", "short:9"], ["i", "int:20"], ["d", "double"]])
+  check("C ABI: bit-fields with a double", abi.function("abi_straddle", [straddle, "double"], returns: straddle).call({"s" => -200, "t" => 255, "i" => -1000, "d" => 1.5}, 4.0),
+    {"s" => -199, "t" => 255, "i" => -1001, "d" => 6.0})
+  tagged_abi = FFI::Layout.new([["tag", "int8"], ["value", "double"]])
+  check("C ABI: mixed struct", abi.function("abi_tagged", [tagged_abi], returns: tagged_abi).call({"tag" => -5, "value" => 2.0}),
+    {"tag" => -10, "value" => 2.25})
+  big = FFI::Layout.new([["a", "double"], ["b", "double"], ["c", "double"], ["d", "double"], ["e", "int64"]])
+  check("C ABI: struct in memory", abi.function("abi_big", [big], returns: big).call({"a" => 1.0, "b" => 2.0, "c" => 3.0, "d" => 4.0, "e" => 5}),
+    {"a" => 5.0, "b" => 4.0, "c" => 3.0, "d" => 2.0, "e" => 1})
+  real_abi = FFI::Union.new([["f", "float"], ["d", "double"]])
+  check("C ABI: floating-point union", abi.function("abi_real", [real_abi], returns: real_abi).call({"d" => 1.25})["d"], 2.5)
+  number_abi = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
+  check("C ABI: integer union", abi.function("abi_number", [number_abi], returns: number_abi).call({"i" => 41})["i"], 42)
+  point = FFI::Layout.new([["x", "float"], ["y", "float"]])
+  doubled = FFI::Callback.new([point, "int"], returns: point) do |value, factor|
+    {"x" => value["x"] * factor, "y" => value["y"] * factor}
+  end
+  check("C ABI: callback with a struct", abi.function("abi_call_point", ["pointer", point], returns: "float").call(doubled, {"x" => 1.5, "y" => 0.5}), 6.0)
+  doubled.free()
+end
 
 if FAILURES.empty?()
   puts("ffi: #{CHECKS[0]} checks passed")

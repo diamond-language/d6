@@ -24,7 +24,7 @@ come only in minor releases, marked **Breaking** here.
   written in d6); C may call it while an FFI call is running on the same thread, or from C's
   own threads with `any_thread: true`, which queues the call until `FFI.dispatch` runs it. An
   `FFI::Layout` passes or returns a struct by value as a Hash, and lays out nested structs and
-  array fields as libffi does; `FFI::Union` describes unions. Memory from `FFI::Pointer.alloc` is
+  array fields as libffi does; `FFI::Union` describes unions, and `"uint:3"`-style types are bit-fields. Memory from `FFI::Pointer.alloc` is
   freed by the GC once no pointer into it is left (`managed: false` for memory C takes over).
   CI tests it on Linux x86-64 and arm64 and on macOS. See
   `packages/ffi/README.md`.

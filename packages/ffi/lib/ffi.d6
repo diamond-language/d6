@@ -357,7 +357,14 @@ module FFI
       @types = {}
       @offsets = {}
       @counts = {}
+      @bits = {}
       @names = []
+      @description = nil
+      has_bits = fields.any?() do |field| Layout.bit_field(field[0], field[1]) != nil end
+      if has_bits
+        self.place_with_bits(fields)
+        return nil
+      end
       description = ["struct"]
       starts = []
       fields.each() do |field|
@@ -382,6 +389,139 @@ module FFI
       @description = description
     end
 
+    # A bit-field's type is "type:width", such as "uint:3": [base type, width, unit size,
+    # signed?]. Any other type gives nil.
+    def self.bit_field(name, type)
+      if !(type is String) || !type.include?(":")
+        return nil
+      end
+      parts = type.split(":")
+      base = parts[0]
+      allowed = ["int8", "uint8", "int16", "uint16", "int32", "uint32", "short", "ushort", "int", "uint"]
+      if !allowed.include?(base)
+        raise ArgumentError.new("FFI::Layout bit-field '#{name}' must be an integer type of at most 32 bits with its signedness spelled out (int8 to int32, short, int, or their u forms), got '#{base}'")
+      end
+      size = FFI.size_of(base)
+      width = if parts.size() == 2 then parts[1].to_i() else 0 end
+      if width < 1 || width > size * 8 || parts[1] != width.to_s()
+        raise ArgumentError.new("FFI::Layout bit-field '#{name}' needs a width from 1 to #{size * 8}, got '#{type}'")
+      end
+      [base, width, size, !base.start_with?("u")]
+    end
+
+    # C's layout with bit-fields, as GCC and Clang do it on x86-64 and arm64: a bit-field
+    # goes in the next free bits, unless that would straddle a unit of its type's size,
+    # in which case it starts the next unit; other fields start at the next byte their
+    # alignment allows. Bits fill each unit from its least significant end.
+    def place_with_bits(fields: Array)
+      bit = 0
+      widest = 1
+      fields.each() do |field|
+        name = field[0]
+        type = field[1]
+        count = if field.size() > 2 then field[2] else nil end
+        @names.push(name)
+        @types[name] = type
+        @counts[name] = count
+        spec = Layout.bit_field(name, type)
+        if spec != nil
+          if count != nil
+            raise ArgumentError.new("FFI::Layout bit-field '#{name}' cannot be an array")
+          end
+          unit = spec[2] * 8
+          start = bit / unit * unit
+          if bit + spec[1] > start + unit
+            start = start + unit
+            bit = start
+          end
+          @offsets[name] = start / 8
+          @bits[name] = [bit - start, spec[1], spec[2], spec[3]]
+          bit = bit + spec[1]
+          if FFI.align_of(spec[0]) > widest
+            widest = FFI.align_of(spec[0])
+          end
+        else
+          if count != nil && count < 1
+            raise ArgumentError.new("FFI::Layout field '#{name}' needs a count of at least 1")
+          end
+          align = FFI.align_of(type)
+          size = FFI.size_of(type) * (if count == nil then 1 else count end)
+          offset = ((bit + 7) / 8 + align - 1) / align * align
+          @offsets[name] = offset
+          bit = (offset + size) * 8
+          if align > widest
+            widest = align
+          end
+        end
+      end
+      @align = widest
+      @size = ((bit + 7) / 8 + widest - 1) / widest * widest
+    end
+
+    # The struct libffi passes a layout with bit-fields as. Each piece of storage is a
+    # region: a bit-field's unit, as an unsigned integer of its size, or another field as
+    # itself. A unit that covers earlier integer storage (a byte or a smaller unit it
+    # shares bits with) replaces it, which gives the struct its alignment as in C; bytes
+    # fill the gaps. libffi must lay the result out as place_with_bits did, or passing by
+    # value is refused.
+    def bit_description() -> Array
+      regions = []
+      @names.each() do |name|
+        offset = @offsets[name]
+        spec = @bits[name]
+        region = if spec != nil
+          [offset, spec[2], [Layout.unit_type(spec[2], false)], true]
+        else
+          copies = if @counts[name] == nil then 1 else @counts[name] end
+          type = @types[name]
+          elements = []
+          copies.times() do |copy| elements.push(FFI.type_of(type)) end
+          integer = type is String && Layout.integer_names().include?(type)
+          [offset, FFI.size_of(type) * copies, elements, integer]
+        end
+        covered = false
+        while !covered && !regions.empty?() && regions.last()[0] + regions.last()[1] > region[0]
+          last = regions.last()
+          if last[0] <= region[0] && last[0] + last[1] >= region[0] + region[1] && spec != nil && last[2].size() == 1 && last[3]
+            covered = true
+          elsif spec != nil && region[0] <= last[0] && region[0] + region[1] >= last[0] + last[1] && last[3]
+            regions.pop()
+          else
+            raise ArgumentError.new("FFI::Layout: this struct's bit-fields cannot be passed by value (bit-field '#{name}' shares its storage with a field libffi cannot merge it with)")
+          end
+        end
+        if !covered
+          regions.push(region)
+        end
+      end
+      result = ["struct"]
+      cursor = 0
+      regions.each() do |region|
+        while cursor < region[0]
+          result.push("uint8")
+          cursor = cursor + 1
+        end
+        region[2].each() do |element| result.push(element) end
+        cursor = region[0] + region[1]
+      end
+      while cursor < @size
+        result.push("uint8")
+        cursor = cursor + 1
+      end
+      check = __diamond_ffi(11, result, nil)
+      if check[0] != @size || check[1] != @align
+        raise ArgumentError.new("FFI::Layout: this struct's bit-fields cannot be passed by value (libffi lays it out as #{check[0]} bytes aligned to #{check[1]}, C as #{@size} aligned to #{@align})")
+      end
+      result
+    end
+
+    def self.integer_names() -> Array = ["bool", "char", "uchar", "short", "ushort", "int", "uint", "int8", "uint8", "int16", "uint16", "int32", "uint32"]
+
+    def self.unit_type(size: Int, signed: Bool) -> String
+      bits = (size * 8).to_s()
+      if signed then "int#{bits}" else "uint#{bits}" end
+    end
+
     # A struct result from the core: the Hash of its fields, then the memory freed.
     def self.take(layout, address)
       memory = FFI::Pointer.new(address)
@@ -395,7 +535,12 @@ module FFI
     def size() -> Int = @size
     def align() -> Int = @align
     def names() -> Array = @names
-    def description() -> Array = @description
+    def description() -> Array
+      if @description == nil
+        @description = self.bit_description()
+      end
+      @description
+    end
 
     def offset(name: String) -> Int
       found = @offsets[name]
@@ -407,6 +552,9 @@ module FFI
 
     ## A field's value: a nested struct as a Hash, an array field as an Array.
     def read(pointer: FFI::Pointer, name: String)
+      if @bits[name] != nil
+        return self.read_bits(pointer, name)
+      end
       start = pointer + self.offset(name)
       type = @types[name]
       count = @counts[name]
@@ -418,6 +566,9 @@ module FFI
     end
 
     def write(pointer: FFI::Pointer, name: String, value)
+      if @bits[name] != nil
+        return self.write_bits(pointer, name, value)
+      end
       start = pointer + self.offset(name)
       type = @types[name]
       count = @counts[name]
@@ -430,6 +581,43 @@ module FFI
           Layout.write_one(start + index * step, type, item)
         end
       end
+      nil
+    end
+
+    def read_bits(pointer: FFI::Pointer, name: String) -> Int
+      spec = @bits[name]
+      unit = (pointer + @offsets[name]).read(Layout.unit_type(spec[2], true))
+      value = (unit >> spec[0]) & ((1 << spec[1]) - 1)
+      if spec[3] && value >= (1 << (spec[1] - 1))
+        value = value - (1 << spec[1])
+      end
+      value
+    end
+
+    def write_bits(pointer: FFI::Pointer, name: String, value)
+      spec = @bits[name]
+      shift = spec[0]
+      width = spec[1]
+      low = if spec[3] then -(1 << (width - 1)) else 0 end
+      high = if spec[3] then (1 << (width - 1)) - 1 else (1 << width) - 1 end
+      if !(value is Int)
+        raise TypeError.new("FFI::Layout bit-field '#{name}' must be an Int")
+      end
+      if value < low || value > high
+        raise RangeError.new("FFI::Layout bit-field '#{name}' holds #{low} to #{high}, got #{value}")
+      end
+      at = pointer + @offsets[name]
+      type = Layout.unit_type(spec[2], true)
+      field_mask = (1 << width) - 1
+      unit = at.read(type) & ((field_mask << shift) ^ -1)
+      unit = unit | ((value & field_mask) << shift)
+      # Back into the signed range of the unit's type.
+      unit_bits = spec[2] * 8
+      unit = unit & ((1 << unit_bits) - 1)
+      if unit >= (1 << (unit_bits - 1))
+        unit = unit - (1 << unit_bits)
+      end
+      at.write(type, unit)
       nil
     end
 
@@ -483,6 +671,7 @@ module FFI
   class Union < Layout
     def initialize(fields: Array)
       @types = {}
+      @bits = {}
       @offsets = {}
       @counts = {}
       @names = []
