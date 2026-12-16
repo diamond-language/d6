@@ -991,3 +991,13 @@ verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-14-215932-pre-w
 matched the inventory and was trimmed to window. Credential 82 (30 minutes, `publish:window`) was
 issued with `tools/deploy_registry.sh run`, revoked afterwards, and its local file shredded.
 `tools/verify_registry_launch.d6` passed for all 33 public cuts.
+
+`registry` 0.4.0 (#791: stores and serves the new `experimental` and `requires` Cutfile keys) was
+published on 2026-12-16 UTC from main `496a7336` (archive sha256
+`990a0e5a120698e4259801fcb43f2f7ac13b7392bd0d48a8ca7ac4117a9af760`), after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-16-233056-pre-registry-0.4.0`). The seed matched
+the inventory and was trimmed to registry. Credential 83 (30 minutes, `publish:registry`) was
+issued with `tools/deploy_registry.sh run`, revoked afterwards, and its local file shredded.
+`tools/verify_registry_launch.d6` passed for all 33 public cuts. The service was not redeployed:
+its verifier, `bin/facet` from the d6 2.4.0 package, rejects the new keys, so a cut that uses
+them (`ffi`) can be published only after the registry ships with the 2.5.0 package.
