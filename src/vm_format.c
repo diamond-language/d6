@@ -295,6 +295,7 @@ void diamond_format_value_type(char *buffer, size_t capacity,
         case DIAMOND_OBJECT_TENSOR: name="Tensor"; break;
         case DIAMOND_OBJECT_CHANNEL: name="Channel"; break;
         case DIAMOND_OBJECT_SUPERVISOR: name="Supervisor"; break;
+        case DIAMOND_OBJECT_FFI_MEMORY: name="FFIMemory"; break;
         case DIAMOND_OBJECT_INSTANCE: {
             const DiamondInstance *instance=(const DiamondInstance *)value.as.object;
             name=instance->class->name;

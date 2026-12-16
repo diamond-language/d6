@@ -2167,6 +2167,10 @@ DIAMOND_INTERNAL DiamondVmStatus outlined_mysql_open(DiamondVm *vm,const Diamond
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_semver(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus outlined_ffi(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t depth,size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
+        uint8_t selector,DiamondValue first,DiamondValue second,DiamondValue *out);
 DIAMOND_INTERNAL DiamondVmStatus stdin_read_partial(DiamondVm *vm,DiamondValue limit,DiamondValue *result);
 DIAMOND_INTERNAL DiamondVmStatus terminal_raw(DiamondVm *vm,DiamondValue stream,DiamondValue on,
     DiamondValue *result);

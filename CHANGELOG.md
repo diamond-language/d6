@@ -15,6 +15,16 @@ come only in minor releases, marked **Breaking** here.
   helper that `make window` builds and `make install` installs beside `d6`. d6 itself links
   no GUI libraries. Linux only for now. Only the app's own origin can call d6, and links to
   other sites open in the system browser. See `packages/window/README.md`.
+- **Experimental, not in release builds:** FFI. The new `ffi` cut calls functions in C
+  libraries with no C to write
+  (`FFI::Library.new("libm.so.6").function("cos", ["double"], returns: "double")`). It works
+  only in a d6 built from source with `make FFI=1`; the release packages and tarballs leave it
+  out, and calls there raise. The cut is not on the registry, and its API may change in any
+  release. It covers C memory (`FFI::Pointer`, freed by the GC unless `managed: false`),
+  structs, unions and bit-fields up to 64 bits by value (`FFI::Layout`, `FFI::Union`), and
+  callbacks (`FFI::Callback`, from C's own threads too with `any_thread: true`;
+  `example/gtk_counter.d6` is a GTK 4 window written in d6). `--sandbox` denies it unless
+  `DIAMOND_SANDBOX_ALLOW` names the new `ffi` category. See `packages/ffi/README.md`.
 - Each release's `.deb` and `.rpm` now come with a `d6-lang-window` package holding
   `d6-window`, which brings in GTK 4 and WebKitGTK; `d6-lang` itself still needs neither.
   `make install` no longer makes a `diamond-*` link for tools that never had that name.

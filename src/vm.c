@@ -429,6 +429,8 @@ static void free_object_list(const DiamondVm *vm,DiamondObject *object) {
         } else if(object->kind==DIAMOND_OBJECT_SUPERVISOR) {
             free_supervisor_reference(
                 ((DiamondSupervisorHandle *)object)->supervisor);
+        } else if(object->kind==DIAMOND_OBJECT_FFI_MEMORY) {
+            free(((DiamondFfiMemory *)object)->memory);
         } else if(object->kind==DIAMOND_OBJECT_SQLITE3) {
             sqlite3 *db=((DiamondSqlite3Handle *)object)->db;
             /* _v2 -- see the matching branch in diamond_vm_collect_impl

@@ -71,6 +71,11 @@ ifeq ($(origin TZ),command line)
 unexport TZ
 endif
 OPTIONAL_DEFINES += $(if $(TZ_FEATURE),-DDIAMOND_TZ)
+# FFI=1 compiles in calls to C libraries (src/vm_ffi.c, the `ffi` cut) through dlopen and
+# libffi (libffi-devel / libffi-dev). Experimental: without it every FFI call raises.
+FFI_FEATURE := $(if $(filter 1,$(FFI)),1)
+OPTIONAL_DEFINES += $(if $(FFI_FEATURE),-DDIAMOND_FFI $(shell pkg-config --cflags libffi 2>/dev/null))
+FFI_LIBS := $(if $(FFI_FEATURE),$(or $(shell pkg-config --libs libffi 2>/dev/null),-lffi))
 # libssl needs libcrypto, and libcrypto alone serves the digest/cipher calls.
 OPTIONAL_LIBS := $(if $(NO_SQLITE),,-lsqlite3) $(if $(NO_POSTGRES),,-lpq) \
 	$(if $(NO_MYSQL),,-lmariadb)
@@ -221,7 +226,7 @@ LDLIBS_CRYPT := -lcrypt
 # requires; where they physically appear in $(LDLIBS) doesn't matter.
 LDFLAGS_EXTRA :=
 LDFLAGS := $(LDFLAGS_EXTRA)
-LDLIBS := $(LDFLAGS_EXTRA) -lm $(REGINOLD_DIR)/libreginold.a $(OPTIONAL_LIBS) $(LDLIBS_DL) -lpthread $(OPENSSL_LIBS) $(LDLIBS_CRYPT) $(if $(NO_ZLIB),,-lz) $(LDLIBS_EXTRA)
+LDLIBS := $(LDFLAGS_EXTRA) -lm $(REGINOLD_DIR)/libreginold.a $(OPTIONAL_LIBS) $(FFI_LIBS) $(LDLIBS_DL) -lpthread $(OPENSSL_LIBS) $(LDLIBS_CRYPT) $(if $(NO_ZLIB),,-lz) $(LDLIBS_EXTRA)
 
 # libFuzzer is a Clang/LLVM feature (-fsanitize=fuzzer isn't recognized by
 # GCC at all) -- the fuzz binary is the one build variant in this Makefile
@@ -257,7 +262,7 @@ REPL_COMPLETION_SOURCES := lsp/completion.c lsp/compile_buffer.c lsp/analysis_ca
 REPL_COMPLETION_OBJECTS := $(REPL_COMPLETION_SOURCES:lsp/%.c=$(BUILD_DIR)/lsp-%.o)
 DEPS := $(OBJECTS:.o=.d) $(REPL_COMPLETION_OBJECTS:.o=.d)
 
-.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap window test-window-package test-window-desktop aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
+.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap window test-window-package test-window-desktop test-ffi-package test-ffi-gtk aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
 
 all: debug
 
@@ -785,6 +790,16 @@ test-terminal-package: $(TARGET)
 test-window-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/window/test.sh
 
+# Experimental FFI: needs a build made with FFI=1, so it is not part of test-all:
+#   make FFI=1 BUILD_DIR=build-ffi debug test-ffi-package
+test-ffi-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/ffi/test.sh
+
+# Opens a GTK 4 window written in d6 and clicks it through callbacks; needs a display
+# (CI uses xvfb-run) and GTK 4.
+test-ffi-gtk: $(TARGET)
+	cd packages/ffi && $(CURDIR)/$(BUILD_DIR)/d6 example/gtk_counter.d6 --clicks 3 | grep -qx "clicked 3 times; exit status 0"
+
 test-log-viewer-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/log_viewer/test.sh
 
@@ -1046,7 +1061,7 @@ aot-build: aot-runtime
 # <bin>/../lib/diamond/aot (or $DIAMOND_AOT_KIT) and falls back to the
 # aot-build target above when none exists.
 AOT_KIT_DIR := $(BUILD_DIR)/aot-kit
-AOT_KIT_LINK_ARGS := $(LDFLAGS_EXTRA) -lm $(OPTIONAL_LIBS) $(LDLIBS_DL) \
+AOT_KIT_LINK_ARGS := $(LDFLAGS_EXTRA) -lm $(OPTIONAL_LIBS) $(FFI_LIBS) $(LDLIBS_DL) \
 	-lpthread $(OPENSSL_LIBS) $(LDLIBS_CRYPT) $(if $(NO_ZLIB),,-lz) $(LDLIBS_EXTRA)
 DIAMOND_VERSION := $(shell sed -n 's/.*DIAMOND_VERSION\[\] = "\(.*\)";/\1/p' src/main.c)
 

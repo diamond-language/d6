@@ -1,0 +1,86 @@
+# A native GTK 4 window written in d6: a label and a button that counts its
+# clicks. GTK calls the d6 blocks back while g_application_run is running,
+# which is an FFI call on this thread, so callbacks work for the whole life
+# of the app. Needs a d6 built with `make FFI=1` and GTK 4 (Fedora: gtk4;
+# Debian and Ubuntu: libgtk-4-1).
+#
+#   d6 example/gtk_counter.d6
+#   d6 example/gtk_counter.d6 --clicks 3   # clicks by itself, then quits
+
+require "../lib/ffi"
+
+auto_clicks = if ARGV[0] == "--clicks" then ARGV[1].to_i() else 0 end
+
+gtk = FFI::Library.new("libgtk-4.so.1")
+gobject = FFI::Library.new("libgobject-2.0.so.0")
+glib = FFI::Library.new("libglib-2.0.so.0")
+gio = FFI::Library.new("libgio-2.0.so.0")
+
+application_new = gtk.function("gtk_application_new", ["string", "int"], returns: "pointer")
+window_new = gtk.function("gtk_application_window_new", ["pointer"], returns: "pointer")
+set_title = gtk.function("gtk_window_set_title", ["pointer", "string"])
+set_default_size = gtk.function("gtk_window_set_default_size", ["pointer", "int", "int"])
+box_new = gtk.function("gtk_box_new", ["int", "int"], returns: "pointer")
+box_append = gtk.function("gtk_box_append", ["pointer", "pointer"])
+set_margin = gtk.function("gtk_widget_set_margin_top", ["pointer", "int"])
+label_new = gtk.function("gtk_label_new", ["string"], returns: "pointer")
+label_set_text = gtk.function("gtk_label_set_text", ["pointer", "string"])
+button_new = gtk.function("gtk_button_new_with_label", ["string"], returns: "pointer")
+set_child = gtk.function("gtk_window_set_child", ["pointer", "pointer"])
+present = gtk.function("gtk_window_present", ["pointer"])
+activate_widget = gtk.function("gtk_widget_activate", ["pointer"], returns: "bool")
+signal_connect = gobject.function("g_signal_connect_data",
+  ["pointer", "string", "pointer", "pointer", "pointer", "int"], returns: "ulong")
+unref = gobject.function("g_object_unref", ["pointer"])
+timeout_add = glib.function("g_timeout_add", ["uint", "pointer", "pointer"], returns: "uint")
+run = gio.function("g_application_run", ["pointer", "int", "pointer"], returns: "int")
+quit = gio.function("g_application_quit", ["pointer"])
+
+VERTICAL = 1
+clicks = [0]
+widgets = {}
+
+# The callbacks stay referenced in these locals for as long as GTK may call them.
+on_click = FFI::Callback.new(["pointer", "pointer"]) do |button, data|
+  clicks[0] = clicks[0] + 1
+  plural = if clicks[0] == 1 then "" else "s" end
+  label_set_text.call(widgets["label"], "Clicked #{clicks[0]} time#{plural}")
+end
+
+# With --clicks, a timer presses the button, then quits the app.
+on_tick = FFI::Callback.new(["pointer"], returns: "bool") do |data|
+  if clicks[0] < auto_clicks
+    activate_widget.call(widgets["button"])
+    true
+  else
+    quit.call(widgets["app"])
+    false
+  end
+end
+
+on_activate = FFI::Callback.new(["pointer", "pointer"]) do |app, data|
+  window = window_new.call(app)
+  set_title.call(window, "d6 + GTK")
+  set_default_size.call(window, 320, 160)
+  box = box_new.call(VERTICAL, 12)
+  set_margin.call(box, 24)
+  label = label_new.call("Not clicked yet")
+  button = button_new.call("Click me")
+  widgets["label"] = label
+  widgets["button"] = button
+  signal_connect.call(button, "clicked", on_click, nil, nil, 0)
+  box_append.call(box, label)
+  box_append.call(box, button)
+  set_child.call(window, box)
+  present.call(window)
+  if auto_clicks > 0
+    timeout_add.call(150, on_tick, nil)
+  end
+end
+
+app = application_new.call("codes.rolld6.FfiCounter", 0)
+widgets["app"] = app
+signal_connect.call(app, "activate", on_activate, nil, nil, 0)
+status = run.call(app, 0, nil)
+unref.call(app)
+puts("clicked #{clicks[0]} time#{if clicks[0] == 1 then "" else "s" end}; exit status #{status}")

@@ -969,6 +969,7 @@ DIAMOND_INTERNAL uint16_t parse_math_binary_call(Compiler *compiler, DiamondMath
 DIAMOND_INTERNAL uint16_t parse_print_call(Compiler *compiler, uint8_t flags);
 DIAMOND_INTERNAL uint16_t parse_diamond_print_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_diamond_terminal_call(Compiler *compiler);
+DIAMOND_INTERNAL uint16_t parse_diamond_ffi_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_p_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_gets_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_exit_call(Compiler *compiler);

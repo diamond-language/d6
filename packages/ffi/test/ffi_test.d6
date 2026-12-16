@@ -1,0 +1,387 @@
+# Calls real C functions in libc and libm through the ffi cut. Needs a d6
+# built with `make FFI=1`; test.sh runs it.
+
+require "../lib/ffi"
+
+FAILURES = []
+CHECKS = [0]
+
+def check(label, actual, expected)
+  CHECKS[0] = CHECKS[0] + 1
+  if actual != expected
+    FAILURES.push("#{label}: expected #{expected.inspect()}, got #{actual.inspect()}")
+  end
+end
+
+def raises(label, &block) -> String
+  CHECKS[0] = CHECKS[0] + 1
+  begin
+    block.call()
+  rescue e: StandardError
+    return e.message()
+  end
+  FAILURES.push("#{label}: expected an error")
+  ""
+end
+
+libc = FFI::Library.new()
+# Linux keeps the maths functions in libm; macOS has them in libSystem, which
+# the running program already links.
+libm = begin
+  FFI::Library.new("libm.so.6")
+rescue e: RuntimeError
+  libc
+end
+
+# Numbers both ways, and a String argument.
+check("cos", libm.function("cos", ["double"], returns: "double").call(0.0), 1.0)
+check("pow from Ints", libm.function("pow", ["double", "double"], returns: "double").call(2, 10), 1024.0)
+check("abs", libc.function("abs", ["int"], returns: "int").call(-42), 42)
+strlen = libc.function("strlen", ["string"], returns: "size_t")
+check("strlen counts bytes", strlen.call("héllo"), 6)
+
+# A "string" result, and a variadic function writing into C memory.
+check("getenv", libc.function("getenv", ["string"], returns: "string").call("FFI_TEST_VALUE"), "set")
+check("getenv unset", libc.function("getenv", ["string"], returns: "string").call("FFI_TEST_UNSET_X"), nil)
+snprintf = libc.function("snprintf", ["pointer", "size_t", "string", "...", "int", "double", "string"],
+  returns: "int")
+text = FFI::Pointer.alloc(64) do |buffer|
+  written = snprintf.call(buffer, 64, "%d|%.2f|%s", 42, 3.14159, "ok")
+  check("snprintf count", written, 10)
+  buffer.string()
+end
+check("snprintf text", text, "42|3.14|ok")
+
+# Memory: typed reads and writes at offsets, and bytes.
+FFI::Pointer.alloc(16) do |memory|
+  memory.write("int32", -7)
+  memory.write("uint16", 65535, 4)
+  memory.write("double", 2.5, 8)
+  check("int32", memory.read("int32"), -7)
+  check("uint16", memory.read("uint16", 4), 65535)
+  check("double", memory.read("double", 8), 2.5)
+  check("bytes", memory.bytes(2), "\xF9\xFF")
+  check("pointer arithmetic", (memory + 8).read("double"), 2.5)
+end
+
+# A C struct through a layout, filled in by C (gettimeofday's timeval).
+timeval = FFI::Layout.new([["tv_sec", "long"], ["tv_usec", "long"]])
+check("timeval size", timeval.size(), 16)
+check("timeval offset", timeval.offset("tv_usec"), 8)
+gettimeofday = libc.function("gettimeofday", ["pointer", "pointer"], returns: "int")
+seconds = FFI::Pointer.alloc(timeval.size()) do |tv|
+  check("gettimeofday", gettimeofday.call(tv, nil), 0)
+  timeval.read(tv, "tv_sec")
+end
+check("time agrees", (seconds - Time.now().to_i()).abs() <= 1, true)
+
+# Mixed alignment: a char then a double is padded to 16.
+check("padded layout", FFI::Layout.new([["c", "char"], ["d", "double"]]).offset("d"), 8)
+
+# qsort-free sorting check: memcmp through pointers from strings.
+left = FFI::Pointer.from_string("abc")
+right = FFI::Pointer.from_string("abd")
+memcmp = libc.function("memcmp", ["pointer", "pointer", "size_t"], returns: "int")
+check("memcmp", memcmp.call(left, right, 3) < 0, true)
+left.free()
+right.free()
+
+# errno after a failing call.
+open = libc.function("open", ["string", "int"], returns: "int")
+check("open fails", open.call("/no/such/ffi/file", 0), -1)
+check("errno is ENOENT", FFI.errno(), 2)
+
+# Errors are d6 exceptions, not crashes.
+check("missing symbol", raises("missing symbol") do libc.function("no_such_function_x", []) end,
+  "no symbol 'no_such_function_x' in the library")
+check("wrong type", raises("wrong type") do strlen.call(5) end,
+  "FFI argument 1 must be a String or nil, got Int")
+check("arity", raises("arity") do strlen.call() end, "FFI function takes 1 argument, got 0")
+check("range", raises("range") do libc.function("abs", ["int8"], returns: "int").call(300) end,
+  "FFI argument 1 300 does not fit its C type")
+check("bad type name", raises("bad type") do libc.function("abs", ["integer"]) end,
+  "unknown FFI type 'integer'")
+check("missing library", raises("missing library") do FFI::Library.new("libnot-here-ffi.so") end.start_with?("cannot open library:"), true)
+
+# Callbacks: qsort calling a d6 block.
+qsort = libc.function("qsort", ["pointer", "size_t", "size_t", "pointer"])
+by_value = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  a.read("int32") - b.read("int32")
+end
+def sorted_by(qsort, compare, values)
+  FFI::Pointer.alloc(4 * values.size()) do |numbers|
+    values.each_with_index() do |value, index| numbers.write("int32", value, 4 * index) end
+    qsort.call(numbers, values.size(), 4, compare)
+    (0...values.size()).map() do |index| numbers.read("int32", 4 * index) end
+  end
+end
+check("qsort", sorted_by(qsort, by_value, [42, -3, 17, 0, 99, 5]), [-3, 0, 5, 17, 42, 99])
+
+# Strings through a callback, and heavy allocation inside it, so collections run while
+# C is waiting: qsort over C strings, comparing with d6's <=>.
+words = ["pear", "fig", "apple", "kiwi", "banana", "cherry", "date", "grape"]
+by_text = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  garbage = (1..200).map() do |n| "#{n}-#{a.address()}" end
+  left = a.read_pointer().string()
+  right = b.read_pointer().string()
+  left <=> right
+end
+strings = words.map() do |word| FFI::Pointer.from_string(word) end
+sorted_words = FFI::Pointer.alloc(8 * words.size()) do |table|
+  strings.each_with_index() do |pointer, index| table.write("pointer", pointer, 8 * index) end
+  qsort.call(table, words.size(), 8, by_text)
+  (0...words.size()).map() do |index| table.read_pointer(8 * index).string() end
+end
+strings.each() do |pointer| pointer.free() end
+check("qsort strings", sorted_words, words.sort())
+
+# A callback that calls C itself (nested FFI calls), and a callback called
+# directly through its own address.
+nested = FFI::Callback.new(["string"], returns: "size_t") do |text| strlen.call(text) * 2 end
+direct = FFI::Function.new("callback", nested.address(), ["string"], "size_t")
+check("callback through its address", direct.call("four"), 8)
+
+# A raise inside a callback comes out of the FFI call once C returns.
+calls = [0]
+failing = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  calls[0] = calls[0] + 1
+  raise ArgumentError.new("no comparing today")
+end
+check("callback raise", raises("callback raise") do sorted_by(qsort, failing, [3, 1, 2]) end,
+  "no comparing today")
+check("one callback call after a raise", calls[0], 1)
+check("callbacks work after a raise", sorted_by(qsort, by_value, [2, 1]), [1, 2])
+
+# A callback result of the wrong type raises; a "string" result is refused up front.
+check("callback result type", raises("callback result type") do
+  bad = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b| "not an int" end
+  sorted_by(qsort, bad, [2, 1])
+end, "FFI callback result must be an Int, got String")
+check("string result refused", raises("string result") do
+  FFI::Callback.new([], returns: "string") do "x" end
+end.start_with?("an FFI callback cannot return"), true)
+
+by_value.free()
+by_text.free()
+nested.free()
+
+# Managed memory: the GC frees it once no Pointer into it is left. A pointer
+# made with + keeps the whole block alive, and the churn below makes the GC
+# run several times while it is the only reference (ASan in CI catches a
+# use-after-free here).
+# Made in a function, so no register of this frame holds the original pointer.
+def pointer_into_block() -> FFI::Pointer
+  start = FFI::Pointer.alloc(64)
+  start + 8
+end
+inner_pointer = pointer_into_block()
+inner_pointer.write("int64", 4242)
+block = "x" * (4 * 1024 * 1024)
+200.times() do |round|
+  churn = FFI::Pointer.alloc(block.bytesize())
+  churn.put_bytes(block)
+end
+check("pointer + keeps memory", inner_pointer.read("int64"), 4242)
+# 800 MB was written into managed memory; on Linux, check it was given back.
+if File.exist?("/proc/self/status")
+  resident = File.read("/proc/self/status").lines().find() do |line| line.start_with?("VmRSS:") end
+  kilobytes = resident.split(" ")[1].to_i()
+  check("GC frees managed memory", kilobytes < 400 * 1024, true)
+end
+unmanaged = FFI::Pointer.alloc(16, managed: false)
+unmanaged.write("int32", 7)
+check("unmanaged memory", unmanaged.read("int32"), 7)
+unmanaged.free()
+early = FFI::Pointer.alloc(16)
+early.free()
+check("free early", early.null?(), true)
+
+# Bit-fields: each struct filled through its Layout must hold the bytes C puts
+# there (printed by a C program built with GCC and Clang on x86-64), and read back.
+bit_cases = [
+  ["bit-fields packed", [["a", "uint:3"], ["b", "uint:5"], ["c", "uint:24"], ["d", "uint8"]],
+    {"a" => 5, "b" => 17, "c" => 703710, "d" => 200}, "8ddebc0ac8000000"],
+  ["bit-field after a byte, then a new unit", [["c", "int8"], ["x", "int:4"], ["y", "int:30"]],
+    {"c" => 7, "x" => -3, "y" => -123456}, "070d0000c01dfe3f"],
+  ["short bit-fields that straddle", [["s", "short:9"], ["t", "short:9"], ["i", "int:20"], ["d", "double"]],
+    {"s" => -200, "t" => 255, "i" => -1000, "d" => 1.5}, "3801ff0018fc0f00000000000000f83f"],
+  ["mixed unit sizes", [["a", "uint8:1"], ["b", "uint32:31"], ["c", "uint16:3"]],
+    {"a" => 1, "b" => 2147483632, "c" => 6}, "e1ffffff06000000"],
+  ["full-width bit-fields", [["x", "int:5"], ["y", "uint8:8"], ["z", "int16:16"]],
+    {"x" => -16, "y" => 255, "z" => -2}, "10fffeff"],
+  ["64-bit bit-fields", [["lo", "uint64:40"], ["mid", "int64:20"], ["hi", "uint64:30"], ["tag", "int8"]],
+    {"lo" => 737894404660, "mid" => -300000, "hi" => 1073741808, "tag" => -7}, "3412efcdab206c0bf0ffff3ff9000000"],
+  ["64-bit unit over an int", [["a", "int"], ["b", "uint64:20"], ["c", "uint64:44"]],
+    {"a" => -2, "b" => 1043915, "c" => 17592186044415}, "feffffffcbed0f00ffffffffff0f0000"],
+  ["full 64-bit bit-fields", [["all", "uint64:64"], ["neg", "int64:64"]],
+    {"all" => 18446744073709551615, "neg" => -9223372036854775808}, "ffffffffffffffff0000000000000080"],
+  ["long bit-fields", [["c", "uint8"], ["x", "long:7"], ["y", "ulong:60"]],
+    {"c" => 9, "x" => -64, "y" => 1152921504606846975}, "0940000000000000ffffffffffffff0f"]
+]
+bit_cases.each() do |entry|
+  layout = FFI::Layout.new(entry[1])
+  FFI::Pointer.alloc(layout.size()) do |memory|
+    layout.fill(memory, entry[2])
+    hex = memory.bytes(layout.size()).bytes().map() do |byte| byte.to_s(16).rjust(2, "0") end.join("")
+    check("#{entry[0]}: bytes", hex, entry[3])
+    check("#{entry[0]}: read back", layout.to_h(memory), entry[2])
+  end
+end
+flags = FFI::Layout.new([["low", "uint:3"], ["signed", "int:4"]])
+FFI::Pointer.alloc(flags.size()) do |memory|
+  check("bit-field too large", raises("bit-field too large") do flags.write(memory, "low", 8) end, "FFI::Layout bit-field 'low' holds 0 to 7, got 8")
+  check("bit-field too small", raises("bit-field too small") do flags.write(memory, "signed", -9) end, "FFI::Layout bit-field 'signed' holds -8 to 7, got -9")
+end
+check("bit-field type", raises("bit-field type") do FFI::Layout.new([["x", "char:3"]]) end.start_with?("FFI::Layout bit-field 'x' must be an integer type"), true)
+check("bit-field width", raises("bit-field width") do FFI::Layout.new([["x", "uint8:9"]]) end, "FFI::Layout bit-field 'x' needs a width from 1 to 8, got 'uint8:9'")
+wide_flags = FFI::Layout.new([["all", "uint64:64"], ["neg", "int64:64"]])
+FFI::Pointer.alloc(wide_flags.size()) do |memory|
+  check("64-bit bit-field too large", raises("64-bit bit-field too large") do wide_flags.write(memory, "all", 18446744073709551616) end, "FFI::Layout bit-field 'all' holds 0 to 18446744073709551615, got 18446744073709551616")
+  check("64-bit bit-field too small", raises("64-bit bit-field too small") do wide_flags.write(memory, "neg", -9223372036854775809) end, "FFI::Layout bit-field 'neg' holds -9223372036854775808 to 9223372036854775807, got -9223372036854775809")
+end
+check("64-bit bit-field width", raises("64-bit bit-field width") do FFI::Layout.new([["x", "long:65"]]) end, "FFI::Layout bit-field 'x' needs a width from 1 to 64, got 'long:65'")
+# By value: units go to libffi as unsigned integers of their size.
+bit_cases.each() do |entry|
+  layout = FFI::Layout.new(entry[1])
+  echo = FFI::Callback.new([layout], returns: layout) do |value| value end
+  through = FFI::Function.new("echo", echo.address(), [layout], layout)
+  check("#{entry[0]}: by value", through.call(entry[2]), entry[2])
+  echo.free()
+end
+# A byte sharing an int's unit, before or inside it, goes as that int; a nested struct
+# sharing one cannot.
+shared = FFI::Layout.new([["c", "int8"], ["x", "int:4"]])
+check("shared unit size", shared.size(), 4)
+check("shared unit by value", shared.description(), ["struct", "uint32"])
+inside = FFI::Layout.new([["x", "uint:3"], ["c", "uint8"]])
+check("byte inside a unit by value", inside.description(), ["struct", "uint32"])
+tiny = FFI::Layout.new([["b", "uint8"]])
+nested_shared = FFI::Layout.new([["t", tiny], ["x", "int:4"]])
+check("bit-fields by value refused", raises("bit-fields by value refused") do nested_shared.description() end.start_with?("FFI::Layout: this struct's bit-fields cannot be passed by value"), true)
+
+# Unions: every field at offset 0, sized for the largest.
+number = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
+check("union size", number.size(), 8)
+check("union offsets", number.offset("d"), 0)
+FFI::Pointer.alloc(number.size()) do |memory|
+  number.write(memory, "d", 1.0)
+  check("union views the same bytes", number.read(memory, "i"), 4607182418800017408)
+end
+padded = FFI::Union.new([["c", "char", 5], ["n", "int32"]])
+check("union rounds up", padded.size(), 8)
+check("union align", padded.align(), 4)
+check("platform", ["x86_64", "aarch64", "unknown"].include?(FFI.arch()) && ["linux", "macos", "freebsd", "unknown"].include?(FFI.os()), true)
+# By value through libffi: integer and floating-point unions, both ways.
+real = FFI::Union.new([["f", "float"], ["d", "double"]])
+[[number, {"i" => -77}], [real, {"d" => 2.5}], [padded, {"n" => 123456}]].each() do |pair|
+  union = pair[0]
+  echo = FFI::Callback.new([union], returns: union) do |value| value end
+  through = FFI::Function.new("echo", echo.address(), [union], union)
+  name = pair[1].keys()[0]
+  check("union #{name} both ways", through.call(pair[1])[name], pair[1][name])
+  echo.free()
+end
+
+# Structs by value: results from libc's div and ldiv, an argument to inet_ntoa.
+div_t = FFI::Layout.new([["quot", "int"], ["rem", "int"]])
+check("div", libc.function("div", ["int", "int"], returns: div_t).call(17, 5), {"quot" => 3, "rem" => 2})
+ldiv_t = FFI::Layout.new([["quot", "long"], ["rem", "long"]])
+check("ldiv", libc.function("ldiv", ["long", "long"], returns: ldiv_t).call(-17, 5), {"quot" => -3, "rem" => -2})
+in_addr = FFI::Layout.new([["s_addr", "uint32"]])
+inet_ntoa = libc.function("inet_ntoa", [in_addr], returns: "string")
+check("struct argument", inet_ntoa.call({"s_addr" => 16777343}), "127.0.0.1")
+
+# Nested structs and arrays: offsets as C lays them out.
+inner = FFI::Layout.new([["s", "short"], ["d", "double"]])
+outer = FFI::Layout.new([["c", "char"], ["inner", inner], ["a", "int32", 3]])
+check("nested offset", outer.offset("inner"), 8)
+check("array offset", outer.offset("a"), 24)
+check("nested size", outer.size(), 40)
+FFI::Pointer.alloc(outer.size()) do |memory|
+  outer.fill(memory, {"c" => 7, "inner" => {"s" => -2, "d" => 1.5}, "a" => [10, 20, 30]})
+  check("nested round trip", outer.to_h(memory), {"c" => 7, "inner" => {"s" => -2, "d" => 1.5}, "a" => [10, 20, 30]})
+end
+
+# Char arrays: uname fills struct utsname, whose first field is the system's name.
+utsname = FFI::Layout.new([["sysname", "char", 65]])
+uname = libc.function("uname", ["pointer"], returns: "int")
+system_name = FFI::Pointer.alloc(6 * 256) do |buffer|
+  uname.call(buffer)
+  utsname.string(buffer, "sysname")
+end
+check("uname", system_name.size() > 0 && !system_name.include?("\0"), true)
+
+# Structs both ways through libffi, of every class C passes differently:
+# small mixed, large (passed in memory), and floats with nesting and arrays.
+point = FFI::Layout.new([["x", "float"], ["y", "float"]])
+shapes = [
+  FFI::Layout.new([["tag", "int8"], ["value", "double"]]),
+  FFI::Layout.new([["a", "double"], ["b", "double"], ["c", "double"], ["d", "double"], ["e", "int64"]]),
+  FFI::Layout.new([["at", point], ["ids", "uint16", 3], ["scale", "float"]])
+]
+inputs = [
+  {"tag" => -5, "value" => 2.25},
+  {"a" => 1.0, "b" => 2.0, "c" => 3.0, "d" => 4.0, "e" => 123456789012},
+  {"at" => {"x" => 1.5, "y" => -2.5}, "ids" => [1, 2, 65535], "scale" => 0.5}
+]
+shapes.each_with_index() do |shape, index|
+  echo = FFI::Callback.new([shape, "int32"], returns: shape) do |value, marker|
+    value
+  end
+  through = FFI::Function.new("echo", echo.address(), [shape, "int32"], shape)
+  check("struct shape #{index} both ways", through.call(inputs[index], 9), inputs[index])
+  echo.free()
+end
+
+# Fields a Hash leaves out are zero, in arguments and in callback results alike.
+tagged = shapes[0]
+calls = 0
+partial = FFI::Callback.new([tagged], returns: tagged) do |value|
+  calls = calls + 1
+  if calls == 1 then {"tag" => 1, "value" => 9.5} else {"tag" => 2} end
+end
+through_partial = FFI::Function.new("partial", partial.address(), [tagged], tagged)
+check("full struct result", through_partial.call({"tag" => 3}), {"tag" => 1, "value" => 9.5})
+check("partial struct result", through_partial.call({"tag" => 3}), {"tag" => 2, "value" => 0.0})
+partial.free()
+
+# Against C itself: functions from test/abi_helper.c, compiled by test.sh with this
+# platform's compiler, take and return structs, bit-fields and unions by value.
+abi_path = ENV["FFI_ABI_LIB"]
+if abi_path != nil && abi_path != ""
+  abi = FFI::Library.new(abi_path)
+  packed = FFI::Layout.new([["a", "uint:3"], ["b", "uint:5"], ["c", "uint:24"], ["d", "uint8"]])
+  check("C ABI: bit-fields", abi.function("abi_packed", [packed], returns: packed).call({"a" => 7, "b" => 17, "c" => 703710, "d" => 200}),
+    {"a" => 0, "b" => 17, "c" => 703711, "d" => 201})
+  straddle = FFI::Layout.new([["s", "short:9"], ["t", "short:9"], ["i", "int:20"], ["d", "double"]])
+  check("C ABI: bit-fields with a double", abi.function("abi_straddle", [straddle, "double"], returns: straddle).call({"s" => -200, "t" => 255, "i" => -1000, "d" => 1.5}, 4.0),
+    {"s" => -199, "t" => 255, "i" => -1001, "d" => 6.0})
+  wide = FFI::Layout.new([["a", "int"], ["b", "uint64:20"], ["c", "uint64:44"], ["d", "int64:64"]])
+  check("C ABI: 64-bit bit-fields", abi.function("abi_wide", [wide], returns: wide).call({"a" => -21, "b" => 1048574, "c" => 17592186044415, "d" => -9223372036854775808}),
+    {"a" => -42, "b" => 1048575, "c" => 17592186044414, "d" => -9223372036854775807})
+  tagged_abi = FFI::Layout.new([["tag", "int8"], ["value", "double"]])
+  check("C ABI: mixed struct", abi.function("abi_tagged", [tagged_abi], returns: tagged_abi).call({"tag" => -5, "value" => 2.0}),
+    {"tag" => -10, "value" => 2.25})
+  big = FFI::Layout.new([["a", "double"], ["b", "double"], ["c", "double"], ["d", "double"], ["e", "int64"]])
+  check("C ABI: struct in memory", abi.function("abi_big", [big], returns: big).call({"a" => 1.0, "b" => 2.0, "c" => 3.0, "d" => 4.0, "e" => 5}),
+    {"a" => 5.0, "b" => 4.0, "c" => 3.0, "d" => 2.0, "e" => 1})
+  real_abi = FFI::Union.new([["f", "float"], ["d", "double"]])
+  check("C ABI: floating-point union", abi.function("abi_real", [real_abi], returns: real_abi).call({"d" => 1.25})["d"], 2.5)
+  floats_abi = FFI::Union.new([["one", "float"], ["two", "float", 2]])
+  check("C ABI: same-type floating union", abi.function("abi_floats", [floats_abi], returns: floats_abi).call({"two" => [1.5, 2.0]})["two"], [1.5, 3.5])
+  number_abi = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
+  check("C ABI: integer union", abi.function("abi_number", [number_abi], returns: number_abi).call({"i" => 41})["i"], 42)
+  point = FFI::Layout.new([["x", "float"], ["y", "float"]])
+  doubled = FFI::Callback.new([point, "int"], returns: point) do |value, factor|
+    {"x" => value["x"] * factor, "y" => value["y"] * factor}
+  end
+  check("C ABI: callback with a struct", abi.function("abi_call_point", ["pointer", point], returns: "float").call(doubled, {"x" => 1.5, "y" => 0.5}), 6.0)
+  doubled.free()
+end
+
+if FAILURES.empty?()
+  puts("ffi: #{CHECKS[0]} checks passed")
+else
+  FAILURES.each() do |failure| puts(failure) end
+  exit(1)
+end

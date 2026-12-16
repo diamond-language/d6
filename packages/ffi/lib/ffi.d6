@@ -1,0 +1,776 @@
+## Calls functions in C libraries from d6, without compiling anything.
+##
+## Experimental: it needs a d6 built with `make FFI=1`, and a wrong
+## signature or a bad pointer crashes the process rather than raising.
+##
+##     libm = FFI::Library.new("libm.so.6")
+##     cos = libm.function("cos", ["double"], returns: "double")
+##     cos.call(0.0)   # => 1.0
+##
+## Types are names: "void" (results only), "bool", "int8" to "int64",
+## "uint8" to "uint64", "float", "double", "pointer" and "string", plus C's
+## "char", "short", "int", "long", "size_t" and their "u" forms, sized for
+## this platform. An FFI::Layout stands for a struct passed by value.
+module FFI
+
+  # `__diamond_ffi(kind, a, b)` takes a literal kind (src/vm.h, DiamondFfiFunction): 0 open,
+  # 1 symbol, 2 close, 3 prepare, 4 call, 5 alloc, 6 free, 7 read, 8 write, 9 bytes,
+  # 10 put_bytes, 11 layout, 12 errno, 13 callback, 14 callback_free, 15 callback_queued,
+  # 16 dispatch, 17 memory, 18 memory_address, 19 platform.
+
+  ## The size of a C type in bytes: `FFI.size_of("double")` is 8. A Layout
+  ## is its struct's size.
+  def self.size_of(type) -> Int
+    if type is FFI::Layout
+      return type.size()
+    end
+    __diamond_ffi(11, type, nil)[0]
+  end
+
+  ## The alignment of a C type, or of a Layout's struct, in bytes.
+  def self.align_of(type) -> Int
+    if type is FFI::Layout
+      return type.align()
+    end
+    __diamond_ffi(11, type, nil)[1]
+  end
+
+  ## This d6's architecture: "x86_64", "aarch64" or "unknown".
+  def self.arch() -> String = __diamond_ffi(19, nil, nil)[0]
+
+  ## This d6's operating system: "linux", "macos", "freebsd" or "unknown".
+  def self.os() -> String = __diamond_ffi(19, nil, nil)[1]
+
+  ## `errno` as it was right after this thread's last FFI call.
+  def self.errno() -> Int = __diamond_ffi(12, nil, nil)
+
+  ## Runs the calls that callbacks made with `any_thread: true` received on
+  ## other threads, which wait until this runs them. Waits up to `timeout`
+  ## seconds for the first (nil or 0: not at all) and returns how many ran.
+  def self.dispatch(timeout = nil) -> Int = __diamond_ffi(16, timeout, nil)
+
+  # The address behind an FFI::Pointer or FFI::Callback; any other value as it is.
+  def self.address_of(value)
+    if value is FFI::Pointer
+      return value.address()
+    end
+    if value is FFI::Callback
+      return value.address()
+    end
+    value
+  end
+
+  # The type the core takes: a Layout's struct description, or the name itself.
+  def self.type_of(type)
+    if type is FFI::Layout
+      return type.description()
+    end
+    type
+  end
+
+  ## A shared library opened with dlopen. `FFI::Library.new()` with no path
+  ## is the running program and the libraries it already links, libc among
+  ## them.
+  class Library
+    def initialize(path = nil)
+      @path = path
+      @handle = __diamond_ffi(0, path, nil)
+    end
+
+    def path() = @path
+
+    ## The address of a symbol, as an FFI::Pointer. Raises RuntimeError if
+    ## the library has none by that name.
+    def address(name: String) -> FFI::Pointer
+      FFI::Pointer.new(__diamond_ffi(1, @handle, name))
+    end
+
+    ## A callable C function. `arguments` lists its parameter types; in a
+    ## variadic function, "..." ends the fixed ones and the types after it
+    ## are what this declaration passes there:
+    ##
+    ##     libc.function("printf", ["string", "...", "int"], returns: "int")
+    def function(name: String, arguments: Array = [], returns = "void") -> FFI::Function
+      FFI::Function.new(name, __diamond_ffi(1, @handle, name), arguments, returns)
+    end
+
+    ## Closes the library. Functions taken from it must not be called after.
+    def close()
+      __diamond_ffi(2, @handle, nil)
+      nil
+    end
+  end
+
+  ## A C function with a fixed signature. Arguments convert by their
+  ## declared type: an Int or Float for numbers, true or false for "bool",
+  ## a String or nil for "string" (copied in for the call), an FFI::Pointer,
+  ## an Int address or nil for "pointer", and a Hash of field values or an
+  ## FFI::Pointer to the bytes for a Layout. A "pointer" result comes back as
+  ## an FFI::Pointer, a "string" one as a String or nil, and a struct as a
+  ## Hash.
+  class Function
+    def initialize(name, address, arguments, returns)
+      @name = name
+      @returns_pointer = returns == "pointer"
+      @returns_struct = if returns is FFI::Layout then returns else nil end
+      @structs = {}
+      signature = [FFI.type_of(returns)]
+      position = 0
+      arguments.each() do |type|
+        if type != "..."
+          if type is FFI::Layout
+            @structs[position] = type
+          end
+          position = position + 1
+        end
+        signature.push(FFI.type_of(type))
+      end
+      @takes_pointer = arguments.include?("pointer") || !@structs.empty?()
+      @id = __diamond_ffi(3, address, signature)
+    end
+
+    def name() = @name
+
+    def call(*arguments)
+      # Only "pointer" and struct parameters have values to unwrap. `arguments`
+      # stays referenced through the call, keeping a callback's d6 function
+      # alive while C may call it.
+      values = arguments
+      temporary = []
+      if @takes_pointer
+        values = (0...arguments.size()).map() do |index|
+          self.unwrap(arguments[index], @structs[index], temporary)
+        end
+      end
+      result = nil
+      begin
+        result = __diamond_ffi(4, @id, values)
+      ensure
+        temporary.each() do |memory| memory.free() end
+      end
+      arguments.size()
+      if @returns_struct != nil
+        return FFI::Layout.take(@returns_struct, result)
+      end
+      if @returns_pointer
+        return FFI::Pointer.new(result)
+      end
+      result
+    end
+
+    # A Hash for a struct parameter goes into temporary memory, freed after the call.
+    def unwrap(argument, layout, temporary)
+      if layout != nil && argument is Hash
+        memory = FFI::Pointer.alloc(layout.size())
+        temporary.push(memory)
+        layout.fill(memory, argument)
+        return memory.address()
+      end
+      FFI.address_of(argument)
+    end
+  end
+
+  ## An address in C memory. Reads and writes go through a type name, at an
+  ## optional byte offset. Memory from `alloc` is zeroed and freed by the GC
+  ## once no Pointer into it is left, or earlier by `free`; the block form
+  ## frees it when the block ends.
+  class Pointer
+    # `owner` is the GC handle of managed memory this points into, kept so the
+    # memory lives as long as any pointer into it.
+    def initialize(address: Int, owner = nil)
+      @address = address
+      @owner = owner
+    end
+
+    ## `size` zeroed bytes, freed by the GC when no Pointer into them is left.
+    ## With `managed: false` they are plain malloc memory that only `free`
+    ## (or C) frees, for C to keep. With a block, yields the pointer and frees
+    ## the memory afterwards, returning the block's value.
+    def self.alloc(size: Int, managed: Bool = true, &block)
+      pointer = if managed
+        owner = __diamond_ffi(17, size, nil)
+        FFI::Pointer.new(__diamond_ffi(18, owner, nil), owner)
+      else
+        FFI::Pointer.new(__diamond_ffi(5, size, nil))
+      end
+      if block == nil
+        return pointer
+      end
+      begin
+        block.call(pointer)
+      ensure
+        pointer.free()
+      end
+    end
+
+    ## A NUL-terminated copy of `text` in new C memory, managed as `alloc`'s is.
+    def self.from_string(text: String, managed: Bool = true) -> FFI::Pointer
+      pointer = FFI::Pointer.alloc(text.bytesize() + 1, managed: managed)
+      pointer.put_bytes(text)
+      pointer
+    end
+
+    def self.null() -> FFI::Pointer = FFI::Pointer.new(0)
+
+    def address() -> Int = @address
+    def null?() -> Bool = @address == 0
+
+    ## A pointer `offset` bytes further on.
+    def +(offset: Int) -> FFI::Pointer = FFI::Pointer.new(@address + offset, @owner)
+
+    def ==(other) -> Bool = other is FFI::Pointer && other.address() == @address
+
+    def read(type: String, offset = 0) = __diamond_ffi(7, @address + offset, type)
+
+    def write(type: String, value, offset = 0)
+      __diamond_ffi(8, @address + offset, [type, FFI.address_of(value)])
+      nil
+    end
+
+    ## The pointer stored at this address, as an FFI::Pointer.
+    def read_pointer(offset = 0) -> FFI::Pointer
+      FFI::Pointer.new(__diamond_ffi(7, @address + offset, "pointer"))
+    end
+
+    ## `count` bytes as a String, or up to the first NUL without a count.
+    def bytes(count = nil) -> String = __diamond_ffi(9, @address, count)
+
+    ## The NUL-terminated text that starts here.
+    def string() -> String = __diamond_ffi(9, @address, nil)
+
+    ## Copies the String's bytes here (no NUL added); returns how many.
+    def put_bytes(text: String, offset = 0) -> Int = __diamond_ffi(10, @address + offset, text)
+
+    ## Frees memory from `alloc` or `from_string` now (for managed memory, all
+    ## of it, from any pointer into it), or any malloc'd memory C hands over
+    ## for the caller to free. Other pointers into it must not be used after.
+    def free()
+      if @owner != nil
+        __diamond_ffi(6, @owner, nil)
+        @owner = nil
+      else
+        __diamond_ffi(6, @address, nil)
+      end
+      @address = 0
+      nil
+    end
+
+    def to_s() -> String = "#<FFI::Pointer 0x#{@address.to_s(16)}>"
+  end
+
+  ## A d6 block C can call through a function pointer, for `qsort`'s
+  ## comparison or a library's "call me back" parameter. Pass it where a
+  ## "pointer" goes:
+  ##
+  ##     compare = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+  ##       a.read("int32") - b.read("int32")
+  ##     end
+  ##     qsort.call(numbers, 5, 4, compare)
+  ##
+  ## Its arguments arrive as their types say, with "pointer" ones as
+  ## FFI::Pointer and structs as Hashes; a struct result is a Hash too.
+  ##
+  ## C may call it during an FFI call on the same thread (the call it was
+  ## passed to, or a later one that C calls it from). With `any_thread: true`,
+  ## C may also call it from its own threads: such a call waits until this
+  ## thread runs it with `FFI.dispatch`. Otherwise a call from anywhere else
+  ## prints a warning and C gets a zero result. If the block raises, C gets a
+  ## zero result, later calls of any callback in that FFI call are skipped,
+  ## and the exception is raised from the FFI call (or `FFI.dispatch`) once
+  ## C returns. Keep the Callback referenced while C may call it, and
+  ## `free()` it when C no longer can.
+  class Callback
+    def initialize(arguments: Array = [], returns = "void", any_thread: Bool = false, &block)
+      if block == nil
+        raise ArgumentError.new("FFI::Callback.new needs a block")
+      end
+      @block = block
+      @pointers = []
+      @structs = {}
+      arguments.each_with_index() do |type, index|
+        if type == "pointer"
+          @pointers.push(index)
+        end
+        if type is FFI::Layout
+          @structs[index] = type
+        end
+      end
+      @returns_struct = if returns is FFI::Layout then returns else nil end
+      @result_memory = nil
+      signature = [FFI.type_of(returns)]
+      arguments.each() do |type| signature.push(FFI.type_of(type)) end
+      # C holds this closure, which this object keeps alive.
+      @invoke = self.invoke
+      @address = if any_thread
+        __diamond_ffi(15, @invoke, signature)
+      else
+        __diamond_ffi(13, @invoke, signature)
+      end
+    end
+
+    def address() -> Int = @address
+
+    # Called from C: wraps "pointer" and struct arguments, then runs the block.
+    def invoke(*arguments)
+      @pointers.each() do |index|
+        arguments[index] = FFI::Pointer.new(arguments[index])
+      end
+      @structs.each() do |index, layout|
+        arguments[index] = layout.to_h(FFI::Pointer.new(arguments[index]))
+      end
+      result = @block.call(*arguments)
+      if @returns_struct != nil && result is Hash
+        # C copies the struct after this returns, so the memory lives until the next
+        # call, which starts from zeroed memory so a field the Hash leaves out is zero.
+        if @result_memory != nil
+          @result_memory.free()
+        end
+        @result_memory = FFI::Pointer.alloc(@returns_struct.size())
+        @returns_struct.fill(@result_memory, result)
+        return @result_memory.address()
+      end
+      FFI.address_of(result)
+    end
+
+    ## Releases the C function pointer. C must not call it afterwards.
+    def free()
+      if @address != 0
+        __diamond_ffi(14, @address, nil)
+        @address = 0
+      end
+      if @result_memory != nil
+        @result_memory.free()
+        @result_memory = nil
+      end
+      nil
+    end
+  end
+
+  ## The layout of a C struct, as libffi lays it out. Each field is
+  ## [name, type] or [name, type, count] for a fixed-size array, and a type
+  ## may be another Layout for a nested struct:
+  ##
+  ##     timespec = FFI::Layout.new([["tv_sec", "long"], ["tv_nsec", "long"]])
+  ##     FFI::Pointer.alloc(timespec.size()) do |ts|
+  ##       clock_gettime.call(0, ts)
+  ##       timespec.read(ts, "tv_sec")
+  ##     end
+  ##
+  ## A Layout is also a type: a function or callback with one in its
+  ## signature passes that struct by value, as a Hash of field values.
+  class Layout
+    def initialize(fields: Array)
+      @types = {}
+      @offsets = {}
+      @counts = {}
+      @bits = {}
+      @names = []
+      @description = nil
+      has_bits = fields.any?() do |field| Layout.bit_field(field[0], field[1]) != nil end
+      if has_bits
+        self.place_with_bits(fields)
+        return nil
+      end
+      description = ["struct"]
+      starts = []
+      fields.each() do |field|
+        count = if field.size() > 2 then field[2] else nil end
+        if count != nil && count < 1
+          raise ArgumentError.new("FFI::Layout field '#{field[0]}' needs a count of at least 1")
+        end
+        starts.push(description.size() - 1)
+        copies = if count == nil then 1 else count end
+        copies.times() do |copy| description.push(FFI.type_of(field[1])) end
+      end
+      layout = __diamond_ffi(11, description, nil)
+      @size = layout[0]
+      @align = layout[1]
+      fields.each_with_index() do |field, index|
+        name = field[0]
+        @types[name] = field[1]
+        @offsets[name] = layout[2 + starts[index]]
+        @counts[name] = if field.size() > 2 then field[2] else nil end
+        @names.push(name)
+      end
+      @description = description
+    end
+
+    # A bit-field's type is "type:width", such as "uint:3": [base type, width, unit size,
+    # signed?]. Any other type gives nil.
+    def self.bit_field(name, type)
+      if !(type is String) || !type.include?(":")
+        return nil
+      end
+      parts = type.split(":")
+      base = parts[0]
+      allowed = ["int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "short", "ushort", "int", "uint", "long", "ulong"]
+      if !allowed.include?(base)
+        raise ArgumentError.new("FFI::Layout bit-field '#{name}' must be an integer type with its signedness spelled out (int8 to int64, short, int, long, or their u forms), got '#{base}'")
+      end
+      size = FFI.size_of(base)
+      width = if parts.size() == 2 then parts[1].to_i() else 0 end
+      if width < 1 || width > size * 8 || parts[1] != width.to_s()
+        raise ArgumentError.new("FFI::Layout bit-field '#{name}' needs a width from 1 to #{size * 8}, got '#{type}'")
+      end
+      [base, width, size, !base.start_with?("u")]
+    end
+
+    # C's layout with bit-fields, as GCC and Clang do it on x86-64 and arm64: a bit-field
+    # goes in the next free bits, unless that would straddle a unit of its type's size,
+    # in which case it starts the next unit; other fields start at the next byte their
+    # alignment allows. Bits fill each unit from its least significant end.
+    def place_with_bits(fields: Array)
+      bit = 0
+      widest = 1
+      fields.each() do |field|
+        name = field[0]
+        type = field[1]
+        count = if field.size() > 2 then field[2] else nil end
+        @names.push(name)
+        @types[name] = type
+        @counts[name] = count
+        spec = Layout.bit_field(name, type)
+        if spec != nil
+          if count != nil
+            raise ArgumentError.new("FFI::Layout bit-field '#{name}' cannot be an array")
+          end
+          unit = spec[2] * 8
+          start = bit / unit * unit
+          if bit + spec[1] > start + unit
+            start = start + unit
+            bit = start
+          end
+          @offsets[name] = start / 8
+          @bits[name] = [bit - start, spec[1], spec[2], spec[3]]
+          bit = bit + spec[1]
+          if FFI.align_of(spec[0]) > widest
+            widest = FFI.align_of(spec[0])
+          end
+        else
+          if count != nil && count < 1
+            raise ArgumentError.new("FFI::Layout field '#{name}' needs a count of at least 1")
+          end
+          align = FFI.align_of(type)
+          size = FFI.size_of(type) * (if count == nil then 1 else count end)
+          offset = ((bit + 7) / 8 + align - 1) / align * align
+          @offsets[name] = offset
+          bit = (offset + size) * 8
+          if align > widest
+            widest = align
+          end
+        end
+      end
+      @align = widest
+      @size = ((bit + 7) / 8 + widest - 1) / widest * widest
+    end
+
+    # The struct libffi passes a layout with bit-fields as. Each piece of storage is a
+    # region: a bit-field's unit, as an unsigned integer of its size, or another field as
+    # itself. A unit that covers earlier integer storage (a byte or a smaller unit it
+    # shares bits with) replaces it, which gives the struct its alignment as in C, and an
+    # integer field that falls inside a unit's spare bytes goes as part of it; bytes
+    # fill the gaps. libffi must lay the result out as place_with_bits did, or passing by
+    # value is refused.
+    def bit_description() -> Array
+      regions = []
+      @names.each() do |name|
+        offset = @offsets[name]
+        spec = @bits[name]
+        region = if spec != nil
+          [offset, spec[2], [Layout.unit_type(spec[2], false)], true]
+        else
+          copies = if @counts[name] == nil then 1 else @counts[name] end
+          type = @types[name]
+          elements = []
+          copies.times() do |copy| elements.push(FFI.type_of(type)) end
+          integer = type is String && Layout.integer_names().include?(type)
+          [offset, FFI.size_of(type) * copies, elements, integer]
+        end
+        covered = false
+        while !covered && !regions.empty?() && regions.last()[0] + regions.last()[1] > region[0]
+          last = regions.last()
+          if last[0] <= region[0] && last[0] + last[1] >= region[0] + region[1] && region[3] && last[2].size() == 1 && last[3]
+            covered = true
+          elsif spec != nil && region[0] <= last[0] && region[0] + region[1] >= last[0] + last[1] && last[3]
+            regions.pop()
+          else
+            raise ArgumentError.new("FFI::Layout: this struct's bit-fields cannot be passed by value (field '#{name}' shares its storage with a field libffi cannot merge it with)")
+          end
+        end
+        if !covered
+          regions.push(region)
+        end
+      end
+      result = ["struct"]
+      cursor = 0
+      regions.each() do |region|
+        while cursor < region[0]
+          result.push("uint8")
+          cursor = cursor + 1
+        end
+        region[2].each() do |element| result.push(element) end
+        cursor = region[0] + region[1]
+      end
+      while cursor < @size
+        result.push("uint8")
+        cursor = cursor + 1
+      end
+      check = __diamond_ffi(11, result, nil)
+      if check[0] != @size || check[1] != @align
+        raise ArgumentError.new("FFI::Layout: this struct's bit-fields cannot be passed by value (libffi lays it out as #{check[0]} bytes aligned to #{check[1]}, C as #{@size} aligned to #{@align})")
+      end
+      result
+    end
+
+    def self.integer_names() -> Array = ["bool", "char", "uchar", "short", "ushort", "int", "uint", "long", "ulong", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64"]
+
+    def self.unit_type(size: Int, signed: Bool) -> String
+      bits = (size * 8).to_s()
+      if signed then "int#{bits}" else "uint#{bits}" end
+    end
+
+    # A struct result from the core: the Hash of its fields, then the memory freed.
+    def self.take(layout, address)
+      memory = FFI::Pointer.new(address)
+      begin
+        layout.to_h(memory)
+      ensure
+        memory.free()
+      end
+    end
+
+    def size() -> Int = @size
+    def align() -> Int = @align
+    def names() -> Array = @names
+    def description() -> Array
+      if @description == nil
+        @description = self.bit_description()
+      end
+      @description
+    end
+
+    def offset(name: String) -> Int
+      found = @offsets[name]
+      if found == nil
+        raise ArgumentError.new("no field '#{name}' in this layout")
+      end
+      found
+    end
+
+    ## A field's value: a nested struct as a Hash, an array field as an Array.
+    def read(pointer: FFI::Pointer, name: String)
+      if @bits[name] != nil
+        return self.read_bits(pointer, name)
+      end
+      start = pointer + self.offset(name)
+      type = @types[name]
+      count = @counts[name]
+      if count == nil
+        return Layout.read_one(start, type)
+      end
+      step = FFI.size_of(type)
+      (0...count).map() do |index| Layout.read_one(start + index * step, type) end
+    end
+
+    def write(pointer: FFI::Pointer, name: String, value)
+      if @bits[name] != nil
+        return self.write_bits(pointer, name, value)
+      end
+      start = pointer + self.offset(name)
+      type = @types[name]
+      count = @counts[name]
+      if count == nil
+        return Layout.write_one(start, type, value)
+      end
+      step = FFI.size_of(type)
+      value.each_with_index() do |item, index|
+        if index < count
+          Layout.write_one(start + index * step, type, item)
+        end
+      end
+      nil
+    end
+
+    def read_bits(pointer: FFI::Pointer, name: String) -> Int
+      spec = @bits[name]
+      unit = (pointer + @offsets[name]).read(Layout.unit_type(spec[2], true))
+      value = (unit >> spec[0]) & ((1 << spec[1]) - 1)
+      if spec[3] && value >= (1 << (spec[1] - 1))
+        value = value - (1 << spec[1])
+      end
+      value
+    end
+
+    def write_bits(pointer: FFI::Pointer, name: String, value)
+      spec = @bits[name]
+      shift = spec[0]
+      width = spec[1]
+      low = if spec[3] then -(1 << (width - 1)) else 0 end
+      high = if spec[3] then (1 << (width - 1)) - 1 else (1 << width) - 1 end
+      if !(value is Int)
+        raise TypeError.new("FFI::Layout bit-field '#{name}' must be an Int")
+      end
+      if value < low || value > high
+        raise RangeError.new("FFI::Layout bit-field '#{name}' holds #{low} to #{high}, got #{value}")
+      end
+      at = pointer + @offsets[name]
+      type = Layout.unit_type(spec[2], true)
+      field_mask = (1 << width) - 1
+      unit = at.read(type) & ((field_mask << shift) ^ -1)
+      unit = unit | ((value & field_mask) << shift)
+      # Back into the signed range of the unit's type.
+      unit_bits = spec[2] * 8
+      unit = unit & ((1 << unit_bits) - 1)
+      if unit >= (1 << (unit_bits - 1))
+        unit = unit - (1 << unit_bits)
+      end
+      at.write(type, unit)
+      nil
+    end
+
+    ## An array field of chars as text, up to its first NUL.
+    def string(pointer: FFI::Pointer, name: String) -> String
+      start = pointer + self.offset(name)
+      count = @counts[name]
+      bytes = if count == nil then start.bytes(FFI.size_of(@types[name])) else start.bytes(count) end
+      ending = bytes.index("\0")
+      if ending == nil then bytes else bytes[0, ending] end
+    end
+
+    ## Every field as a Hash.
+    def to_h(pointer: FFI::Pointer) -> Hash
+      result = {}
+      @names.each() do |name| result[name] = self.read(pointer, name) end
+      result
+    end
+
+    ## Writes the fields the Hash names; the others keep what is there.
+    def fill(pointer: FFI::Pointer, values: Hash)
+      values.each() do |name, value| self.write(pointer, name, value) end
+      nil
+    end
+
+    def self.read_one(pointer, type)
+      if type is FFI::Layout
+        return type.to_h(pointer)
+      end
+      pointer.read(type)
+    end
+
+    def self.write_one(pointer, type, value)
+      if type is FFI::Layout
+        return type.fill(pointer, value)
+      end
+      pointer.write(type, value)
+    end
+  end
+
+  ## A C union: every field starts at offset 0, and its size is the largest
+  ## field's, rounded up to the strictest alignment. Fields take the same
+  ## forms as a Layout's, and it reads and writes the same way:
+  ##
+  ##     value = FFI::Union.new([["i", "int64"], ["d", "double"], ["bytes", "uint8", 8]])
+  ##
+  ## Passed by value, a union whose fields are all floating-point goes as its
+  ## largest field (on arm64, only if they are all the same floating type);
+  ## any other goes as integers. That matches how x86-64 and arm64 pass
+  ## unions, except that one mixing floating-point and integer fields of
+  ## different sizes may not match x86-64's ABI.
+  class Union < Layout
+    def initialize(fields: Array)
+      @types = {}
+      @bits = {}
+      @offsets = {}
+      @counts = {}
+      @names = []
+      largest = nil
+      largest_size = 0
+      widest = 1
+      floating = true
+      leaves = []
+      fields.each() do |field|
+        name = field[0]
+        type = field[1]
+        count = if field.size() > 2 then field[2] else nil end
+        if count != nil && count < 1
+          raise ArgumentError.new("FFI::Union field '#{name}' needs a count of at least 1")
+        end
+        size = FFI.size_of(type) * (if count == nil then 1 else count end)
+        align = FFI.align_of(type)
+        @types[name] = type
+        @offsets[name] = 0
+        @counts[name] = count
+        @names.push(name)
+        if size > largest_size || (size == largest_size && align > FFI.align_of(largest[1]))
+          largest = field
+          largest_size = size
+        end
+        if align > widest
+          widest = align
+        end
+        if !Union.floating?(type)
+          floating = false
+        end
+        Union.leaves(type).each() do |leaf|
+          if !leaves.include?(leaf)
+            leaves.push(leaf)
+          end
+        end
+      end
+      @size = (largest_size + widest - 1) / widest * widest
+      @align = widest
+      @largest = largest
+      # A union of floating-point fields goes in floating-point registers as its largest
+      # field: on x86-64 always, on arm64 only if every field has the same floating type
+      # (a homogeneous floating-point aggregate); otherwise arm64 passes it as integers.
+      @floating = floating && (leaves.size() == 1 || FFI.arch() == "x86_64")
+    end
+
+    # The scalar type names inside a type.
+    def self.leaves(type) -> Array
+      if type is FFI::Layout
+        return type.description().drop(1).flat_map() do |leaf| Union.leaves(leaf) end
+      end
+      if type is Array
+        return type.drop(1).flat_map() do |leaf| Union.leaves(leaf) end
+      end
+      [type]
+    end
+
+    # True if every scalar in the type is a float or double.
+    def self.floating?(type) -> Bool
+      if type is FFI::Layout
+        return type.description().drop(1).all?() do |leaf| Union.floating?(leaf) end
+      end
+      if type is Array
+        return type.drop(1).all?() do |leaf| Union.floating?(leaf) end
+      end
+      type == "float" || type == "double"
+    end
+
+    ## The struct libffi passes this union as (see the class comment).
+    def description() -> Array
+      if @floating
+        type = FFI.type_of(@largest[1])
+        if FFI.align_of(@largest[1]) != @align
+          raise ArgumentError.new("FFI::Union: this union cannot be passed by value (its largest field is not its most aligned)")
+        end
+        copies = if @largest.size() > 2 then @largest[2] else 1 end
+        result = ["struct"]
+        copies.times() do |copy| result.push(type) end
+        return result
+      end
+      filler = "uint64"
+      if @align == 1
+        filler = "uint8"
+      elsif @align == 2
+        filler = "uint16"
+      elsif @align == 4
+        filler = "uint32"
+      end
+      result = ["struct"]
+      (@size / FFI.size_of(filler)).times() do |copy| result.push(filler) end
+      result
+    end
+  end
+end

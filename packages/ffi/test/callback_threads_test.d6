@@ -1,0 +1,113 @@
+# Callbacks under threads: d6 threads (each its own VM) sorting through their
+# own callbacks at once, and a thread C starts itself calling a d6 callback,
+# which is refused with a warning rather than run on a VM it does not own.
+# Needs a d6 built with `make FFI=1`; test.sh runs it.
+
+require "../lib/ffi"
+
+def sort_in_thread(seed)
+  lib = FFI::Library.new()
+  qsort = lib.function("qsort", ["pointer", "size_t", "size_t", "pointer"])
+  compare = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b|
+    a.read("int32") - b.read("int32")
+  end
+  count = 2000
+  ok = true
+  20.times() do |round|
+    FFI::Pointer.alloc(4 * count) do |numbers|
+      count.times() do |i| numbers.write("int32", (i * 7919 + seed * 31 + round) % 10007, 4 * i) end
+      qsort.call(numbers, count, 4, compare)
+      (1...count).each() do |i|
+        if numbers.read("int32", 4 * (i - 1)) > numbers.read("int32", 4 * i)
+          ok = false
+        end
+      end
+    end
+  end
+  compare.free()
+  ok
+end
+
+threads = [1, 2, 3, 4].map() do |seed| Thread.new(sort_in_thread, seed) end
+results = threads.map() do |thread| thread.join() end
+
+libc = FFI::Library.new()
+pthread_create = libc.function("pthread_create", ["pointer", "pointer", "pointer", "pointer"], returns: "int")
+pthread_join = libc.function("pthread_join", ["uint64", "pointer"], returns: "int")
+ran = [false]
+worker = FFI::Callback.new(["pointer"], returns: "pointer") do |argument|
+  ran[0] = true
+  nil
+end
+FFI::Pointer.alloc(8) do |thread_id|
+  pthread_create.call(thread_id, nil, worker, nil)
+  pthread_join.call(thread_id.read("int64"), nil)
+end
+worker.free()
+
+# any_thread: C's own threads call a d6 block, wait until FFI.dispatch runs it
+# here, and get its result back (pthread_join hands over what the thread's
+# function returned).
+seen = []
+queued = FFI::Callback.new(["pointer"], returns: "pointer", any_thread: true) do |argument|
+  seen.push(argument.address())
+  argument.address() * 10
+end
+thread_ids = FFI::Pointer.alloc(8 * 3)
+[1, 2, 3].each_with_index() do |value, index|
+  pthread_create.call(thread_ids + 8 * index, nil, queued, value)
+end
+dispatched = 0
+deadline = Time.monotonic() + 20
+while dispatched < 3 && Time.monotonic() < deadline
+  dispatched = dispatched + FFI.dispatch(0.2)
+end
+returned = FFI::Pointer.alloc(8) do |slot|
+  (0...3).map() do |index|
+    pthread_join.call((thread_ids + 8 * index).read("int64"), slot)
+    slot.read("int64")
+  end
+end
+thread_ids.free()
+queued.free()
+queued_ok = dispatched == 3 && seen.sort() == [1, 2, 3] && returned == [10, 20, 30]
+
+# A raise in a queued call comes out of FFI.dispatch, and the waiting C
+# thread gets a zero result.
+failing = FFI::Callback.new(["pointer"], returns: "pointer", any_thread: true) do |argument|
+  raise ArgumentError.new("not on this thread")
+end
+raised = ""
+joined = FFI::Pointer.alloc(16) do |memory|
+  pthread_create.call(memory, nil, failing, 5)
+  until_deadline = Time.monotonic() + 20
+  while raised == "" && Time.monotonic() < until_deadline
+    begin
+      FFI.dispatch(0.2)
+    rescue e: ArgumentError
+      raised = e.message()
+    end
+  end
+  pthread_join.call(memory.read("int64"), memory + 8)
+  (memory + 8).read("int64")
+end
+failing.free()
+raise_ok = raised == "not on this thread" && joined == 0
+
+if !queued_ok
+  puts("callback threads: queued calls went wrong: ran #{dispatched}, saw #{seen}, C got #{returned}")
+  exit(1)
+end
+if !raise_ok
+  puts("callback threads: a raise in a queued call went wrong: '#{raised}', C got #{joined}")
+  exit(1)
+end
+if results != [true, true, true, true]
+  puts("callback threads: sorting went wrong: #{results}")
+  exit(1)
+end
+if ran[0]
+  puts("callback threads: a d6 block ran on a thread C started")
+  exit(1)
+end
+puts("callback threads: 4 threads sorted, foreign thread refused, queued calls dispatched")

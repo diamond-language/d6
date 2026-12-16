@@ -607,6 +607,10 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
              * DIAMOND_OBJECT_TIME's own. */
             const DiamondTensor *tensor=(const DiamondTensor *)unreached;
             size=sizeof(DiamondTensor)+tensor->rows*tensor->cols*sizeof(double);
+        } else if(unreached->kind==DIAMOND_OBJECT_FFI_MEMORY) {
+            DiamondFfiMemory *memory=(DiamondFfiMemory *)unreached;
+            size=sizeof(DiamondFfiMemory)+memory->size;
+            free(memory->memory);
         } else {
             size=sizeof(DiamondCell);
         }
