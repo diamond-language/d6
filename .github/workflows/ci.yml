@@ -466,25 +466,6 @@ jobs:
           make CC=gcc MINIMAL=1 FFI=1 BUILD_DIR=build-asan -j"$(nproc)" sanitize
           DIAMOND_BIN="$PWD/build-asan/d6" bash packages/ffi/test.sh
 
-  # FFI on macOS (arm64, clang, libSystem), with Homebrew's libffi.
-  test-ffi-macos:
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-      - name: Install dependencies (Homebrew)
-        run: brew install libffi pkgconf
-      - name: Build d6 with FFI
-        run: |
-          export PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig"
-          make CC=clang LDLIBS_CRYPT= MINIMAL=1 FFI=1 -j"$(sysctl -n hw.ncpu)" debug
-      - name: FFI tests
-        run: |
-          export PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig"
-          make CC=clang LDLIBS_CRYPT= MINIMAL=1 FFI=1 test-ffi-package
-
   # The oldest compiler d6 supports: GCC 14, as Debian 13 ships it. It has no #embed, so this
   # builds the byte-list fallback (build/embed/, docs/portability.md#toolchain-assumptions) and
   # links a `d6 build` binary through the same fallback.

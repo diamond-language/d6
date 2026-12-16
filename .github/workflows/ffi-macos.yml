@@ -1,0 +1,42 @@
+name: ffi macos
+
+# The experimental FFI (packages/ffi, built with `make FFI=1`) on macOS: arm64, clang,
+# libSystem, Homebrew's libffi. macOS runners are scarce and often never pick a job
+# up, and no release build includes FFI, so this runs apart from the test workflow:
+# on pull requests that touch FFI, weekly, and by hand. Linux x86-64 and arm64 FFI
+# jobs stay in ci.yml.
+on:
+  pull_request:
+    paths:
+      - 'src/vm_ffi.c'
+      - 'packages/ffi/**'
+      - '.github/workflows/ffi-macos.yml'
+  schedule:
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-ffi-macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Install dependencies (Homebrew)
+        run: brew install libffi pkgconf
+      - name: Build d6 with FFI
+        run: |
+          export PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig"
+          make CC=clang LDLIBS_CRYPT= MINIMAL=1 FFI=1 -j"$(sysctl -n hw.ncpu)" debug
+      - name: FFI tests
+        run: |
+          export PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig"
+          make CC=clang LDLIBS_CRYPT= MINIMAL=1 FFI=1 test-ffi-package

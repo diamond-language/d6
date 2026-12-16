@@ -129,7 +129,8 @@ to a d6 callback by C.
    fields of different sizes is passed as integers.
 3. **Platforms.** CI runs it on Linux x86-64 (`test-ffi`, with the JIT, ASan/UBSan and a
    GTK 4 window), Linux arm64 (`test-ffi-arm64`, interpreter and ASan/UBSan) and macOS on
-   Apple silicon (`test-ffi-macos`, Homebrew libffi). The WebAssembly and static musl
+   Apple silicon (`test-ffi-macos` in `ffi-macos.yml`, Homebrew libffi: on pull requests that
+   touch FFI, weekly and by hand, since macOS runners are scarce). The WebAssembly and static musl
    builds have no working dlopen, so they would keep it off; FreeBSD is untried.
 4. **Default builds** would need libffi-dev in every CI image and the release packages'
    dependencies, `d6 build --link` hints, and the self-hosted compiler

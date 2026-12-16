@@ -15,19 +15,16 @@ come only in minor releases, marked **Breaking** here.
   helper that `make window` builds and `make install` installs beside `d6`. d6 itself links
   no GUI libraries. Linux only for now. Only the app's own origin can call d6, and links to
   other sites open in the system browser. See `packages/window/README.md`.
-- Experimental FFI: the new `ffi` cut calls functions in C libraries with no C to write
-  (`FFI::Library.new("libm.so.6").function("cos", ["double"], returns: "double")`), with
-  `FFI::Pointer` for C memory and `FFI::Layout` for structs. It uses dlopen and libffi and is
-  only in builds made with `make FFI=1`; others raise. `--sandbox` denies it unless
-  `DIAMOND_SANDBOX_ALLOW` names the new `ffi` category. `FFI::Callback` turns a d6 block into a
-  C function pointer (for `qsort`, or GTK signals: `example/gtk_counter.d6` is a GTK 4 window
-  written in d6); C may call it while an FFI call is running on the same thread, or from C's
-  own threads with `any_thread: true`, which queues the call until `FFI.dispatch` runs it. An
-  `FFI::Layout` passes or returns a struct by value as a Hash, and lays out nested structs and
-  array fields as libffi does; `FFI::Union` describes unions, and `"uint:3"`-style types are bit-fields. Memory from `FFI::Pointer.alloc` is
-  freed by the GC once no pointer into it is left (`managed: false` for memory C takes over).
-  CI tests it on Linux x86-64 and arm64 and on macOS. See
-  `packages/ffi/README.md`.
+- **Experimental, not in release builds:** FFI. The new `ffi` cut calls functions in C
+  libraries with no C to write
+  (`FFI::Library.new("libm.so.6").function("cos", ["double"], returns: "double")`). It works
+  only in a d6 built from source with `make FFI=1`; the release packages and tarballs leave it
+  out, and calls there raise. The cut is not on the registry, and its API may change in any
+  release. It covers C memory (`FFI::Pointer`, freed by the GC unless `managed: false`),
+  structs, unions and bit-fields up to 64 bits by value (`FFI::Layout`, `FFI::Union`), and
+  callbacks (`FFI::Callback`, from C's own threads too with `any_thread: true`;
+  `example/gtk_counter.d6` is a GTK 4 window written in d6). `--sandbox` denies it unless
+  `DIAMOND_SANDBOX_ALLOW` names the new `ffi` category. See `packages/ffi/README.md`.
 - Each release's `.deb` and `.rpm` now come with a `d6-lang-window` package holding
   `d6-window`, which brings in GTK 4 and WebKitGTK; `d6-lang` itself still needs neither.
   `make install` no longer makes a `diamond-*` link for tools that never had that name.
