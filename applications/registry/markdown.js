@@ -4,7 +4,8 @@
 // safeHref() and link() before calling markdown().
 // A small Markdown subset rendered straight to DOM nodes (never innerHTML):
 // headings, paragraphs, fenced code, lists, blockquotes, rules, and inline
-// code, emphasis, and links. Only https and mailto links become anchors.
+// code, emphasis, and links. Only https and mailto links become anchors. HTML
+// comments on their own lines are hidden.
 const INLINE = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|(?<![\w])_([^_\s][^_]*)_(?![\w])|!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<((?:https:\/\/|mailto:)[^>\s]+)>|(https:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
 function inline(text, parent) {
   let last = 0;
@@ -26,11 +27,17 @@ function inline(text, parent) {
 function markdown(source, root) {
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
-  const isBlockStart = line => /^(#{1,6}\s|```|~~~|>\s?|\s*([-*+]|\d+[.)])\s+|\s*([-*_])(\s*\3){2,}\s*$)/.test(line);
+  const isBlockStart = line => /^(\s*<!--|#{1,6}\s|```|~~~|>\s?|\s*([-*+]|\d+[.)])\s+|\s*([-*_])(\s*\3){2,}\s*$)/.test(line);
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
     let match;
+    // An HTML comment, such as the docs checker's `<!-- doc-check: skip -->`, shows nothing.
+    if (/^\s*<!--/.test(line)) {
+      while (i < lines.length && !lines[i].includes('-->')) i++;
+      i++;
+      continue;
+    }
     if ((match = line.match(/^(```|~~~)/))) {
       const fence = match[1], body = [];
       i++;
