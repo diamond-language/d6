@@ -1049,3 +1049,10 @@ sha256 `ee69fb8e8b6486464bccacdead06fb4d09741d83c440f1e9969e50c0fde618b4`, after
 (`~/diamond-registry-backups/cutbackup-2026-12-19-202512-pre-mjolnir`). Credential 86 (30 minutes,
 `publish:mjolnir`) was revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6`
 passed for all 33 public cuts.
+
+`mjolnir` 0.7.2 (#798: `Migrations.column?` reads the catalog, so a migration that adds a column works on
+PostgreSQL) was published on 2026-12-19 UTC from main `9aa1cb9e` with `publish_cuts.sh`: sha256
+`769025913fe5a22f15fbc649b88543fd282dd17037cf70a0de17c873367a2e4b`, after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-19-205345-pre-mjolnir`). Credential 87 (30 minutes,
+`publish:mjolnir`) was revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6`
+passed for all 33 public cuts.
