@@ -430,9 +430,11 @@ jobs:
         run: dbus-run-session -- xvfb-run -a make MINIMAL=1 FFI=1 test-ffi-gtk
       - name: GTK 4 form callbacks
         run: |
-          make MINIMAL=1 FFI=1 facet
-          FACET_BIN="$PWD/build/facet" bash tools/install_local_cuts.sh .
-          build/d6 tools/prepare_registry_seed.d6 "$RUNNER_TEMP/ffi-seed" --selection applications/registry/ffi-cuts.json --expect docs/registry-ffi-inventory.json
+          # facet hashes archives with libcrypto, which MINIMAL leaves out; its own build
+          # directory keeps the minimal d6 above as it is.
+          make MINIMAL=1 NO_CRYPTO= FFI=1 BUILD_DIR=build-facet -j"$(nproc)" facet
+          FACET_BIN="$PWD/build-facet/facet" bash tools/install_local_cuts.sh .
+          build/d6 tools/prepare_registry_seed.d6 "$RUNNER_TEMP/ffi-seed" --selection applications/registry/ffi-cuts.json --facet "$PWD/build-facet/facet" --expect docs/registry-ffi-inventory.json
           DIAMOND_BIN="$PWD/build/d6" dbus-run-session -- xvfb-run -a bash packages/gtk4/test.sh
       - name: FFI tests under ASan and UBSan
         env:
