@@ -26,17 +26,25 @@ def churn()
   garbage.size()
 end
 
-# destroy() from a button's block outside run(): it waits for the click to finish,
-# then the form is gone.
+# A click is delivered from the main loop, not by activate(). Destroying a form with
+# a click still pending must keep it from reaching the freed callback when another
+# form's loop runs.
 clicks = [0]
-form = Gtk4::Form.new("Destroy on click")
+form = Gtk4::Form.new("Destroyed with a click pending")
 form.button("Go") do
   clicks[0] = clicks[0] + 1
-  form.destroy()
 end
 form.activate("Go")
+form.destroy()
 churn()
-check("destroyed from a click", clicks[0], 1)
+other = Gtk4::Form.new("Loop after a destroy")
+other.button("Done") do
+  other.close()
+end
+other.run() do
+  other.activate("Done")
+end
+check("pending click after destroy", clicks[0], 0)
 check("no button after destroy", raises() do form.activate("Go") end, "Unknown button")
 check("closed after destroy", raises() do form.label("x", "y") end, "Form closed")
 

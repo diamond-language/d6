@@ -78,9 +78,7 @@ module Gtk4
     def activate(title: String)
       widget = @widgets["button:" + title]
       raise RuntimeError.new("Unknown button") if widget == nil
-      activated = @gtk.function("gtk_widget_activate", ["pointer"], returns: "int").call(widget)
-      destroy() if @destroy_pending
-      activated
+      @gtk.function("gtk_widget_activate", ["pointer"], returns: "int").call(widget)
     end
 
     def close()
