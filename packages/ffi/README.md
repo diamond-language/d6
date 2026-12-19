@@ -3,9 +3,10 @@
 Call functions in C libraries from d6, without writing or compiling any C.
 
 **Experimental.** It needs a d6 built with `make FFI=1`; release packages are
-built without it, and every call there raises a `RuntimeError` saying so. It is
-not on the registry: `tools/install_local_cuts.sh your-project` in a d6 checkout
-installs it. Its API may change in any release. A
+built without it, and every call there raises a `RuntimeError` saying so.
+Build facet with the same flag (`make FFI=1 facet`) to install this cut.
+For local development use `tools/install_local_cuts.sh your-project` in a d6
+checkout. Its API may change in any release. A
 wrong signature or a bad pointer crashes the process instead of raising, as
 FFI does in every language. The `--sandbox` mode refuses it unless
 `DIAMOND_SANDBOX_ALLOW` names `ffi`.

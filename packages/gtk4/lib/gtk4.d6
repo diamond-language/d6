@@ -1,0 +1,99 @@
+require_cut "ffi"
+
+module Gtk4
+  class Form
+    def initialize(title: String, width: Int = 360, height: Int = 180)
+      @gtk = FFI::Library.new("libgtk-4.so.1")
+      @objects = FFI::Library.new("libgobject-2.0.so.0")
+      @glib = FFI::Library.new("libglib-2.0.so.0")
+      @callbacks = []
+      @widgets = {}
+      @started = false
+      if @gtk.function("gtk_init_check", [], returns: "int").call() == 0
+        raise RuntimeError.new("GTK could not open a display")
+      end
+      @window = @gtk.function("gtk_window_new", [], returns: "pointer").call()
+      @gtk.function("gtk_window_set_hide_on_close", ["pointer", "int"]).call(@window, 1)
+      @gtk.function("gtk_window_set_title", ["pointer", "string"]).call(@window, title)
+      @gtk.function("gtk_window_set_default_size", ["pointer", "int", "int"]).call(@window, width, height)
+      @box = @gtk.function("gtk_box_new", ["int", "int"], returns: "pointer").call(1, 12)
+      @gtk.function("gtk_window_set_child", ["pointer", "pointer"]).call(@window, @box)
+    end
+
+    def append(widget)
+      @gtk.function("gtk_box_append", ["pointer", "pointer"]).call(@box, widget)
+    end
+
+    def label(name: String, text: String)
+      raise RuntimeError.new("Form closed") if @window == nil
+      widget = @gtk.function("gtk_label_new", ["string"], returns: "pointer").call(text)
+      @widgets["label:" + name] = widget
+      append(widget)
+    end
+
+    def set_label(name: String, text: String)
+      widget = @widgets["label:" + name]
+      raise RuntimeError.new("Unknown label") if widget == nil
+      @gtk.function("gtk_label_set_text", ["pointer", "string"]).call(widget, text)
+    end
+
+    def entry(name: String, text: String = "")
+      raise RuntimeError.new("Form closed") if @window == nil
+      widget = @gtk.function("gtk_entry_new", [], returns: "pointer").call()
+      @gtk.function("gtk_editable_set_text", ["pointer", "string"]).call(widget, text)
+      @widgets["entry:" + name] = widget
+      append(widget)
+    end
+
+    def text(name: String)
+      widget = @widgets["entry:" + name]
+      raise RuntimeError.new("Unknown entry") if widget == nil
+      @gtk.function("gtk_editable_get_text", ["pointer"], returns: "string").call(widget)
+    end
+
+    def button(title: String, &block)
+      raise RuntimeError.new("Form closed") if @window == nil
+      widget = @gtk.function("gtk_button_new_with_label", ["string"], returns: "pointer").call(title)
+      callback = FFI::Callback.new(["pointer", "pointer"]) do |button, data|
+        block.call()
+      end
+      @callbacks.push(callback)
+      connect = @objects.function("g_signal_connect_data",
+        ["pointer", "string", "pointer", "pointer", "pointer", "int"], returns: "ulong")
+      connect.call(widget, "clicked", callback, nil, nil, 0)
+      @widgets["button:" + title] = widget
+      append(widget)
+    end
+
+    def activate(title: String)
+      widget = @widgets["button:" + title]
+      raise RuntimeError.new("Unknown button") if widget == nil
+      @gtk.function("gtk_widget_activate", ["pointer"], returns: "int").call(widget)
+    end
+
+    def close()
+      return if @window == nil
+      @gtk.function("gtk_window_close", ["pointer"]).call(@window)
+    end
+
+    def run(&block)
+      raise RuntimeError.new("Form already started") if @started
+      @started = true
+      begin
+        visible = @gtk.function("gtk_widget_get_visible", ["pointer"], returns: "int")
+        step = @glib.function("g_main_context_iteration", ["pointer", "int"], returns: "int")
+        @gtk.function("gtk_window_present", ["pointer"]).call(@window)
+        block.call() if block != nil
+        while visible.call(@window) != 0
+          step.call(nil, 1)
+        end
+      ensure
+        @gtk.function("gtk_window_destroy", ["pointer"]).call(@window)
+        @widgets = {}
+        @callbacks = []
+        @window = nil
+        @box = nil
+      end
+    end
+  end
+end

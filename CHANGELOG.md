@@ -5,6 +5,13 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Added
+
+- The experimental `gtk4` cut builds native Linux forms with labels, text
+  entries and button callbacks. It requires GTK 4 and a d6 built with FFI.
+
 ## 2.5.0
 
 Released 2026-12-19. See the [release notes](docs/release-2.5.0.md) and
@@ -31,7 +38,7 @@ Released 2026-12-19. See the [release notes](docs/release-2.5.0.md) and
   libraries with no C to write
   (`FFI::Library.new("libm.so.6").function("cos", ["double"], returns: "double")`). It works
   only in a d6 built from source with `make FFI=1`; the release packages and tarballs leave it
-  out, and calls there raise. The cut is not on the registry, and its API may change in any
+  out, and calls there raise. The cut requires an FFI-enabled facet and its API may change in any
   release. It covers C memory (`FFI::Pointer`, freed by the GC unless `managed: false`),
   structs, unions and bit-fields up to 64 bits by value (`FFI::Layout`, `FFI::Union`), and
   callbacks (`FFI::Callback`, from C's own threads too with `any_thread: true`;
