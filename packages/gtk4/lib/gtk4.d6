@@ -7,8 +7,11 @@ module Gtk4
       @objects = FFI::Library.new("libgobject-2.0.so.0")
       @glib = FFI::Library.new("libglib-2.0.so.0")
       @callbacks = []
+      @handlers = []
       @widgets = {}
       @started = false
+      @in_callback = 0
+      @destroy_pending = false
       if @gtk.function("gtk_init_check", [], returns: "int").call() == 0
         raise RuntimeError.new("GTK could not open a display")
       end
@@ -55,12 +58,19 @@ module Gtk4
       raise RuntimeError.new("Form closed") if @window == nil
       widget = @gtk.function("gtk_button_new_with_label", ["string"], returns: "pointer").call(title)
       callback = FFI::Callback.new(["pointer", "pointer"]) do |button, data|
-        block.call()
+        # destroy() from inside here waits until the click is handled: GTK and the FFI
+        # are still using this callback until it returns.
+        @in_callback += 1
+        begin
+          block.call()
+        ensure
+          @in_callback -= 1
+        end
       end
       @callbacks.push(callback)
       connect = @objects.function("g_signal_connect_data",
         ["pointer", "string", "pointer", "pointer", "pointer", "int"], returns: "ulong")
-      connect.call(widget, "clicked", callback, nil, nil, 0)
+      @handlers.push([widget, connect.call(widget, "clicked", callback, nil, nil, 0)])
       @widgets["button:" + title] = widget
       append(widget)
     end
@@ -84,16 +94,34 @@ module Gtk4
         step = @glib.function("g_main_context_iteration", ["pointer", "int"], returns: "int")
         @gtk.function("gtk_window_present", ["pointer"]).call(@window)
         block.call() if block != nil
-        while visible.call(@window) != 0
+        while @window != nil && !@destroy_pending && visible.call(@window) != 0
           step.call(nil, 1)
         end
       ensure
-        @gtk.function("gtk_window_destroy", ["pointer"]).call(@window)
-        @widgets = {}
-        @callbacks = []
-        @window = nil
-        @box = nil
+        destroy()
       end
+    end
+
+    ## Destroys the window and releases its button callbacks. run() does this when it
+    ## returns; call it for a form that is never run. Called from a button's block, it
+    ## happens once that block returns.
+    def destroy()
+      return if @window == nil
+      if @in_callback > 0
+        @destroy_pending = true
+        return
+      end
+      # Disconnected first, so GTK can't call a callback once it is freed.
+      disconnect = @objects.function("g_signal_handler_disconnect", ["pointer", "ulong"])
+      @handlers.each() do |handler| disconnect.call(handler[0], handler[1]) end
+      @gtk.function("gtk_window_destroy", ["pointer"]).call(@window)
+      @callbacks.each() do |callback| callback.free() end
+      @handlers = []
+      @callbacks = []
+      @widgets = {}
+      @window = nil
+      @box = nil
+      @destroy_pending = false
     end
   end
 end

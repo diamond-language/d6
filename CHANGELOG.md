@@ -11,6 +11,15 @@ come only in minor releases, marked **Breaking** here.
 
 - The experimental `gtk4` cut builds native Linux forms with labels, text
   entries and button callbacks. It requires GTK 4 and a d6 built with FFI.
+  Its forms disconnect and free their button callbacks when they are destroyed
+  (0.1.1), and `Form#destroy` tears down a form that never runs. It can also be
+  called from a button's own block.
+
+### Fixed
+
+- FFI (experimental, source builds only): a callback's block that freed its own
+  `FFI::Callback` while C was calling it read freed memory once the block
+  returned. The release now waits until that call is over.
 
 ## 2.5.0
 

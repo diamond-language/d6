@@ -1,0 +1,83 @@
+# Button callbacks across a form's life: destroyed from inside a click, never run,
+# and many forms in a row with collections in between. Needs a display (CI: xvfb-run)
+# and a d6 built with FFI; test.sh runs it.
+require "../lib/gtk4"
+
+def check(name, actual, expected)
+  if actual != expected
+    puts("FAIL #{name}: expected #{expected.inspect()}, got #{actual.inspect()}")
+    exit(1)
+  end
+end
+
+def raises(&block)
+  begin
+    block.call()
+    nil
+  rescue error: StandardError
+    error.message()
+  end
+end
+
+# Allocation enough to run collections, so a callback freed too early or still
+# reachable from C would be found by the sanitizer build.
+def churn()
+  garbage = (1..2000).map() do |n| "garbage #{n}" end
+  garbage.size()
+end
+
+# A click is delivered from the main loop, not by activate(). Destroying a form with
+# a click still pending must keep it from reaching the freed callback when another
+# form's loop runs.
+clicks = [0]
+form = Gtk4::Form.new("Destroyed with a click pending")
+form.button("Go") do
+  clicks[0] = clicks[0] + 1
+end
+form.activate("Go")
+form.destroy()
+churn()
+other = Gtk4::Form.new("Loop after a destroy")
+other.button("Done") do
+  other.close()
+end
+other.run() do
+  other.activate("Done")
+end
+check("pending click after destroy", clicks[0], 0)
+check("no button after destroy", raises() do form.activate("Go") end, "Unknown button")
+check("closed after destroy", raises() do form.label("x", "y") end, "Form closed")
+
+# destroy() from a button's block while run() loops: run() returns.
+running = Gtk4::Form.new("Destroy while running")
+running.button("Stop") do
+  running.destroy()
+end
+running.run() do
+  running.activate("Stop")
+end
+check("run returned after destroy", raises() do running.activate("Stop") end, "Unknown button")
+
+# A form that never runs is torn down with destroy(), and destroy() twice is fine.
+idle = Gtk4::Form.new("Never run")
+idle.button("Unused") do end
+idle.destroy()
+idle.destroy()
+
+# Forms one after another, each closed from its own click, with collections between.
+total = [0]
+(1..20).each() do |round|
+  each_form = Gtk4::Form.new("Round #{round}")
+  each_form.entry("n", round.to_s())
+  each_form.button("Add") do
+    total[0] = total[0] + each_form.text("n").to_i()
+    each_form.close()
+  end
+  each_form.run() do
+    each_form.activate("Add")
+  end
+  churn()
+end
+check("all rounds clicked", total[0], 210)
+
+puts("gtk4 lifetimes ok")

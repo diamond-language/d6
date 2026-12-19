@@ -23,8 +23,6 @@ for what each kind of release promises and the [changelog](../CHANGELOG.md) for 
 The webview bridge works with the standard runtime. Native widget bindings
 use FFI and need a separate build; the experimental `gtk4` cut is published.
 
-- Check `gtk4` callback lifetimes when the window closes while a callback
-  is still reachable from C.
 - Evaluate application bundles and a macOS WebKit helper against real apps.
 
 ### Packages and runtime
