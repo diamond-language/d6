@@ -174,6 +174,7 @@ The selected version is 0.7.0.
 The backup helper requires a new directory and verifies the downloaded snapshot
 by restoring it into a temporary local directory. Choose its destination outside
 this source checkout. Follow the [production backup procedure](../applications/registry/deploy/PRODUCTION.md#current-backup-and-alert-choices).
+
 ## Cuts requiring FFI
 
 Keep these cuts in a separate inventory because the default facet rejects
