@@ -28,6 +28,26 @@ def run_tests()
 
   def open_db(conn) = MySQL.open(conn[0], conn[1], conn[2], conn[3], conn[4])
 
+  # A prepared INSERT ... RETURNING that fails mid-result (a duplicate key) is reset, so running
+  # it again works instead of waiting forever for rows the server will never send.
+  def test_returning_after_error(conn)
+    db = open_db(conn)
+    db.execute("DROP TABLE IF EXISTS arel_returning_retry")
+    db.execute("CREATE TABLE arel_returning_retry (id INT AUTO_INCREMENT PRIMARY KEY, k INT UNIQUE)")
+    statement = db.prepare("INSERT INTO arel_returning_retry (k) VALUES (?) RETURNING k")
+    Minitest.assert_equal([{"k": 1}], statement.query([1]))
+    duplicate = false
+    begin
+      statement.query([1])
+    rescue error: MySQLError
+      duplicate = true
+    end
+    Minitest.assert(duplicate, "the duplicate key fails")
+    Minitest.assert_equal([{"k": 2}], statement.query([2]))
+    db.execute("DROP TABLE arel_returning_retry")
+    db.close()
+  end
+
   def test_error_cleanup(conn)
     db = open_db(conn)
     invalid = false
@@ -309,6 +329,9 @@ def run_tests()
   end
   suite.test("insert/update/delete + RETURNING") do
     test_insert_update_delete_returning(conn, visitor)
+  end
+  suite.test("a prepared RETURNING insert runs again after a duplicate key") do
+    test_returning_after_error(conn)
   end
   suite.test("DEFAULT VALUES + per-column DEFAULT") do
     test_default_values_and_column_default(conn, visitor)

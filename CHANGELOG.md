@@ -22,9 +22,21 @@ come only in minor releases, marked **Breaking** here.
   catalog for a column before a migration adds it. A failing `SELECT` probe
   aborts the migration's transaction on PostgreSQL, which broke Goblin's
   migrations there.
+- `mjolnir` 0.7.3: `Mjolnir::Table` defines tables once and writes the DDL that
+  SQLite, PostgreSQL and MySQL/MariaDB each accept: portable column types,
+  `id()` keys, foreign keys with `on_delete`, composite and unique keys,
+  indexes and `CHECK`s. A `Table` is a migration step, and creating it again
+  is safe. `Migrations.add_column` adds a column only if it's missing,
+  `Migrations.index?` checks for an index, and `Migrations.missing_columns`
+  lists the fields a schema declares that its table lacks.
 
 ### Fixed
 
+- MySQL/MariaDB: a prepared statement whose result ended in an error, such as an
+  `INSERT ... RETURNING` that hit a duplicate key, hung on its next run. It
+  waited for rows the server would never send. The statement is now reset
+  after the error. On MariaDB, Mjolnir caches its inserts this way, so a
+  unique-constraint error froze the next insert of the same shape.
 - FFI (experimental, source builds only): a callback's block that freed its own
   `FFI::Callback` while C was calling it read freed memory once the block
   returned. The release now waits until that call is over.

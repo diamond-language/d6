@@ -175,7 +175,7 @@ The block's value is returned. A returned `Err` or a raised exception rolls back
 
 `Mjolnir.open_sqlite(path)` opens a database set up for a server: foreign keys enforced, WAL journaling, a five-second busy timeout, and `synchronous = NORMAL` (a power loss can drop the last few commits but cannot corrupt the database; pass `synchronous: "FULL"` when it must not).
 
-`Mjolnir::Migrations.run(db, migrations)` applies each `[version, steps]` pair not yet recorded in `schema_migrations`, in order, and returns the versions it applied. A step is a SQL String or a function that takes the connection. Each migration runs in its own transaction (`BEGIN IMMEDIATE` on SQLite) and checks again inside it, so every server worker can migrate as it starts without two of them applying one migration twice.
+`Mjolnir::Migrations.run(db, migrations)` applies each `[version, steps]` pair not yet recorded in `schema_migrations`, in order, and returns the versions it applied. A step is a SQL String, a `Mjolnir::Table`, or a function that takes the connection. Each migration runs in its own transaction (`BEGIN IMMEDIATE` on SQLite) and checks again inside it, so every server worker can migrate as it starts without two of them applying one migration twice.
 
 ```ruby
 require_cut "mjolnir"
@@ -195,7 +195,51 @@ Mjolnir::Migrations.run(db, migrations())   # => []
 
 Never edit or reorder a released migration; add a new one. On MySQL and MariaDB, DDL commits implicitly, so make those migrations safe to run again (`CREATE TABLE IF NOT EXISTS`). Pass the Arel visitor as the third argument for a database other than SQLite, and `table:` / `column:` to keep an existing bookkeeping table.
 
-A step that adds a column checks first with `Mjolnir::Migrations.column?(db, table, column)`, which reads the catalog: `ALTER TABLE ... ADD COLUMN` has no portable `IF NOT EXISTS`, and probing with a failing `SELECT` aborts the migration's transaction on PostgreSQL.
+### Defining tables
+
+`Mjolnir::Table` writes the `CREATE TABLE` for you, in the form each database accepts, so one migration runs on SQLite, PostgreSQL, MySQL and MariaDB. A `Table` is a migration step on its own:
+
+```ruby
+require_cut "mjolnir"
+
+def users() = Mjolnir::Table.new("users")
+  .id()
+  .column("email", :string, null: false, unique: true)
+  .column("admin", :bool, null: false, default: false)
+  .column("bio", :text, null: false, default: "")
+
+def posts() = Mjolnir::Table.new("posts")
+  .id()
+  .column("user_id", :int, null: false, references: "users", on_delete: :cascade)
+  .column("title", :string, size: 120, null: false)
+  .column("position", :int, null: false, default: 0)
+  .unique(["user_id", "position"])
+  .index(["user_id", "title"])
+  .check("position >= 0")
+
+def add_nickname(db) = Mjolnir::Migrations.add_column(db, "users", "nickname", :string, size: 40)
+
+db = Mjolnir.open_sqlite(":memory:")
+Mjolnir::Migrations.run(db, [["001_users", [users()]], ["002_posts", [posts()]], ["003_nickname", [add_nickname]]])   # => ["001_users", "002_posts", "003_nickname"]
+```
+
+| Type | SQLite | PostgreSQL | MySQL, MariaDB |
+|---|---|---|---|
+| `:int` | `INTEGER` | `BIGINT` | `BIGINT` |
+| `:string` (`size:`, default 255) | `VARCHAR(n)` | `VARCHAR(n)` | `VARCHAR(n)` |
+| `:text` | `TEXT` | `TEXT` | `LONGTEXT` |
+| `:bool` | `INTEGER` | `BOOLEAN` | `BOOLEAN` |
+| `:float` | `REAL` | `DOUBLE PRECISION` | `DOUBLE` |
+
+`id()` is an auto-incrementing 64-bit key. `:int` is 64 bits on every database, so a `references` column always matches the key it points at. MySQL requires that, and it ignores a `REFERENCES` written on the column, so foreign keys go in as table constraints. `on_delete` is `:cascade`, `:set_null`, `:restrict` or `:no_action`. `primary_key([...])` makes a composite key. `unique([...])` adds a unique constraint. `index([...], name:, unique:)` adds an index, named `<table>_<columns>_idx` by default. `check(sql)` adds a `CHECK`. Every name must be a plain identifier.
+
+`create(db)` runs `CREATE TABLE IF NOT EXISTS`, then creates each index the catalog doesn't already list (MySQL has no `CREATE INDEX IF NOT EXISTS`). So a retried migration is safe even where DDL commits on its own. `table.statements(:postgres)` returns the SQL without running it.
+
+Changing a table later:
+
+- `Mjolnir::Migrations.add_column(db, table, name, type, ...)` adds a column only if it's missing, and returns whether it did. It takes the options of `column` except `unique` and `primary_key`.
+- `Mjolnir::Migrations.column?` and `index?` read the catalog. Probing with a failing `SELECT` aborts the migration's transaction on PostgreSQL.
+- `Mjolnir::Migrations.missing_columns(db, schema)` lists the fields a schema declares that its table lacks: a start-up or test check that code and database agree.
 
 ## Notes
 

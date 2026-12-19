@@ -34,6 +34,7 @@ def w_connect()
   dialect = dialect_name()
   if dialect == "sqlite" || dialect == "sqlite_no_returning"
     db = SQLite3.open(":memory:")
+    db.execute("PRAGMA foreign_keys = ON")
     key = "INTEGER PRIMARY KEY"
     text = "TEXT"
   elsif dialect == "postgres"
@@ -46,7 +47,7 @@ def w_connect()
     key = "INT AUTO_INCREMENT PRIMARY KEY"
     text = "VARCHAR(100)"
   end
-  ["authors", "notes", "seen", "w_migrated", "w_migrations"].each() do |table| db.execute("DROP TABLE IF EXISTS #{table}") end
+  ["t_children", "t_pairs", "t_parents", "authors", "notes", "seen", "w_migrated", "w_migrations"].each() do |table| db.execute("DROP TABLE IF EXISTS #{table}") end
   db.execute("CREATE TABLE authors (id #{key}, name #{text} NOT NULL, email #{text} UNIQUE, created_at BIGINT, updated_at BIGINT)")
   db.execute("CREATE TABLE notes (id #{key}, body #{text} NOT NULL)")
   db.execute("CREATE TABLE seen (game_id INT NOT NULL, player_id INT NOT NULL, hits INT NOT NULL, PRIMARY KEY (game_id, player_id))")
@@ -66,6 +67,31 @@ end
 def w_authors() = Mjolnir::Schema.new("authors", {"id": :int, "name": :string, "email": :string, "created_at": :int, "updated_at": :int}, build_w_author, "id", true)
 def w_notes() = Mjolnir::Schema.new("notes", {"id": :int, "body": :string}, build_w_note)
 def w_seen() = Mjolnir::Schema.new("seen", {"game_id": :int, "player_id": :int, "hits": :int}, build_w_seen, primary_key: ["game_id", "player_id"])
+
+def plain_w_row(row) = row
+
+# Tables from Mjolnir::Table, with every option the builder renders.
+def t_parents() = Mjolnir::Table.new("t_parents").id()
+  .column("slug", :string, size: 40, null: false, unique: true)
+  .column("active", :bool, null: false, default: true)
+  .column("score", :float, default: 1.5)
+  .column("note", :text, null: false, default: "it's a \\ test")
+def t_children() = Mjolnir::Table.new("t_children").id()
+  .column("parent_id", :int, null: false, references: "t_parents", on_delete: :cascade)
+  .column("adopter_id", :int, references: "t_parents", on_delete: :set_null)
+  .column("place", :int, null: false, default: 0)
+  .unique(["parent_id", "place"])
+  .index(["adopter_id"])
+  .check("place >= 0")
+def t_pairs() = Mjolnir::Table.new("t_pairs")
+  .column("left_id", :int, null: false, references: "t_parents.id", on_delete: :cascade)
+  .column("right_label", :string, size: 20, null: false)
+  .primary_key(["left_id", "right_label"])
+  .index(["right_label"], name: "t_pairs_label", unique: true)
+
+def t_parent_schema() = Mjolnir::Schema.new("t_parents", {"id": :int, "slug": :string, "active": :bool, "score": :float, "note": :string}, plain_w_row)
+def t_child_schema() = Mjolnir::Schema.new("t_children", {"id": :int, "parent_id": :int, "adopter_id": :int, "place": :int}, plain_w_row)
+
 
 def w_author(repo, name, email = nil) =
   repo.insert!(Mjolnir::Changeset.cast(w_authors(), nil, {"name": name, "email": email}, ["name", "email"]))
@@ -262,6 +288,64 @@ def run_tests()
     # The connection is usable, and writing outside a transaction commits on its own.
     w_author(repo, "after")
     Minitest.assert_equal(1, repo.count(w_authors().query()))
+  end
+
+  suite.test("Table creates the same tables on every database, and again without error") do
+    connected = w_connect()
+    db = connected[0]
+    visitor = connected[1]
+    migrations = [["001", [t_parents(), t_children(), t_pairs()]]]
+    Minitest.assert_equal(["001"], Mjolnir::Migrations.run(db, migrations, visitor, table: "w_migrations"))
+    # A second create finds the tables and every index in place.
+    [t_parents(), t_children(), t_pairs()].each() do |table| table.create(db) end
+    Minitest.assert(Mjolnir::Migrations.index?(db, "t_children", "t_children_adopter_id_idx"))
+    Minitest.assert(Mjolnir::Migrations.index?(db, "t_pairs", "t_pairs_label"))
+    Minitest.assert(!Mjolnir::Migrations.index?(db, "t_children", "nope_idx"))
+    Minitest.assert_equal([], Mjolnir::Migrations.missing_columns(db, t_parent_schema()))
+
+    # Defaults, read back through a schema: a bool, a float and text with a quote and a backslash.
+    repo = Mjolnir::Repo.new(db, visitor)
+    parents = t_parent_schema()
+    ada = repo.insert!(Mjolnir::Changeset.cast(parents, nil, {"slug": "ada"}, ["slug"]))
+    Minitest.assert_equal(true, ada["active"])
+    Minitest.assert_equal(1.5, ada["score"])
+    Minitest.assert_equal("it's a \\ test", ada["note"])
+    off = repo.insert!(Mjolnir::Changeset.cast(parents, nil, {"slug": "bob", "active": false}, ["slug", "active"]))
+    Minitest.assert_equal(false, repo.get(parents, off["id"])["active"])
+    Minitest.assert(off["id"] > ada["id"], "id() generates increasing keys")
+
+    # The constraints hold: unique columns, the composite unique, the check, the foreign key.
+    Minitest.assert_raises[StandardError]() do repo.insert!(Mjolnir::Changeset.cast(parents, nil, {"slug": "ada"}, ["slug"])) end
+    children = t_child_schema()
+    child = repo.insert!(Mjolnir::Changeset.cast(children, nil, {"parent_id": ada["id"], "adopter_id": off["id"]}, ["parent_id", "adopter_id"]))
+    Minitest.assert_equal(0, child["place"])
+    Minitest.assert_raises[StandardError]() do repo.insert!(Mjolnir::Changeset.cast(children, nil, {"parent_id": ada["id"]}, ["parent_id"])) end
+    Minitest.assert_raises[StandardError]() do repo.insert!(Mjolnir::Changeset.cast(children, nil, {"parent_id": ada["id"], "place": -1}, ["parent_id", "place"])) end
+    Minitest.assert_raises[StandardError]() do repo.insert!(Mjolnir::Changeset.cast(children, nil, {"parent_id": 9999}, ["parent_id"])) end
+    db.execute("INSERT INTO t_pairs (left_id, right_label) VALUES (?, ?)", [ada["id"], "x"])
+    Minitest.assert_raises[StandardError]() do db.execute("INSERT INTO t_pairs (left_id, right_label) VALUES (?, ?)", [off["id"], "x"]) end
+
+    # ON DELETE SET NULL, then ON DELETE CASCADE.
+    repo.delete(parents, off["id"])
+    Minitest.assert_equal(nil, repo.get(children, child["id"])["adopter_id"])
+    repo.delete(parents, ada["id"])
+    Minitest.assert_equal(0, repo.count(children.query()))
+    Minitest.assert_equal(0, db.query("SELECT COUNT(*) AS n FROM t_pairs")[0]["n"])
+  end
+
+  suite.test("add_column adds a missing column once, with its default and foreign key") do
+    connected = w_connect()
+    db = connected[0]
+    t_parents().create(db)
+    t_children().create(db)
+    db.execute("INSERT INTO t_parents (slug) VALUES ('ada')")
+    Minitest.assert(Mjolnir::Migrations.add_column(db, "t_parents", "nickname", :string, size: 30, null: false, default: "none"))
+    Minitest.assert(!Mjolnir::Migrations.add_column(db, "t_parents", "nickname", :string, size: 30, null: false, default: "none"))
+    Minitest.assert_equal("none", db.query("SELECT nickname FROM t_parents")[0]["nickname"])
+    Minitest.assert(Mjolnir::Migrations.add_column(db, "t_children", "mentor_id", :int, references: "t_parents", on_delete: :set_null))
+    Minitest.assert(Mjolnir::Migrations.column?(db, "t_children", "mentor_id"))
+    widened = Mjolnir::Schema.new("t_parents", {"id": :int, "slug": :string, "middle": :string, "nickname": :string}, plain_w_row)
+    Minitest.assert_equal(["middle"], Mjolnir::Migrations.missing_columns(db, widened))
   end
 
   suite.test("column? reads the catalog, so a missing column doesn't abort the migration") do

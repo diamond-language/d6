@@ -33,7 +33,7 @@ module Mjolnir
   ## once per database.
   ##
   ## A migration is `[version, steps]`. `version` is a String that never changes once
-  ## released (`"001_users"`). Each step is either a SQL String or a function that takes
+  ## released (`"001_users"`). Each step is a SQL String, a `Mjolnir::Table`, or a function that takes
   ## the connection, for work SQL can't express (backfilling rows from code, say).
   ##
   ## Every server worker can call `run` as it starts. Each pending migration runs in its
@@ -99,9 +99,10 @@ module Mjolnir
     ## Mjolnir::Migrations.column?(db, "users", "email")      # => false
     ## ```
     def self.column?(db, table: String, column: String) -> Bool
-      if db is SQLite3
+      case Mjolnir::Migrations.dialect(db)
+      when :sqlite
         rows = db.query("SELECT 1 AS found FROM pragma_table_info(?) WHERE name = ?", [table, column])
-      elsif db is PostgreSQL
+      when :postgres
         rows = db.query("SELECT 1 AS found FROM information_schema.columns " +
           "WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?", [table, column])
       else
@@ -109,6 +110,86 @@ module Mjolnir
           "WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?", [table, column])
       end
       rows.length() > 0
+    end
+
+    ## Whether `table` has an index named `index`, from the database's catalog.
+    ## `Table#create` asks before each index, since MySQL has no `CREATE INDEX IF NOT EXISTS`.
+    def self.index?(db, table: String, index: String) -> Bool
+      case Mjolnir::Migrations.dialect(db)
+      when :sqlite
+        rows = db.query("SELECT 1 AS found FROM pragma_index_list(?) WHERE name = ?", [table, index])
+      when :postgres
+        rows = db.query("SELECT 1 AS found FROM pg_indexes " +
+          "WHERE schemaname = current_schema() AND tablename = ? AND indexname = ?", [table, index])
+      else
+        rows = db.query("SELECT 1 AS found FROM information_schema.statistics " +
+          "WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?", [table, index])
+      end
+      rows.length() > 0
+    end
+
+    ## `:sqlite`, `:postgres` or `:mysql` (MariaDB too), from the connection's class. Raises
+    ## `ArgumentError` for any other connection.
+    def self.dialect(db) -> Symbol
+      if db is SQLite3 then return :sqlite end
+      if db is PostgreSQL then return :postgres end
+      if db is MySQL then return :mysql end
+      raise ArgumentError.new("Mjolnir migrations need a SQLite3, PostgreSQL or MySQL connection")
+    end
+
+    ## Adds a column to `table` unless it has one by that name, and returns whether it did.
+    ## The column takes the options of `Table#column`, except `unique` and `primary_key`
+    ## (add a unique index instead). A `NOT NULL` column added to a table with rows needs a
+    ## `default`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def add_nickname(db) = Mjolnir::Migrations.add_column(db, "users", "nickname", :string, size: 40, null: false, default: "")
+    ##
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001", [Mjolnir::Table.new("users").id()]], ["002", [add_nickname]]])   # => ["001", "002"]
+    ## add_nickname(db)                                                   # => false
+    ## Mjolnir::Migrations.column?(db, "users", "nickname")              # => true
+    ## ```
+    def self.add_column(db, table: String, name: String, type: Symbol, size: Int | Nil = nil, null: Bool = true,
+                        default = nil, references: String | Nil = nil, on_delete: Symbol | Nil = nil) -> Bool
+      Mjolnir::Table.identifier!(table)
+      spec = Mjolnir::Table.column_spec(name, type, size, null, default, false, false, references, on_delete)
+      if Mjolnir::Migrations.column?(db, table, name)
+        return false
+      end
+      dialect = Mjolnir::Migrations.dialect(db)
+      sql = "ALTER TABLE #{Mjolnir::Table.quote(dialect, table)} ADD COLUMN #{Mjolnir::Table.column_sql(dialect, spec)}"
+      if references != nil
+        # MySQL ignores REFERENCES on a column, so it gets its own constraint; SQLite can't add one.
+        if dialect == :mysql
+          sql = sql + ", ADD #{Mjolnir::Table.foreign_key_sql(dialect, spec)}"
+        else
+          sql = sql + " " + Mjolnir::Table.references_sql(dialect, spec)
+        end
+      end
+      db.execute(sql)
+      true
+    end
+
+    ## The fields `schema` declares that its table lacks, in the schema's order: a check, at
+    ## start-up or in a test, that the code and the database agree.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def row(row) = row
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "email": :string}, row)
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001", [Mjolnir::Table.new("users").id().column("name", :string)]]])
+    ## Mjolnir::Migrations.missing_columns(db, users)   # => ["email"]
+    ## ```
+    def self.missing_columns(db, schema: Schema) -> Array
+      schema.field_names().reject() do |field|
+        Mjolnir::Migrations.column?(db, schema.table_name(), field)
+      end
     end
 
     def self.ensure_table(db, table: String, column: String)
@@ -134,6 +215,8 @@ module Mjolnir
           migration[1].each() do |step|
             if step is String
               db.execute(step)
+            elsif step is Mjolnir::Table
+              step.create(db)
             else
               step(db)
             end
