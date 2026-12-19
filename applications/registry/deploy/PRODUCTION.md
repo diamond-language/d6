@@ -1042,3 +1042,10 @@ the same way: `ffi` sha256 `48f5eac4fcf415a9da9bd985c62d5b905ac7942b216016d3b4df
 (`~/diamond-registry-backups/cutbackup-2026-12-19-184112-pre-ffi-gtk4`). Credential 85 (30 minutes,
 `publish:ffi,publish:gtk4`) was revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6`
 passed for all 33 public cuts and, with the FFI-enabled facet and d6, for both FFI cuts.
+
+`mjolnir` 0.7.1 (#797: `Query#select` subqueries, `Repo#pluck`, expression `update` for `upsert`) was
+published on 2026-12-19 UTC from main `b86bdb04` with `~/diamond-registry-backups/publish_cuts.sh`:
+sha256 `ee69fb8e8b6486464bccacdead06fb4d09741d83c440f1e9969e50c0fde618b4`, after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-19-202512-pre-mjolnir`). Credential 86 (30 minutes,
+`publish:mjolnir`) was revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6`
+passed for all 33 public cuts.
