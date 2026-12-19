@@ -231,8 +231,10 @@ same-origin script policy. It contains no publishing credential or administratio
 Keep `catalog.d6`, `catalog.html`, `catalog.js`, `catalog.css`, `cut.html`, and
 `cut.js`, and `markdown.js` beside `app.d6` when deploying. `/cuts/<name>` is a cut's show page
 (README, install command, and version history), backed by `catalog/<name>.json`.
-`REGISTRY_BASE` prefixes the catalog and its assets as well as the API. Install
-commands use the catalog's origin/base; the public quickstart uses cuts.rolld6.codes.
+`REGISTRY_BASE` prefixes the catalog and its assets as well as the API. Every
+install command on the catalog names `https://cuts.rolld6.codes` (facet's default),
+whichever address served the page, such as the former cuts.dilang.tech. The page's
+own data still loads from the address that served it.
 See [production preparation](deploy/PRODUCTION.md) for the nginx host
 integration and unresolved launch inputs. Providing the hostname in docs does not
 mean the public service is deployed.

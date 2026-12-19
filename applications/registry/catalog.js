@@ -6,6 +6,8 @@ let loading = false;
 const status = document.querySelector('#status');
 const more = document.querySelector('#more');
 const base = new URL('.', location.href);
+// Install commands always name the canonical registry, whatever address served this page.
+const REGISTRY = 'https://cuts.rolld6.codes';
 function node(tag, text, className) {
   const element = document.createElement(tag);
   element.textContent = text;
@@ -133,9 +135,9 @@ function render() {
       people.push(link);
     });
     card.append(field('Maintainers', people.length ? people : 'not recorded'));
-    const command = `facet add ${release.name} --registry ${base.href.replace(/\/$/, '')} --version '${release.version}'`;
+    const command = `facet add ${release.name} --registry ${REGISTRY} --version '${release.version}'`;
     const box = node('div', '', 'command');
-    const display = `facet add ${release.name} \\\n  --registry ${base.href.replace(/\/$/, '')} \\\n  --version '${release.version}'`;
+    const display = `facet add ${release.name} \\\n  --registry ${REGISTRY} \\\n  --version '${release.version}'`;
     const text = release.yanked ? 'Available through an existing Cutfile.lock only.' : display;
     if (!release.yanked) {
       const bar = node('div', '', 'command-bar');
