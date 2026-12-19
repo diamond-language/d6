@@ -13,7 +13,12 @@ Create a `Gtk4::Form` on the main thread. Add named entries and labels and
 give each button a block. The form stacks widgets vertically in insertion
 order. Use `text(name)` to read an entry and `set_label(name, text)` to
 update a label. Call `run()` once. Its optional block runs after presentation.
-Closing the window ends the loop and destroys the widgets.
+Closing the window ends the loop and destroys the widgets, and the button
+callbacks are disconnected and freed. For a form you never run, call
+`destroy()` to do the same. A button's block may call `destroy()` too: it
+takes effect once that block returns.
 
 Run `DIAMOND_BIN="$PWD/build-ffi/d6" bash packages/gtk4/test.sh` on a desktop
-to activate the button automatically and check the greeting.
+to activate the button automatically and check the greeting, then run
+`test/lifetimes_test.d6`, which destroys forms from inside clicks and runs
+twenty forms in a row.

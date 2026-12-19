@@ -22,6 +22,7 @@
 #include <errno.h>
 #include <ffi.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 
 typedef enum {
@@ -547,6 +548,10 @@ typedef struct FfiCallback {
     bool queued;
     DiamondObject *function;
     struct FfiCallback *next;
+    /* Twice the number of C calls inside ffi_callback_entry, plus 1 once
+     * CALLBACK_FREE has released it. A release during a call (the block
+     * freeing its own callback, say) leaves the freeing to the last call out. */
+    atomic_size_t state;
 } FfiCallback;
 
 static pthread_mutex_t ffi_callbacks_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -654,9 +659,22 @@ static DiamondVmStatus ffi_run_callback(DiamondVm *vm,const DiamondChunk *chunk,
     return status;
 }
 
+static void ffi_callback_free(FfiCallback *callback);
+
+static void ffi_callback_run_entry(FfiCallback *callback,void *ret,void **args);
+
+/* Counts the call in, so that a release during it (the block freeing its own
+ * callback, or another thread freeing it while a queued call waits) frees the
+ * callback only once the last call is out. */
 static void ffi_callback_entry(ffi_cif *cif,void *ret,void **args,void *user_data) {
     (void)cif;
-    const FfiCallback *callback=user_data;
+    FfiCallback *callback=user_data;
+    atomic_fetch_add(&callback->state,2);
+    ffi_callback_run_entry(callback,ret,args);
+    if(atomic_fetch_sub(&callback->state,2)==3)ffi_callback_free(callback);
+}
+
+static void ffi_callback_run_entry(FfiCallback *callback,void *ret,void **args) {
     ffi_zero_result(callback,ret);
     FfiCallContext *context=ffi_active_call;
     if(context!=nullptr&&context->vm==callback->vm) {
@@ -820,7 +838,8 @@ static DiamondVmStatus ffi_callback_release(DiamondVm *vm,DiamondValue code_valu
         snprintf(vm->error,sizeof vm->error,"no FFI callback at that address");
         return DIAMOND_VM_ARITY_ERROR;
     }
-    ffi_callback_free(found);
+    /* Unlinked, so it can't be released twice; a call still inside frees it on the way out. */
+    if(atomic_fetch_or(&found->state,1)==0)ffi_callback_free(found);
     return DIAMOND_VM_OK;
 }
 

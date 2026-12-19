@@ -121,7 +121,8 @@ qsort.call(numbers, count, 4, compare)
   FFI call are skipped, and the exception is raised from the FFI call once C
   returns.
 - Keep the `FFI::Callback` referenced while C may call it, and `free()` it
-  when C no longer can.
+  when C no longer can. The block may `free()` its own callback during C's
+  last call to it: the release waits until that call returns.
 
 ### Calls from C's own threads
 

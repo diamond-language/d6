@@ -152,6 +152,18 @@ check("callback raise", raises("callback raise") do sorted_by(qsort, failing, [3
 check("one callback call after a raise", calls[0], 1)
 check("callbacks work after a raise", sorted_by(qsort, by_value, [2, 1]), [1, 2])
 
+# A callback may free itself during its last call: the release waits for that call to
+# finish (it was a use-after-free). Called once, through its own address, since C must
+# not call it again (qsort won't do: a sanitizer's qsort calls the comparator twice).
+self_freeing = nil
+self_freeing = FFI::Callback.new(["string"], returns: "size_t") do |text|
+  self_freeing.free()
+  strlen.call(text) * 3
+end
+once = FFI::Function.new("callback", self_freeing.address(), ["string"], "size_t")
+check("callback freeing itself", once.call("four"), 12)
+check("freed callback address", self_freeing.address(), 0)
+
 # A callback result of the wrong type raises; a "string" result is refused up front.
 check("callback result type", raises("callback result type") do
   bad = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |a, b| "not an int" end

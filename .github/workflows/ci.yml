@@ -443,6 +443,8 @@ jobs:
           make MINIMAL=1 FFI=1 BUILD_DIR=build-asan -j"$(nproc)" sanitize
           DIAMOND_BIN="$PWD/build-asan/d6" bash packages/ffi/test.sh
           DIAMOND_JIT=1 DIAMOND_BIN="$PWD/build-asan/d6" bash packages/ffi/test.sh
+          # GTK forms with callbacks freed as windows go; GTK's own allocations would swamp a leak report.
+          ASAN_OPTIONS=detect_leaks=0 DIAMOND_BIN="$PWD/build-asan/d6" dbus-run-session -- xvfb-run -a bash packages/gtk4/test.sh
 
   # FFI on arm64 Linux: another calling convention for libffi's calls, callbacks and
   # structs by value. The JIT is x86-64-only, so the interpreter runs everything.

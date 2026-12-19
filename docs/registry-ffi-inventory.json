@@ -2,23 +2,23 @@
   "cuts": [
     {
       "archive": "ffi.tar",
-      "code_sha256": "6a586f8f9c7c74e05296d1b8e0c9d7660b3ae49b2b1aac0594edd8677bea734b",
+      "code_sha256": "9d92b16d6baeaf47fb16d48117842836f92d9a5dcf6097c3048db5b33f33e838",
       "dependencies": {},
       "name": "ffi",
-      "sha256": "de1382eb7178ea5e7b35ddbca99fc89afc783088ad22cd678adc6d0a6c8c791f",
+      "sha256": "48f5eac4fcf415a9da9bd985c62d5b905ac7942b216016d3b4df857584eaa2e5",
       "size": 44032,
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "archive": "gtk4.tar",
-      "code_sha256": "87f39923e0d724e62435a0ee4c6371c0844aa5e1b1c84ccec824e058e167fcd8",
+      "code_sha256": "7770fa47c0221509f4dbce9fc15c8824c856848820d14d5735be0cdd2d435c03",
       "dependencies": {
         "ffi": "^0.1.0"
       },
       "name": "gtk4",
-      "sha256": "a7261d03b445d1d7708d7545b66f023afa1b66d41f0a6e9b5e908c52a46641b5",
-      "size": 10240,
-      "version": "0.1.0"
+      "sha256": "d09b789253729f7942c7f54e4958aaae41e81d3f7ca3d3b794419e5f7014c899",
+      "size": 11776,
+      "version": "0.1.1"
     }
   ],
   "format": 1
