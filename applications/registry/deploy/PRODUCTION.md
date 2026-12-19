@@ -1056,3 +1056,11 @@ PostgreSQL) was published on 2026-12-19 UTC from main `9aa1cb9e` with `publish_c
 (`~/diamond-registry-backups/cutbackup-2026-12-19-205345-pre-mjolnir`). Credential 87 (30 minutes,
 `publish:mjolnir`) was revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6`
 passed for all 33 public cuts.
+
+`mjolnir` 0.7.3 (#800: `Mjolnir::Table` portable DDL, `Migrations.add_column` / `index?` / `missing_columns`) was
+published on 2026-12-19 UTC from main `63d71cc1` with `publish_cuts.sh`: sha256
+`9a426d87e1344dbf99f309b02f28d1682a67354a59c697d800d9dac42f273a6e`, after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-19-223215-pre-mjolnir`). Credential 88 (30 minutes,
+`publish:mjolnir`) was revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6`
+passed for all 33 public cuts. The same PR's MySQL/MariaDB statement-reset fix is in the runtime and
+reaches the registry service with the next d6 release.
