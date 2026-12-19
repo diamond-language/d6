@@ -156,6 +156,31 @@ module Mjolnir
       counts
     end
 
+    ## The values of `field` for the rows `query` matches, in its order: one column is
+    ## read, not whole entities. A `:bool` field reads as `true` or `false`.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def row(row) = row
+    ##
+    ## members = Mjolnir::Schema.new("members", {"id": :int, "team_id": :int, "admin": :bool}, row)
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001", ["CREATE TABLE members (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, admin INTEGER NOT NULL)"]]])
+    ## db.execute("INSERT INTO members (team_id, admin) VALUES (3, 1), (1, 0), (2, 0)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## repo.pluck(members.query().order_by("team_id"), "team_id")   # => [1, 2, 3]
+    ## repo.pluck(members.query().order_by("id"), "admin")          # => [true, false, false]
+    ## ```
+    def pluck(query: Query, field: String) -> Array
+      bool = query.schema().type_of(field) == :bool
+      query.select(field).to_a(@db, @visitor).map() do |row|
+        value = row[field]
+        if bool && value is Int then value != 0 else value end
+      end
+    end
+
     ## Whether `query` matches any row. Cheaper than `count` for a yes-or-no check.
     ##
     ## ```ruby
@@ -393,7 +418,29 @@ module Mjolnir
     ## vote(repo, votes, 3).choice()      # => 3
     ## repo.count(votes.query())          # => 1
     ## ```
-    def upsert(changeset: Changeset, conflict: Array, update: Array | Nil = nil)
+    ##
+    ## `update` may instead be a Hash from field to value. Wrap an expression in
+    ## `Arel.expression`; a column in it means the row already stored. A counter that starts at 1:
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def row(row) = row
+    ##
+    ## views = Mjolnir::Schema.new("views", {"page": :string, "hits": :int}, row, "page")
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_views", ["CREATE TABLE views (page TEXT PRIMARY KEY, hits INTEGER NOT NULL)"]]])
+    ## repo = Mjolnir::Repo.new(db)
+    ## def view(repo, views, page)
+    ##   changeset = Mjolnir::Changeset.cast(views, nil, {"page": page, "hits": 1}, ["page", "hits"])
+    ##   repo.upsert(changeset, ["page"], {"hits": Arel.expression(views.column("hits").add(1))}).value()
+    ## end
+    ##
+    ## view(repo, views, "/")["hits"]        # => 1
+    ## view(repo, views, "/")["hits"]        # => 2
+    ## view(repo, views, "/about")["hits"]   # => 1
+    ## ```
+    def upsert(changeset: Changeset, conflict: Array, update: Array | Hash | Nil = nil)
       unless changeset.valid?()
         return Err.new(changeset)
       end
@@ -407,18 +454,27 @@ module Mjolnir
           raise ArgumentError.new("upsert: the changeset must set the conflict column #{column}")
         end
       end
-      fields = update
-      if fields == nil
-        fields = values.keys().reject() do |field|
-          conflict.include?(field) || field == "created_at" || field == "updated_at"
-        end
-      end
       assignments = {}
-      fields.each() do |field|
-        unless values.has_key?(field)
-          raise ArgumentError.new("upsert: #{field} is not set by the changeset, so there is nothing to update it to")
+      if update is Hash
+        update.keys().each() do |field|
+          unless schema.field?(field)
+            raise UnknownFieldError.new(schema.table_name(), field)
+          end
+          assignments[field] = update[field]
         end
-        assignments[field] = Arel.excluded(field)
+      else
+        fields = update
+        if fields == nil
+          fields = values.keys().reject() do |field|
+            conflict.include?(field) || field == "created_at" || field == "updated_at"
+          end
+        end
+        fields.each() do |field|
+          unless values.has_key?(field)
+            raise ArgumentError.new("upsert: #{field} is not set by the changeset, so there is nothing to update it to")
+          end
+          assignments[field] = Arel.excluded(field)
+        end
       end
       if schema.timestamps?()
         assignments["updated_at"] = Arel.excluded("updated_at")

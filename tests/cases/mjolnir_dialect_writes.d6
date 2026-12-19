@@ -204,6 +204,39 @@ def run_tests()
     Minitest.assert(repo.upsert(invalid, ["game_id", "player_id"]) is Mjolnir::Err)
   end
 
+  suite.test("upsert with an expression adds to the stored row") do
+    repo = w_repo()
+    seen = w_seen()
+    bump = {"hits": Arel.expression(seen.column("hits").add(1))}
+    hit = Mjolnir::Changeset.cast(seen, nil, {"game_id": 1, "player_id": 2, "hits": 1}, ["game_id", "player_id", "hits"])
+    Minitest.assert_equal(1, repo.upsert(hit, ["game_id", "player_id"], bump).value().hits())
+    Minitest.assert_equal(2, repo.upsert(hit, ["game_id", "player_id"], bump).value().hits())
+    Minitest.assert_equal(3, repo.upsert(hit, ["game_id", "player_id"], bump).value().hits())
+    Minitest.assert_equal(1, repo.count(seen.query()))
+    Minitest.assert_raises[Mjolnir::UnknownFieldError]() do
+      repo.upsert(hit, ["game_id", "player_id"], {"misses": 1})
+    end
+  end
+
+  suite.test("select is a subquery for where, and pluck reads one field") do
+    repo = w_repo()
+    authors = w_authors()
+    seen = w_seen()
+    ["Ada", "Bob", "Cy"].each() do |name| w_author(repo, name) end
+    ids = repo.pluck(authors.query().order_by("id"), "id")
+    Minitest.assert_equal(3, ids.length())
+    [[1, ids[0]], [1, ids[2]], [2, ids[1]]].each() do |pair|
+      repo.insert!(Mjolnir::Changeset.cast(seen, nil, {"game_id": pair[0], "player_id": pair[1], "hits": 1}, ["game_id", "player_id", "hits"]))
+    end
+    players = seen.query().where({"game_id": 1}).select("player_id")
+    Minitest.assert_equal(["Ada", "Cy"], repo.pluck(authors.query().where({"id": players}).order_by("name"), "name"))
+    Minitest.assert_equal(["Bob"], repo.pluck(authors.query().where(authors.column("id").not_in_subquery(players)), "name"))
+    Minitest.assert_equal([], repo.pluck(authors.query().where({"name": "Zed"}), "name"))
+    Minitest.assert_raises[ArgumentError]() do
+      authors.query().where({"id": seen.query()})
+    end
+  end
+
   # MySQL and MariaDB can't prepare BEGIN, so these cover the autocommit path there.
   suite.test("a transaction commits its writes") do
     repo = w_repo()
