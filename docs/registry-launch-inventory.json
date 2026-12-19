@@ -149,14 +149,14 @@
     },
     {
       "archive": "mjolnir.tar",
-      "code_sha256": "b9b2171fb573f587243b7c32d62a40c98f64787c96a05bea200de473d572c4c6",
+      "code_sha256": "27aed53bdbb93be401da336ccd24195df7eca926604210aab6c20c9ae4242f51",
       "dependencies": {
         "arel": "^0.35.12"
       },
       "name": "mjolnir",
-      "sha256": "ee69fb8e8b6486464bccacdead06fb4d09741d83c440f1e9969e50c0fde618b4",
-      "size": 108032,
-      "version": "0.7.1"
+      "sha256": "769025913fe5a22f15fbc649b88543fd282dd17037cf70a0de17c873367a2e4b",
+      "size": 110080,
+      "version": "0.7.2"
     },
     {
       "archive": "heimdall.tar",
