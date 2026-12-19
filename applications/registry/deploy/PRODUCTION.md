@@ -5,7 +5,20 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime: none on the host. Since 2026-12-14 00:03 UTC the release is standalone `d6 build` programs
+Runtime: none on the host. Since 2026-12-19 17:26 UTC the release is standalone `d6 build` programs
+(`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) built by deploy 0.5.1's `[binary]` from
+`d6-lang_2.5.0-1_amd64.deb` (sha256 `abe718f9ebb580cc9cf1e407ea3019b321e2d683b3680f6cac626be3c201c185`) in
+`ubuntu:26.04`, plus `bin/facet` from the same package, which accepts the `experimental` and
+`requires` Cutfile keys. App and cuts (including `registry` 0.4.0) from main `c640bcd4` (#794), in
+`/opt/diamond-registry/releases/c640bcd4196a-*`. The ship followed a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-19-172608-pre-ship`); the cut backed up the host data
+(`20261219T172637Z-before-c640bcd4196a`). It came up healthy at 23 MB resident, the outside checks
+passed, and `verify_registry_launch.d6` passed for all 33 public cuts. The release was built with
+`FACET_BIN=build/facet`: `assemble.sh` otherwise takes the `facet` on `PATH`, and one older than
+2.5.0 rejects the `experimental` key in `packages/gtk4`.
+Operator programs run as `tools/deploy_registry.sh run REGISTRY_OPERATOR=you bin/credentials ...`.
+
+Previously, from 2026-12-14 00:03 UTC: d6 2.4.0. The release was standalone `d6 build` programs
 (`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) built by deploy 0.5.1's `[binary]` from
 `d6-lang_2.4.0-1_amd64.deb` (sha256 `5ffdb0785c0602e833b64fc3738a8c8ed4c7fb865aecb8287f6f5a19166562c3`) in
 `ubuntu:26.04`, plus `bin/facet` from the same package. App and cuts from main `57b4d5ef` (#783), in
@@ -13,7 +26,6 @@ Runtime: none on the host. Since 2026-12-14 00:03 UTC the release is standalone 
 (`~/diamond-registry-backups/cutbackup-2026-12-13-235654-pre-ship`); the cut backed up the host data
 (`20261214T000351Z-before-57b4d5ef8b56`). It came up healthy at 23 MB resident, the outside checks
 passed, and `verify_registry_launch.d6` passed for all 32 public cuts.
-Operator programs run as `tools/deploy_registry.sh run REGISTRY_OPERATOR=you bin/credentials ...`.
 
 Previously, from 2026-12-11 20:59 UTC: d6 2.3.0. The release was standalone `d6 build` programs
 (`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) built by deploy 0.5.1's `[binary]` from
@@ -1001,3 +1013,16 @@ issued with `tools/deploy_registry.sh run`, revoked afterwards, and its local fi
 `tools/verify_registry_launch.d6` passed for all 33 public cuts. The service was not redeployed:
 its verifier, `bin/facet` from the d6 2.4.0 package, rejects the new keys, so a cut that uses
 them (`ffi`) can be published only after the registry ships with the 2.5.0 package.
+
+`ffi` 0.1.0 and `gtk4` 0.1.0, the first cuts that require FFI (both experimental), were published
+on 2026-12-19 UTC from main `c640bcd4`, once the registry ran the 2.5.0 package: `ffi` sha256
+`de1382eb7178ea5e7b35ddbca99fc89afc783088ad22cd678adc6d0a6c8c791f`, `gtk4` sha256
+`a7261d03b445d1d7708d7545b66f023afa1b66d41f0a6e9b5e908c52a46641b5`. The steps were those in
+`docs/registry-release-plan.md` ("Cuts requiring FFI"), after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-19-172735-pre-ffi-gtk4`). The seed came from an FFI build
+(`build-ffi`) with `--selection applications/registry/ffi-cuts.json` and matched
+`docs/registry-ffi-inventory.json`. Credential 84 (30 minutes, `publish:ffi,publish:gtk4`) was
+revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6` passed for all 33
+public cuts, and for both FFI cuts with the FFI-enabled facet and d6. Against the live registry, a
+standard facet refuses `gtk4` ("requires a d6 built with FFI (make FFI=1)", exit 70). An FFI-enabled
+facet installs `gtk4` and `ffi`, with a note that each is experimental.

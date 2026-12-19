@@ -21,12 +21,10 @@ for what each kind of release promises and the [changelog](../CHANGELOG.md) for 
 [d6 2.5.0](release-2.5.0.md) shipped Linux webview windows, an optional
 `d6-lang-window` helper package, and experimental FFI in source builds.
 The webview bridge works with the standard runtime. Native widget bindings
-use FFI and need a separate build.
+use FFI and need a separate build; the experimental `gtk4` cut is published.
 
-- Verify experimental cut installation with both standard and FFI-enabled
-  builds of facet before publishing bindings.
-- Exercise native GTK 4 bindings with a small form that reads input and
-  handles button clicks. Check callback lifetimes when the window closes.
+- Check `gtk4` callback lifetimes when the window closes while a callback
+  is still reachable from C.
 - Evaluate application bundles and a macOS WebKit helper against real apps.
 
 ### Packages and runtime
