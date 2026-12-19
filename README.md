@@ -8,6 +8,15 @@ compiled to a register-bytecode VM written in C23 (with an optional x86-64
 JIT). It builds to one standalone executable, and runs in your browser at
 [rolld6.codes](https://rolld6.codes).
 
+[d6 2.5.0](docs/release-2.5.0.md) adds Linux desktop windows and build
+feature checks in facet. To build a desktop app with HTML and JavaScript,
+install the matching `d6-lang-window` package and run `facet add window`
+in your project. The [window guide](packages/window/README.md) walks through
+calling d6 from a page.
+
+For direct calls to C libraries, the experimental [ffi cut](packages/ffi/README.md)
+requires a source build with `FFI=1`. Release binaries leave it disabled.
+
 ```ruby
 class Counter
   include Comparable

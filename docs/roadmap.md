@@ -16,6 +16,21 @@ for what each kind of release promises and the [changelog](../CHANGELOG.md) for 
 
 ## Near-term work
 
+### Desktop applications and C libraries
+
+[d6 2.5.0](release-2.5.0.md) shipped Linux webview windows, an optional
+`d6-lang-window` helper package, and experimental FFI in source builds.
+The webview bridge works with the standard runtime. Native widget bindings
+use FFI and need a separate build.
+
+- Verify experimental cut installation with both standard and FFI-enabled
+  builds of facet before publishing bindings.
+- Exercise native GTK 4 bindings with a small form that reads input and
+  handles button clicks. Check callback lifetimes when the window closes.
+- Evaluate application bundles and a macOS WebKit helper against real apps.
+
+### Packages and runtime
+
 Broader reliability work waits for usage beyond the current two users. Keep
 running existing verification. Package work prioritizes Mjolnir, with
 ActiveRecord in the background. Let measurements guide further JIT work.

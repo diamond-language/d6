@@ -7,6 +7,9 @@ come only in minor releases, marked **Breaking** here.
 
 ## 2.5.0
 
+Released 2026-12-19. See the [release notes](docs/release-2.5.0.md) and
+[download packages](https://github.com/diamond-language/d6/releases/tag/v2.5.0).
+
 ### Added
 
 - Desktop apps: the new `window` cut opens a window showing a web page, and the page's

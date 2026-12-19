@@ -1,8 +1,18 @@
 # Publish the website for a stable d6 release
 
-Update the package examples and version output in [Getting Started](getting-started.md)
-before tagging. Add the release notes to [the docs index](docsite.txt) when the
-release has a new notes page. A stable tag's GitHub release workflow builds
+Before tagging a stable release, review these files together in the release PR.
+
+1. Move shipped changes from Unreleased to the versioned [changelog](../CHANGELOG.md)
+   and link the release notes.
+2. Update the [README](../README.md) with the main user-facing changes and
+   any installation requirements.
+3. Move completed work out of the [roadmap](roadmap.md) backlog and identify
+   remaining work separately from released features.
+4. Update package examples and version output in [Getting Started](getting-started.md),
+   check affected guides and cut READMEs, and add the release notes to the
+   [docs index](docsite.txt).
+
+A stable tag's GitHub release workflow builds
 the curated docs using the packaged Linux runtime, checks the examples and
 links, and builds and tests the browser runtime from the tag. The GitHub
 release waits for the resulting `site-vX.Y.Z` artifact. Release candidates
