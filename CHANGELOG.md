@@ -18,6 +18,10 @@ come only in minor releases, marked **Breaking** here.
   `where` Hash value given one means `IN (subquery)`. `repo.pluck(query, field)`
   reads one field's values. `upsert` takes a Hash for `update`, so an
   `Arel.expression` such as a counter's `hits + 1` can update the stored row.
+- `mjolnir` 0.7.2: `Migrations.column?(db, table, column)` checks the database's
+  catalog for a column before a migration adds it. A failing `SELECT` probe
+  aborts the migration's transaction on PostgreSQL, which broke Goblin's
+  migrations there.
 
 ### Fixed
 

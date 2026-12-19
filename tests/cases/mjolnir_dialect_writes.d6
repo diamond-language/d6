@@ -264,6 +264,26 @@ def run_tests()
     Minitest.assert_equal(1, repo.count(w_authors().query()))
   end
 
+  suite.test("column? reads the catalog, so a missing column doesn't abort the migration") do
+    connected = w_connect()
+    db = connected[0]
+    visitor = connected[1]
+    db.execute("CREATE TABLE w_migrated (id INT PRIMARY KEY)")
+    Minitest.assert(Mjolnir::Migrations.column?(db, "w_migrated", "id"))
+    Minitest.assert(!Mjolnir::Migrations.column?(db, "w_migrated", "label"))
+    Minitest.assert(!Mjolnir::Migrations.column?(db, "no_such_table", "id"))
+    # Inside the migration's transaction: the check for the missing column, then the ALTER.
+    def add_label(db)
+      unless Mjolnir::Migrations.column?(db, "w_migrated", "label")
+        db.execute("ALTER TABLE w_migrated ADD COLUMN label VARCHAR(20)")
+      end
+    end
+    migrations = [["001", [add_label]]]
+    Minitest.assert_equal(["001"], Mjolnir::Migrations.run(db, migrations, visitor, table: "w_migrations"))
+    Minitest.assert(Mjolnir::Migrations.column?(db, "w_migrated", "label"))
+    add_label(db)
+  end
+
   suite.test("migrations apply once and record each version") do
     connected = w_connect()
     db = connected[0]

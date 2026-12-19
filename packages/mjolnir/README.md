@@ -195,6 +195,8 @@ Mjolnir::Migrations.run(db, migrations())   # => []
 
 Never edit or reorder a released migration; add a new one. On MySQL and MariaDB, DDL commits implicitly, so make those migrations safe to run again (`CREATE TABLE IF NOT EXISTS`). Pass the Arel visitor as the third argument for a database other than SQLite, and `table:` / `column:` to keep an existing bookkeeping table.
 
+A step that adds a column checks first with `Mjolnir::Migrations.column?(db, table, column)`, which reads the catalog: `ALTER TABLE ... ADD COLUMN` has no portable `IF NOT EXISTS`, and probing with a failing `SELECT` aborts the migration's transaction on PostgreSQL.
+
 ## Notes
 
 The default visitor targets SQLite; pass `Mjolnir::Repo.new(db, Arel::PostgreSQLVisitor.new())` for another dialect. Mjolnir keeps no identity map and no change tracking, and makes database access explicit. Query counts depend on the operation and
