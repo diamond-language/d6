@@ -1,0 +1,17 @@
+require "../lib/gtk4"
+
+demo = ARGV[0] == "--test"
+form = Gtk4::Form.new("Greetings")
+form.entry("name", "Ada")
+form.label("message", "Enter your name")
+form.button("Greet") do
+  message = "Hello, #{form.text("name")}!"
+  form.set_label("message", message)
+  if demo
+    puts(message)
+    form.close()
+  end
+end
+form.run() do
+  form.activate("Greet") if demo
+end

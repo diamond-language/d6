@@ -5,6 +5,13 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Added
+
+- The experimental `gtk4` cut builds native Linux forms with labels, text
+  entries and button callbacks. It requires GTK 4 and a d6 built with FFI.
+
 ## 2.5.0
 
 Released 2026-12-19. See the [release notes](docs/release-2.5.0.md) and
