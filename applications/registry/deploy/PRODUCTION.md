@@ -5,7 +5,15 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime: none on the host. Since 2026-12-19 17:26 UTC the release is standalone `d6 build` programs
+Runtime: none on the host. Since 2026-12-19 18:40 UTC the release is the same 2.5.0 build of
+main `cb8efabd` (#796: the catalog's install commands always name https://cuts.rolld6.codes), in
+`/opt/diamond-registry/releases/cb8efabd67f7-*`, shipped after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-19-184008-pre-ship`); the cut backed up the host data
+(`20261219T184040Z-before-cb8efabd67f7`). It came up healthy at 23 MB resident, the outside checks
+passed, `verify_registry_launch.d6` passed for all 33 public cuts, and both cuts.rolld6.codes and
+cuts.dilang.tech serve the pinned `catalog.js` and `cut.js`.
+
+Previously, from 2026-12-19 17:26 UTC: the release is standalone `d6 build` programs
 (`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) built by deploy 0.5.1's `[binary]` from
 `d6-lang_2.5.0-1_amd64.deb` (sha256 `abe718f9ebb580cc9cf1e407ea3019b321e2d683b3680f6cac626be3c201c185`) in
 `ubuntu:26.04`, plus `bin/facet` from the same package, which accepts the `experimental` and
@@ -1026,3 +1034,11 @@ revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6
 public cuts, and for both FFI cuts with the FFI-enabled facet and d6. Against the live registry, a
 standard facet refuses `gtk4` ("requires a d6 built with FFI (make FFI=1)", exit 70). An FFI-enabled
 facet installs `gtk4` and `ffi`, with a note that each is experimental.
+
+`ffi` 0.1.1 and `gtk4` 0.1.1 (#795: a callback may free itself during its last call; gtk4 forms
+disconnect and free their button callbacks) were published on 2026-12-19 UTC from main `cb8efabd`
+the same way: `ffi` sha256 `48f5eac4fcf415a9da9bd985c62d5b905ac7942b216016d3b4df857584eaa2e5`, `gtk4` sha256
+`8dd6d4ab8682e7a2827dbd2f700acdc57948419e96408138d85b7c0699273ab8`, after a verified snapshot
+(`~/diamond-registry-backups/cutbackup-2026-12-19-184112-pre-ffi-gtk4`). Credential 85 (30 minutes,
+`publish:ffi,publish:gtk4`) was revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6`
+passed for all 33 public cuts and, with the FFI-enabled facet and d6, for both FFI cuts.
