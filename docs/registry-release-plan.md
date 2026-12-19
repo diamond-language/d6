@@ -174,3 +174,14 @@ The selected version is 0.7.0.
 The backup helper requires a new directory and verifies the downloaded snapshot
 by restoring it into a temporary local directory. Choose its destination outside
 this source checkout. Follow the [production backup procedure](../applications/registry/deploy/PRODUCTION.md#current-backup-and-alert-choices).
+## Cuts requiring FFI
+
+Keep these cuts in a separate inventory because the default facet rejects
+their build requirements. Run these checks from the repository root with
+a fresh destination for the seed. The second command checks published cuts.
+
+```sh
+make FFI=1 BUILD_DIR=build-ffi debug facet
+build-ffi/d6 tools/prepare_registry_seed.d6 /tmp/ffi-seed --selection applications/registry/ffi-cuts.json --facet "$PWD/build-ffi/facet" --expect docs/registry-ffi-inventory.json
+FACET_BIN="$PWD/build-ffi/facet" DIAMOND_BIN="$PWD/build-ffi/d6" build-ffi/d6 tools/verify_registry_launch.d6 https://cuts.rolld6.codes --inventory docs/registry-ffi-inventory.json
+```

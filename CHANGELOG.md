@@ -38,7 +38,7 @@ Released 2026-12-19. See the [release notes](docs/release-2.5.0.md) and
   libraries with no C to write
   (`FFI::Library.new("libm.so.6").function("cos", ["double"], returns: "double")`). It works
   only in a d6 built from source with `make FFI=1`; the release packages and tarballs leave it
-  out, and calls there raise. The cut is not on the registry, and its API may change in any
+  out, and calls there raise. The cut requires an FFI-enabled facet and its API may change in any
   release. It covers C memory (`FFI::Pointer`, freed by the GC unless `managed: false`),
   structs, unions and bit-fields up to 64 bits by value (`FFI::Layout`, `FFI::Union`), and
   callbacks (`FFI::Callback`, from C's own threads too with `any_thread: true`;

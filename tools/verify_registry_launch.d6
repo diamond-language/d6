@@ -25,7 +25,8 @@ def verify(root, registry, inventory_path)
   end
   work = make_temp_dir()
   begin
-    facet = root + "/build/facet"
+    facet = ENV["FACET_BIN"] == nil ? root + "/build/facet" : File.expand_path(ENV["FACET_BIN"])
+    diamond = ENV["DIAMOND_BIN"] == nil ? root + "/build/d6" : File.expand_path(ENV["DIAMOND_BIN"])
     run([facet, "init", "launch-verification"], work)
     manifest = JSON.parse(File.read(work + "/Cutfile"))
     wanted = {}
@@ -51,7 +52,7 @@ def verify(root, registry, inventory_path)
       if locked["version"] != cut["version"] || locked["sha256"] != published_sha256 || locked["size"] != published_size
         raise ArgumentError.new("locked archive differs from inventory: " + cut["name"])
       end
-      run([root + "/build/d6", "-e", "require_cut \"" + cut["name"] + "\"\n\"loaded\""], work)
+      run([diamond, "-e", "require_cut \"" + cut["name"] + "\"\n\"loaded\""], work)
     end
     remove_tree(work + "/cuts")
     run([facet, "install"], work)
