@@ -1,6 +1,8 @@
 'use strict';
 // Show page for one cut: /cuts/<name>. Data comes from catalog/<name>.json.
 const base = new URL('..', location.href);
+// Install commands always name the canonical registry, whatever address served this page.
+const REGISTRY = 'https://cuts.rolld6.codes';
 const name = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '');
 const status = document.querySelector('#status');
 
@@ -76,17 +78,16 @@ function render(cut) {
   else readme.append(node('p', 'This release has no readable README.', 'empty'));
 
   const install = document.querySelector('#install');
-  const registry = base.href.replace(/\/$/, '');
   if (latest.experimental) install.append(node('p', 'Experimental: its API may change in any release.', 'experimental-note'));
   if (latest.requires.length) install.append(node('p', `Needs ${requirement(latest.requires)}; facet refuses to install it into a d6 without that.`, 'experimental-note'));
   if (latest.yanked) {
     install.append(node('p', 'Every release is yanked; existing Cutfile.lock files can still install them.', 'empty'));
   } else {
-    const command = `facet add ${cut.name} --registry ${registry} --version '^${cut.latest}'`;
+    const command = `facet add ${cut.name} --registry ${REGISTRY} --version '^${cut.latest}'`;
     const box = node('div', '', 'command');
     const bar = node('div', '', 'command-bar');
     bar.append(node('span', 'Add to Cutfile'), copyButton(() => command));
-    box.append(bar, node('pre', `facet add ${cut.name} \\\n  --registry ${registry} \\\n  --version '^${cut.latest}'`));
+    box.append(bar, node('pre', `facet add ${cut.name} \\\n  --registry ${REGISTRY} \\\n  --version '^${cut.latest}'`));
     install.append(box);
   }
 

@@ -20,6 +20,9 @@ come only in minor releases, marked **Breaking** here.
 - FFI (experimental, source builds only): a callback's block that freed its own
   `FFI::Callback` while C was calling it read freed memory once the block
   returned. The release now waits until that call is over.
+- The cuts catalog's install commands always name `https://cuts.rolld6.codes`.
+  They used the address the page was opened from, so the former cuts.dilang.tech
+  address showed up in copied commands.
 
 ## 2.5.0
 
