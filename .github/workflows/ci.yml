@@ -428,6 +428,11 @@ jobs:
           DIAMOND_JIT=1 make MINIMAL=1 FFI=1 test-ffi-package
       - name: A GTK 4 window written in d6
         run: dbus-run-session -- xvfb-run -a make MINIMAL=1 FFI=1 test-ffi-gtk
+      - name: GTK 4 form callbacks
+        run: |
+          make MINIMAL=1 FFI=1 facet
+          FACET_BIN="$PWD/build/facet" bash tools/install_local_cuts.sh .
+          DIAMOND_BIN="$PWD/build/d6" dbus-run-session -- xvfb-run -a bash packages/gtk4/test.sh
       - name: FFI tests under ASan and UBSan
         env:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
