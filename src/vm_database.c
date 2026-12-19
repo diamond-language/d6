@@ -1429,6 +1429,15 @@ static DiamondVmStatus mysql_finish_execution(DiamondVm *vm,DiamondMysqlHandle *
         return status;
     }
     if(status==DIAMOND_VM_INTERRUPTED)return status;
+    if(status==DIAMOND_VM_MYSQL_ERROR) {
+        /* The server ended the result with an error (a duplicate key under
+         * INSERT ... RETURNING): the client still expects rows, so the next
+         * execute would wait for them forever. Reset the statement. */
+        if(!mysql_blocking_begin(vm,handle))return DIAMOND_VM_INTERRUPTED;
+        mysql_stmt_reset(stmt);
+        mysql_blocking_end(vm);
+        return status;
+    }
     if(mysql_stmt_field_count(stmt)==0&&!mysql_stmt_more_results(stmt))return status;
     if(!mysql_blocking_begin(vm,handle))
         return DIAMOND_VM_INTERRUPTED;
