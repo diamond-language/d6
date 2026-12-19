@@ -64,7 +64,7 @@ module Mjolnir
     ## Adds a condition, ANDed with any before it. `condition` is either:
     ##
     ## - a Hash of field to value: equality, `nil` for `IS NULL`, an Array for `IN` (an empty
-    ##   Array matches nothing)
+    ##   Array matches nothing), or another query's `select(field)` for `IN (subquery)`
     ## - an Arel predicate built from `schema.column(name)`
     ##
     ## Raises `UnknownFieldError` for a field the schema doesn't declare.
@@ -101,10 +101,48 @@ module Mjolnir
       condition.keys().each() do |name|
         value = condition[name]
         column = @schema.column(name)
-        result = result.where(if value is Array then column.in_list(value) else column.eq(value) end)
+        result = result.where(Query.match(column, name, value))
       end
       self.with_conditions(result)
     end
+
+    # The predicate for one `where` Hash entry.
+    def self.match(column, name, value)
+      if value is Array
+        return column.in_list(value)
+      end
+      if value is Arel::Query
+        return column.in_subquery(value)
+      end
+      if value is Mjolnir::Query
+        raise ArgumentError.new("where: #{name} needs one column from that query; pass query.select(field)")
+      end
+      column.eq(value)
+    end
+
+    ## One field of the matching rows, as an Arel subquery: a `where` Hash value then means
+    ## `IN (subquery)`, and an Arel column can take it with `in_subquery` or `not_in_subquery`.
+    ## Orderings and paging are kept.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def row(row) = row
+    ##
+    ## teams = Mjolnir::Schema.new("teams", {"id": :int, "name": :string}, row)
+    ## members = Mjolnir::Schema.new("members", {"id": :int, "team_id": :int, "user": :string}, row)
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001", ["CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+    ##   "CREATE TABLE members (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, user TEXT NOT NULL)"]]])
+    ## db.execute("INSERT INTO teams (name) VALUES ('red'), ('blue'), ('green')")
+    ## db.execute("INSERT INTO members (team_id, user) VALUES (1, 'ada'), (3, 'ada'), (2, 'bob')")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## mine = members.query().where({"user": "ada"}).select("team_id")
+    ## repo.all(teams.query().where({"id": mine}).order_by("id")).map() do |team| team["name"] end   # => ["red", "green"]
+    ## repo.count(teams.query().where(teams.column("id").not_in_subquery(mine)))                     # => 1
+    ## ```
+    def select(field: String) = self.arel().project([@schema.column(field)])
 
     ## Adds a sort on `field`, `:asc` (default) or `:desc`. Later calls sort ties. A raw Arel
     ## expression is used as is: `order_by(Arel.sql("RANDOM()"))`.

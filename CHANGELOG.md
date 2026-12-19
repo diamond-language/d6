@@ -14,6 +14,10 @@ come only in minor releases, marked **Breaking** here.
   Its forms disconnect and free their button callbacks when they are destroyed
   (0.1.1), and `Form#destroy` tears down a form that never runs. It can also be
   called from a button's own block.
+- `mjolnir` 0.7.1: `query.select(field)` turns one field into a subquery, and a
+  `where` Hash value given one means `IN (subquery)`. `repo.pluck(query, field)`
+  reads one field's values. `upsert` takes a Hash for `update`, so an
+  `Arel.expression` such as a counter's `hits + 1` can update the stored row.
 
 ### Fixed
 

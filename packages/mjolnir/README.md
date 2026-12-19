@@ -108,6 +108,17 @@ users.query().order_by(Arel.sql("RANDOM()"))        # a raw Arel expression orde
 repo.update_all(users.query().where({"role": "guest"}), {"role": "user"})   # rows changed
 repo.delete_all(users.query().where({"age": 0}))                             # rows removed
 repo.count_by(posts.query().where({"user_id": [1, 2, 3]}), "user_id")      # {1: 4, 3: 1}: rows per value, one GROUP BY
+repo.pluck(users.query().order_by("name"), "email")                         # Array of one field's values
+mine = memberships.query().where({"user_id": 1}).select("team_id")          # one field as an Arel subquery
+teams.query().where({"id": mine})                                           # IN (subquery)
+teams.query().where(teams.column("id").not_in_subquery(mine))               # NOT IN (subquery)
+```
+
+`upsert(changeset, conflict, update)` inserts, or updates the row already holding the `conflict` columns, in one statement. `update` lists the fields to take from the changeset (by default every changed field outside `conflict`), or is a Hash from field to value; an `Arel.expression` value can read the stored row:
+
+```ruby
+hit = Mjolnir::Changeset.cast(views, nil, {"page": "/", "hits": 1}, ["page", "hits"])
+repo.upsert(hit, ["page"], {"hits": Arel.expression(views.column("hits").add(1))})   # a counter: 1, then 2, ...
 ```
 
 `update!` finds the row by the loaded entity's own primary key, so a permitted `id` field that a form submits cannot aim the UPDATE at another row; changing the key itself updates the loaded row to the new value. `update_all` raises `Mjolnir::UnknownFieldError` for a column the schema does not declare.
