@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-result=$(timeout 30 "${DIAMOND_BIN:-d6}" packages/gtk4/example/greet.d6 --test)
-[[ "$result" == 'Hello, Ada!' ]]
-lifetimes=$(timeout 60 "${DIAMOND_BIN:-d6}" packages/gtk4/test/lifetimes_test.d6)
-[[ "$lifetimes" == 'gtk4 lifetimes ok' ]]
+d6="${DIAMOND_BIN:-d6}"
+
+# Runs a program and compares its output, showing the output when it differs.
+expect() {
+  local wanted="$1"; shift
+  local output status=0
+  output=$(timeout 60 "$d6" "$@") || status=$?
+  if [[ $status -ne 0 || "$output" != "$wanted" ]]; then
+    echo "gtk4: $* exited $status, printing:" >&2
+    echo "$output" >&2
+    exit 1
+  fi
+}
+
+expect 'Hello, Ada!' packages/gtk4/example/greet.d6 --test
+expect 'gtk4 lifetimes ok' packages/gtk4/test/lifetimes_test.d6
