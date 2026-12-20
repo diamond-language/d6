@@ -1,0 +1,88 @@
+# Text areas, the title, shortcuts, closing, timers and dialogs. Needs a display
+# (CI: xvfb-run) and a d6 built with FFI; test.sh runs it.
+require "../lib/gtk4"
+
+def check(name, actual, expected)
+  if actual != expected
+    puts("FAIL #{name}: expected #{expected.inspect()}, got #{actual.inspect()}")
+    exit(1)
+  end
+end
+
+def raises(&block)
+  begin
+    block.call()
+    nil
+  rescue error: StandardError
+    error.message()
+  end
+end
+
+form = Gtk4::Form.new("Editor")
+changes = [0]
+
+# A text area reads and writes multi-line text, and reports each change.
+form.text_area("body", "first line\nsecond") do
+  changes[0] = changes[0] + 1
+end
+check("text area", form.text("body"), "first line\nsecond")
+form.set_text("body", "héllo\nwörld\n")
+check("set text area", form.text("body"), "héllo\nwörld\n")
+check("changed", changes[0] > 0, true)
+
+form.set_title("Editor • changed")
+check("title", form.title(), "Editor • changed")
+
+# Shortcuts run their block through GTK's action.
+saved = [0]
+form.shortcut("<Control>s") do
+  saved[0] = saved[0] + 1
+end
+form.press("<Control>s")
+check("shortcut", saved[0], 1)
+check("bad keys", raises() do form.shortcut("<Nonsense>") do end end, "Not a key combination: <Nonsense>")
+check("same keys", raises() do form.shortcut("<Control>s") do end end, "<Control>s already has a shortcut")
+check("no shortcut", raises() do form.press("<Control>x") end, "No shortcut for <Control>x")
+
+# The close block decides: the first close is refused, the second allowed.
+asked = [0]
+form.on_close() do
+  asked[0] = asked[0] + 1
+  asked[0] > 1
+end
+
+ticks = [0]
+fired = []
+answers = []
+form.run() do
+  # A repeating timer stopped from its own block, one stopped before it fires,
+  # and one-shot timers that run once.
+  ticker = [0]
+  ticker[0] = form.every(10) do
+    ticks[0] = ticks[0] + 1
+    form.stop(ticker[0]) if ticks[0] == 3
+  end
+  never = form.after(50) do fired.push("never") end
+  form.stop(never)
+  form.after(20) do fired.push("once") end
+
+  # Dialogs dismissed by a timer return nil, and only one is open at a time.
+  form.after(100) do
+    answers.push(raises() do form.confirm("Nested?") end)
+    form.cancel_dialog()
+  end
+  answers.push(form.confirm("Keep going?", detail: "Dismissed by a timer.", buttons: ["No", "Yes"]))
+  form.after(100) do form.cancel_dialog() end
+  answers.push(form.open_file("Pick a file"))
+  form.after(100) do form.cancel_dialog() end
+  answers.push(form.save_file("Save it", name: "notes.txt"))
+
+  form.close()
+  form.after(50) do form.close() end
+end
+check("ticks", ticks[0], 3)
+check("one-shot timers", fired, ["once"])
+check("dialogs", answers, ["A dialog is already open", nil, nil, nil])
+check("close asked twice", asked[0], 2)
+
+puts("gtk4 editor ok")

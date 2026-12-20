@@ -14,6 +14,13 @@ module Gtk4
       @started = false
       @in_callback = 0
       @destroy_pending = false
+      @gio = FFI::Library.new("libgio-2.0.so.0")
+      # Callbacks that belong to the window rather than a widget: [instance or nil, handler or timer id, callback].
+      @hooks = []
+      @timers = {}
+      @shortcuts = {}
+      @shortcut_controller = nil
+      @cancellable = nil
       if gtk("gtk_init_check", [], "int").call() == 0
         raise RuntimeError.new("GTK could not open a display")
       end
@@ -66,11 +73,44 @@ module Gtk4
       widget
     end
 
-    def text(name: String) -> String =
+    ## The text of an entry or text area.
+    def text(name: String) -> String
+      record = @widgets[name]
+      if record != nil && record["kind"] == "text_area"
+        return buffer_text(record["buffer"])
+      end
       gtk("gtk_editable_get_text", ["pointer"], "string").call(find(name, "entry"))
+    end
 
     def set_text(name: String, text: String)
+      record = @widgets[name]
+      if record != nil && record["kind"] == "text_area"
+        gtk("gtk_text_buffer_set_text", ["pointer", "string", "int"]).call(record["buffer"], text, -1)
+        return nil
+      end
       gtk("gtk_editable_set_text", ["pointer", "string"]).call(find(name, "entry"), text)
+    end
+
+    ## Text of any length, wrapped at words, that scrolls and takes the space left in
+    ## the window. Its block, if given, runs after every change, typed or `set_text`.
+    def text_area(name: String, text: String = "", &block)
+      open!()
+      view = gtk("gtk_text_view_new", [], "pointer").call()
+      # GTK_WRAP_WORD_CHAR: at words, or anywhere in a word too long for a line.
+      gtk("gtk_text_view_set_wrap_mode", ["pointer", "int"]).call(view, 3)
+      ["top", "bottom", "left", "right"].each() do |side|
+        gtk("gtk_text_view_set_" + side + "_margin", ["pointer", "int"]).call(view, 6)
+      end
+      buffer = gtk("gtk_text_view_get_buffer", ["pointer"], "pointer").call(view)
+      gtk("gtk_text_buffer_set_text", ["pointer", "string", "int"]).call(buffer, text, -1)
+      place(name, "text_area", view, false, scroller(view))
+      @widgets[name]["buffer"] = buffer
+      if block != nil
+        connect(name, "changed", buffer) do
+          block.call()
+        end
+      end
+      view
     end
 
     ## A button with `title` on it, named `title` unless `name` is given. Its
@@ -127,12 +167,7 @@ module Gtk4
     def list(name: String)
       open!()
       column = box(1, 6)
-      scroller = gtk("gtk_scrolled_window_new", [], "pointer").call()
-      # Scrolls up and down only (GTK_POLICY_NEVER across, GTK_POLICY_AUTOMATIC down).
-      gtk("gtk_scrolled_window_set_policy", ["pointer", "int", "int"]).call(scroller, 2, 1)
-      gtk("gtk_scrolled_window_set_child", ["pointer", "pointer"]).call(scroller, column)
-      gtk("gtk_widget_set_vexpand", ["pointer", "int"]).call(scroller, 1)
-      place(name, "list", column, false, scroller)
+      place(name, "list", column, false, scroller(column))
     end
 
     ## Runs the block with new widgets going into the named row or list.
@@ -177,6 +212,117 @@ module Gtk4
       record = @widgets[name]
       raise RuntimeError.new("Unknown widget") if record == nil
       gtk("gtk_widget_has_css_class", ["pointer", "string"], "int").call(record["widget"], style) != 0
+    end
+
+    def title() -> String = gtk("gtk_window_get_title", ["pointer"], "string").call(@window)
+
+    def set_title(title: String)
+      gtk("gtk_window_set_title", ["pointer", "string"]).call(@window, title)
+    end
+
+    ## Runs the block when `keys` are pressed anywhere in the window, before the
+    ## focused widget sees them. `keys` is GTK's form: "<Control>s",
+    ## "<Control><Shift>z", "F5".
+    def shortcut(keys: String, &block)
+      open!()
+      raise ArgumentError.new("#{keys} already has a shortcut") if @shortcuts[keys] != nil
+      trigger = gtk("gtk_shortcut_trigger_parse_string", ["string"], "pointer").call(keys)
+      raise ArgumentError.new("Not a key combination: #{keys}") if trigger.null?()
+      if @shortcut_controller == nil
+        @shortcut_controller = gtk("gtk_shortcut_controller_new", [], "pointer").call()
+        # GTK_PHASE_CAPTURE: the window's shortcuts come before a text area's own keys.
+        gtk("gtk_event_controller_set_propagation_phase", ["pointer", "int"]).call(@shortcut_controller, 1)
+        gtk("gtk_widget_add_controller", ["pointer", "pointer"]).call(@window, @shortcut_controller)
+      end
+      callback = FFI::Callback.new(["pointer", "pointer", "pointer"], returns: "int") do |widget, arguments, data|
+        guarded(block, [])
+        1
+      end
+      action = gtk("gtk_callback_action_new", ["pointer", "pointer", "pointer"], "pointer").call(callback, nil, nil)
+      shortcut = gtk("gtk_shortcut_new", ["pointer", "pointer"], "pointer").call(trigger, action)
+      gtk("gtk_shortcut_controller_add_shortcut", ["pointer", "pointer"]).call(@shortcut_controller, shortcut)
+      @shortcuts[keys] = action
+      @hooks.push([nil, 0, callback])
+    end
+
+    ## Runs a shortcut's block as if its keys were pressed: for tests.
+    def press(keys: String)
+      action = @shortcuts[keys]
+      raise RuntimeError.new("No shortcut for " + keys) if action == nil
+      gtk("gtk_shortcut_action_activate", ["pointer", "int", "pointer", "pointer"], "int").call(action, 0, @window, nil)
+    end
+
+    ## Runs the block when the window is about to close, by its close button,
+    ## a shortcut or `close()`. The window closes only if the block returns true.
+    def on_close(&block)
+      open!()
+      callback = FFI::Callback.new(["pointer", "pointer"], returns: "int") do |window, data|
+        # TRUE stops the close.
+        if guarded(block, []) then 0 else 1 end
+      end
+      connect_data = objects("g_signal_connect_data",
+        ["pointer", "string", "pointer", "pointer", "pointer", "int"], "ulong")
+      @hooks.push([@window, connect_data.call(@window, "close-request", callback, nil, nil, 0), callback])
+    end
+
+    ## Runs the block every `milliseconds` from run()'s loop (or a dialog's), until
+    ## `stop` is called with the Int this returns.
+    def every(milliseconds: Int, &block) -> Int = timer(milliseconds, true, block)
+
+    ## Runs the block once, `milliseconds` from now. `stop` cancels it.
+    def after(milliseconds: Int, &block) -> Int = timer(milliseconds, false, block)
+
+    ## Stops a timer from `every` or `after`. A timer's own block may stop it.
+    def stop(timer: Int)
+      callback = @timers[timer]
+      return nil if callback == nil
+      glib("g_source_remove", ["uint"], "int").call(timer)
+      @timers.delete(timer)
+      callback.free()
+      nil
+    end
+
+    ## Asks a question in a dialog over the window and waits for the answer: the
+    ## index of the button chosen, or nil if the dialog was cancelled with
+    ## `cancel_dialog`. Escape chooses `cancel`; Enter chooses `default`.
+    def confirm(message: String, detail: String = "", buttons: Array = ["Cancel", "OK"], cancel: Int = 0, default: Int = -1)
+      open!()
+      dialog = gtk("gtk_alert_dialog_new", ["string", "...", "string"], "pointer").call("%s", message)
+      if detail != ""
+        gtk("gtk_alert_dialog_set_detail", ["pointer", "string"]).call(dialog, detail)
+      end
+      labels = buttons.map() do |label| FFI::Pointer.from_string(label) end
+      array = FFI::Pointer.alloc((labels.length() + 1) * 8)
+      labels.each_with_index() do |label, index|
+        array.write("pointer", label, index * 8)
+      end
+      gtk("gtk_alert_dialog_set_buttons", ["pointer", "pointer"]).call(dialog, array)
+      gtk("gtk_alert_dialog_set_cancel_button", ["pointer", "int"]).call(dialog, cancel)
+      default = buttons.length() - 1 if default < 0
+      gtk("gtk_alert_dialog_set_default_button", ["pointer", "int"]).call(dialog, default)
+      result = wait_for() do |callback, cancellable|
+        gtk("gtk_alert_dialog_choose", ["pointer", "pointer", "pointer", "pointer", "pointer"]).call(dialog, @window, cancellable, callback, nil)
+      end
+      choice = with_error() do |error|
+        gtk("gtk_alert_dialog_choose_finish", ["pointer", "pointer", "pointer"], "int").call(dialog, result, error)
+      end
+      unref(result)
+      unref(dialog)
+      if choice < 0 then nil else choice end
+    end
+
+    ## Asks for a file to open, and waits: its path, or nil if none was chosen.
+    def open_file(title: String = "Open") = choose_file("open", title, "")
+
+    ## Asks where to save, suggesting `name`, and waits: the path, or nil.
+    def save_file(title: String = "Save", name: String = "") = choose_file("save", title, name)
+
+    ## Dismisses the open dialog, whose method then returns nil. For timers and tests.
+    def cancel_dialog()
+      if @cancellable != nil
+        @gio.function("g_cancellable_cancel", ["pointer"]).call(@cancellable)
+      end
+      nil
     end
 
     ## Clicks a button now: its block has run when this returns.
@@ -231,6 +377,14 @@ module Gtk4
       end
       # Disconnected first, so GTK can't call a callback once it is freed.
       callbacks = []
+      @timers.each() do |id, callback|
+        glib("g_source_remove", ["uint"], "int").call(id)
+        callbacks.push(callback)
+      end
+      @hooks.each() do |hook|
+        disconnect(hook) if hook[0] != nil
+        callbacks.push(hook[2])
+      end
       @widgets.each() do |name, record|
         record["signals"].each() do |signal|
           disconnect(signal)
@@ -240,6 +394,10 @@ module Gtk4
       gtk("gtk_window_destroy", ["pointer"]).call(@window)
       callbacks.each() do |callback| callback.free() end
       @widgets = {}
+      @timers = {}
+      @hooks = []
+      @shortcuts = {}
+      @shortcut_controller = nil
       @targets = []
       @window = nil
       @box = nil
@@ -299,22 +457,133 @@ module Gtk4
     end
 
     # Runs the block when the named widget emits `signal`.
-    def connect(name: String, signal: String, &block)
+    # Runs the block when the named widget (or `emitter`, an object of its own such
+    # as a text area's buffer) emits `signal`.
+    def connect(name: String, signal: String, emitter = nil, &block)
       record = @widgets[name]
-      callback = FFI::Callback.new(["pointer", "pointer"]) do |emitter, data|
-        # destroy() from inside here waits until the block returns: GTK and the FFI
-        # are still using this callback until then.
-        @in_callback += 1
-        begin
-          block.call()
-        ensure
-          @in_callback -= 1
-        end
+      emitter = record["widget"] if emitter == nil
+      callback = FFI::Callback.new(["pointer", "pointer"]) do |object, data|
+        guarded(block, [])
       end
       connect_data = objects("g_signal_connect_data",
         ["pointer", "string", "pointer", "pointer", "pointer", "int"], "ulong")
-      handler = connect_data.call(record["widget"], signal, callback, nil, nil, 0)
-      record["signals"].push([record["widget"], handler, callback])
+      handler = connect_data.call(emitter, signal, callback, nil, nil, 0)
+      record["signals"].push([emitter, handler, callback])
+    end
+
+    # Runs a block from a callback. destroy() from inside it waits until the block
+    # returns: GTK and the FFI are still using the callback until then.
+    def guarded(block, arguments: Array)
+      @in_callback += 1
+      begin
+        block.call(*arguments)
+      ensure
+        @in_callback -= 1
+      end
+    end
+
+    def timer(milliseconds: Int, repeat: Bool, block) -> Int
+      open!()
+      id = [0]
+      callback = FFI::Callback.new(["pointer"], returns: "int") do |data|
+        guarded(block, [])
+        if repeat && @timers[id[0]] != nil
+          1
+        else
+          # Returning FALSE removes the source; the callback may free itself.
+          finished = @timers[id[0]]
+          @timers.delete(id[0])
+          finished.free() if finished != nil
+          0
+        end
+      end
+      id[0] = glib("g_timeout_add", ["uint", "pointer", "pointer"], "uint").call(milliseconds, callback, nil)
+      @timers[id[0]] = callback
+      id[0]
+    end
+
+    # Starts a GTK asynchronous call with the block, given its GAsyncReadyCallback
+    # and a GCancellable, then runs the main loop until it is done. Returns the
+    # GAsyncResult, with a reference for the caller to drop.
+    def wait_for(&start)
+      raise RuntimeError.new("A dialog is already open") if @cancellable != nil
+      done = [nil]
+      callback = FFI::Callback.new(["pointer", "pointer", "pointer"]) do |source, result, data|
+        done[0] = objects("g_object_ref", ["pointer"], "pointer").call(result)
+      end
+      @cancellable = @gio.function("g_cancellable_new", [], returns: "pointer").call()
+      step = glib("g_main_context_iteration", ["pointer", "int"], "int")
+      begin
+        start.call(callback, @cancellable)
+        while done[0] == nil
+          step.call(nil, 1)
+        end
+      ensure
+        unref(@cancellable)
+        @cancellable = nil
+        # GTK may still call back if the wait was cut short; then the callback is kept.
+        callback.free() if done[0] != nil
+      end
+      done[0]
+    end
+
+    # Calls the block with a GError** cell and frees any error it gets.
+    def with_error(&block)
+      cell = FFI::Pointer.alloc(8)
+      value = block.call(cell)
+      error = cell.read_pointer()
+      glib("g_error_free", ["pointer"]).call(error) if !error.null?()
+      value
+    end
+
+    def choose_file(mode: String, title: String, name: String)
+      open!()
+      dialog = gtk("gtk_file_dialog_new", [], "pointer").call()
+      gtk("gtk_file_dialog_set_title", ["pointer", "string"]).call(dialog, title)
+      if name != ""
+        gtk("gtk_file_dialog_set_initial_name", ["pointer", "string"]).call(dialog, name)
+      end
+      result = wait_for() do |callback, cancellable|
+        gtk("gtk_file_dialog_" + mode, ["pointer", "pointer", "pointer", "pointer", "pointer"]).call(dialog, @window, cancellable, callback, nil)
+      end
+      file = with_error() do |error|
+        gtk("gtk_file_dialog_" + mode + "_finish", ["pointer", "pointer", "pointer"], "pointer").call(dialog, result, error)
+      end
+      unref(result)
+      unref(dialog)
+      return nil if file.null?()
+      raw = @gio.function("g_file_get_path", ["pointer"], returns: "pointer").call(file)
+      unref(file)
+      return nil if raw.null?()
+      path = raw.string()
+      glib("g_free", ["pointer"]).call(raw)
+      path
+    end
+
+    def unref(object)
+      objects("g_object_unref", ["pointer"]).call(object)
+    end
+
+    def buffer_text(buffer) -> String
+      # Two GtkTextIters (80 bytes each on 64-bit; the cells are larger to be safe).
+      start = FFI::Pointer.alloc(128)
+      finish = FFI::Pointer.alloc(128)
+      gtk("gtk_text_buffer_get_bounds", ["pointer", "pointer", "pointer"]).call(buffer, start, finish)
+      raw = gtk("gtk_text_buffer_get_text", ["pointer", "pointer", "pointer", "int"], "pointer").call(buffer, start, finish, 0)
+      text = raw.string()
+      glib("g_free", ["pointer"]).call(raw)
+      text
+    end
+
+    # A scrolled window around `child` that scrolls up and down and takes the space
+    # left in the window.
+    def scroller(child)
+      scrolled = gtk("gtk_scrolled_window_new", [], "pointer").call()
+      # GTK_POLICY_NEVER across, GTK_POLICY_AUTOMATIC down.
+      gtk("gtk_scrolled_window_set_policy", ["pointer", "int", "int"]).call(scrolled, 2, 1)
+      gtk("gtk_scrolled_window_set_child", ["pointer", "pointer"]).call(scrolled, child)
+      gtk("gtk_widget_set_vexpand", ["pointer", "int"]).call(scrolled, 1)
+      scrolled
     end
 
     def disconnect(signal: Array)

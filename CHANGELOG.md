@@ -29,6 +29,18 @@ come only in minor releases, marked **Breaking** here.
 
   Widget names are now unique across kinds. `activate` on an unknown name
   raises "Unknown widget" instead of "Unknown button".
+- gtk4 0.3.0 has what a text editor needs:
+  - Multi-line `text_area`s.
+  - The window's title.
+  - Keyboard `shortcut`s, and a `press` method that triggers one from tests.
+  - `on_close`, which can keep the window open, for example when there are
+    unsaved changes.
+  - `every` and `after` timers.
+  - Dialogs that wait for their answer: `confirm`, `open_file` and
+    `save_file`. `cancel_dialog` dismisses the open one.
+
+  Outside CI, `test.sh` shows the test windows on a private Broadway
+  display, so they no longer take focus on the desktop.
 
 ### Fixed
 
