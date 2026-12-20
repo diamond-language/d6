@@ -54,6 +54,9 @@ for dialect in "${wanted[@]}"; do
             port="$(published_port 3306)"
             wait_for podman exec "$container" "$client" -uroot -pdiamondtest -h127.0.0.1 diamond_mjolnir_test -e "SELECT 1" \
                 || { echo "$dialect did not become ready" >&2; exit 1; }
+            # Make a missing table charset observable even on utf8mb4 servers.
+            podman exec "$container" "$client" -uroot -pdiamondtest -h127.0.0.1 \
+                -e 'ALTER DATABASE diamond_mjolnir_test CHARACTER SET latin1'
             export DIAMOND_MYSQL_TEST_HOST=127.0.0.1 DIAMOND_MYSQL_TEST_USER=root DIAMOND_MYSQL_TEST_PASSWORD=diamondtest
             export DIAMOND_MYSQL_TEST_DATABASE=diamond_mjolnir_test DIAMOND_MYSQL_TEST_PORT="$port"
             ;;

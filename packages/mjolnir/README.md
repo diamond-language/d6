@@ -223,6 +223,21 @@ db = Mjolnir.open_sqlite(":memory:")
 Mjolnir::Migrations.run(db, [["001_users", [users()]], ["002_posts", [posts()]], ["003_nickname", [add_nickname]]])   # => ["001_users", "002_posts", "003_nickname"]
 ```
 
+On MySQL and MariaDB, set the table's default character set when the database
+default might be too restrictive for user input. For example, this table can
+store emoji even in a database that defaults to `latin1`.
+
+```ruby
+require_cut "mjolnir"
+
+def bits() = Mjolnir::Table.new("bits", charset: "utf8mb4").id()
+  .column("body", :string, size: 280, null: false)
+```
+
+Omit `charset:` to inherit the database default. The name must be a plain
+identifier supported by the server. SQLite and PostgreSQL ignore the option.
+Creating a table again leaves its existing character set unchanged.
+
 | Type | SQLite | PostgreSQL | MySQL, MariaDB |
 |---|---|---|---|
 | `:int` | `INTEGER` | `BIGINT` | `BIGINT` |
