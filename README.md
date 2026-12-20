@@ -8,6 +8,8 @@ compiled to a register-bytecode VM written in C23 (with an optional x86-64
 JIT). It builds to one standalone executable, and runs in your browser at
 [rolld6.codes](https://rolld6.codes).
 
+[d6 2.5.1](docs/release-2.5.1.md) fixes a hang after a failed MySQL or MariaDB statement.
+
 [d6 2.5.0](docs/release-2.5.0.md) adds Linux desktop windows and build
 feature checks in facet. To build a desktop app with HTML and JavaScript,
 install the matching `d6-lang-window` package and run `facet add window`
