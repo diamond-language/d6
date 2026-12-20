@@ -44,6 +44,9 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- `Array#dig` and `Hash#dig` return `nil` when an Array step is out of range,
+  as documented. `[].dig(0)` used to raise `IndexError`, so
+  `ARGV.dig(0)` failed when no arguments were given.
 - arel 0.35.13 binds a String argument to `Arel.function` as a parameter.
   It used to be written into the SQL as is, so a function call built from
   user input could inject SQL. Numbers, Bools and `nil` are bound too; they

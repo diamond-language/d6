@@ -24,7 +24,7 @@ block (`values.select(is_even)`).
 | `a * n` | `a` repeated `n` times |
 | `a * sep` | `join(sep)` when `sep` is a `String` |
 | `a == b` | same length and equal elements in order |
-| `a[i]` | the element at `i`; a negative `i` counts from the end; `IndexError` outside |
+| `a[i]` | the element at `i`; a negative `i` counts from the end; `IndexError` outside (`dig(i)` gives `nil` instead) |
 | `a[start, length]` | `slice(start, length)` |
 | `a[a..b]`, `a[a...b]` | the elements in the Range |
 | `a[i] = x` | stores `x` at `i` |
