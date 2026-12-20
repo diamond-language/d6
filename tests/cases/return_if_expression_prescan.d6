@@ -1,0 +1,43 @@
+# An if-expression after return/break/next (`return if c then a else b end`)
+# has its own `end`. The class prescan used to read it as a trailing modifier,
+# so that `end` closed the class early and later singletons went unseen (#799).
+class Pick
+  def self.first(n: Int) -> String = Pick.last(n)
+  def self.plain(done: Bool) -> String
+    return "early" if done
+    return if done then "a" else "b" end
+  end
+  def self.negated(done: Bool) -> String
+    return unless done then "not done" else "done" end
+  end
+  def self.looped(items: Array[Int]) -> Int
+    total = 0
+    items.each() do |item|
+      next if item == 2
+      total += item
+    end
+    i = 0
+    while i < 10
+      i += 1
+      break if i > 3
+    end
+    total + i
+  end
+  def self.blocky(items: Array[Int]) -> Array
+    items.map() do |item|
+      next if item.even?() then "even" else "odd" end
+    end
+  end
+  def self.breaky(items: Array[Int])
+    items.each() do |item|
+      break if item > 1 then "big" else "small" end
+    end
+  end
+  def self.last(n: Int) -> String = "last #{n}"
+end
+print(Pick.first(1), "\n")
+print(Pick.plain(true), Pick.plain(false), "\n")
+print(Pick.negated(false), Pick.negated(true), "\n")
+print(Pick.looped([1, 2, 3]), "\n")
+print(Pick.blocky([1, 2]), "\n")
+print(Pick.breaky([5]), "\n")

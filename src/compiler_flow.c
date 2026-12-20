@@ -462,9 +462,7 @@ static bool loop_body_may_capture(const Compiler *compiler,uint64_t *mask) {
     while(token.kind!=DIAMOND_TOKEN_EOF) {
         /* A trailing modifier (`return x if done`) has no `end`; counting it
          * would carry the scan past the loop's own `end`. */
-        const bool modifier=token_ends_value(previous)&&
-            (token.kind==DIAMOND_TOKEN_IF||token.kind==DIAMOND_TOKEN_UNLESS||
-             token.kind==DIAMOND_TOKEN_WHILE||token.kind==DIAMOND_TOKEN_UNTIL);
+        const bool modifier=token_starts_modifier(previous,token.kind,lookahead);
         /* `loop do`, or the `do` ending a while/until header line: it opens the loop counted
          * at `loop`/`while`, not a block. */
         const bool loop_do=(token.kind==DIAMOND_TOKEN_DO&&previous==DIAMOND_TOKEN_LOOP)||
@@ -540,9 +538,7 @@ static bool skip_block_body(DiamondLexer *lookahead) {
     DiamondTokenKind previous=DIAMOND_TOKEN_DO;
     for(DiamondToken token=diamond_lexer_next(lookahead);token.kind!=DIAMOND_TOKEN_EOF;
         token=diamond_lexer_next(lookahead)) {
-        const bool modifier=token_ends_value(previous)&&
-            (token.kind==DIAMOND_TOKEN_IF||token.kind==DIAMOND_TOKEN_UNLESS||
-             token.kind==DIAMOND_TOKEN_WHILE||token.kind==DIAMOND_TOKEN_UNTIL);
+        const bool modifier=token_starts_modifier(previous,token.kind,*lookahead);
         previous=token.kind;
         if(modifier)continue;
         if(token.kind==DIAMOND_TOKEN_IF||token.kind==DIAMOND_TOKEN_UNLESS||

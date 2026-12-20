@@ -1187,6 +1187,10 @@ DIAMOND_INTERNAL void mark_locals_captured_in(Compiler *compiler,const uint64_t 
 /* Whether a token of this kind can end an expression, so an if/unless/while/until
  * right after it is a trailing modifier with no `end` of its own. */
 DIAMOND_INTERNAL bool token_ends_value(DiamondTokenKind kind);
+/* Whether the if/unless/while/until just read is such a modifier; `rest` is a
+ * lexer positioned after it. `return if c then a else b end` is an expression. */
+DIAMOND_INTERNAL bool token_starts_modifier(DiamondTokenKind previous,DiamondTokenKind kind,
+        DiamondLexer rest);
 DIAMOND_INTERNAL void publish_type_test_narrowing(Compiler *compiler,uint16_t condition,
         uint16_t value,int tested);
 DIAMOND_INTERNAL void prepare_reentered_body_captures(Compiler *compiler);
