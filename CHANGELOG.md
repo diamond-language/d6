@@ -5,6 +5,17 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Fixed
+
+- A `return`, `break` or `next` whose value is a one-line if-expression
+  (`return if ok then a else b end`) no longer hides the singleton methods
+  defined after it in the class. Calling one of those methods from earlier in
+  the class failed with "undefined class singleton method" (#799). The
+  self-hosted compiler also accepts such an if-expression as a block's
+  `break` value.
+
 ## 2.5.1
 
 Released 2026-12-20. See the [release notes](docs/release-2.5.1.md) and

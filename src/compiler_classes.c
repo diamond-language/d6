@@ -2455,6 +2455,27 @@ bool token_ends_value(DiamondTokenKind kind) {
     }
 }
 
+/* Is the if/unless/while/until just read (`kind`, with `rest` positioned
+ * after it) a trailing modifier, with no `end` of its own? It is when it
+ * follows a value. The exception is an if or unless right after
+ * return/break/next with a `then` later on its line, which is an
+ * if-expression (`return if done then a else b end`): compile_return reads
+ * it as the value, and its `end` closes it. */
+bool token_starts_modifier(DiamondTokenKind previous,DiamondTokenKind kind,
+                           DiamondLexer rest) {
+    if(kind!=DIAMOND_TOKEN_IF&&kind!=DIAMOND_TOKEN_UNLESS&&
+       kind!=DIAMOND_TOKEN_WHILE&&kind!=DIAMOND_TOKEN_UNTIL)return false;
+    if(!token_ends_value(previous))return false;
+    const bool value_keyword=previous==DIAMOND_TOKEN_RETURN||
+        previous==DIAMOND_TOKEN_BREAK||previous==DIAMOND_TOKEN_NEXT;
+    if(!value_keyword||(kind!=DIAMOND_TOKEN_IF&&kind!=DIAMOND_TOKEN_UNLESS))return true;
+    for(DiamondToken token=diamond_lexer_next(&rest);
+        token.kind!=DIAMOND_TOKEN_NEWLINE&&token.kind!=DIAMOND_TOKEN_EOF;
+        token=diamond_lexer_next(&rest))
+        if(token.kind==DIAMOND_TOKEN_THEN)return false;
+    return true;
+}
+
 static void prescan_callable_signatures(Compiler *compiler,DiamondMethod **methods,
         size_t *method_count,size_t *method_capacity,bool class_scope,bool top_level) {
     DiamondLexer lookahead=compiler->lexer;
@@ -2468,13 +2489,11 @@ static void prescan_callable_signatures(Compiler *compiler,DiamondMethod **metho
     bool pending_loop_do=false;
     DiamondTokenKind previous=DIAMOND_TOKEN_NEWLINE;
     while(token.kind!=DIAMOND_TOKEN_EOF) {
-        const bool modifier_position=token_ends_value(previous);
+        const bool modifier=token_starts_modifier(previous,token.kind,lookahead);
         previous=token.kind;
         if(token.kind==DIAMOND_TOKEN_NEWLINE) {
             pending_loop_do=false;
-        } else if((token.kind==DIAMOND_TOKEN_WHILE||token.kind==DIAMOND_TOKEN_UNTIL||
-                   token.kind==DIAMOND_TOKEN_IF||token.kind==DIAMOND_TOKEN_UNLESS)&&
-                  modifier_position) {
+        } else if(modifier) {
             /* A trailing modifier: no body, no `end`. */
         } else if(token.kind==DIAMOND_TOKEN_WHILE||
                    token.kind==DIAMOND_TOKEN_UNTIL||

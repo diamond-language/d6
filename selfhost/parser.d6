@@ -1591,6 +1591,25 @@ class Parser
                           :right_paren, :right_bracket, :right_brace, :true, :false, :nil, :self, :end,
                           :instance_variable, :class_variable, :return, :break, :next, :regex, :redo, :retry]
 
+  # Is this if/unless/while/until (`kind`, with `lookahead` positioned after
+  # it) a trailing modifier with no `end`? It is right after a value, except
+  # an if or unless after return/break/next with a `then` later on its line:
+  # that is an if-expression, the value (#799). Mirrors token_starts_modifier
+  # in src/compiler_classes.c.
+  def starts_modifier?(previous: Symbol, kind: Symbol, lookahead) -> Bool
+    return false unless kind == :if || kind == :unless || kind == :while || kind == :until
+    return false unless TOKENS_ENDING_VALUES.include?(previous)
+    return true unless previous == :return || previous == :break || previous == :next
+    return true unless kind == :if || kind == :unless
+    rest = lookahead.clone()
+    while true
+      next_kind = rest.next_token().kind()
+      return true if next_kind == :newline || next_kind == :eof || next_kind == :error
+      return false if next_kind == :then
+    end
+    true
+  end
+
   # Does the loop body starting at the current token contain a def or `do`
   # before its own `end`? A local read by the condition (or early in the
   # body) and captured later in the body must be box-aware from the start,
@@ -1618,8 +1637,7 @@ class Parser
       return true if self.string_may_hold_block?(token)
       # A trailing modifier (`return x if done`) has no `end`; counting it
       # would carry the scan past the loop's own `end`.
-      modifier = TOKENS_ENDING_VALUES.include?(previous) &&
-        (kind == :if || kind == :unless || kind == :while || kind == :until)
+      modifier = self.starts_modifier?(previous, kind, lookahead)
       if (kind == :while || kind == :until) && !modifier
         header = true
       elsif (kind == :newline && brackets == 0) || loop_do
@@ -1652,8 +1670,7 @@ class Parser
     depth = 0
     kind = lookahead.next_token().kind()
     while kind != :eof
-      modifier = TOKENS_ENDING_VALUES.include?(previous) &&
-        (kind == :if || kind == :unless || kind == :while || kind == :until)
+      modifier = self.starts_modifier?(previous, kind, lookahead)
       previous = kind
       if modifier
         # nothing to pair up
@@ -8688,7 +8705,7 @@ class Parser
     # becomes the break value.
     if @loops.length() == 0 && kind == :break && @in_block
       self.advance_token()
-      value = if statement_end_kind?(@current.kind())
+      value = if self.at_statement_end?()
         self.allocate_register()
       else
         self.parse_expression()
