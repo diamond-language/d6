@@ -1,0 +1,17 @@
+# dig gives nil for an Array index outside the Array, at any step, as it does
+# for a missing Hash key; [] raises IndexError there.
+empty = []
+puts(empty.dig(0).inspect())
+puts([1, 2].dig(2).inspect())
+puts([1, 2].dig(-3).inspect())
+puts([1, 2].dig(-2))
+puts([1, [2, 3]].dig(1, 5).inspect())
+puts({"a": [1]}.dig("a", 1).inspect())
+puts({"a": [[1, 2]]}.dig("a", 0, 1))
+message = begin
+  empty[0]
+  "no error"
+rescue e: IndexError
+  e.message()
+end
+message

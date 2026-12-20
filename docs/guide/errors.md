@@ -170,6 +170,10 @@ rescue e: IndexError
 end
 ```
 
+When a missing element is normal, ask for `nil` or a fallback instead of
+rescuing: `ARGV.dig(0)` is `nil` when there are no arguments, and
+`[].first_or(0)` is `0`.
+
 ## Coming from another language
 
 - **Ruby**: the syntax is `rescue e: Type`, not `rescue Type => e`, and

@@ -1424,6 +1424,15 @@ def diamond_array_values_at(values: Array, a = :__diamond_absent__, b = :__diamo
   result
 end
 
+# One dig step: an Array index outside the Array is nil, as a missing Hash key is,
+# where [] would raise IndexError.
+def diamond_dig_step(current, key)
+  if current is Array && key is Int
+    return nil if key >= current.length() || key < -current.length()
+  end
+  current[key]
+end
+
 # dig(i, j, ...) follows each index or key in turn, stopping at nil.
 def diamond_array_dig(values: Array, a = :__diamond_absent__, b = :__diamond_absent__, c = :__diamond_absent__, d = :__diamond_absent__, e = :__diamond_absent__, f = :__diamond_absent__)
   path = diamond_present_arguments(a, b, c, d, e, f)
@@ -1431,7 +1440,7 @@ def diamond_array_dig(values: Array, a = :__diamond_absent__, b = :__diamond_abs
   index = 0
   while index < path.length()
     return nil if current == nil
-    current = current[path[index]]
+    current = diamond_dig_step(current, path[index])
     index += 1
   end
   current
@@ -1443,7 +1452,7 @@ def diamond_hash_dig(values: Hash, a = :__diamond_absent__, b = :__diamond_absen
   index = 0
   while index < path.length()
     return nil if current == nil
-    current = current[path[index]]
+    current = diamond_dig_step(current, path[index])
     index += 1
   end
   current
