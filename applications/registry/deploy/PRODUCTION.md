@@ -1072,3 +1072,12 @@ The pre-publication snapshot passed restore verification
 (`~/diamond-registry-backups/cutbackup-2026-12-20-073819-pre-mjolnir`). We shredded the local file
 and revoked credential 89 (30 minutes, `publish:mjolnir`) immediately after publication.
 `tools/verify_registry_launch.d6` verified all 33 public cuts, including a locked reinstall.
+
+On 2026-12-20 UTC we published `arel` 0.35.13 and `mjolnir` 0.7.5 from main `23978b2f` (#806: `Arel.function`
+binds plain arguments instead of writing a String into the SQL, arithmetic and ordering on functions and scalar
+subqueries, `Repo#insert_or_ignore`, multi-field `pluck`, `Repo#rows`) with `publish_cuts.sh`. The archive SHA-256s
+were `656382c19ce59921cd75b541dfca6a4173c0c547bd85aae2ddc4091f2f9675a8` (arel) and
+`f2f28cc9509d4c07980cd9bad57a67e33ed8a9da1950748eca14f1f19f782fc2` (mjolnir). The pre-publication snapshot passed
+restore verification (`~/diamond-registry-backups/cutbackup-2026-12-20-091129-pre-arel-mjolnir`). We shredded the
+local file and revoked credential 90 (30 minutes, `publish:arel,publish:mjolnir`) immediately after publication.
+`tools/verify_registry_launch.d6` verified all 33 public cuts, including a locked reinstall.
