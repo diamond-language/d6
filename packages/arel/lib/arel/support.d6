@@ -56,6 +56,10 @@ end
 def arel_quote_identifier(name: String) -> String = arel_quote_with(name, "\"")
 def arel_quote_identifier_backtick(name: String) -> String = arel_quote_with(name, "`")
 
+# Whether a function argument is a plain value, bound rather than rendered.
+def arel_function_value?(value) -> Bool =
+  value is String || value is Int || value is Float || value is Bool || value == nil
+
 def arel_cte_name(value) -> String
   if value is String
     value

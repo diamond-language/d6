@@ -24,8 +24,24 @@ module Arel
     def not_() -> Exists = Exists.new(@query, !@negated)
   end
 
-  ## A subquery used as a value, from `Arel.scalar`; compare it with `eq`, `gt` and
-  ## the rest.
+  ## A subquery used as a value, from `Arel.scalar`. Compare it with `eq`, `gt` and
+  ## the rest, do arithmetic on it, order by it, or alias it with `as`. `add(value)`
+  ## binds `value`; `add_expression(expression)` writes another expression in its
+  ## place, such as a second subquery.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## games = Arel.table("games")
+  ## players = Arel.table("players")
+  ## events = Arel.table("events")
+  ## player_count = Arel.from(players).project(Arel.count(players.column("id")))
+  ##   .where(players.column("game_id").eq(games.column("id"))).correlate(games)
+  ## event_count = Arel.from(events).project(Arel.count(events.column("id")))
+  ##   .where(events.column("game_id").eq(games.column("id"))).correlate(games)
+  ## activity = Arel.scalar(player_count).add_expression(Arel.scalar(event_count).multiply(2))
+  ## Arel.from(games).order(activity.desc()).to_sql()[0]   # => "SELECT * FROM \"games\" ORDER BY ((SELECT COUNT(\"players\".\"id\") FROM \"players\" WHERE \"players\".\"game_id\" = \"games\".\"id\") + ((SELECT COUNT(\"events\".\"id\") FROM \"events\" WHERE \"events\".\"game_id\" = \"games\".\"id\") * ?)) DESC"
+  ## ```
   class ScalarSubquery
     def initialize(query)
       @query = query
@@ -37,6 +53,17 @@ module Arel
     def lteq(value) -> Predicate = Predicate.new(self, "<=", value)
     def gt(value) -> Predicate = Predicate.new(self, ">", value)
     def gteq(value) -> Predicate = Predicate.new(self, ">=", value)
+    def add(value) -> BinaryExpression = BinaryExpression.new(self, "+", value)
+    def subtract(value) -> BinaryExpression = BinaryExpression.new(self, "-", value)
+    def multiply(value) -> BinaryExpression = BinaryExpression.new(self, "*", value)
+    def divide(value) -> BinaryExpression = BinaryExpression.new(self, "/", value)
+    def add_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "+", expression, false)
+    def subtract_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "-", expression, false)
+    def multiply_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "*", expression, false)
+    def divide_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "/", expression, false)
+    def asc() -> Ordering = Ordering.new(self, "ASC")
+    def desc() -> Ordering = Ordering.new(self, "DESC")
+    def as(name: String) -> Alias = Alias.new(self, name)
   end
 
   class Cte

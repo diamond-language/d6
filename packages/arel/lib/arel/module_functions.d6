@@ -95,6 +95,9 @@ module Arel
   ## display = Arel.function("COALESCE", [users.column("nickname"), users.column("name")]).as("display")
   ## Arel.from(users).project(display).to_sql()[0]   # => "SELECT COALESCE(\"users\".\"nickname\", \"users\".\"name\") AS \"display\" FROM \"users\""
   ## ```
+  ##
+  ## A String, Int, Float, Bool or `nil` argument is bound as a parameter:
+  ## `Arel.function("instr", [Arel.lower(users.column("name")), search])` is safe with any `search`.
   def self.function(name: String, arguments: Array) -> Function = Function.new(name, arguments)
   ## `EXISTS (query)`.
   ##

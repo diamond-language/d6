@@ -12,8 +12,19 @@ come only in minor releases, marked **Breaking** here.
 - mjolnir 0.7.4 supports `Mjolnir::Table.new("bits", charset: "utf8mb4")`
   to set a new table's character set on MySQL and MariaDB independently of
   the database default.
+- mjolnir 0.7.5 adds `Repo#insert_or_ignore` (insert unless the row is
+  stored, and say which happened), `Repo#pluck` with several fields (Hashes
+  of just those columns) and `Repo#rows` (any Arel select, run with the
+  repo's dialect). arel 0.35.13 lets functions and scalar subqueries do
+  arithmetic (`add`, `add_expression`, ...), and lets arithmetic results and
+  scalar subqueries be ordered on and aliased.
 
 ### Fixed
+
+- arel 0.35.13 binds a String argument to `Arel.function` as a parameter.
+  It used to be written into the SQL as is, so a function call built from
+  user input could inject SQL. Numbers, Bools and `nil` are bound too; they
+  used to raise.
 
 - A `return`, `break` or `next` whose value is a one-line if-expression
   (`return if ok then a else b end`) no longer hides the singleton methods

@@ -263,6 +263,56 @@ def run_tests()
     end
   end
 
+  suite.test("insert_or_ignore inserts once, then leaves the stored row and returns nil") do
+    repo = w_repo()
+    authors = w_authors()
+    first = repo.insert_or_ignore(Mjolnir::Changeset.cast(authors, nil, {"name": "Ada", "email": "ada@example.com"}, ["name", "email"]), ["email"]).value()
+    Minitest.assert_equal("Ada", first.name())
+    Minitest.assert(first.id() > 0)
+    Minitest.assert(first.created_at() != nil)
+    again = repo.insert_or_ignore(Mjolnir::Changeset.cast(authors, nil, {"name": "Imposter", "email": "ada@example.com"}, ["name", "email"]), ["email"])
+    Minitest.assert(again is Mjolnir::Ok)
+    Minitest.assert_equal(nil, again.value())
+    Minitest.assert_equal(["Ada"], repo.pluck(authors.query(), "name"))
+
+    seen = w_seen()
+    hit = Mjolnir::Changeset.cast(seen, nil, {"game_id": 1, "player_id": 2, "hits": 1}, ["game_id", "player_id", "hits"])
+    Minitest.assert_equal(1, repo.insert_or_ignore(hit, ["game_id", "player_id"]).value().hits())
+    Minitest.assert_equal(nil, repo.insert_or_ignore(hit, ["game_id", "player_id"]).value())
+    other = Mjolnir::Changeset.cast(seen, nil, {"game_id": 1, "player_id": 3, "hits": 4}, ["game_id", "player_id", "hits"])
+    Minitest.assert_equal(4, repo.insert_or_ignore(other, ["game_id", "player_id"]).value().hits())
+    Minitest.assert_equal(2, repo.count(seen.query()))
+
+    # Only the conflict is ignored: a NOT NULL failure still raises (INSERT IGNORE would hide it on MySQL).
+    nameless = Mjolnir::Changeset.cast(authors, nil, {"email": "nobody@example.com"}, ["name", "email"])
+    Minitest.assert_raises[StandardError]() do
+      repo.insert_or_ignore(nameless, ["email"])
+    end
+    invalid = Mjolnir::Changeset.cast(authors, nil, {"email": "x@example.com"}, ["name", "email"]).validate_required(["name"])
+    Minitest.assert(repo.insert_or_ignore(invalid, ["email"]) is Mjolnir::Err)
+    Minitest.assert_raises[ArgumentError]() do
+      repo.insert_or_ignore(Mjolnir::Changeset.cast(authors, nil, {"name": "Bo"}, ["name", "email"]), ["email"])
+    end
+  end
+
+  suite.test("pluck reads several fields as Hashes, and rows runs grouped aggregates") do
+    repo = w_repo()
+    authors = w_authors()
+    seen = w_seen()
+    ["Ada", "Bob"].each() do |name| w_author(repo, name, "#{name.downcase()}@example.com") end
+    picked = repo.pluck(authors.query().order_by("name"), ["name", "email"])
+    Minitest.assert_equal([{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "email": "bob@example.com"}], picked)
+    [[1, 1, 3], [1, 2, 5], [2, 1, 9]].each() do |row|
+      repo.insert!(Mjolnir::Changeset.cast(seen, nil, {"game_id": row[0], "player_id": row[1], "hits": row[2]}, ["game_id", "player_id", "hits"]))
+    end
+    game = seen.column("game_id")
+    most = Arel.max(seen.column("hits"))
+    grouped = seen.query().arel().project([game, Arel.count(seen.column("player_id")).as("players"), most.as("most")])
+      .group([game]).order(most.desc())
+    rows = repo.rows(grouped).map() do |row| [row["game_id"], row["players"], row["most"]] end
+    Minitest.assert_equal([[2, 1, 9], [1, 2, 5]], rows)
+  end
+
   # MySQL and MariaDB can't prepare BEGIN, so these cover the autocommit path there.
   suite.test("a transaction commits its writes") do
     repo = w_repo()
