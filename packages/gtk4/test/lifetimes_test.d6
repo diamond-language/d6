@@ -45,7 +45,7 @@ other.run() do
   other.activate("Done")
 end
 check("pending click after destroy", clicks[0], 0)
-check("no button after destroy", raises() do form.activate("Go") end, "Unknown button")
+check("no button after destroy", raises() do form.activate("Go") end, "Unknown widget")
 check("closed after destroy", raises() do form.label("x", "y") end, "Form closed")
 
 # destroy() from a button's block while run() loops: run() returns.
@@ -56,7 +56,7 @@ end
 running.run() do
   running.activate("Stop")
 end
-check("run returned after destroy", raises() do running.activate("Stop") end, "Unknown button")
+check("run returned after destroy", raises() do running.activate("Stop") end, "Unknown widget")
 
 # A form that never runs is torn down with destroy(), and destroy() twice is fine.
 idle = Gtk4::Form.new("Never run")

@@ -9,16 +9,65 @@ FACET_BIN="$PWD/build-ffi/facet" bash tools/install_local_cuts.sh .
 build-ffi/d6 packages/gtk4/example/greet.d6
 ```
 
-Create a `Gtk4::Form` on the main thread. Add named entries and labels and
-give each button a block. The form stacks widgets vertically in insertion
-order. Use `text(name)` to read an entry and `set_label(name, text)` to
-update a label. Call `run()` once. Its optional block runs after presentation.
-Closing the window ends the loop and destroys the widgets, and the button
-callbacks are disconnected and freed. For a form you never run, call
-`destroy()` to do the same. A button's block may call `destroy()` too: it
-takes effect once that block returns.
+Create a `Gtk4::Form` on the main thread. Each widget has a name, unique in
+the form. The form stacks widgets in a column, in the order they are added.
+Call `run()` once. Its optional block runs once the window is shown.
 
-Run `DIAMOND_BIN="$PWD/build-ffi/d6" bash packages/gtk4/test.sh` on a desktop
-to activate the button automatically and check the greeting, then run
-`test/lifetimes_test.d6`, which destroys forms from inside clicks and runs
-twenty forms in a row.
+<!-- doc-check: skip -->
+```ruby
+form = Gtk4::Form.new("Tasks", 420, 520)
+form.row("new") do
+  form.entry("text", "", placeholder: "Something to do", expand: true) do
+    add(form.text("text"))           # Enter pressed
+  end
+  form.button("Add") do add(form.text("text")) end
+end
+form.list("items")                   # scrolls, fills the space left
+form.within("items") do
+  form.row("item 1") do
+    form.check("done 1", false) do |done| finish(1, done) end
+    form.label("text 1", "Buy milk", expand: true)
+    form.button("Delete", name: "delete 1") do form.remove("item 1") end
+  end
+end
+form.run()
+```
+
+Widgets:
+
+- `label(name, text)`: text. Read it with `label_text` and change it with `set_label`.
+- `entry(name, text)`: one line of input. Its block runs on Enter, and
+  `placeholder:` shows when it is empty. Read it with `text` and change it with `set_text`.
+- `button(title)`: runs its block on each click. It is named after its title,
+  or after `name:`.
+- `check(name, checked)`: a check box, with an optional `label:`. Its block gets
+  the new state. Use `checked?` and `set_checked` to read and change it.
+
+`expand: true` lets a label or entry take a row's spare width.
+
+Layout:
+
+- `row(name)`: the widgets its block adds sit side by side.
+- `list(name)`: a scrolling column. Add rows to it later with `within(name)`.
+- `remove(name)`: takes a widget out of the window, or a row or list with all
+  its contents. Their blocks are disconnected and freed, and their names are
+  free again. A button's block may remove its own row.
+
+Use `set_class(name, style)` for GTK's style classes, such as `dim-label`,
+`heading`, `title-1` to `title-4`, `suggested-action` and `destructive-action`.
+Pass `false` as a third argument to take a class off, and use `class?` to check
+for one.
+
+`click(name)` clicks a button: its block has run by the time `click` returns.
+`activate(name)` does what the keyboard does. For an entry that is Enter. For a
+button GTK first shows the press, then runs the block from `run()`'s loop about
+a quarter of a second later.
+
+Closing the window ends the loop and destroys the widgets, and every block is
+disconnected and freed. For a form you never run, call `destroy()` to do the
+same. A widget's block may call `destroy()` too: it takes effect once that
+block returns.
+
+Run `DIAMOND_BIN="$PWD/build-ffi/d6" bash packages/gtk4/test.sh` on a desktop.
+It checks the greeting example, then runs the tests in `test/`. Their windows
+take keyboard focus, so don't type while they run.

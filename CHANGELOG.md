@@ -18,6 +18,17 @@ come only in minor releases, marked **Breaking** here.
   repo's dialect). arel 0.35.13 lets functions and scalar subqueries do
   arithmetic (`add`, `add_expression`, ...), and lets arithmetic results and
   scalar subqueries be ordered on and aliased.
+- gtk4 0.2.0 (experimental) grows `Gtk4::Form` from a column of labels,
+  entries and buttons into enough for a small app:
+  - `row` places widgets side by side.
+  - `list` is a scrolling column that rows join with `within` and leave with
+    `remove`. A removed widget's blocks are freed, even from inside one.
+  - New widgets and readers: check boxes, entries whose block runs on Enter,
+    `label_text`, `set_text`, style classes and `expand:`.
+  - `click` runs a button's block at once, for tests.
+
+  Widget names are now unique across kinds. `activate` on an unknown name
+  raises "Unknown widget" instead of "Unknown button".
 
 ### Fixed
 

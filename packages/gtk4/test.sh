@@ -17,3 +17,4 @@ expect() {
 
 expect 'Hello, Ada!' packages/gtk4/example/greet.d6 --test
 expect 'gtk4 lifetimes ok' packages/gtk4/test/lifetimes_test.d6
+expect 'gtk4 widgets ok' packages/gtk4/test/widgets_test.d6

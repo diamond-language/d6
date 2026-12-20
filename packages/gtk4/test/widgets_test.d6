@@ -1,0 +1,109 @@
+# Rows, lists, check boxes, entries, clicks and removal. Needs a display (CI:
+# xvfb-run) and a d6 built with FFI; test.sh runs it.
+require "../lib/gtk4"
+
+def check(name, actual, expected)
+  if actual != expected
+    puts("FAIL #{name}: expected #{expected.inspect()}, got #{actual.inspect()}")
+    exit(1)
+  end
+end
+
+def raises(&block)
+  begin
+    block.call()
+    nil
+  rescue error: StandardError
+    error.message()
+  end
+end
+
+def churn()
+  garbage = (1..2000).map() do |n| "garbage #{n}" end
+  garbage.size()
+end
+
+form = Gtk4::Form.new("Widgets")
+events = []
+
+# An entry's block runs on activate (Enter); a button's on click, at once.
+form.row("top") do
+  form.entry("text", "first", placeholder: "Type here", expand: true) do
+    events.push("enter #{form.text("text")}")
+  end
+  form.button("Add") do
+    events.push("add")
+  end
+end
+form.activate("text")
+form.click("Add")
+check("entry and click", events, ["enter first", "add"])
+form.set_text("text", "second")
+check("set_text", form.text("text"), "second")
+
+# Check boxes report their new state, from set_checked as from a click.
+form.check("agree", false, label: "Agree") do |checked|
+  events.push("agree #{checked}")
+end
+form.set_checked("agree", true)
+check("checked", form.checked?("agree"), true)
+form.set_checked("agree", false)
+check("toggles", events.last(2), ["agree true", "agree false"])
+
+# Labels read back, and style classes go on and off.
+form.label("status", "ready", expand: true)
+form.set_label("status", "busy")
+check("label_text", form.label_text("status"), "busy")
+form.set_class("status", "dim-label")
+check("class on", form.class?("status", "dim-label"), true)
+form.set_class("status", "dim-label", false)
+check("class off", form.class?("status", "dim-label"), false)
+
+# A list of rows, each removable from its own button.
+form.list("items")
+removed = []
+(1..5).each() do |n|
+  form.within("items") do
+    form.row("item #{n}") do
+      form.label("label #{n}", "Item #{n}")
+      form.button("Remove", name: "remove #{n}") do
+        form.remove("item #{n}")
+        removed.push(n)
+      end
+    end
+  end
+end
+form.click("remove 2")
+form.click("remove 4")
+churn()
+check("removed from own blocks", removed, [2, 4])
+check("row's widgets gone", raises() do form.label_text("label 2") end, "Unknown label")
+check("removed button gone", raises() do form.click("remove 4") end, "Unknown button")
+check("others stay", form.label_text("label 3"), "Item 3")
+
+# A removed name can be used again; a name in use cannot.
+form.within("items") do
+  form.row("item 2") do
+    form.label("label 2", "Item 2 again")
+  end
+end
+check("name reused", form.label_text("label 2"), "Item 2 again")
+check("duplicate name", raises() do form.label("status", "x") end, "status is already in this form")
+check("within a label", raises() do form.within("status") do end end, "Unknown row or list")
+check("unknown remove", raises() do form.remove("nothing") end, "Unknown widget")
+
+# Removing the whole list takes every row with it.
+form.remove("items")
+check("list gone", raises() do form.label_text("label 3") end, "Unknown label")
+form.list("items")
+check("list name reused", raises() do form.within("items") do form.label("label 3", "back") end end, nil)
+
+# Clicks from inside run(), then close.
+form.run() do
+  form.click("Add")
+  form.close()
+end
+check("click in run", events.last(), "add")
+check("closed", raises() do form.row("late") do end end, "Form closed")
+
+puts("gtk4 widgets ok")
