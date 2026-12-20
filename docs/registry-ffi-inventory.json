@@ -11,14 +11,14 @@
     },
     {
       "archive": "gtk4.tar",
-      "code_sha256": "d1b3574bf15856daa12b35b4a3ac594e6d81ac593d0464f356ee893f9b78787a",
+      "code_sha256": "ff72d0abdcf8156f3cf57defccea5c7ea648a6126cf138324b3889f0190370e1",
       "dependencies": {
         "ffi": "^0.1.0"
       },
       "name": "gtk4",
-      "sha256": "456f5f4cfb0204aaf09d89bef3d0ffb7a63b49b90f7662d17616ce84846bec28",
-      "size": 21504,
-      "version": "0.2.0"
+      "sha256": "ec4d34cfa15c858cb1f33ff402bad180df0bd74e994e3e9985e148be8ab46d51",
+      "size": 34816,
+      "version": "0.3.0"
     }
   ],
   "format": 1

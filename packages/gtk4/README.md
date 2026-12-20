@@ -43,6 +43,10 @@ Widgets:
 - `check(name, checked)`: a check box, with an optional `label:`. Its block gets
   the new state. Use `checked?` and `set_checked` to read and change it.
 
+- `text_area(name, text)`: text of any length, wrapped and scrolling, filling
+  the space left. Its block runs after each change. `text` and `set_text` work
+  as for an entry.
+
 `expand: true` lets a label or entry take a row's spare width.
 
 Layout:
@@ -58,8 +62,29 @@ Use `set_class(name, style)` for GTK's style classes, such as `dim-label`,
 Pass `false` as a third argument to take a class off, and use `class?` to check
 for one.
 
+The window:
+
+- `title` and `set_title(title)`.
+- `shortcut(keys)`: runs its block when `keys` are pressed anywhere in the
+  window, before the focused widget sees them. `keys` is in GTK's form, such as
+  `"<Control>s"` or `"<Control><Shift>z"`.
+- `on_close`: runs its block when the window is about to close. The window
+  closes only if the block returns true, for example to ask about unsaved changes.
+- `every(ms)` and `after(ms)`: run a block on a timer, repeatedly or once, from
+  the main loop. Both return an id for `stop`.
+
+Dialogs wait for their answer, running the main loop meanwhile, so timers and
+the window keep working:
+
+- `confirm(message, detail:, buttons:, cancel:, default:)` returns the index of
+  the chosen button.
+- `open_file(title)` returns a path to open.
+- `save_file(title, name:)` returns a path to save to.
+
+Each returns `nil` once `cancel_dialog()` dismisses it.
+
 `click(name)` clicks a button: its block has run by the time `click` returns.
-`activate(name)` does what the keyboard does. For an entry that is Enter. For a
+`press(keys)` runs a shortcut's block. `activate(name)` does what the keyboard does. For an entry that is Enter. For a
 button GTK first shows the press, then runs the block from `run()`'s loop about
 a quarter of a second later.
 
@@ -68,6 +93,8 @@ disconnected and freed. For a form you never run, call `destroy()` to do the
 same. A widget's block may call `destroy()` too: it takes effect once that
 block returns.
 
-Run `DIAMOND_BIN="$PWD/build-ffi/d6" bash packages/gtk4/test.sh` on a desktop.
-It checks the greeting example, then runs the tests in `test/`. Their windows
-take keyboard focus, so don't type while they run.
+Run `DIAMOND_BIN="$PWD/build-ffi/d6" bash packages/gtk4/test.sh` to check the
+greeting example, then run the tests in `test/`. Outside CI it shows their
+windows on a private Broadway display when `gtk4-broadwayd` is installed. That
+keeps them from taking keyboard focus on your desktop. Set `GDK_BACKEND` to
+choose a display yourself.
