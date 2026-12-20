@@ -1064,3 +1064,11 @@ published on 2026-12-19 UTC from main `63d71cc1` with `publish_cuts.sh`: sha256
 `publish:mjolnir`) was revoked afterwards and its local file shredded. `tools/verify_registry_launch.d6`
 passed for all 33 public cuts. The same PR's MySQL/MariaDB statement-reset fix is in the runtime and
 reaches the registry service with the next d6 release.
+
+On 2026-12-20 UTC we published `mjolnir` 0.7.4 from main `8ec1c388` (#804, per-table character sets
+on MySQL and MariaDB). The archive SHA-256 was
+`14df79ec65f73ead2965b8f190001d7e61ee3dd56d151e845aaf87dafdcaf78b`.
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-20-073819-pre-mjolnir`). We shredded the local file
+and revoked credential 89 (30 minutes, `publish:mjolnir`) immediately after publication.
+`tools/verify_registry_launch.d6` verified all 33 public cuts, including a locked reinstall.
