@@ -1081,3 +1081,10 @@ were `656382c19ce59921cd75b541dfca6a4173c0c547bd85aae2ddc4091f2f9675a8` (arel) a
 restore verification (`~/diamond-registry-backups/cutbackup-2026-12-20-091129-pre-arel-mjolnir`). We shredded the
 local file and revoked credential 90 (30 minutes, `publish:arel,publish:mjolnir`) immediately after publication.
 `tools/verify_registry_launch.d6` verified all 33 public cuts, including a locked reinstall.
+
+On 2026-12-20 UTC we published `gtk4` 0.2.0 from main `68bf9a1c` (#807: rows, scrolling lists, check boxes,
+`remove`, `click`) with `publish_cuts.sh --ffi`. The archive SHA-256 was
+`456f5f4cfb0204aaf09d89bef3d0ffb7a63b49b90f7662d17616ce84846bec28`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-20-172423-pre-gtk4`). We shredded the local file and
+revoked credential 91 (30 minutes, `publish:gtk4`) immediately after publication. `tools/verify_registry_launch.d6`
+verified all 33 public cuts and both FFI cuts, including a locked reinstall.
