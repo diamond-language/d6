@@ -1,98 +1,216 @@
 require_cut "ffi"
 
 module Gtk4
+  ## A GTK 4 window of named widgets, stacked in a column. Rows put widgets side
+  ## by side, and a list is a scrolling column that rows can join and leave
+  ## while the window is open. Every name is unique within the form.
   class Form
     def initialize(title: String, width: Int = 360, height: Int = 180)
       @gtk = FFI::Library.new("libgtk-4.so.1")
       @objects = FFI::Library.new("libgobject-2.0.so.0")
       @glib = FFI::Library.new("libglib-2.0.so.0")
-      @callbacks = []
-      @handlers = []
+      @functions = {}
       @widgets = {}
       @started = false
       @in_callback = 0
       @destroy_pending = false
-      if @gtk.function("gtk_init_check", [], returns: "int").call() == 0
+      if gtk("gtk_init_check", [], "int").call() == 0
         raise RuntimeError.new("GTK could not open a display")
       end
-      @window = @gtk.function("gtk_window_new", [], returns: "pointer").call()
-      @gtk.function("gtk_window_set_hide_on_close", ["pointer", "int"]).call(@window, 1)
-      @gtk.function("gtk_window_set_title", ["pointer", "string"]).call(@window, title)
-      @gtk.function("gtk_window_set_default_size", ["pointer", "int", "int"]).call(@window, width, height)
-      @box = @gtk.function("gtk_box_new", ["int", "int"], returns: "pointer").call(1, 12)
-      @gtk.function("gtk_window_set_child", ["pointer", "pointer"]).call(@window, @box)
+      @window = gtk("gtk_window_new", [], "pointer").call()
+      gtk("gtk_window_set_hide_on_close", ["pointer", "int"]).call(@window, 1)
+      gtk("gtk_window_set_title", ["pointer", "string"]).call(@window, title)
+      gtk("gtk_window_set_default_size", ["pointer", "int", "int"]).call(@window, width, height)
+      @box = box(1, 12)
+      ["top", "bottom", "start", "end"].each() do |side|
+        gtk("gtk_widget_set_margin_" + side, ["pointer", "int"]).call(@box, 12)
+      end
+      gtk("gtk_window_set_child", ["pointer", "pointer"]).call(@window, @box)
+      # Where new widgets go: the innermost box, and the name of its row or list
+      # (nil for the form's own column).
+      @targets = [[@box, nil]]
     end
 
-    def append(widget)
-      @gtk.function("gtk_box_append", ["pointer", "pointer"]).call(@box, widget)
-    end
-
-    def label(name: String, text: String)
-      raise RuntimeError.new("Form closed") if @window == nil
-      widget = @gtk.function("gtk_label_new", ["string"], returns: "pointer").call(text)
-      @widgets["label:" + name] = widget
-      append(widget)
+    def label(name: String, text: String, expand: Bool = false)
+      open!()
+      widget = gtk("gtk_label_new", ["string"], "pointer").call(text)
+      if expand
+        # Expanded, a label starts at the left instead of centering in its space.
+        gtk("gtk_widget_set_halign", ["pointer", "int"]).call(widget, 1)
+      end
+      place(name, "label", widget, expand)
     end
 
     def set_label(name: String, text: String)
-      widget = @widgets["label:" + name]
-      raise RuntimeError.new("Unknown label") if widget == nil
-      @gtk.function("gtk_label_set_text", ["pointer", "string"]).call(widget, text)
+      gtk("gtk_label_set_text", ["pointer", "string"]).call(find(name, "label"), text)
     end
 
-    def entry(name: String, text: String = "")
-      raise RuntimeError.new("Form closed") if @window == nil
-      widget = @gtk.function("gtk_entry_new", [], returns: "pointer").call()
-      @gtk.function("gtk_editable_set_text", ["pointer", "string"]).call(widget, text)
-      @widgets["entry:" + name] = widget
-      append(widget)
-    end
+    def label_text(name: String) -> String =
+      gtk("gtk_label_get_text", ["pointer"], "string").call(find(name, "label"))
 
-    def text(name: String)
-      widget = @widgets["entry:" + name]
-      raise RuntimeError.new("Unknown entry") if widget == nil
-      @gtk.function("gtk_editable_get_text", ["pointer"], returns: "string").call(widget)
-    end
-
-    def button(title: String, &block)
-      raise RuntimeError.new("Form closed") if @window == nil
-      widget = @gtk.function("gtk_button_new_with_label", ["string"], returns: "pointer").call(title)
-      callback = FFI::Callback.new(["pointer", "pointer"]) do |button, data|
-        # destroy() from inside here waits until the click is handled: GTK and the FFI
-        # are still using this callback until it returns.
-        @in_callback += 1
-        begin
+    ## A one-line text entry. Its block, if given, runs when Enter is pressed in
+    ## it, or when `activate(name)` is called.
+    def entry(name: String, text: String = "", placeholder: String = "", expand: Bool = false, &block)
+      open!()
+      widget = gtk("gtk_entry_new", [], "pointer").call()
+      gtk("gtk_editable_set_text", ["pointer", "string"]).call(widget, text)
+      if placeholder != ""
+        gtk("gtk_entry_set_placeholder_text", ["pointer", "string"]).call(widget, placeholder)
+      end
+      place(name, "entry", widget, expand)
+      if block != nil
+        connect(name, "activate") do
           block.call()
-        ensure
-          @in_callback -= 1
         end
       end
-      @callbacks.push(callback)
-      connect = @objects.function("g_signal_connect_data",
-        ["pointer", "string", "pointer", "pointer", "pointer", "int"], returns: "ulong")
-      @handlers.push([widget, connect.call(widget, "clicked", callback, nil, nil, 0)])
-      @widgets["button:" + title] = widget
-      append(widget)
+      widget
     end
 
-    def activate(title: String)
-      widget = @widgets["button:" + title]
-      raise RuntimeError.new("Unknown button") if widget == nil
-      @gtk.function("gtk_widget_activate", ["pointer"], returns: "int").call(widget)
+    def text(name: String) -> String =
+      gtk("gtk_editable_get_text", ["pointer"], "string").call(find(name, "entry"))
+
+    def set_text(name: String, text: String)
+      gtk("gtk_editable_set_text", ["pointer", "string"]).call(find(name, "entry"), text)
+    end
+
+    ## A button with `title` on it, named `title` unless `name` is given. Its
+    ## block runs on each click.
+    def button(title: String, name = nil, &block)
+      open!()
+      name = title if name == nil
+      widget = gtk("gtk_button_new_with_label", ["string"], "pointer").call(title)
+      place(name, "button", widget, false)
+      connect(name, "clicked") do
+        block.call()
+      end
+      widget
+    end
+
+    ## A check box, with `label` beside it. Its block, if given, runs with the
+    ## new state each time it changes, by a click or `set_checked`.
+    def check(name: String, checked: Bool = false, label: String = "", &block)
+      open!()
+      widget = if label == ""
+        gtk("gtk_check_button_new", [], "pointer").call()
+      else
+        gtk("gtk_check_button_new_with_label", ["string"], "pointer").call(label)
+      end
+      gtk("gtk_check_button_set_active", ["pointer", "int"]).call(widget, if checked then 1 else 0 end)
+      place(name, "check", widget, false)
+      if block != nil
+        connect(name, "toggled") do
+          block.call(checked?(name))
+        end
+      end
+      widget
+    end
+
+    def checked?(name: String) -> Bool =
+      gtk("gtk_check_button_get_active", ["pointer"], "int").call(find(name, "check")) != 0
+
+    def set_checked(name: String, checked: Bool)
+      gtk("gtk_check_button_set_active", ["pointer", "int"]).call(find(name, "check"), if checked then 1 else 0 end)
+    end
+
+    ## A row: the widgets its block adds sit side by side.
+    def row(name: String, &block)
+      open!()
+      place(name, "row", box(0, 8), false)
+      within(name) do
+        block.call()
+      end
+    end
+
+    ## A list: a column that scrolls and takes the space left in the window.
+    ## Add to it with `within`, typically a row per item, and take an item out
+    ## with `remove`.
+    def list(name: String)
+      open!()
+      column = box(1, 6)
+      scroller = gtk("gtk_scrolled_window_new", [], "pointer").call()
+      # Scrolls up and down only (GTK_POLICY_NEVER across, GTK_POLICY_AUTOMATIC down).
+      gtk("gtk_scrolled_window_set_policy", ["pointer", "int", "int"]).call(scroller, 2, 1)
+      gtk("gtk_scrolled_window_set_child", ["pointer", "pointer"]).call(scroller, column)
+      gtk("gtk_widget_set_vexpand", ["pointer", "int"]).call(scroller, 1)
+      place(name, "list", column, false, scroller)
+    end
+
+    ## Runs the block with new widgets going into the named row or list.
+    def within(name: String, &block)
+      record = @widgets[name]
+      if record == nil || (record["kind"] != "row" && record["kind"] != "list")
+        raise RuntimeError.new("Unknown row or list")
+      end
+      @targets.push([record["widget"], name])
+      begin
+        block.call()
+      ensure
+        @targets.pop()
+      end
+    end
+
+    ## Takes a widget out of the window: with a row or list, everything in it.
+    ## Their blocks are disconnected and freed, and their names can be used again.
+    ## A widget's own block may remove it.
+    def remove(name: String)
+      record = @widgets[name]
+      raise RuntimeError.new("Unknown widget") if record == nil
+      owner = record["owner"]
+      if owner != nil
+        @widgets[owner]["children"] = @widgets[owner]["children"].reject() do |child| child == name end
+      end
+      release(name)
+      gtk("gtk_box_remove", ["pointer", "pointer"]).call(record["parent"], record["shown"])
+    end
+
+    ## Adds a GTK style class to a widget, or takes it off with `on` false:
+    ## "dim-label" greys text, "title-1" to "title-4" and "heading" set sizes,
+    ## and "suggested-action" or "destructive-action" color a button.
+    def set_class(name: String, style: String, on: Bool = true)
+      record = @widgets[name]
+      raise RuntimeError.new("Unknown widget") if record == nil
+      method = if on then "gtk_widget_add_css_class" else "gtk_widget_remove_css_class" end
+      gtk(method, ["pointer", "string"]).call(record["widget"], style)
+    end
+
+    def class?(name: String, style: String) -> Bool
+      record = @widgets[name]
+      raise RuntimeError.new("Unknown widget") if record == nil
+      gtk("gtk_widget_has_css_class", ["pointer", "string"], "int").call(record["widget"], style) != 0
+    end
+
+    ## Clicks a button now: its block has run when this returns.
+    def click(name: String)
+      emit = objects("g_signal_emit_by_name", ["pointer", "string", "..."])
+      emit.call(find(name, "button"), "clicked")
+    end
+
+    ## Activates a widget as the keyboard does. An entry's block runs at once; a
+    ## button's click is shown first, and its block runs from run()'s loop about
+    ## a quarter of a second later (`click` runs it now).
+    def activate(name: String)
+      record = @widgets[name]
+      raise RuntimeError.new("Unknown widget") if record == nil
+      if record["kind"] == "entry"
+        # GTK 4's gtk_widget_activate does nothing for an entry: Enter emits activate.
+        objects("g_signal_emit_by_name", ["pointer", "string", "..."]).call(record["widget"], "activate")
+      else
+        gtk("gtk_widget_activate", ["pointer"], "int").call(record["widget"])
+      end
     end
 
     def close()
       return if @window == nil
-      @gtk.function("gtk_window_close", ["pointer"]).call(@window)
+      gtk("gtk_window_close", ["pointer"]).call(@window)
     end
 
     def run(&block)
       raise RuntimeError.new("Form already started") if @started
       @started = true
       begin
-        visible = @gtk.function("gtk_widget_get_visible", ["pointer"], returns: "int")
-        step = @glib.function("g_main_context_iteration", ["pointer", "int"], returns: "int")
-        @gtk.function("gtk_window_present", ["pointer"]).call(@window)
+        visible = gtk("gtk_widget_get_visible", ["pointer"], "int")
+        step = glib("g_main_context_iteration", ["pointer", "int"], "int")
+        gtk("gtk_window_present", ["pointer"]).call(@window)
         block.call() if block != nil
         while @window != nil && !@destroy_pending && visible.call(@window) != 0
           step.call(nil, 1)
@@ -102,8 +220,8 @@ module Gtk4
       end
     end
 
-    ## Destroys the window and releases its button callbacks. run() does this when it
-    ## returns; call it for a form that is never run. Called from a button's block, it
+    ## Destroys the window and releases its widgets' blocks. run() does this when it
+    ## returns; call it for a form that is never run. Called from a widget's block, it
     ## happens once that block returns.
     def destroy()
       return if @window == nil
@@ -112,16 +230,107 @@ module Gtk4
         return
       end
       # Disconnected first, so GTK can't call a callback once it is freed.
-      disconnect = @objects.function("g_signal_handler_disconnect", ["pointer", "ulong"])
-      @handlers.each() do |handler| disconnect.call(handler[0], handler[1]) end
-      @gtk.function("gtk_window_destroy", ["pointer"]).call(@window)
-      @callbacks.each() do |callback| callback.free() end
-      @handlers = []
-      @callbacks = []
+      callbacks = []
+      @widgets.each() do |name, record|
+        record["signals"].each() do |signal|
+          disconnect(signal)
+          callbacks.push(signal[2])
+        end
+      end
+      gtk("gtk_window_destroy", ["pointer"]).call(@window)
+      callbacks.each() do |callback| callback.free() end
       @widgets = {}
+      @targets = []
       @window = nil
       @box = nil
       @destroy_pending = false
+    end
+
+    # Declares a function once per form.
+    def declared(library, name: String, arguments: Array, returns) -> FFI::Function
+      function = @functions[name]
+      if function == nil
+        function = library.function(name, arguments, returns: returns)
+        @functions[name] = function
+      end
+      function
+    end
+
+    def gtk(name: String, arguments: Array = [], returns = "void") -> FFI::Function =
+      declared(@gtk, name, arguments, returns)
+
+    def objects(name: String, arguments: Array = [], returns = "void") -> FFI::Function =
+      declared(@objects, name, arguments, returns)
+
+    def glib(name: String, arguments: Array = [], returns = "void") -> FFI::Function =
+      declared(@glib, name, arguments, returns)
+
+    def open!()
+      raise RuntimeError.new("Form closed") if @window == nil
+    end
+
+    def box(orientation: Int, spacing: Int) =
+      gtk("gtk_box_new", ["int", "int"], "pointer").call(orientation, spacing)
+
+    # Names a widget and appends it to the current row, list or column. `shown`
+    # is what goes in the box when that is not the widget itself (a list's scroller).
+    def place(name: String, kind: String, widget, expand: Bool, shown = nil)
+      if @widgets[name] != nil
+        raise ArgumentError.new("#{name} is already in this form")
+      end
+      shown = widget if shown == nil
+      target = @targets.last()
+      @widgets[name] = {"kind" => kind, "widget" => widget, "shown" => shown, "parent" => target[0],
+        "owner" => target[1], "signals" => [], "children" => []}
+      if target[1] != nil
+        @widgets[target[1]]["children"].push(name)
+      end
+      if expand
+        gtk("gtk_widget_set_hexpand", ["pointer", "int"]).call(shown, 1)
+      end
+      gtk("gtk_box_append", ["pointer", "pointer"]).call(target[0], shown)
+      widget
+    end
+
+    def find(name: String, kind: String)
+      record = @widgets[name]
+      raise RuntimeError.new("Unknown " + kind) if record == nil || record["kind"] != kind
+      record["widget"]
+    end
+
+    # Runs the block when the named widget emits `signal`.
+    def connect(name: String, signal: String, &block)
+      record = @widgets[name]
+      callback = FFI::Callback.new(["pointer", "pointer"]) do |emitter, data|
+        # destroy() from inside here waits until the block returns: GTK and the FFI
+        # are still using this callback until then.
+        @in_callback += 1
+        begin
+          block.call()
+        ensure
+          @in_callback -= 1
+        end
+      end
+      connect_data = objects("g_signal_connect_data",
+        ["pointer", "string", "pointer", "pointer", "pointer", "int"], "ulong")
+      handler = connect_data.call(record["widget"], signal, callback, nil, nil, 0)
+      record["signals"].push([record["widget"], handler, callback])
+    end
+
+    def disconnect(signal: Array)
+      objects("g_signal_handler_disconnect", ["pointer", "ulong"]).call(signal[0], signal[1])
+    end
+
+    # Forgets a widget and everything in it, disconnecting and freeing their blocks.
+    # A callback may free itself while it runs: the FFI frees it once it returns.
+    def release(name: String)
+      record = @widgets[name]
+      record["children"].each() do |child| release(child) end
+      record["signals"].each() do |signal|
+        disconnect(signal)
+        signal[2].free()
+      end
+      @widgets.delete(name)
     end
   end
 end
