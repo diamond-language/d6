@@ -71,7 +71,7 @@ def w_seen() = Mjolnir::Schema.new("seen", {"game_id": :int, "player_id": :int, 
 def plain_w_row(row) = row
 
 # Tables from Mjolnir::Table, with every option the builder renders.
-def t_parents() = Mjolnir::Table.new("t_parents").id()
+def t_parents() = Mjolnir::Table.new("t_parents", charset: "utf8mb4").id()
   .column("slug", :string, size: 40, null: false, unique: true)
   .column("active", :bool, null: false, default: true)
   .column("score", :float, default: 1.5)
@@ -290,6 +290,19 @@ def run_tests()
     Minitest.assert_equal(1, repo.count(w_authors().query()))
   end
 
+  suite.test("Table charset survives chaining and only changes MySQL and MariaDB SQL") do
+    table = Mjolnir::Table.new("bits", charset: "utf8mb4")
+      .column("id", :int).column("body", :string).primary_key(["id"])
+      .unique(["body"]).index(["body"]).check("id > 0")
+    Minitest.assert(table.statements(:mysql)[0].end_with?(" CHARACTER SET `utf8mb4`"))
+    Minitest.assert(!table.statements(:sqlite)[0].include?("CHARACTER SET"))
+    Minitest.assert(!table.statements(:postgres)[0].include?("CHARACTER SET"))
+    Minitest.assert(!t_children().statements(:mysql)[0].include?("CHARACTER SET"))
+    Minitest.assert_raises[ArgumentError]() do
+      Mjolnir::Table.new("bits", charset: "utf8mb4` ENGINE=MyISAM")
+    end
+  end
+
   suite.test("Table creates the same tables on every database, and again without error") do
     connected = w_connect()
     db = connected[0]
@@ -298,6 +311,11 @@ def run_tests()
     Minitest.assert_equal(["001"], Mjolnir::Migrations.run(db, migrations, visitor, table: "w_migrations"))
     # A second create finds the tables and every index in place.
     [t_parents(), t_children(), t_pairs()].each() do |table| table.create(db) end
+    if dialect_name() == "mysql" || dialect_name() == "mariadb"
+      rows = db.query("SELECT CHARACTER_SET_NAME AS cs FROM information_schema.columns
+                       WHERE table_schema = DATABASE() AND table_name = 't_parents' AND column_name = 'slug'")
+      Minitest.assert_equal("utf8mb4", rows[0]["cs"])
+    end
     Minitest.assert(Mjolnir::Migrations.index?(db, "t_children", "t_children_adopter_id_idx"))
     Minitest.assert(Mjolnir::Migrations.index?(db, "t_pairs", "t_pairs_label"))
     Minitest.assert(!Mjolnir::Migrations.index?(db, "t_children", "nope_idx"))

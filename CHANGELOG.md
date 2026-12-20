@@ -7,6 +7,12 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- mjolnir 0.7.4 supports `Mjolnir::Table.new("bits", charset: "utf8mb4")`
+  to set a new table's character set on MySQL and MariaDB independently of
+  the database default.
+
 ### Fixed
 
 - A `return`, `break` or `next` whose value is a one-line if-expression

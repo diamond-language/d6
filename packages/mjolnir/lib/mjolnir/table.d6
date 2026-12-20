@@ -39,9 +39,13 @@ module Mjolnir
     # PostgreSQL cuts identifiers at 63 bytes; MySQL refuses more than 64.
     MAX_NAME = 63
 
+    ## On MySQL and MariaDB, charset: sets the default character set for a new
+    ## table. Omit it to inherit the database default. Other engines ignore it.
     def initialize(name: String, columns: Array = [], primary: Array = [], uniques: Array = [],
-                   indexes: Array = [], checks: Array = [])
+                   indexes: Array = [], checks: Array = [], charset: String | Nil = nil)
       Mjolnir::Table.identifier!(name)
+      Mjolnir::Table.identifier!(charset) if charset != nil
+      @charset = charset
       @name = name
       @columns = columns
       @primary = primary
@@ -82,7 +86,7 @@ module Mjolnir
         raise ArgumentError.new("#{@name} already has a primary key")
       end
       columns.each() do |column| Mjolnir::Table.identifier!(column) end
-      Mjolnir::Table.new(@name, @columns, columns, @uniques, @indexes, @checks)
+      Mjolnir::Table.new(@name, @columns, columns, @uniques, @indexes, @checks, @charset)
     end
 
     ## A unique constraint over `columns`. Unnamed, MySQL and MariaDB name its index after the
@@ -90,7 +94,7 @@ module Mjolnir
     def unique(columns: Array, name: String | Nil = nil) -> Table
       Mjolnir::Table.names!(@name, columns, "unique")
       Mjolnir::Table.identifier!(name) if name != nil
-      Mjolnir::Table.new(@name, @columns, @primary, @uniques + [{"columns": columns, "name": name}], @indexes, @checks)
+      Mjolnir::Table.new(@name, @columns, @primary, @uniques + [{"columns": columns, "name": name}], @indexes, @checks, @charset)
     end
 
     ## An index over `columns`, named `<table>_<columns>_idx` unless `name` is given.
@@ -108,12 +112,12 @@ module Mjolnir
         raise ArgumentError.new("#{@name}: index #{index_name} is defined twice")
       end
       spec = {"columns": columns, "name": index_name, "unique": unique}
-      Mjolnir::Table.new(@name, @columns, @primary, @uniques, @indexes + [spec], @checks)
+      Mjolnir::Table.new(@name, @columns, @primary, @uniques, @indexes + [spec], @checks, @charset)
     end
 
     ## A `CHECK` constraint. `expression` is SQL, written as is.
     def check(expression: String) -> Table
-      Mjolnir::Table.new(@name, @columns, @primary, @uniques, @indexes, @checks + [expression])
+      Mjolnir::Table.new(@name, @columns, @primary, @uniques, @indexes, @checks + [expression], @charset)
     end
 
     ## The statements `create` runs for `dialect` (`:sqlite`, `:postgres` or `:mysql`):
@@ -182,7 +186,11 @@ module Mjolnir
         end
       end
       @checks.each() do |expression| parts.push("CHECK (#{expression})") end
-      "CREATE TABLE IF NOT EXISTS #{Mjolnir::Table.quote(dialect, @name)} (#{parts.join(", ")})"
+      sql = "CREATE TABLE IF NOT EXISTS #{Mjolnir::Table.quote(dialect, @name)} (#{parts.join(", ")})"
+      if dialect == :mysql && @charset != nil
+        sql = sql + " CHARACTER SET #{Mjolnir::Table.quote(dialect, @charset)}"
+      end
+      sql
     end
 
     def index_sql(dialect: Symbol, index: Hash) -> String
@@ -197,7 +205,7 @@ module Mjolnir
       if spec["primary_key"] && (!@primary.empty?() || @columns.any?() do |column| column["primary_key"] end)
         raise ArgumentError.new("#{@name} already has a primary key")
       end
-      Mjolnir::Table.new(@name, @columns + [spec], @primary, @uniques, @indexes, @checks)
+      Mjolnir::Table.new(@name, @columns + [spec], @primary, @uniques, @indexes, @checks, @charset)
     end
 
     # A column definition, checked: Migrations.add_column shares it.
