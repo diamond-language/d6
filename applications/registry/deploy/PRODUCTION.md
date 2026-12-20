@@ -1088,3 +1088,10 @@ On 2026-12-20 UTC we published `gtk4` 0.2.0 from main `68bf9a1c` (#807: rows, sc
 verification (`~/diamond-registry-backups/cutbackup-2026-12-20-172423-pre-gtk4`). We shredded the local file and
 revoked credential 91 (30 minutes, `publish:gtk4`) immediately after publication. `tools/verify_registry_launch.d6`
 verified all 33 public cuts and both FFI cuts, including a locked reinstall.
+
+On 2026-12-20 UTC we published `gtk4` 0.3.0 from main `6b90d44e` (#808: text areas, shortcuts, `on_close`, timers,
+`confirm` / `open_file` / `save_file` dialogs) with `publish_cuts.sh --ffi`. The archive SHA-256 was
+`ec4d34cfa15c858cb1f33ff402bad180df0bd74e994e3e9985e148be8ab46d51`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-20-180958-pre-gtk4`). We shredded the local file and
+revoked credential 92 (30 minutes, `publish:gtk4`) immediately after publication. `tools/verify_registry_launch.d6`
+verified all 33 public cuts and both FFI cuts, including a locked reinstall.
