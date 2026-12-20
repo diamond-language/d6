@@ -212,7 +212,15 @@ module Arel
         arguments = []
         argument_index = 0
         while argument_index < expression.arguments().length()
-          arguments.push(self.render_expression(expression.arguments()[argument_index], params))
+          argument = expression.arguments()[argument_index]
+          # A plain value is bound, never written into the SQL: a String
+          # argument used to be pasted in as is.
+          if arel_function_value?(argument)
+            params.push(argument)
+            arguments.push("?")
+          else
+            arguments.push(self.render_expression(argument, params))
+          end
           argument_index += 1
         end
         prefix = ""

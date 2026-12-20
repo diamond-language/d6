@@ -173,13 +173,64 @@ module Mjolnir
     ## repo.pluck(members.query().order_by("team_id"), "team_id")   # => [1, 2, 3]
     ## repo.pluck(members.query().order_by("id"), "admin")          # => [true, false, false]
     ## ```
-    def pluck(query: Query, field: String) -> Array
-      bool = query.schema().type_of(field) == :bool
-      query.select(field).to_a(@db, @visitor).map() do |row|
-        value = row[field]
-        if bool && value is Int then value != 0 else value end
+    ##
+    ## With an Array of fields, each row is a Hash of just those fields: the rest of the row,
+    ## such as a password digest, is never read.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def row(row) = row
+    ##
+    ## users = Mjolnir::Schema.new("users", {"id": :int, "name": :string, "digest": :string, "admin": :bool}, row)
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001", ["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, digest TEXT NOT NULL, admin INTEGER NOT NULL)"]]])
+    ## db.execute("INSERT INTO users (name, digest, admin) VALUES ('ada', 'x1', 1), ('bob', 'x2', 0)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## repo.pluck(users.query().order_by("id"), ["id", "name", "admin"])   # => [{"id": 1, "name": "ada", "admin": true}, {"id": 2, "name": "bob", "admin": false}]
+    ## ```
+    def pluck(query: Query, field: String | Array) -> Array
+      schema = query.schema()
+      if field is String
+        return query.select(field).to_a(@db, @visitor).map() do |row| Repo.read_value(schema, field, row[field]) end
+      end
+      columns = field.map() do |name| schema.column(name) end
+      query.arel().project(columns).to_a(@db, @visitor).map() do |row|
+        picked = {}
+        field.each() do |name| picked[name] = Repo.read_value(schema, name, row[name]) end
+        picked
       end
     end
+
+    # A value read straight from the database: a `:bool` field's 0 or 1 becomes false or true.
+    def self.read_value(schema: Schema, field: String, value)
+      if value is Int && schema.type_of(field) == :bool then value != 0 else value end
+    end
+
+    ## Runs an Arel select over this repo's connection and dialect, and returns its rows as
+    ## Hashes: for what a `Query` can't say, such as several aggregates per group. Start from
+    ## `query.arel()` to keep a query's conditions, orderings and paging.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def row(row) = row
+    ##
+    ## reports = Mjolnir::Schema.new("reports", {"id": :int, "skin_id": :int, "created_at": :int}, row)
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001", ["CREATE TABLE reports (id INTEGER PRIMARY KEY, skin_id INTEGER NOT NULL, created_at INTEGER NOT NULL)"]]])
+    ## db.execute("INSERT INTO reports (skin_id, created_at) VALUES (7, 10), (8, 20), (7, 30)")
+    ## repo = Mjolnir::Repo.new(db)
+    ##
+    ## skin = reports.column("skin_id")
+    ## last = Arel.max(reports.column("created_at"))
+    ## grouped = reports.query().arel()
+    ##   .project([skin, Arel.count(reports.column("id")).as("count"), last.as("last_at")])
+    ##   .group([skin]).order(last.desc())
+    ## repo.rows(grouped)   # => [{"skin_id": 7, "count": 2, "last_at": 30}, {"skin_id": 8, "count": 1, "last_at": 20}]
+    ## ```
+    def rows(arel) -> Array = arel.to_a(@db, @visitor)
 
     ## Whether `query` matches any row. Cheaper than `count` for a yes-or-no check.
     ##
@@ -388,6 +439,69 @@ module Mjolnir
     ## Like `insert`, but returns the entity, and raises `InvalidChangesetError` instead of
     ## returning `Err`. Use it where invalid input is a bug, such as seeds and tests.
     def insert!(changeset: Changeset) = self.unwrap(self.insert(changeset))
+
+    ## Inserts a new-record changeset unless a row with the same `conflict` columns (a primary
+    ## key or unique index) is already stored. Returns `Ok` with the new entity, `Ok(nil)` when
+    ## the row was there already (it is left as it was), or `Err` like `insert`. Any other
+    ## constraint failure still fails: MySQL and MariaDB don't get `INSERT IGNORE`, which would
+    ## hide those too. Their `ON DUPLICATE KEY` names no columns, though, so there a duplicate
+    ## in any unique key counts as the conflict.
+    ##
+    ## ```ruby
+    ## require_cut "mjolnir"
+    ##
+    ## def row(row) = row
+    ##
+    ## follows = Mjolnir::Schema.new("follows", {"follower_id": :int, "followed_id": :int}, row,
+    ##   primary_key: ["follower_id", "followed_id"])
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001", ["CREATE TABLE follows (follower_id INTEGER, followed_id INTEGER, PRIMARY KEY (follower_id, followed_id))"]]])
+    ## repo = Mjolnir::Repo.new(db)
+    ## def follow(repo, follows, who, whom)
+    ##   changeset = Mjolnir::Changeset.cast(follows, nil, {"follower_id": who, "followed_id": whom}, ["follower_id", "followed_id"])
+    ##   repo.insert_or_ignore(changeset, ["follower_id", "followed_id"]).value()
+    ## end
+    ##
+    ## follow(repo, follows, 1, 2)   # => {"follower_id": 1, "followed_id": 2}
+    ## follow(repo, follows, 1, 2)   # => nil
+    ## repo.count(follows.query())   # => 1
+    ## ```
+    def insert_or_ignore(changeset: Changeset, conflict: Array)
+      unless changeset.valid?()
+        return Err.new(changeset)
+      end
+      if conflict.empty?()
+        raise ArgumentError.new("insert_or_ignore needs the conflict columns: a primary key or unique index")
+      end
+      schema = changeset.schema()
+      values = self.stamped(changeset, true)
+      conflict.each() do |column|
+        unless values.has_key?(column)
+          raise ArgumentError.new("insert_or_ignore: the changeset must set the conflict column #{column}")
+        end
+      end
+      statement = Arel.insert_into(schema.table()).values(values)
+      # Arel writes MySQL's and MariaDB's do-nothing as INSERT IGNORE, which turns every error
+      # into a warning. There a duplicate key instead sets each conflict column to its own stored
+      # value: that changes nothing, so the statement counts 0 affected rows.
+      mysql = @visitor is Arel::MySQLVisitor || @visitor is Arel::MariaDBVisitor
+      if !mysql && self.supports_returning?(false)
+        return self.write(changeset, statement.on_conflict_do_nothing(conflict).returning(["*"]))
+      end
+      if mysql
+        keep = {}
+        conflict.each() do |column| keep[column] = Arel.expression(schema.column(column)) end
+        statement = statement.on_conflict_do_update(conflict, keep)
+      else
+        statement = statement.on_conflict_do_nothing(conflict)
+      end
+      begin
+        affected = statement.execute(@db, @visitor)
+        if affected == 0 then Ok.new(nil) else Ok.new(self.read_inserted(schema, values)) end
+      rescue error: StandardError
+        self.constraint_failure(changeset, error)
+      end
+    end
 
     ## Inserts a new record's changeset, or, when a row with the same `conflict` columns
     ## already exists, updates that row's `update` fields to the changeset's values, in one
@@ -693,25 +807,30 @@ module Mjolnir
     # INSERT without RETURNING: run it, work out the new row's key (the values it supplied, and the connection's last insert id for a single
     # generated key), and read the row back by that key.
     def insert_then_read(changeset: Changeset, statement, values: Hash)
-      schema = changeset.schema()
       begin
         statement.execute(@db, @visitor)
-        parts = schema.primary_keys().map() do |key|
-          if values.has_key?(key) then values[key] else nil end
-        end
-        missing = parts.select() do |part| part == nil end.length()
-        if missing > 1
-          raise ArgumentError.new("cannot read back a row of #{schema.table_name()} whose key is generated in more than one column")
-        end
-        if missing == 1
-          generated = @db.last_insert_row_id()
-          parts = parts.map() do |part| if part == nil then generated else part end end
-        end
-        id = if schema.composite?() then parts else parts[0] end
-        Ok.new(self.get(schema, id))
+        Ok.new(self.read_inserted(changeset.schema(), values))
       rescue error: StandardError
         self.constraint_failure(changeset, error)
       end
+    end
+
+    # The row an INSERT without RETURNING just wrote, by the values it supplied and the
+    # connection's last insert id.
+    def read_inserted(schema: Schema, values: Hash)
+      parts = schema.primary_keys().map() do |key|
+        if values.has_key?(key) then values[key] else nil end
+      end
+      missing = parts.select() do |part| part == nil end.length()
+      if missing > 1
+        raise ArgumentError.new("cannot read back a row of #{schema.table_name()} whose key is generated in more than one column")
+      end
+      if missing == 1
+        generated = @db.last_insert_row_id()
+        parts = parts.map() do |part| if part == nil then generated else part end end
+      end
+      id = if schema.composite?() then parts else parts[0] end
+      self.get(schema, id)
     end
 
     # UPDATE without RETURNING: run it, then read the row back by its key after the update (the new key when the update changed it). An

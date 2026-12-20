@@ -22,6 +22,43 @@ def run_tests()
     Minitest.assert_equal("SQL function name must be an identifier", message)
   end
 
+  # A plain argument is bound. A String used to be written into the SQL as is.
+  def test_generic_function_binds_plain_arguments()
+    people = Arel.table("people")
+    hostile = "x') OR 1=1 --"
+    expression = Arel.function("COALESCE", [people.column("name"), hostile])
+    sql, params = Arel.from(people).project(expression.as("display")).to_sql()
+    Minitest.assert_equal("SELECT COALESCE(\"people\".\"name\", ?) AS \"display\" FROM \"people\"", sql)
+    Minitest.assert_equal([hostile], params)
+
+    found = Arel.function("instr", [Arel.lower(people.column("name")), "da"]).gt(0)
+    db = SQLite3.open(":memory:")
+    db.execute("CREATE TABLE people (name TEXT)")
+    db.execute("INSERT INTO people VALUES ('Ada'), ('Bob'), (NULL)")
+    rows = Arel.from(people).where(found).to_a(db)
+    Minitest.assert_equal(1, rows.length())
+    shown = Arel.from(people).project(Arel.function("COALESCE", [people.column("name"), "nobody"]).as("shown"))
+    names = shown.to_a(db).map() do |row| row["shown"] end
+    Minitest.assert_equal("Ada,Bob,nobody", names.join(","))
+    db.close()
+
+    Minitest.assert_equal("Function(COALESCE, [Attribute(people.name), Bind(nobody)])",
+      Arel.inspect(Arel.function("COALESCE", [people.column("name"), "nobody"])))
+    same = Arel.same?(Arel.function("LENGTH", [1]), Arel.function("LENGTH", [1]))
+    different = Arel.same?(Arel.function("LENGTH", [1]), Arel.function("LENGTH", [2]))
+    Minitest.assert_equal([true, false], [same, different])
+  end
+
+  # Functions and arithmetic results take arithmetic, ordering and aliases.
+  def test_function_and_arithmetic_results_compose()
+    people = Arel.table("people")
+    length = Arel.function("LENGTH", [people.column("name")])
+    padded = length.add(1).add_expression(people.column("bonus"))
+    sql, params = Arel.from(people).project(padded.as("width")).order(padded.desc()).to_sql()
+    Minitest.assert_equal("SELECT ((LENGTH(\"people\".\"name\") + ?) + \"people\".\"bonus\") AS \"width\" FROM \"people\" ORDER BY ((LENGTH(\"people\".\"name\") + ?) + \"people\".\"bonus\") DESC", sql)
+    Minitest.assert_equal([1, 1], params)
+  end
+
   def test_casts_are_structural_and_preserve_binds()
     values = Arel.table("values_table")
     expression = Arel.cast(Arel.sql("?", ["42"]), "INTEGER")
@@ -83,6 +120,8 @@ def run_tests()
   suite = Minitest.new()
   suite.test("generic SQL function", test_generic_functions_are_structural)
   suite.test("generic function validation", test_generic_function_names_reject_sql_fragments)
+  suite.test("generic function plain arguments", test_generic_function_binds_plain_arguments)
+  suite.test("function arithmetic", test_function_and_arithmetic_results_compose)
   suite.test("structural CAST", test_casts_are_structural_and_preserve_binds)
   suite.test("CAST type validation", test_cast_types_reject_sql_fragments)
   suite.test("CAST numeric parameter list", test_cast_types_accept_a_numeric_parameter_list)

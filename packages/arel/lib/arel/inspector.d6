@@ -519,7 +519,12 @@ module Arel
       arguments = []
       index = 0
       while index < node.arguments().length()
-        arguments.push(self.inspect(node.arguments()[index]))
+        argument = node.arguments()[index]
+        if arel_function_value?(argument)
+          arguments.push("Bind(#{argument})")
+        else
+          arguments.push(self.inspect(argument))
+        end
         index += 1
       end
       "Function(#{node.name()}, [#{arguments.join(", ")}])"
@@ -660,7 +665,11 @@ module Arel
       end
       index = 0
       while index < left.arguments().length()
-        unless self.same?(left.arguments()[index], right.arguments()[index])
+        left_argument = left.arguments()[index]
+        right_argument = right.arguments()[index]
+        if arel_function_value?(left_argument) || arel_function_value?(right_argument)
+          return false if left_argument != right_argument
+        elsif !self.same?(left_argument, right_argument)
           return false
         end
         index += 1

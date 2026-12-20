@@ -109,6 +109,9 @@ repo.update_all(users.query().where({"role": "guest"}), {"role": "user"})   # ro
 repo.delete_all(users.query().where({"age": 0}))                             # rows removed
 repo.count_by(posts.query().where({"user_id": [1, 2, 3]}), "user_id")      # {1: 4, 3: 1}: rows per value, one GROUP BY
 repo.pluck(users.query().order_by("name"), "email")                         # Array of one field's values
+repo.pluck(users.query(), ["id", "name"])                                   # Array of Hashes of just those fields
+per_user = posts.query().arel().project([posts.column("user_id"), Arel.max(posts.column("id")).as("latest")])
+repo.rows(per_user.group([posts.column("user_id")]))                        # any Arel select, as Hashes
 mine = memberships.query().where({"user_id": 1}).select("team_id")          # one field as an Arel subquery
 teams.query().where({"id": mine})                                           # IN (subquery)
 teams.query().where(teams.column("id").not_in_subquery(mine))               # NOT IN (subquery)
@@ -120,6 +123,8 @@ teams.query().where(teams.column("id").not_in_subquery(mine))               # NO
 hit = Mjolnir::Changeset.cast(views, nil, {"page": "/", "hits": 1}, ["page", "hits"])
 repo.upsert(hit, ["page"], {"hits": Arel.expression(views.column("hits").add(1))})   # a counter: 1, then 2, ...
 ```
+
+`insert_or_ignore(changeset, conflict)` inserts unless a row with the `conflict` columns is stored, and returns `Ok(nil)` when it was. Other constraint failures still fail: MySQL and MariaDB don't get `INSERT IGNORE`.
 
 `update!` finds the row by the loaded entity's own primary key, so a permitted `id` field that a form submits cannot aim the UPDATE at another row; changing the key itself updates the loaded row to the new value. `update_all` raises `Mjolnir::UnknownFieldError` for a column the schema does not declare.
 

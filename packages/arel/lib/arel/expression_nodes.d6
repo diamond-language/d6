@@ -1,8 +1,9 @@
 module Arel
 
   ## A SQL function call, from `Arel.count`, `Arel.sum`, `Arel.function` and the
-  ## rest. Compare it like a column (`eq`, `gt`, `in_list`, ...), order by it, or
-  ## alias it with `as`.
+  ## rest. Compare it like a column (`eq`, `gt`, `in_list`, ...), do arithmetic on it
+  ## (`add`, `add_expression`, ...), order by it, or alias
+  ## it with `as`.
   class Function
     def initialize(name: String, arguments: Array, distinct = false)
       unless Regexp.new("\\A[A-Za-z_][A-Za-z0-9_]*\\z").match?(name)
@@ -31,10 +32,29 @@ module Arel
     def desc() -> Ordering = Ordering.new(self, "DESC")
     def as(name: String) -> Alias = Alias.new(self, name)
     def collate(name: String) -> Collation = Collation.new(self, name)
+    def add(value) -> BinaryExpression = BinaryExpression.new(self, "+", value)
+    def subtract(value) -> BinaryExpression = BinaryExpression.new(self, "-", value)
+    def multiply(value) -> BinaryExpression = BinaryExpression.new(self, "*", value)
+    def divide(value) -> BinaryExpression = BinaryExpression.new(self, "/", value)
+    def add_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "+", expression, false)
+    def subtract_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "-", expression, false)
+    def multiply_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "*", expression, false)
+    def divide_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "/", expression, false)
   end
 
   ## Arithmetic on a column or expression (`add`, `subtract`, `multiply`, `divide`),
-  ## usable in projections, comparisons and `Update#set`.
+  ## usable in projections, comparisons, orderings and `Update#set`. `add(value)` binds
+  ## `value`; `add_expression(expression)` writes another expression in its place.
+  ##
+  ## ```ruby
+  ## require_cut "arel"
+  ##
+  ## scores = Arel.table("scores")
+  ## total = scores.column("points").add_expression(scores.column("bonus")).as("total")
+  ## Arel.from(scores).project(total).to_sql()[0]   # => "SELECT (\"scores\".\"points\" + \"scores\".\"bonus\") AS \"total\" FROM \"scores\""
+  ## ranked = scores.column("points").multiply(2).add_expression(scores.column("bonus"))
+  ## Arel.from(scores).order(ranked.desc()).to_sql()   # => ["SELECT * FROM \"scores\" ORDER BY ((\"scores\".\"points\" * ?) + \"scores\".\"bonus\") DESC", [2]]
+  ## ```
   class BinaryExpression
     def initialize(left, operator: String, right, bind_right = true)
       @left = left
@@ -50,6 +70,13 @@ module Arel
     def subtract(value) -> BinaryExpression = BinaryExpression.new(self, "-", value)
     def multiply(value) -> BinaryExpression = BinaryExpression.new(self, "*", value)
     def divide(value) -> BinaryExpression = BinaryExpression.new(self, "/", value)
+    def add_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "+", expression, false)
+    def subtract_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "-", expression, false)
+    def multiply_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "*", expression, false)
+    def divide_expression(expression) -> BinaryExpression = BinaryExpression.new(self, "/", expression, false)
+    def asc() -> Ordering = Ordering.new(self, "ASC")
+    def desc() -> Ordering = Ordering.new(self, "DESC")
+    def as(name: String) -> Alias = Alias.new(self, name)
     def eq(value) -> Predicate = Predicate.new(self, "=", value)
     def not_eq(value) -> Predicate = Predicate.new(self, "!=", value)
     def lt(value) -> Predicate = Predicate.new(self, "<", value)

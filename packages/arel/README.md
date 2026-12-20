@@ -94,8 +94,20 @@ by_category.to_a(db)
 # => [{"category": "rent", "total": 90000, "rows": 1}, {"category": "food", "total": 1650, "rows": 2}]
 ```
 
-`Arel.function(name, arguments)` calls any other SQL function, and `Arel.sql(fragment, params)`
-writes a fragment as is (never from user input).
+`Arel.function(name, arguments)` calls any other SQL function; a String, number, Bool or `nil`
+argument is bound as a parameter. `Arel.sql(fragment, params)` writes a fragment as is (never
+from user input).
+
+Functions, arithmetic and scalar subqueries combine: `add(value)` binds `value`, and
+`add_expression(expression)` writes another expression in its place. A correlated count can
+be part of a sort key:
+
+```ruby
+players = Arel.from(scores).project(Arel.count(scores.column("id")))
+  .where(scores.column("game_id").eq(games.column("id"))).correlate(games)
+activity = Arel.scalar(players).multiply(2).add_expression(games.column("boost"))
+Arel.from(games).order(activity.desc())
+```
 
 Most applications put a repository on top of this; see [`active_record`](https://github.com/diamond-language/d6/tree/main/packages/active_record).
 
