@@ -423,6 +423,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `multipart` | Parse multipart form data and file uploads |
 | `mustache` | Mustache templates rendered at run time |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |
+| `presence` | Combine session heartbeats into online status with SQLite |
 | `rack` | Compose HTTP request middleware |
 | `redis` | Redis client using RESP2 and RESP3 |
 | `registry` | Cut registry storage primitives |

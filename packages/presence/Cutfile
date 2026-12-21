@@ -1,0 +1,1 @@
+{"name": "presence", "version": "0.1.0", "summary": "Session heartbeats and shared online status with SQLite", "license": "MIT", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}

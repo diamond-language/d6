@@ -17,6 +17,7 @@ come only in minor releases, marked **Breaking** here.
   MySQL and MariaDB. It began as Goblin's voice channels.
 - websocket 0.2.10: a connection's `close_code()` and `close_reason()` give the code and
   reason of the Close frame its peer sent, such as a server's "This call is full".
+- The new `presence` cut 0.1.0 combines SQLite session heartbeats into one status per user in a game or room.
 
 ## 2.5.2
 

@@ -1,0 +1,15 @@
+require "./lib/presence"
+db = SQLite3.open(":memory:")
+Presence.statements().each() do |sql| db.execute(sql) end
+p = Presence.new(db, ["PLAY", "MENU"])
+p.heartbeat("a", "u", "1", "PLAY", 1)
+p.heartbeat("a", "u", "2", "MENU", 2)
+p.heartbeat("b", "v", "1", "MENU", 2)
+unless p.count("a", 3) == 1 && p.statuses("a", ["u"], 3) == {"u": "PLAY"} then raise "priority" end
+unless p.statuses("a", ["u"], 91) == {"u": "MENU"} then raise "expiry" end
+p.heartbeat("a", "u", "2", "PLAY", 91)
+Presence.sweep(db, 92)
+unless p.count("b", 92) == 0 && p.count("a", 92) == 1 then raise "renewal" end
+p.leave("a", "2")
+unless p.count("a", 92) == 0 then raise "leave" end
+puts("presence passed")
