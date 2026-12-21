@@ -4,6 +4,12 @@ The public registry is live at **https://cuts.rolld6.codes** (launched 2026-09-2
 The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
+Published on 2026-12-21 at 18:06 UTC from `96a3fb0a` (#815) after restoring the verified
+snapshot `~/diamond-registry-backups/20261221-pre-calls-815/snapshot` in a scratch directory.
+The trimmed seed contained websocket 0.2.10 (`cfe5ed1dcd6a6ea3`) and calls 0.1.0
+(`737351a6b3d53ff7`). All 34 public cuts resolved, matched their digests, loaded and
+reinstalled with the same lock. Credential 94 was revoked and its local file deleted.
+
 
 Runtime: none on the host. Since 2026-12-21 05:06 UTC the release is standalone `d6 build` programs
 (`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) plus `bin/facet`, built by deploy 0.5.1's
