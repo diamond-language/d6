@@ -1104,3 +1104,10 @@ On 2026-12-20 UTC we published `gtk4` 0.3.0 from main `6b90d44e` (#808: text are
 verification (`~/diamond-registry-backups/cutbackup-2026-12-20-180958-pre-gtk4`). We shredded the local file and
 revoked credential 92 (30 minutes, `publish:gtk4`) immediately after publication. `tools/verify_registry_launch.d6`
 verified all 33 public cuts and both FFI cuts, including a locked reinstall.
+
+On 2026-12-21 UTC we published `heimdall` 0.2.1 from main `076e2b2b` (#811: rate limits judged over a sliding
+window, real lockout waits) with `publish_cuts.sh`. The archive SHA-256 was
+`edd3f3ea06486f29d41a76b56e637c8e030b228b477b358fe9367f942eaaff51`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-21-035601-pre-heimdall`). We shredded the local file and
+revoked credential 93 (30 minutes, `publish:heimdall`) immediately after publication. `tools/verify_registry_launch.d6`
+verified all 33 public cuts, including a locked reinstall.
