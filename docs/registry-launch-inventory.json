@@ -160,15 +160,15 @@
     },
     {
       "archive": "heimdall.tar",
-      "code_sha256": "be86885f2f2a25d0c1084124903712f9a61f472c86233ecc1034fd534cbb49a9",
+      "code_sha256": "7875664f6990fb385829ba1e9b00aaa6605dad9f9325fa2220a22721fec2bd11",
       "dependencies": {
         "graphql": ">=0.4.0 <0.5.0",
         "mjolnir": ">=0.4.4 <0.8.0"
       },
       "name": "heimdall",
-      "sha256": "6829d88d24edb76e945fcaa8cd4186b3601aed5760b7826f822e5895c0dbc818",
-      "size": 103936,
-      "version": "0.2.0"
+      "sha256": "edd3f3ea06486f29d41a76b56e637c8e030b228b477b358fe9367f942eaaff51",
+      "size": 107008,
+      "version": "0.2.1"
     },
     {
       "archive": "html.tar",

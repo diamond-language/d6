@@ -44,6 +44,12 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- heimdall 0.2.1 judges rate limits over the last full window, weighting the
+  previous fixed window's count by how much of it still overlaps. Fixed windows
+  reset at each boundary, so failures that straddled one (a sign-in attempt
+  every few seconds across it, say) got up to twice the limit before a lockout.
+  Lockout messages and `Retry-After` now give the real wait, and clearing a bucket
+  after a success clears the previous window too.
 - `Array#dig` and `Hash#dig` return `nil` when an Array step is out of range,
   as documented. `[].dig(0)` used to raise `IndexError`, so
   `ARGV.dig(0)` failed when no arguments were given.

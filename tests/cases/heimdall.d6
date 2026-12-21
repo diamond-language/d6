@@ -227,6 +227,30 @@ def run_tests()
     Minitest.assert_equal(0, limiter.count("ip:1", 60))
   end
 
+  suite.test("a limit counts the previous window too, so a boundary gives no fresh allowance") do
+    world = fresh_world()
+    limiter = Heimdall::RateLimiter.new(world["store"], {"fail": [3, 3600], "req": [3, 3600]})
+    now = Heimdall.now()
+    previous = now - (now % 3600) - 3600
+    # Enough failures in the previous window that even the smallest weight it can still
+    # have (1 second of 3600) keeps the estimate over the limit: a fixed window would
+    # count 0 here.
+    ["fail:a", "req:a"].each() do |bucket|
+      world["db"].query("INSERT INTO rate_limits (bucket, window_start, count) VALUES (?, ?, ?)",
+        [Heimdall::Tokens.digest(bucket), previous, 3 * 3600])
+    end
+    Minitest.assert_equal(0, limiter.count("fail:a", 3600))
+    Minitest.assert(limiter.blocked?("fail", "fail:a"))
+    Minitest.refute(limiter.blocked?("fail", "fail:b"))
+    wait = limiter.check_request("req", "req:a")
+    Minitest.refute_nil(wait)
+    Minitest.assert(wait >= 1 && wait <= 3600, "wait " + wait.to_s())
+    Minitest.assert(limiter.wait_text("fail", "fail:a").end_with?("minutes") || limiter.wait_text("fail", "fail:a").end_with?("seconds"))
+    # A success clears the previous window as well, or the old failures would still count.
+    limiter.clear_bucket("fail", "fail:a")
+    Minitest.refute(limiter.blocked?("fail", "fail:a"))
+  end
+
   suite.test("the mailer retries failed sends and gives up after five tries") do
     world = fresh_world()
     attempts = 0
