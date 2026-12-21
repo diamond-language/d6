@@ -5,7 +5,16 @@ The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
 
-Runtime: none on the host. Since 2026-12-19 18:40 UTC the release is the same 2.5.0 build of
+Runtime: none on the host. Since 2026-12-21 02:20 UTC the release is standalone `d6 build` programs
+(`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) plus `bin/facet`, built by deploy 0.5.1's
+`[binary]` from `d6-lang_2.5.1-1_amd64.deb` (sha256 `879e8267fb99c15271949cc6f50b6b8c086616aa7ad6740fd515cb8e8d7001f0`)
+in `ubuntu:26.04`, from main `ff04b13e` (#810), in `/opt/diamond-registry/releases/ff04b13e4ccf-*`. The ship
+followed a verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-21-021951-pre-ship`); the cut backed
+up the host data (`20261221T022039Z-before-ff04b13e4ccf`). It came up healthy at 23 MB resident, the outside
+checks passed, and `verify_registry_launch.d6` passed for all 33 public cuts and both FFI cuts. Pheint,
+Skindicate 4, Goblin and Summit moved to the same package on 2026-12-20/21.
+
+Previously, from 2026-12-19 18:40 UTC: the same 2.5.0 build of
 main `cb8efabd` (#796: the catalog's install commands always name https://cuts.rolld6.codes), in
 `/opt/diamond-registry/releases/cb8efabd67f7-*`, shipped after a verified snapshot
 (`~/diamond-registry-backups/cutbackup-2026-12-19-184008-pre-ship`); the cut backed up the host data
