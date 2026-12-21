@@ -276,6 +276,15 @@
       "version": "0.2.7"
     },
     {
+      "archive": "presence.tar",
+      "code_sha256": "bb0a770cfb465274093d2f1342a72024ed4adbae72713e7dc08a8d75b677de1c",
+      "dependencies": {},
+      "name": "presence",
+      "sha256": "8db5a26b70661dde9cac6265bdb5fc8d6765d25627528108ac74b10b71c04b7b",
+      "size": 9216,
+      "version": "0.1.0"
+    },
+    {
       "archive": "rack.tar",
       "code_sha256": "c3147ea5ddf5d5108ee34ec588f9858e0f7d17ba2470d9c9a797a7dcf95b79a8",
       "dependencies": {},

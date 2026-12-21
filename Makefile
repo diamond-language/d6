@@ -770,6 +770,10 @@ test-heimdall-package: $(TARGET)
 test-logger-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/logger/test.sh
 
+.PHONY: test-presence-package
+test-presence-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/presence/test.sh
+
 test-minitest-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/minitest/test.sh
 
@@ -1405,6 +1409,7 @@ test-integration:
 	$(MAKE) test-task-board
 	$(MAKE) test-logger-package
 	$(MAKE) test-minitest-package
+	$(MAKE) test-presence-package
 	$(MAKE) test-csv-package
 	$(MAKE) test-toml-package
 	$(MAKE) test-html-package

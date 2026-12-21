@@ -1,0 +1,54 @@
+## Short-lived session heartbeats shared by workers through SQLite. A scope is a game,
+## room or other group. Supply the states in descending priority. An absent user has no entry.
+class Presence
+  def self.statements() = [
+    "CREATE TABLE IF NOT EXISTS presence_sessions (scope TEXT NOT NULL, user_id TEXT NOT NULL, " +
+      "session_id TEXT NOT NULL, state TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(scope, session_id))",
+    "CREATE INDEX IF NOT EXISTS presence_expiry ON presence_sessions(expires_at)",
+    "CREATE INDEX IF NOT EXISTS presence_members ON presence_sessions(scope, user_id)"
+  ]
+
+  def initialize(db, states: Array, ttl: Int = 90)
+    if ttl <= 0 || states.empty?() then raise ArgumentError.new("expected states and a positive lifetime") end
+    @db = db
+    @states = states
+    @ttl = ttl
+  end
+
+  ## Write only after authenticating the session. Use an opaque id, never a bearer token.
+  def heartbeat(scope: String, user: String, session: String, state: String, now: Int = Time.now().to_i())
+    unless @states.include?(state) then raise ArgumentError.new("unknown presence state") end
+    @db.execute("INSERT INTO presence_sessions(scope,user_id,session_id,state,expires_at) VALUES (?,?,?,?,?) " +
+      "ON CONFLICT(scope,session_id) DO UPDATE SET state=excluded.state,user_id=excluded.user_id,expires_at=excluded.expires_at",
+      [scope, user, session, state, now + @ttl])
+  end
+
+  ## End just this session in the given scope.
+  def leave(scope: String, session: String)
+    @db.execute("DELETE FROM presence_sessions WHERE scope=? AND session_id=?", [scope, session])
+  end
+
+  ## Return the highest priority live state per requested user. Expiry applies even before a sweep.
+  def statuses(scope: String, users: Array, now: Int = Time.now().to_i()) -> Hash
+    if users.empty?() then return {} end
+    marks = users.map() do |_| "?" end.join(",")
+    rows = @db.query("SELECT user_id,state FROM presence_sessions WHERE scope=? AND expires_at>? AND user_id IN (#{marks})",
+      [scope, now] + users)
+    result = {}
+    @states.reverse().each() do |state|
+      rows.each() do |row|
+        if row["state"] == state then result[row["user_id"]] = state end
+      end
+    end
+    result
+  end
+
+  ## Count users, regardless of how many sessions each one has.
+  def count(scope: String, now: Int = Time.now().to_i()) -> Int
+    @db.query("SELECT COUNT(DISTINCT user_id) AS n FROM presence_sessions WHERE scope=? AND expires_at>?", [scope, now])[0]["n"]
+  end
+
+  def self.sweep(db, now: Int = Time.now().to_i())
+    db.execute("DELETE FROM presence_sessions WHERE expires_at<=?", [now])
+  end
+end
