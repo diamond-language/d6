@@ -398,6 +398,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `active_tagging` | Normalized tags and tagging relationships (not published) |
 | `arel` | Immutable SQL builder with dialect visitors and a [prepared statement cache](databases.md#reusable-postgresql-and-mysql-statements) |
 | `blobs` | Content-addressed file storage for uploads: atomic writes, deduplication, type sniffing and a grace-period sweep |
+| `calls` | Voice and video calls: WebRTC signaling over WebSocket for rooms the app chooses, across gremlin workers |
 | `cancellation` | Cooperative cancellation tokens, deadlines, and task scopes |
 | `cookies` | Cookie parsing, signing, encryption, and session helpers |
 | `csv` | Read and write CSV, including files too large to load at once |

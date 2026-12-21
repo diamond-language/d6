@@ -20,6 +20,8 @@ class WebSocketConnection
   def initialize(conn, max_message_size = websocket_max_message_size(), client: Bool = false)
     @conn = conn
     @closed = false
+    @close_code = nil
+    @close_reason = nil
     @max_message_size = max_message_size
     @client = client
   end
@@ -78,6 +80,14 @@ class WebSocketConnection
   ## Whether the connection has closed, from either side. A broadcast loop uses it to skip
   ## or drop members that have gone.
   def closed?() = @closed
+
+  ## The status code of the Close frame the peer sent (1000 for a normal close, 1008 for a
+  ## policy refusal), or nil before one arrives or when it carried no code.
+  def close_code() = @close_code
+
+  ## The reason text of the peer's Close frame: `""` when it gave none, nil before one
+  ## arrives. A server that refuses a client usually says why here.
+  def close_reason() = @close_reason
 
   # The raw, underlying connection (gremlin's own NonblockingConnection,
   # or any object with the same #read(n)/#write(value)/#close()
@@ -213,6 +223,13 @@ class WebSocketConnection
   # waiting for exactly this one) doesn't try to send a second reply
   # onto an already-completing close handshake.
   def handle_close_frame(payload)
+    if payload.bytesize() >= 2
+      bytes = payload.byteslice(0, 2).bytes()
+      @close_code = bytes[0] * 256 + bytes[1]
+      @close_reason = payload.byteslice(2, payload.bytesize() - 2)
+    else
+      @close_reason = ""
+    end
     unless @closed
       code_bytes = if payload.bytesize() >= 2 then payload.byteslice(0, 2) else "" end
       self.send_frame(websocket_opcode_close(), code_bytes)

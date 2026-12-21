@@ -1,0 +1,62 @@
+# The calls cut's SQL against a live database server. packages/calls/test_dialects.sh starts the server and
+# sets DIAMOND_CALLS_DIALECT (mariadb, mysql or postgres) plus the connection variables; test.sh runs it
+# with sqlite. Both compare the output with test/sql_dialect.expected. The hub's own
+# statements run here without sockets: with no connections on this "worker", admit, relay and
+# update_state only touch the tables.
+require_cut "calls"
+
+class Everyone
+  def authorize(token, room) = {"user_id": token, "name": token.capitalize()}
+end
+
+# Opens a connection to the server the script started.
+def open_db(dialect)
+  if dialect == "sqlite" then return SQLite3.open(":memory:") end
+  if dialect == "postgres"
+    return PostgreSQL.open(ENV["DIAMOND_PG_TEST_CONNINFO"])
+  end
+  port = ENV["DIAMOND_MYSQL_TEST_PORT"].to_i()
+  MySQL.open(ENV["DIAMOND_MYSQL_TEST_HOST"], ENV["DIAMOND_MYSQL_TEST_USER"], ENV["DIAMOND_MYSQL_TEST_PASSWORD"],
+    ENV["DIAMOND_MYSQL_TEST_DATABASE"], port)
+end
+
+def names(db, room) = Calls::Rooms.participants(db, [room])[room].map() do |person| person["name"] end
+
+def signal_count(db) = db.query("SELECT COUNT(*) AS n FROM call_signals")[0]["n"]
+
+db = open_db(ENV["DIAMOND_CALLS_DIALECT"])
+db.execute("DROP TABLE IF EXISTS call_participants")
+db.execute("DROP TABLE IF EXISTS call_signals")
+Calls::Rooms.statements().each() do |sql| db.execute(sql) end
+Calls::Rooms.statements().each() do |sql| db.execute(sql) end
+puts(db.query("SELECT COUNT(*) AS n FROM call_admission")[0]["n"])
+
+hub = Calls::Hub.new(db, Everyone.new(), max_participants: 2)
+ann = "a" * 32
+ben = "b" * 32
+cat = "c" * 32
+puts(hub.admit(ann, "r", {"user_id": "ann", "name": "Ann"}, {"muted": true}))
+puts(hub.admit(ben, "r", {"user_id": "ben", "name": "Ben"}, {}))
+puts(hub.admit(cat, "r", {"user_id": "cat", "name": "Cat"}, {}))
+puts(JSON.stringify(names(db, "r")))
+
+hub.update_state(ben, {"room": "r"}, {"video": true, "cameraStream": "cam-1"})
+ben_row = Calls::Rooms.participants(db, ["r"])["r"][1]
+puts(JSON.stringify([ben_row["video"], ben_row["cameraStream"], Calls::Rooms.participants(db, ["r"])["r"][0]["muted"]]))
+
+hub.relay(ann, {"room": "r"}, ben, {"step": "offer"})
+hub.relay(ann, {"room": "r"}, "d" * 32, {"step": "nobody"})
+hub.relay(cat, {"room": "r"}, ben, {"step": "not admitted"})
+puts(signal_count(db))
+
+# Ann joining another room replaces her first row.
+puts(hub.admit("e" * 32, "s", {"user_id": "ann", "name": "Ann"}, {}))
+puts(JSON.stringify([names(db, "r"), names(db, "s")]))
+puts(JSON.stringify(Calls::Rooms.active(db, ["r", "s", "t"])))
+
+Calls::Rooms.close(db, "r")
+Calls::Rooms.sweep(db)
+puts(JSON.stringify(names(db, "r")))
+Calls::Rooms.reset(db)
+puts(JSON.stringify([names(db, "s"), signal_count(db)]))
+db.close()

@@ -1,0 +1,105 @@
+module Calls
+
+  ## The tables behind calls, and the reads an app makes outside the socket, such as
+  ## showing who is in a call next to a channel's name.
+  ##
+  ## `<prefix>_participants` holds one row per connection in a call, with `joined_at` in
+  ## milliseconds so the oldest connection lists first. A row carries a lease:
+  ## the worker holding the connection renews it, so a crashed worker's participants
+  ## disappear on their own. `<prefix>_signals` holds an offer, answer or ICE candidate for
+  ## a connection on another gremlin worker until that worker's tick delivers it.
+  ##
+  ## Rooms and user ids are Strings the app chooses, such as `"channel:41"` or `"7"`. The SQL
+  ## uses `?` placeholders and works on SQLite, PostgreSQL, MySQL and MariaDB connections.
+  ##
+  ## ```ruby
+  ## require_cut "calls"
+  ##
+  ## db = SQLite3.open(":memory:")
+  ## Calls::Rooms.statements().each() do |sql| db.execute(sql) end
+  ## Calls::Rooms.participants(db, ["project:1"])   # => {"project:1": []}
+  ## ```
+  class Rooms
+    def self.check_prefix!(prefix: String)
+      unless prefix.match?("^[A-Za-z_][A-Za-z0-9_]{0,40}$")
+        raise ArgumentError.new("a table prefix is letters, digits and underscores, not #{prefix}")
+      end
+    end
+
+    ## The SQL that creates the tables, for a migration. The data is short-lived, so a
+    ## migration may also drop and recreate them.
+    def self.statements(prefix: String = "call") -> Array
+      Rooms.check_prefix!(prefix)
+      participants = "CREATE TABLE IF NOT EXISTS #{prefix}_participants (id VARCHAR(32) PRIMARY KEY, " +
+        "room VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, name VARCHAR(255) NOT NULL, " +
+        "muted INT NOT NULL, deafened INT NOT NULL, video INT NOT NULL, screen INT NOT NULL, " +
+        "camera_stream VARCHAR(64), screen_stream VARCHAR(64), joined_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, " +
+        "UNIQUE (room, joined_at, id), UNIQUE (user_id))"
+      signals = "CREATE TABLE IF NOT EXISTS #{prefix}_signals (id VARCHAR(32) PRIMARY KEY, " +
+        "recipient_id VARCHAR(32) NOT NULL, sender_id VARCHAR(32) NOT NULL, payload TEXT NOT NULL, " +
+        "created_at BIGINT NOT NULL, UNIQUE (recipient_id, created_at, id))"
+      guard = "CREATE TABLE IF NOT EXISTS #{prefix}_admission (id INT PRIMARY KEY)"
+      seed = "INSERT INTO #{prefix}_admission (id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM #{prefix}_admission)"
+      [participants, signals, guard, seed]
+    end
+
+    def self.now() -> Int = Time.now().to_i()
+
+    def self.marks(values: Array) -> String = values.map() do |_| "?" end.join(", ")
+
+    ## `{room => [participant, ...]}` for every room given, oldest connection first. A room
+    ## nobody is in maps to `[]`. Each participant is the Hash the browser receives:
+    ## `id`, `userId`, `name`, `muted`, `deafened`, `video`, `screen`, `cameraStream` and
+    ## `screenStream`.
+    def self.participants(db, rooms: Array, prefix: String = "call") -> Hash
+      Rooms.check_prefix!(prefix)
+      result = {}
+      rooms.each() do |room| result[room] = [] end
+      if rooms.empty?() then return result end
+      sql = "SELECT * FROM #{prefix}_participants WHERE room IN (#{Rooms.marks(rooms)}) AND expires_at > ? " +
+        "ORDER BY joined_at, id"
+      db.query(sql, rooms + [Rooms.now()]).each() do |row|
+        result[row["room"]].push(Rooms.describe(row))
+      end
+      result
+    end
+
+    ## The rooms among those given that have someone in them.
+    def self.active(db, rooms: Array, prefix: String = "call") -> Array
+      lists = Rooms.participants(db, rooms, prefix)
+      rooms.select() do |room| !lists[room].empty?() end
+    end
+
+    def self.describe(row: Hash) -> Hash
+      {"id": row["id"], "userId": row["user_id"], "name": row["name"],
+        "muted": row["muted"] == 1, "deafened": row["deafened"] == 1,
+        "video": row["video"] == 1, "screen": row["screen"] == 1,
+        "cameraStream": row["camera_stream"], "screenStream": row["screen_stream"]}
+    end
+
+    ## Ends every connection in `room`, for an app deleting the thing the room belongs to.
+    ## Each worker's tick closes its sockets for the removed rows.
+    def self.close(db, room: String, prefix: String = "call")
+      Rooms.check_prefix!(prefix)
+      db.execute("DELETE FROM #{prefix}_participants WHERE room = ?", [room])
+      nil
+    end
+
+    ## Removes participants and signals, for a server starting with no connections open.
+    def self.reset(db, prefix: String = "call")
+      Rooms.check_prefix!(prefix)
+      db.execute("DELETE FROM #{prefix}_participants")
+      db.execute("DELETE FROM #{prefix}_signals")
+      nil
+    end
+
+    ## Deletes rows whose lease ran out and signals nobody collected within a minute.
+    def self.sweep(db, prefix: String = "call")
+      Rooms.check_prefix!(prefix)
+      now = Rooms.now()
+      db.execute("DELETE FROM #{prefix}_participants WHERE expires_at <= ?", [now])
+      db.execute("DELETE FROM #{prefix}_signals WHERE created_at < ?", [now - 60])
+      nil
+    end
+  end
+end

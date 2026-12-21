@@ -1,0 +1,81 @@
+# A gremlin server with a calls hub, for test.sh. Two workers share one SQLite file, so a
+# signal sent through one worker must reach a socket held by the other.
+require_cut "gremlin"
+require_cut "calls"
+
+# Any token is a user of that name. Rooms starting with "secret" are refused, and so is a
+# room once /revoke names it. changed(room) is counted in a table the client can read.
+class TestAccess
+  def initialize(db)
+    @db = db
+  end
+
+  def authorize(token, room)
+    if room.start_with?("secret") then return "Not allowed" end
+    revoked = @db.query("SELECT room FROM revoked WHERE room = ?", [room]).length() > 0
+    if revoked then return "Not allowed" end
+    {"user_id": token, "name": token.capitalize()}
+  end
+
+  def changed(room)
+    @db.execute("INSERT INTO changes (room) VALUES (?)", [room])
+  end
+end
+
+def open_db()
+  db = SQLite3.open(ENV["CALLS_DB"])
+  db.execute("PRAGMA busy_timeout = 5000")
+  db
+end
+
+def worker_state(context)
+  if context["db"] == nil
+    context["db"] = open_db()
+    context["hub"] = Calls::Hub.new(context["db"], TestAccess.new(context["db"]), max_participants: 2,
+      recheck_seconds: 1, stun_urls: ["stun:stun.example.org"], turn_urls: ["turn:turn.example.org"],
+      turn_secret: "test-secret")
+  end
+  context
+end
+
+def param(path) = path.split("=")[1]
+
+def text(body) = [200, {"Content-Type": "text/plain"}, body]
+
+def handler(request, context)
+  state = worker_state(context)
+  db = state["db"]
+  path = request["path"]
+  if path == "/calls" then return state["hub"].upgrade(request) end
+  if path.start_with?("/participants?")
+    room = param(path)
+    return text(JSON.stringify(Calls::Rooms.participants(db, [room])[room]))
+  end
+  if path.start_with?("/changes?")
+    rows = db.query("SELECT COUNT(*) AS n FROM changes WHERE room = ?", [param(path)])
+    return text(rows[0]["n"].to_s())
+  end
+  if path.start_with?("/revoke?")
+    db.execute("INSERT INTO revoked (room) VALUES (?)", [param(path)])
+    return text("revoked")
+  end
+  if path.start_with?("/close?")
+    Calls::Rooms.close(db, param(path))
+    return text("closed")
+  end
+  [404, {"Content-Type": "text/plain"}, "not found"]
+end
+
+def tick(context) = worker_state(context)["hub"].tick()
+
+def main()
+  db = open_db()
+  db.query("PRAGMA journal_mode = WAL")
+  Calls::Rooms.statements().each() do |sql| db.execute(sql) end
+  db.execute("CREATE TABLE IF NOT EXISTS revoked (room TEXT PRIMARY KEY)")
+  db.execute("CREATE TABLE IF NOT EXISTS changes (room TEXT NOT NULL)")
+  Calls::Rooms.reset(db)
+  db.close()
+  gremlin_serve(ENV["CALLS_PORT"].to_i(), handler, threads: 2, tick_interval: 0.1, on_tick: tick)
+end
+main()
