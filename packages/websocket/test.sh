@@ -286,6 +286,12 @@ check(result == nil, "expected #receive to return nil once the peer initiated a 
 check(conn.closed?(), "expected the underlying connection to be closed after a peer-initiated close")
 close_reply = websocket_read_frame_bytes(FakeConn.new(conn.written()))
 check(close_reply["opcode"] == websocket_opcode_close(), "expected this side to reply with its own Close frame")
+check(ws.close_code() == 1000 && ws.close_reason() == "bye", "expected the peer's close code and reason: #{ws.close_code()} #{ws.close_reason()}")
+conn = FakeConn.new(websocket_encode_frame(websocket_opcode_close(), "", true))
+ws = WebSocketConnection.new(conn)
+check(ws.close_code() == nil && ws.close_reason() == nil, "expected no close code or reason before a Close arrives")
+ws.receive()
+check(ws.close_code() == nil && ws.close_reason() == "", "expected an empty Close to give no code and an empty reason")
 
 # This-side-initiated close (#close): sends a Close frame, waits for
 # the peer's own Close frame back, then closes the underlying

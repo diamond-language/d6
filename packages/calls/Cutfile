@@ -1,0 +1,1 @@
+{"name": "calls", "version": "0.1.0", "summary": "Voice and video calls: WebRTC signaling over WebSocket for rooms the app chooses, across gremlin workers", "license": "MIT", "d6": ">=2.5.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}], "dependencies": {"websocket": "^0.2.8"}}

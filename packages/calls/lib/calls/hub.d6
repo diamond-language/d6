@@ -1,0 +1,429 @@
+module Calls
+
+  ## One gremlin worker's call sockets. Browsers join a room over a WebSocket, and the hub
+  ## relays WebRTC offers, answers and ICE candidates between the people in it. Audio and
+  ## video then travel peer to peer, or through a TURN relay when a network blocks that.
+  ## Every peer connects to every other peer, so a room holds at most `max_participants`.
+  ##
+  ## The hub asks a `source` object who may join:
+  ##
+  ## - `source.authorize(token, room)`: a Hash with the caller's `"user_id"` and `"name"`
+  ##   (both Strings), or a String saying why they may not join. It is asked again every
+  ##   `recheck_seconds`, so a connection ends soon after its session ends or its access goes.
+  ## - `source.changed(room)`, if the source has it, hears each time this worker changes
+  ##   who is in `room` or their state, so the app can update a sidebar.
+  ##
+  ## A user is in one call at a time: joining another room ends their other connection.
+  ##
+  ## Each worker keeps its own hub in its context and calls `tick` from gremlin's `on_tick`:
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## def self.calls(context) = context["calls"] ||= Calls::Hub.new(App.db(context), CallAccess.new(context))
+  ##
+  ## # in the router
+  ## if request["path"] == "/calls" then return App.calls(context).upgrade(request) end
+  ##
+  ## gremlin_serve(port, App.call, tick_interval: 0.5, on_tick: App.tick)   # App.tick calls calls.tick()
+  ## ```
+  ##
+  ## `stun_urls` and `turn_urls` list the ICE servers sent to browsers. With `turn_secret`,
+  ## each browser gets a TURN username and credential that expire in a day, in the form
+  ## coturn checks with `use-auth-secret`, so no long-lived secret reaches a client.
+  ## `allowed_origins` lists the browser origins that may connect; left nil, an origin must
+  ## match the request's Host header.
+  class Hub
+    LEASE_SECONDS = 45
+    RENEW_SECONDS = 15
+    HEARTBEAT_SECONDS = 20
+    JOIN_SECONDS = 5
+    # Clients ping every 15 seconds. A connection silent this long went away without
+    # closing (a phone that lost its network), so the others stop seeing a frozen tile.
+    # Backgrounded tabs still get a timer about once a minute.
+    SILENCE_SECONDS = 75
+    SWEEP_SECONDS = 30
+    TURN_CREDENTIAL_SECONDS = 86400
+    MAX_SIGNAL_BYTES = 65536
+    STREAM_ID = Regexp.new("^[A-Za-z0-9{}_-]{1,64}$")
+    CONNECTION_ID = Regexp.new("^[a-f0-9]{32}$")
+
+    def initialize(db, source, max_participants: Int = 8, max_connections: Int = 256, recheck_seconds: Int = 10,
+      prefix: String = "call", stun_urls: Array = [], turn_urls: Array = [], turn_secret = nil, allowed_origins = nil)
+      Rooms.check_prefix!(prefix)
+      @db = db
+      @source = source
+      @max_participants = max_participants
+      @max_connections = max_connections
+      @recheck_seconds = recheck_seconds
+      @prefix = prefix
+      @stun_urls = stun_urls
+      @turn_urls = turn_urls
+      @turn_secret = turn_secret
+      @allowed_origins = allowed_origins
+      @connections = {}
+      @sweep_at = 0.0
+      @signal_count = 0
+    end
+
+    ## How many sockets this worker holds, joined or not.
+    def size() -> Int = @connections.length()
+
+    def plain(status: Int, text: String, headers: Hash = {}) -> Array
+      [status, headers.merge({"Content-Type": "text/plain; charset=utf-8"}), text + "\n"]
+    end
+
+    def origin_allowed?(request: Hash) -> Bool
+      if @allowed_origins == nil then return websocket_origin_allowed?(request) end
+      websocket_origin_allowed?(request, @allowed_origins)
+    end
+
+    ## Handles a request to the calls path: accepts the WebSocket and serves it until it
+    ## closes. Returns a response only for a request it refuses.
+    def upgrade(request: Hash)
+      if request["method"] != "GET" || !websocket_upgrade_request?(request)
+        return plain(426, "WebSocket upgrade required", {"Upgrade": "websocket"})
+      end
+      if !origin_allowed?(request) then return plain(403, "Cross-origin WebSocket refused") end
+      if @connections.length() >= @max_connections then return plain(503, "Calls are full") end
+
+      ws = websocket_accept(request["gremlin_connection"], request)
+      id = SecureRandom.hex(16)
+      entry = {"ws": ws, "deadline": Time.monotonic() + JOIN_SECONDS}
+      @connections[id] = entry
+      begin
+        frame = ws.receive()
+        if frame == nil then return nil end
+        input = parse(frame, 2048)
+        if input == nil || input["type"] != "join" || !(input["token"] is String) || !(input["room"] is String)
+          reject(ws, "Invalid join request")
+          return nil
+        end
+        room = input["room"]
+        identity = identify(input["token"], room)
+        if identity is String
+          reject(ws, identity)
+          return nil
+        end
+        if !admit(id, room, identity, input)
+          reject(ws, "This call is full")
+          return nil
+        end
+        entry["room"] = room
+        entry["token"] = input["token"]
+        entry["user_id"] = identity["user_id"]
+        now = Time.monotonic()
+        entry["renew_at"] = now + RENEW_SECONDS
+        entry["recheck_at"] = now + @recheck_seconds
+        entry["heartbeat"] = now + HEARTBEAT_SECONDS
+        entry["heard_at"] = now
+        ready = {"type": "ready", "id": id, "iceServers": ice_servers(identity["user_id"])}
+        if !websocket_try_send_text(ws, JSON.stringify(ready)) then return nil end
+        announce(room)
+        while (frame = ws.receive()) != nil
+          entry["heard_at"] = Time.monotonic()
+          message = parse(frame, MAX_SIGNAL_BYTES)
+          if message == nil || !handle(id, entry, message)
+            reject(ws, "Invalid call message")
+            break
+          end
+        end
+      rescue error: IOError
+        nil
+      ensure
+        @connections.delete(id)
+        ws.force_close()
+        if entry["room"] != nil then leave(id, entry["room"]) end
+      end
+      nil
+    end
+
+    ## The source's answer, checked: an identity Hash, or a String reason.
+    def identify(token: String, room: String)
+      answer = @source.authorize(token, room)
+      if answer is String then return answer end
+      if !(answer is Hash) || !(answer["user_id"] is String) || !(answer["name"] is String)
+        return "You cannot join this call"
+      end
+      answer
+    end
+
+    def parse(frame: Hash, limit: Int)
+      if frame["opcode"] != websocket_opcode_text() || frame["data"].bytesize() > limit then return nil end
+      value = JSON.parse(frame["data"])
+      if value is Hash then value else nil end
+    rescue error: JSONError
+      nil
+    end
+
+    # Sends the policy close frame (1008); the handler's ensure closes the socket.
+    def reject(ws, reason: String)
+      ws.send_frame(websocket_opcode_close(), [3, 240].pack("C*") + reason)
+    end
+
+    def flag(value) -> Int = if value == true then 1 else 0 end
+
+    def table(name: String) -> String = "#{@prefix}_#{name}"
+
+    # d6 prepares every statement, and MySQL and MariaDB refuse to prepare BEGIN, so a
+    # transaction there runs with autocommit off. SQLite's BEGIN IMMEDIATE takes the write
+    # lock at once.
+    def open_transaction()
+      if @db is SQLite3
+        @db.execute("BEGIN IMMEDIATE")
+      elsif @db is MySQL
+        @db.execute("SET autocommit = 0")
+      else
+        @db.execute("BEGIN")
+      end
+    end
+
+    def close_transaction(finish: String)
+      @db.execute(finish)
+      if @db is MySQL then @db.execute("SET autocommit = 1") end
+    end
+
+    # Adds the participant row, replacing any other connection this user has in a call.
+    # Serialize admissions even for empty rooms. A user can move between any two rooms,
+    # so all joins lock the same row. SQLite already holds the write lock.
+    def admit(id: String, room: String, identity: Hash, input: Hash) -> Bool
+      user_id = identity["user_id"]
+      participants = table("participants")
+      replaced = nil
+      open_transaction()
+      begin
+        unless @db is SQLite3
+          @db.query("SELECT id FROM #{table("admission")} WHERE id = 1 FOR UPDATE")
+        end
+        Rooms.sweep(@db, @prefix)
+        others = @db.query("SELECT COUNT(*) AS n FROM #{participants} WHERE room = ? AND user_id <> ?", [room, user_id])
+        if others[0]["n"] < @max_participants
+          replaced = @db.query("SELECT id, room FROM #{participants} WHERE user_id = ?", [user_id])
+          @db.execute("DELETE FROM #{participants} WHERE user_id = ?", [user_id])
+          now = Rooms.now()
+          joined = (Time.now().to_f() * 1000).to_i()
+          @db.execute("INSERT INTO #{participants} (id, room, user_id, name, muted, deafened, video, screen, " +
+            "camera_stream, screen_stream, joined_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?)",
+            [id, room, user_id, identity["name"], flag(input["muted"]), flag(input["deafened"]), joined, now + LEASE_SECONDS])
+        end
+        close_transaction("COMMIT")
+      rescue error: StandardError
+        close_transaction("ROLLBACK")
+        raise error
+      end
+      if replaced == nil then return false end
+      # A connection on this worker hears now; others notice on their worker's tick.
+      replaced.each() do |row|
+        drop(row["id"], "You joined a call somewhere else")
+        if row["room"] != room then announce(row["room"]) end
+      end
+      true
+    end
+
+    # One client message. False ends the connection.
+    def handle(id: String, entry: Hash, message: Hash) -> Bool
+      case message["type"]
+      when "signal"
+        relay(id, entry, message["to"], message["data"])
+      when "state"
+        update_state(id, entry, message)
+      when "ping"
+        true
+      else
+        false
+      end
+    end
+
+    # Passes an offer, answer or ICE candidate to another connection in the same room. A
+    # peer that left a moment ago is not an error.
+    def relay(id: String, entry: Hash, to, data) -> Bool
+      if !(to is String) || !CONNECTION_ID.match?(to) || !(data is Hash) then return false end
+      # Another worker may have replaced this sender since our last tick.
+      rows = @db.query("SELECT id, room FROM #{table("participants")} WHERE id IN (?, ?) AND expires_at > ?",
+        [id, to, Rooms.now()])
+      if rows.length() != 2 || !rows.all?() do |row| row["room"] == entry["room"] end
+        return true
+      end
+      payload = JSON.stringify({"type": "signal", "from": id, "data": data})
+      local = @connections[to]
+      if local != nil
+        websocket_try_send_text(local["ws"], payload)
+      else
+        @db.execute("INSERT INTO #{table("signals")} (id, recipient_id, sender_id, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+          [signal_id(), to, id, payload, Rooms.now()])
+      end
+      true
+    end
+
+    # Queued signals are delivered in id order. An id starts with the time in milliseconds
+    # and this worker's count, so one sender's offer always arrives before its ICE candidates.
+    def signal_id() -> String
+      @signal_count += 1
+      millis = (Time.now().to_f() * 1000).to_i().to_s().rjust(13, "0")
+      count = (@signal_count % 1000000).to_s().rjust(6, "0")
+      millis + count + SecureRandom.hex(7)[0, 13]
+    end
+
+    def update_state(id: String, entry: Hash, message: Hash) -> Bool
+      streams = [message["cameraStream"], message["screenStream"]]
+      valid = streams.all?() do |value| value == nil || (value is String && STREAM_ID.match?(value)) end
+      if !valid then return false end
+      @db.execute("UPDATE #{table("participants")} SET muted = ?, deafened = ?, video = ?, screen = ?, " +
+        "camera_stream = ?, screen_stream = ? WHERE id = ?",
+        [flag(message["muted"]), flag(message["deafened"]), flag(message["video"]), flag(message["screen"]),
+          streams[0], streams[1], id])
+      announce(entry["room"])
+      true
+    end
+
+    def leave(id: String, room: String)
+      @db.execute("DELETE FROM #{table("participants")} WHERE id = ?", [id])
+      @db.execute("DELETE FROM #{table("signals")} WHERE recipient_id = ?", [id])
+      announce(room)
+    rescue error: StandardError
+      puts("calls: leaving failed: #{error.class()}")
+    end
+
+    # Sends the room's participant list to each connection on this worker that has not
+    # seen this exact list yet, then tells the source.
+    def announce(room: String)
+      publish(room)
+      if @source.respond_to?("changed") then @source.changed(room) end
+    end
+
+    def publish(room: String)
+      listeners = @connections.values().select() do |entry| entry["room"] == room end
+      if listeners.empty?() then return nil end
+      list = Rooms.participants(@db, [room], @prefix)[room]
+      text = JSON.stringify({"type": "participants", "participants": list})
+      listeners.each() do |entry|
+        if entry["published"] != text && websocket_try_send_text(entry["ws"], text)
+          entry["published"] = text
+        end
+      end
+    end
+
+    ## The ICE servers sent to one browser.
+    def ice_servers(user_id: String) -> Array
+      servers = []
+      if !@stun_urls.empty?() then servers.push({"urls": @stun_urls}) end
+      if !@turn_urls.empty?() && @turn_secret != nil && @turn_secret != ""
+        username = "#{Rooms.now() + TURN_CREDENTIAL_SECONDS}:#{user_id}"
+        digest = HMAC.sha1(@turn_secret, username)
+        credential = Base64.encode([digest].pack("H*"))
+        servers.push({"urls": @turn_urls, "username": username, "credential": credential})
+      end
+      servers
+    end
+
+    ## Call from gremlin's `on_tick`: delivers signals other workers queued, renews leases,
+    ## ends connections that went quiet, lost their row or lost access, and sends heartbeats.
+    def tick()
+      now = Time.monotonic()
+      if now >= @sweep_at
+        Rooms.sweep(@db, @prefix)
+        @sweep_at = now + SWEEP_SECONDS
+      end
+      if @connections.empty?() then return nil end
+
+      @connections.keys().each() do |id|
+        entry = @connections[id]
+        if entry["room"] == nil && entry["deadline"] <= now
+          entry["ws"].force_close()
+          @connections.delete(id)
+        end
+      end
+      joined = @connections.keys().select() do |id| @connections[id]["room"] != nil end
+      if joined.empty?() then return nil end
+
+      # A row another worker removed means this user joined a call elsewhere, or the app
+      # closed the room.
+      participants = table("participants")
+      present = {}
+      @db.query("SELECT id FROM #{participants} WHERE id IN (#{Rooms.marks(joined)})", joined).each() do |row|
+        present[row["id"]] = true
+      end
+      gone = joined.select() do |id| !present.key?(id) end
+      if !gone.empty?()
+        users = gone.map() do |id| @connections[id]["user_id"] end.uniq()
+        elsewhere = {}
+        @db.query("SELECT user_id FROM #{participants} WHERE user_id IN (#{Rooms.marks(users)})", users).each() do |row|
+          elsewhere[row["user_id"]] = true
+        end
+        gone.each() do |id|
+          moved = elsewhere.key?(@connections[id]["user_id"])
+          reason = if moved then "You joined a call somewhere else" else "You left this call" end
+          drop(id, reason)
+        end
+      end
+
+      deliver()
+
+      renew = joined.select() do |id| @connections.key?(id) && now >= @connections[id]["renew_at"] end
+      if !renew.empty?()
+        @db.execute("UPDATE #{participants} SET expires_at = ? WHERE id IN (#{Rooms.marks(renew)})",
+          [Rooms.now() + LEASE_SECONDS] + renew)
+        renew.each() do |id| @connections[id]["renew_at"] = now + RENEW_SECONDS end
+      end
+
+      joined.each() do |id|
+        entry = @connections[id]
+        if entry != nil && now - entry["heard_at"] > SILENCE_SECONDS
+          @db.execute("DELETE FROM #{participants} WHERE id = ?", [id])
+          drop(id, "Lost contact with your browser")
+        end
+      end
+
+      joined.each() do |id|
+        entry = @connections[id]
+        if entry != nil && now >= entry["recheck_at"]
+          entry["recheck_at"] = now + @recheck_seconds
+          identity = identify(entry["token"], entry["room"])
+          problem = nil
+          if identity is String
+            problem = identity
+          elsif identity["user_id"] != entry["user_id"]
+            problem = "Sign in again to join this call"
+          end
+          if problem != nil
+            @db.execute("DELETE FROM #{participants} WHERE id = ?", [id])
+            drop(id, problem)
+          end
+        end
+      end
+
+      rooms = @connections.values().filter_map() do |entry| entry["room"] end.uniq()
+      rooms.each() do |room| publish(room) end
+
+      @connections.values().each() do |entry|
+        if entry["room"] != nil && now >= entry["heartbeat"]
+          websocket_try_send_text(entry["ws"], JSON.stringify({"type": "heartbeat"}))
+          entry["heartbeat"] = now + HEARTBEAT_SECONDS
+        end
+      end
+    end
+
+    # Signals other workers queued for connections on this worker.
+    def deliver()
+      ids = @connections.keys().select() do |id| @connections[id]["room"] != nil end
+      if ids.empty?() then return nil end
+      signals = table("signals")
+      queued = @db.query("SELECT id, recipient_id, payload FROM #{signals} WHERE recipient_id IN (#{Rooms.marks(ids)}) " +
+        "ORDER BY id", ids)
+      if queued.empty?() then return nil end
+      queued.each() do |row|
+        entry = @connections[row["recipient_id"]]
+        if entry != nil then websocket_try_send_text(entry["ws"], row["payload"]) end
+      end
+      done = queued.map() do |row| row["id"] end
+      @db.execute("DELETE FROM #{signals} WHERE id IN (#{Rooms.marks(done)})", done)
+    end
+
+    def drop(id: String, reason: String)
+      entry = @connections[id]
+      if entry == nil then return nil end
+      reject(entry["ws"], reason)
+      entry["ws"].force_close()
+      @connections.delete(id)
+    end
+  end
+end

@@ -32,6 +32,26 @@
       "version": "0.1.1"
     },
     {
+      "archive": "websocket.tar",
+      "code_sha256": "0f71c9785d02b964cd39cab3061b2d367740488e5cd105276ca540603af90e6c",
+      "dependencies": {},
+      "name": "websocket",
+      "sha256": "cfe5ed1dcd6a6ea3ca25811f3a98c85d6d3e4d5f81bbf4d73c9d4874cd7cab40",
+      "size": 53760,
+      "version": "0.2.10"
+    },
+    {
+      "archive": "calls.tar",
+      "code_sha256": "5f0465352d86b1b456e95b6c138e0c3559d0b7c0d2f41ea41643f502020139e6",
+      "dependencies": {
+        "websocket": "^0.2.8"
+      },
+      "name": "calls",
+      "sha256": "737351a6b3d53ff7ff35baf01af690e42ca787c59a4304d39fa5da04bdc3fdd3",
+      "size": 36352,
+      "version": "0.1.0"
+    },
+    {
       "archive": "cancellation.tar",
       "code_sha256": "8eada939406b14d46cdd3070e5ab768f2625d366319be46f93ffeb87b7f7348e",
       "dependencies": {},
@@ -187,15 +207,6 @@
       "sha256": "1d682a28110134b5d00f4114de7bfb048475e9f797c2e0e1694bddf069e2ad6d",
       "size": 32768,
       "version": "0.2.6"
-    },
-    {
-      "archive": "websocket.tar",
-      "code_sha256": "442a2d8dfbd5d1b93f1004d7f157e36e57c99fab312a008838bdaed6c0ad7892",
-      "dependencies": {},
-      "name": "websocket",
-      "sha256": "11660e64d11ee8f8f1eb2d55a21515a039f3006ffb36267a51525fb33a36c741",
-      "size": 53248,
-      "version": "0.2.9"
     },
     {
       "archive": "live.tar",

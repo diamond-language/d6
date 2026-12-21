@@ -1,0 +1,142 @@
+# calls
+
+Voice and video calls in the browser, for rooms your app chooses, across gremlin workers.
+
+Each person's browser joins a room over a WebSocket. The server relays the WebRTC offers,
+answers and ICE candidates between the people in the room, and tells everyone who is there
+and whether they are muted or sharing video. The audio and video themselves go browser to
+browser, or through a TURN relay when a network blocks that, never through your server.
+
+Every browser connects to every other one, so a room suits a small group. The default limit
+is 8 people.
+
+## Installation
+
+A project needs a `Cutfile` first: `facet new` creates one along with the project, and
+`facet init` adds one to an existing directory (see the [package guide](https://github.com/diamond-language/d6/blob/main/docs/packages.md)).
+Then, from the project directory:
+
+```sh
+facet add calls
+facet install
+```
+
+This installs the cut into `cuts/calls/`; load it with `require_cut "calls"`.
+
+## Usage
+
+Create the tables in a migration:
+
+```ruby
+require_cut "calls"
+
+db = SQLite3.open(":memory:")
+Calls::Rooms.statements().each() do |sql| db.execute(sql) end
+Calls::Rooms.participants(db, ["project:1"])   # => {"project:1": []}
+```
+
+Give the hub a database connection and a source object that says who may join a room.
+`authorize` returns the caller's user id and display name, or a String that the browser
+shows as the reason it can't join. Each worker keeps its own hub in its context, routes the
+socket path to `upgrade`, and calls `tick` from gremlin's `on_tick`:
+
+<!-- doc-check: skip -->
+```ruby
+require_cut "gremlin"
+require_cut "calls"
+
+class CallAccess
+  def initialize(state)
+    @state = state
+  end
+
+  # Asked when a browser joins, and again every 10 seconds while it stays.
+  def authorize(token, room)
+    user = @state.user_for_token(token)
+    if user == nil then return "Sign in again to join this call" end
+    if !room.match?("^project:[0-9]+$") then return "No such call" end
+    project_id = room.split(":")[1].to_i()
+    if !@state.member?(project_id, user) then return "You are not in this project" end
+    {"user_id": user["id"].to_s(), "name": user["name"]}
+  end
+
+  # Optional: this worker changed who is in the room or their state.
+  def changed(room)
+    @state.bump_sidebar(room)
+  end
+end
+
+def calls(context)
+  context["calls"] ||= Calls::Hub.new(app_state(context).db(), CallAccess.new(app_state(context)),
+    stun_urls: ["stun:stun.example.com:3478"], turn_urls: ["turn:turn.example.com:3478"],
+    turn_secret: ENV["TURN_SECRET"])
+end
+
+def handler(request, context)
+  if request["path"] == "/calls" then return calls(context).upgrade(request) end
+  # ... the rest of the app
+end
+
+def tick(context) = calls(context).tick()
+
+gremlin_serve(8080, handler, threads: 4, tick_interval: 0.5, on_tick: tick)
+```
+
+A user is in one call at a time: joining a second room ends their first connection.
+
+`Calls::Hub.new` also takes:
+
+- `max_participants:`: people per room, default 8.
+- `max_connections:`: sockets per worker, default 256.
+- `recheck_seconds:`: how often `authorize` is asked again, default 10.
+- `prefix:`: the table prefix, default `"call"` (tables `call_admission`, `call_participants` and `call_signals`).
+- `allowed_origins:`: when nil, an `Origin` must match the request's `Host`. That suits a
+  page and an API behind one host.
+
+With `turn_secret`, each browser gets a TURN username and credential that expire after a
+day. They're in the form coturn checks with `use-auth-secret` and `static-auth-secret`, so
+the secret itself never reaches a browser.
+
+Outside the socket:
+
+- `Calls::Rooms.participants(db, rooms)` returns who is in each room, for a sidebar.
+- `Calls::Rooms.active(db, rooms)` lists the rooms with someone in them.
+- `Calls::Rooms.close(db, room)` ends a room's calls, for when the thing it belongs to is
+  deleted.
+- `Calls::Rooms.reset(db)` clears participants and signals, for a server starting with no sockets open.
+
+## The protocol
+
+1. The browser opens the socket and sends
+   `{"type": "join", "token": ..., "room": ..., "muted": false, "deafened": false}` as its
+   first message. It has 5 seconds to send it.
+2. The server answers `{"type": "ready", "id": ..., "iceServers": [...]}`. `id` names this
+   connection to the others, and `iceServers` goes straight into `new RTCPeerConnection`.
+   A refused join is closed with code 1008 and a reason, such as `"This call is full"`.
+3. The server then sends `{"type": "participants", "participants": [...]}` whenever the
+   room changes. Each participant has `id`, `userId`, `name`, `muted`, `deafened`, `video`,
+   `screen`, `cameraStream` and `screenStream`, oldest connection first.
+4. The browser sends:
+   - `{"type": "signal", "to": id, "data": {...}}` to pass an offer, answer or ICE
+     candidate. It arrives as `{"type": "signal", "from": id, "data": {...}}`. Signals
+     from one sender arrive in the order sent, even through another worker.
+   - `{"type": "state", "muted", "deafened", "video", "screen", "cameraStream",
+     "screenStream"}` when its own state changes. A stream id is a `MediaStream.id`, so the
+     others can tell the camera from the screen share.
+   - `{"type": "ping"}` every 15 seconds. A connection silent for 75 seconds is ended, so a
+     phone that lost its network doesn't leave a frozen tile behind.
+5. The server sends `{"type": "heartbeat"}` every 20 seconds. It closes the socket with
+   1008 and a reason when the user joins elsewhere, their access ends, or the room closes.
+
+The browser decides who makes the offer between two peers. The usual way is WebRTC's
+"perfect negotiation": the peer with the smaller `id` is polite.
+
+## Notes
+
+- `upgrade` answers 426 to a request that isn't a WebSocket upgrade, 403 to another site's
+  origin, and 503 when the worker already holds `max_connections` sockets.
+- Sends never wait on a slow client: a socket whose buffer is full is closed (see
+  `websocket_try_send_text` in the websocket cut).
+- A row in `call_participants` is a lease that its worker renews every 15 seconds, so the
+  participants of a crashed worker disappear after 45 seconds.
+- The SQL works on SQLite, PostgreSQL, MySQL and MariaDB connections.

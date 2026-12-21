@@ -1,0 +1,128 @@
+# Talks to test/server.d6 the way browsers would. Prints one line per check.
+require_cut "websocket"
+require_cut "http"
+
+def base() = "127.0.0.1:#{ENV["CALLS_PORT"]}"
+def origin() = {"Origin": "http://#{base()}"}
+
+def check(label, ok)
+  puts(if ok then "ok #{label}" else "FAIL #{label}" end)
+end
+
+def get(path) = http_get("http://#{base()}#{path}")["body"]
+
+def join(token, room)
+  ws = websocket_connect("ws://#{base()}/calls", origin())
+  ws.send_text(JSON.stringify({"type": "join", "token": token, "room": room}))
+  ws
+end
+
+# The next message of one type, skipping the others (a participant list sent before the
+# one a check waits for, say). A closed socket reads as {"type": "closed"}; its reason is
+# ws.close_reason().
+def next_of(ws, type)
+  loop do
+    frame = ws.receive()
+    if frame == nil then return {"type": "closed"} end
+    message = JSON.parse(frame["data"])
+    if message["type"] == type then return message end
+  end
+end
+
+def closed_with(ws)
+  next_of(ws, "closed")
+  ws.close_reason()
+end
+
+def names(message) = message["participants"].map() do |person| person["name"] end
+
+# The participant list that names exactly these people, skipping earlier lists.
+def participants(ws, expected)
+  loop do
+    message = next_of(ws, "participants")
+    if message["type"] == "closed" then return nil end
+    if names(message) == expected then return message end
+  end
+end
+
+def main()
+  # A first message that isn't a join is refused.
+  ws = websocket_connect("ws://#{base()}/calls", origin())
+  ws.send_text("hello")
+  check("invalid join refused", closed_with(ws) == "Invalid join request")
+
+  secret = join("alice", "secret-room")
+  check("source refuses a room", closed_with(secret) == "Not allowed")
+
+  # Alice joins and gets her id and the ICE servers, with a TURN credential.
+  alice = join("alice", "a")
+  ready = next_of(alice, "ready")
+  alice_id = ready["id"]
+  check("ready with an id", alice_id is String && alice_id.match?("^[a-f0-9]{32}$"))
+  servers = ready["iceServers"]
+  check("stun server", servers[0] == {"urls": ["stun:stun.example.org"]})
+  turn = servers[1]
+  check("turn credential", turn["urls"] == ["turn:turn.example.org"] && turn["username"].end_with?(":alice") &&
+    turn["credential"].length() == 28)
+  check("alone in the room", participants(alice, ["Alice"]) != nil)
+
+  # Bob joins; both hear the new list.
+  bob = join("bob", "a")
+  bob_id = next_of(bob, "ready")["id"]
+  check("bob sees both", participants(bob, ["Alice", "Bob"]) != nil)
+  check("alice sees bob", participants(alice, ["Alice", "Bob"]) != nil)
+
+  # Signals reach the other peer in the order they were sent, whichever worker holds it.
+  ["offer", "candidate-1", "candidate-2", "candidate-3"].each() do |step|
+    alice.send_text(JSON.stringify({"type": "signal", "to": bob_id, "data": {"step": step}}))
+  end
+  steps = []
+  4.times() do
+    signal = next_of(bob, "signal")
+    if signal["from"] == alice_id then steps.push(signal["data"]["step"]) end
+  end
+  check("signals in order", steps == ["offer", "candidate-1", "candidate-2", "candidate-3"])
+
+  # A third person doesn't fit (max_participants: 2).
+  carol = join("carol", "a")
+  check("full room refused", closed_with(carol) == "This call is full")
+
+  # State changes reach the other peer.
+  bob.send_text(JSON.stringify({"type": "state", "muted": true, "video": true, "cameraStream": "cam-1"}))
+  seen = nil
+  loop do
+    message = next_of(alice, "participants")
+    if message["type"] == "closed" then break end
+    person = message["participants"].find() do |entry| entry["name"] == "Bob" end
+    if person != nil && person["muted"]
+      seen = person
+      break
+    end
+  end
+  check("state shared", seen != nil && seen["video"] && seen["cameraStream"] == "cam-1" && !seen["screen"])
+
+  listed = JSON.parse(get("/participants?room=a")).map() do |person| person["name"] end
+  check("participants read outside the socket", listed == ["Alice", "Bob"])
+  check("changed hook heard", get("/changes?room=a").to_i() > 0)
+
+  # Joining another room ends the first connection.
+  alice2 = join("alice", "b")
+  next_of(alice2, "ready")
+  check("one call at a time", closed_with(alice) == "You joined a call somewhere else")
+  check("bob alone again", participants(bob, ["Bob"]) != nil)
+
+  # Access taken away ends the connection at the next recheck.
+  get("/revoke?room=b")
+  check("revoked access ends the call", closed_with(alice2) == "Not allowed")
+
+  # The app closing a room ends its connections.
+  get("/close?room=a")
+  check("closed room ends the call", closed_with(bob) == "You left this call")
+
+  # A malformed state message ends the connection.
+  dave = join("dave", "c")
+  next_of(dave, "ready")
+  dave.send_text(JSON.stringify({"type": "state", "cameraStream": "not a stream id!"}))
+  check("bad state refused", closed_with(dave) == "Invalid call message")
+end
+main()

@@ -5,6 +5,19 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Added
+
+- The new `calls` cut 0.1.0 adds voice and video calls to a gremlin app. Browsers join a
+  room the app names and the server relays WebRTC signaling between them, across workers.
+  The app's `authorize(token, room)` decides who may join, and is asked again every few
+  seconds. Rooms list who is in them and whether they are muted or sharing video. Each
+  browser gets TURN credentials that expire after a day. It works on SQLite, PostgreSQL,
+  MySQL and MariaDB. It began as Goblin's voice channels.
+- websocket 0.2.10: a connection's `close_code()` and `close_reason()` give the code and
+  reason of the Close frame its peer sent, such as a server's "This call is full".
+
 ## 2.5.2
 
 Released 2026-12-21. See the [release notes](docs/release-2.5.2.md) and

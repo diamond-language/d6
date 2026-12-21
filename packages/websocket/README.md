@@ -57,6 +57,11 @@ The second argument adds request headers (an `Origin`, a `Cookie`); a third is p
 `TCPSocket.connect` or `TLSSocket.connect` for timeouts and CA files. It raises `IOError` if
 the server does not answer the upgrade.
 
+When `receive` returns `nil` because the server closed the connection, `close_code()` and
+`close_reason()` give the code and reason of its Close frame, such as `1008` and
+`"This call is full"`. Both are `nil` before a Close arrives; a Close without a code gives
+`nil` and `""`.
+
 To share the handshake with a readiness-aware adapter, pass
 `connector: connect_transport`, where the callable takes
 `(host, port, tls, options)` and returns a connected stream. Retain that
