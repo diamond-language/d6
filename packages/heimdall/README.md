@@ -123,7 +123,10 @@ To limit requests as a whole, not just the account flows, put a
 `Heimdall::RequestLimits` in front of the endpoint. It counts each request
 against its address (300 a minute) and its account (600 a minute), and
 mutations against a tighter write limit (120 a minute per account, 60 per
-address signed out), answering `429` with `RATE_LIMITED` and `Retry-After`:
+address signed out), answering `429` with `RATE_LIMITED` and `Retry-After`.
+Each limit counts the last full period, minute or hour, as a sliding window would, so a
+burst that straddles the turn of a period still adds up. `Retry-After` and the lockout
+messages give the real wait:
 
 ```ruby
 limits = Heimdall::RequestLimits.new(limiter)

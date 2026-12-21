@@ -178,7 +178,7 @@ module Heimdall
       end
       buckets.each() do |bucket|
         if @limiter.blocked?(bucket[0], bucket[1])
-          Heimdall.fail("RATE_LIMITED", "too many failed sign-ins; try again in #{@limiter.wait_text(bucket[0])}")
+          Heimdall.fail("RATE_LIMITED", "too many failed sign-ins; try again in #{@limiter.wait_text(bucket[0], bucket[1])}")
         end
       end
       account = self.find_by_email(normalized)
@@ -254,7 +254,7 @@ module Heimdall
     def confirm_password!(account, current)
       bucket = "password_fail:#{@kind}:#{Heimdall.field(account, "id")}"
       if @limiter.blocked?("password_fail_account", bucket)
-        Heimdall.fail("RATE_LIMITED", "too many failed attempts; try again in #{@limiter.wait_text("password_fail_account")}")
+        Heimdall.fail("RATE_LIMITED", "too many failed attempts; try again in #{@limiter.wait_text("password_fail_account", bucket)}")
       end
       if !Credentials.verify(current, Heimdall.field(account, "password_digest"))
         @limiter.record_failure("password_fail_account", bucket)
@@ -400,7 +400,7 @@ module Heimdall
     # Refuses a client address that has guessed too many tokens.
     def token_guard!(ip)
       if ip != nil && @limiter.blocked?("token_fail_ip", "token_fail:ip:#{ip}")
-        Heimdall.fail("RATE_LIMITED", "too many failed attempts; try again in #{@limiter.wait_text("token_fail_ip")}")
+        Heimdall.fail("RATE_LIMITED", "too many failed attempts; try again in #{@limiter.wait_text("token_fail_ip", "token_fail:ip:#{ip}")}")
       end
       nil
     end
