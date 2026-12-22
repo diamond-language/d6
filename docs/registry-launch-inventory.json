@@ -334,37 +334,6 @@
       "version": "0.2.0"
     },
     {
-      "archive": "terminal_paint.tar",
-      "code_sha256": "554a8bdfb58b496be4b35381a9f4c77c250572be33979cf059628653f19477c5",
-      "dependencies": {},
-      "name": "terminal_paint",
-      "sha256": "aec78b1273a07c4e805dc3cdf701bc9632bb9343561bc1884a801dd7ebb10a23",
-      "size": 66048,
-      "version": "0.1.0"
-    },
-    {
-      "archive": "terminal_markdown.tar",
-      "code_sha256": "afa6f76ca4c21bec5bfcecf4f9fa4529725dee82c131c7c3116e0ff8daed7c2a",
-      "dependencies": {
-        "terminal_paint": "^0.1.0"
-      },
-      "name": "terminal_markdown",
-      "sha256": "a7d5e39827965e21fd8874b96b97c6f3e23b87f3884407269ee2e5eeefcfb6a1",
-      "size": 56832,
-      "version": "0.1.0"
-    },
-    {
-      "archive": "terminal_widgets.tar",
-      "code_sha256": "1d9a61194dc0f29a25c78caccc1f23e628972dc474d8c4514a10508a620c1550",
-      "dependencies": {
-        "terminal_paint": "^0.1.0"
-      },
-      "name": "terminal_widgets",
-      "sha256": "c09538c1afed644e5e9fc375d8ae6c755324d1c3f9bba917df1f287db1424db3",
-      "size": 83456,
-      "version": "0.1.0"
-    },
-    {
       "archive": "window.tar",
       "code_sha256": "8701100e016cc66e03c077a8bcaa2124af542853cc640c2bbcf399fca8291d1a",
       "dependencies": {},

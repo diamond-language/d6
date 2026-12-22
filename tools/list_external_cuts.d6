@@ -1,0 +1,15 @@
+# Prints "NAME REPOSITORY REF" for each repository in applications/registry/external-cuts.json,
+# for tools/fetch_external_cuts.sh. With --readmes, prints the README path of each of their
+# cuts instead (after the fetch), for make test-docs.
+require "lib/cut_locations"
+
+root = File.expand_path(File.dirname(__FILE__) + "/..")
+if ARGV.include?("--readmes")
+  cut_locations(root).each() do |name, source|
+    puts(source["dir"] + "/README.md") unless source["repository"] == D6_REPOSITORY
+  end
+  exit(0)
+end
+external_cut_repositories(root).each() do |name, spec|
+  puts("#{name} #{spec["repository"]} #{spec["ref"]}")
+end

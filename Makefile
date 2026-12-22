@@ -789,23 +789,11 @@ test-html-package: $(TARGET)
 test-markdown-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/markdown/test.sh
 
-.PHONY: test-terminal-markdown-package
-test-terminal-markdown-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal_markdown/test.sh
-
 test-mustache-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mustache/test.sh
 
-.PHONY: test-terminal-paint-package
-test-terminal-paint-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal_paint/test.sh
-
 test-terminal-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal/test.sh </dev/null
-
-.PHONY: test-terminal-widgets-package
-test-terminal-widgets-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal_widgets/test.sh
 
 test-window-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/window/test.sh
@@ -1245,7 +1233,8 @@ DOC_CHECK_FILES := $(wildcard docs/*.md) $(wildcard docs/guide/*.md) $(wildcard 
 # tools/check_builtin_api_docs.d6 then checks that docs/api/ has an entry for every method
 # the built-in value types implement, and none for a method they do not.
 test-docs: $(TARGET)
-	COOKIE_SECRET=doc-check-secret-0123456789abcdef $(BUILD_DIR)/d6 tools/check_doc_examples.d6 $(DOC_CHECK_FILES)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash tools/fetch_external_cuts.sh
+	COOKIE_SECRET=doc-check-secret-0123456789abcdef $(BUILD_DIR)/d6 tools/check_doc_examples.d6 $(DOC_CHECK_FILES) $$($(BUILD_DIR)/d6 tools/list_external_cuts.d6 --readmes)
 	rm -rf $(BUILD_DIR)/cut-api && $(BUILD_DIR)/d6 tools/docsite/cut_api_pages.d6 $(BUILD_DIR)/cut-api
 	COOKIE_SECRET=doc-check-secret-0123456789abcdef $(BUILD_DIR)/d6 tools/check_doc_examples.d6 $(BUILD_DIR)/cut-api/*.md
 	$(BUILD_DIR)/d6 tools/check_builtin_api_docs.d6
@@ -1255,6 +1244,7 @@ test-docs: $(TARGET)
 test-docsite: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/markdown/test.sh
 	$(BUILD_DIR)/d6 tests/docsite/highlight_test.d6
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash tools/fetch_external_cuts.sh
 	$(BUILD_DIR)/d6 tools/docsite/build.d6 $(BUILD_DIR)/docsite
 	$(BUILD_DIR)/d6 tests/docsite/links_test.d6 $(BUILD_DIR)/docsite
 	$(BUILD_DIR)/d6 tests/docsite/search_test.d6 $(BUILD_DIR)/docsite
@@ -1426,11 +1416,8 @@ test-integration:
 	$(MAKE) test-toml-package
 	$(MAKE) test-html-package
 	$(MAKE) test-markdown-package
-	$(MAKE) test-terminal-markdown-package
 	$(MAKE) test-mustache-package
-	$(MAKE) test-terminal-paint-package
 	$(MAKE) test-terminal-package
-	$(MAKE) test-terminal-widgets-package
 	$(MAKE) test-window-package
 	$(MAKE) test-log-viewer-package
 	$(MAKE) test-active-karma-package

@@ -1,7 +1,7 @@
 # Build a deterministic registry seed in a new directory; never publish it.
 #
 #   diamond prepare_registry_seed.d6 DESTINATION [--selection FILE] [--facet FILE] [--expect FILE]
-#                                    [--baseline FILE] [--packages DIR]
+#                                    [--baseline FILE] [--packages DIR] [--external FILE]...
 #
 # --expect requires an exact match to a reviewed inventory. The destination is created exclusively
 # (an existing directory is never overwritten) and removed again if anything fails.
@@ -11,6 +11,10 @@
 # didn't must keep its code digest (tools/lib/cut_code.d6), so that only its docs changed. Its entry
 # then records the archive the registry already holds as published_sha256 and published_size, and
 # the registry keeps serving that archive. A code change without a version bump fails.
+#
+# --external names a published inventory (repeatable) whose cuts the selected ones may depend on
+# without being in the seed: this repository's, when seeding cuts from another repository that
+# depend on ones published from here.
 require "lib/files"
 require "lib/cut_code"
 
@@ -27,13 +31,16 @@ end
 
 def valid_name?(name) = Regexp.new("\\A[a-z][a-z0-9_]*\\z").match?(name)
 
-def visit_cut(name, entries, visiting, visited, ordered)
+# A dependency outside the seed must be a cut an --external inventory says is published;
+# it isn't added to this inventory.
+def visit_cut(name, entries, visiting, visited, ordered, externals = {})
+  return nil if !entries.key?(name) && externals.key?(name)
   raise ArgumentError.new("dependency missing from seed: " + name) unless entries.key?(name)
   raise ArgumentError.new("dependency cycle at: " + name) if visiting.include?(name)
   return nil if visited.include?(name)
   visiting.push(name)
   entries[name]["dependencies"].keys().sort().each() do |dependency|
-    visit_cut(dependency, entries, visiting, visited, ordered)
+    visit_cut(dependency, entries, visiting, visited, ordered, externals)
   end
   visiting.pop()
   visited.push(name)
@@ -57,7 +64,7 @@ def compare_with_baseline(entry, base)
   entry
 end
 
-def prepare(root, destination, selection_path, facet, expected_path, baseline_path, packages)
+def prepare(root, destination, selection_path, facet, expected_path, baseline_path, packages, externals = {})
   selected = JSON.parse(File.read(selection_path))
   unless selected.is_a?(Hash) && selected.length() > 0
     raise ArgumentError.new("selection must map cut names to exact versions")
@@ -100,7 +107,7 @@ def prepare(root, destination, selection_path, facet, expected_path, baseline_pa
     visiting = []
     visited = []
     entries.keys().sort().each() do |name|
-      visit_cut(name, entries, visiting, visited, ordered)
+      visit_cut(name, entries, visiting, visited, ordered, externals)
     end
     inventory = {"format": 1, "cuts": ordered}
     if expected_path != nil && inventory != JSON.parse(File.read(expected_path))
@@ -120,10 +127,11 @@ facet = root + "/build/facet"
 expected = nil
 baseline = nil
 packages = root + "/packages"
+external_paths = []
 index = 0
 while index < ARGV.length()
   arg = ARGV[index]
-  if ["--selection", "--facet", "--expect", "--baseline", "--packages"].include?(arg)
+  if ["--selection", "--facet", "--expect", "--baseline", "--packages", "--external"].include?(arg)
     index += 1
     if index >= ARGV.length()
       warn("#{arg} needs a value")
@@ -134,6 +142,7 @@ while index < ARGV.length()
     expected = ARGV[index] if arg == "--expect"
     baseline = ARGV[index] if arg == "--baseline"
     packages = ARGV[index] if arg == "--packages"
+    external_paths.push(ARGV[index]) if arg == "--external"
   elsif destination == nil && !arg.start_with?("--")
     destination = arg
   else
@@ -143,7 +152,7 @@ while index < ARGV.length()
   index += 1
 end
 if destination == nil
-  warn("usage: prepare_registry_seed.d6 DESTINATION [--selection FILE] [--facet FILE] [--expect FILE] [--baseline FILE] [--packages DIR]")
+  warn("usage: prepare_registry_seed.d6 DESTINATION [--selection FILE] [--facet FILE] [--expect FILE] [--baseline FILE] [--packages DIR] [--external FILE]...")
   exit(2)
 end
 if baseline == nil
@@ -151,7 +160,13 @@ if baseline == nil
 end
 
 begin
-  inventory = prepare(root, destination, selection, facet, expected, baseline, packages)
+  # Cuts published from other inventories (another repository's, or this one's when seeding
+  # another repository), which the seed's cuts may depend on.
+  externals = {}
+  external_paths.each() do |path|
+    JSON.parse(File.read(path))["cuts"].each() do |cut| externals[cut["name"]] = cut end
+  end
+  inventory = prepare(root, destination, selection, facet, expected, baseline, packages, externals)
   inventory["cuts"].each() do |cut|
     if cut.key?("published_sha256")
       puts("#{cut["name"]} #{cut["version"]}: only docs changed since publication; the registry keeps the published archive")

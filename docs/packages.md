@@ -96,7 +96,7 @@ def http_get(url: String, options: Hash = {}) -> Hash
 - A blank line or any other line between the comment and the declaration detaches it.
 - Ordinary `#` comments are never read, so internal notes stay out of the reference.
 
-For the cuts in this repository, the docs site
+For the cuts in this repository and those listed under [Cuts in other repositories](#cuts-in-other-repositories), the docs site
 ([All cuts](https://rolld6.codes/docs/cuts/index.html)) shows each cut's README followed by
 an API reference built from these comments, listing only what is documented.
 
@@ -429,12 +429,22 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `registry` | Cut registry storage primitives |
 | `resend` | Email through the Resend HTTPS API, as a heimdall mailer or a sendmail command |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
-| `terminal_markdown` | Markdown rendered for the terminal: styled, wrapped and laid out |
-| `terminal_paint` | Colors, borders, padding and layout for terminal output |
-| `terminal_widgets` | Text input and area, list, table, file picker, viewport, spinner, progress bar and timers for terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |
 | `websocket` | WebSocket handshake and framing with [custom client transports](networking.md#http-and-websocket-client-transports) |
 | `window` | Desktop windows showing a web page that can call d6 functions (needs the `d6-window` helper, Linux for now) |
+
+## Cuts in other repositories
+
+A cut doesn't have to live here to be published or documented.
+`applications/registry/external-cuts.json` lists other repositories, each pinned to the
+commit their cuts were last published from. The docs site and `make test-docs` read
+those cuts from checkouts that `tools/fetch_external_cuts.sh` makes. Their dependencies on
+cuts from this repository are checked against this repository's inventory (see
+[the registry release plan](registry-release-plan.md#cuts-in-other-repositories)).
+
+| Repository | Cuts |
+| --- | --- |
+| [legbracelet](https://github.com/diamond-language/legbracelet) | `terminal_paint` (colors, borders, layout, tables, lists and trees), `terminal_widgets` (text input and area, list, table, file picker, viewport, spinner, progress, timers) and `terminal_markdown` (Markdown drawn for the terminal), ports of Charm's Lip Gloss, Bubbles and Glamour |
 
 ## What's deliberately out of scope so far
 

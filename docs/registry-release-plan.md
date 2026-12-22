@@ -175,6 +175,27 @@ The backup helper requires a new directory and verifies the downloaded snapshot
 by restoring it into a temporary local directory. Choose its destination outside
 this source checkout. Follow the [production backup procedure](../applications/registry/deploy/PRODUCTION.md#current-backup-and-alert-choices).
 
+
+## Cuts in other repositories
+
+A repository other than this one can publish cuts too, such as
+[legbracelet](https://github.com/diamond-language/legbracelet) (`terminal_paint`,
+`terminal_widgets`, `terminal_markdown`). It keeps its own selection and reviewed
+inventory (legbracelet: `registry/cuts.json` and `registry/inventory.json`). This
+repository's tools check them, with `--external` naming this inventory so that its
+cuts may depend on ones published from here. From this repository, with the other
+repository checked out beside it:
+
+```sh
+build/d6 tools/prepare_registry_seed.d6 /tmp/other-seed --selection ../legbracelet/registry/cuts.json --packages "$PWD/../legbracelet" --expect ../legbracelet/registry/inventory.json --external docs/registry-launch-inventory.json
+build/d6 tools/verify_registry_launch.d6 https://cuts.rolld6.codes --inventory ../legbracelet/registry/inventory.json --external docs/registry-launch-inventory.json
+```
+
+Publish the way PRODUCTION.md describes for any cut, from the other repository's seed, and
+record it there. Then set that repository's commit in
+`applications/registry/external-cuts.json`, so the docs site and `make test-docs` read
+the published version. `tools/fetch_external_cuts.sh` checks out each listed repository
+at its commit under `build/external-cuts`.
 ## Cuts requiring FFI
 
 Keep these cuts in a separate inventory because the default facet rejects
