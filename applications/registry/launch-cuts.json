@@ -20,6 +20,7 @@
   "log_viewer": "0.2.5",
   "logger": "0.6.3",
   "markdown": "0.1.3",
+  "markdown_terminal": "0.1.0",
   "minitest": "0.1.5",
   "mjolnir": "0.7.5",
   "mustache": "0.1.3",

@@ -789,6 +789,10 @@ test-html-package: $(TARGET)
 test-markdown-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/markdown/test.sh
 
+.PHONY: test-markdown-terminal-package
+test-markdown-terminal-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/markdown_terminal/test.sh
+
 test-mustache-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mustache/test.sh
 
@@ -1422,6 +1426,7 @@ test-integration:
 	$(MAKE) test-toml-package
 	$(MAKE) test-html-package
 	$(MAKE) test-markdown-package
+	$(MAKE) test-markdown-terminal-package
 	$(MAKE) test-mustache-package
 	$(MAKE) test-paint-package
 	$(MAKE) test-terminal-package

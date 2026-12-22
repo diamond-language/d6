@@ -418,6 +418,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `log_viewer` | Format structured JSON log streams |
 | `logger` | Leveled text and structured JSON logging |
 | `markdown` | Render Markdown to HTML, with heading ids and a table of contents |
+| `markdown_terminal` | Markdown rendered for the terminal: styled, wrapped and laid out |
 | `minitest` | Assertions, skips, setup/teardown hooks and a test runner (a copy of `lib/minitest.d6`); `facet new` projects list it in `Cutfile.dev` |
 | `mjolnir` | Stateless data mapper on Arel: schemas, immutable queries, changesets, a Repo, and migrations |
 | `multipart` | Parse multipart form data and file uploads |

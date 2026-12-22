@@ -1,0 +1,110 @@
+# Tests for the markdown_terminal cut. `bash test.sh` runs them in a project with
+# the local cuts installed. Most use the plain theme with no margin, so the output
+# is the layout alone.
+
+require_cut "markdown_terminal"
+
+STATS = {"checks" => 0, "failures" => 0}
+
+def check(name: String, expected, actual)
+  STATS["checks"] += 1
+  return if actual == expected
+  STATS["failures"] += 1
+  puts("FAIL #{name}")
+  puts("  expected: #{expected.inspect()}")
+  puts("  actual:   #{actual.inspect()}")
+end
+
+Paint.use_profile(:none)
+PLAIN = MarkdownTerminal::Theme.plain().set("margin", 0)
+
+def md(source: String, width: Int = 40) -> String = MarkdownTerminal.render(source, width, PLAIN)
+
+# Parsing.
+blocks = MarkdownTerminal::Parser.new().parse("# Hi\n\ntext\n\n---\n\n<div>x</div>")
+check("block types", ["heading", "paragraph", "rule", "html"], blocks.map() do |b| b["type"] end)
+check("heading level", 1, blocks[0]["level"])
+check("closing hashes", "Title", MarkdownTerminal::Parser.new().parse("## Title ##")[0]["text"])
+check("not a heading without a space", "paragraph", MarkdownTerminal::Parser.new().parse("#hashtag")[0]["type"])
+
+# Paragraphs and inline text.
+check("soft breaks become spaces", "one two", md("one\ntwo"))
+check("hard break", "one\ntwo", md("one  \ntwo"))
+check("backslash break", "one\ntwo", md("one\\\ntwo"))
+check("wraps", "the quick\nbrown fox", md("the quick brown fox", 9))
+check("emphasis", "a b c d", md("*a* **b** _c_ ~~d~~"))
+check("snake_case stays", "snake_case_word", md("snake_case_word"))
+check("unclosed stays", "*not closed", md("*not closed"))
+check("single star inside double", "x bold y", md("x **bold** y"))
+check("escapes", "*literal* [x]", md("\\*literal\\* \\[x\\]"))
+check("code span", "use puts(x) here", md("use `puts(x)` here"))
+check("double backticks", "a `tick` b", md("a `` `tick` `` b"))
+check("emphasis skips code", "a *b* c", md("a `*b*` c"))
+check("link", "docs https://rolld6.codes", md("[docs](https://rolld6.codes)"))
+check("link title dropped", "docs https://x.y", md("[docs](https://x.y \"Title\")"))
+check("link whose text is its url", "https://x.y", md("[https://x.y](https://x.y)"))
+check("autolink", "see https://x.y", md("see <https://x.y>"))
+check("image", "Image: logo → logo.png", md("![logo](logo.png)"))
+check("emphasis in a link", "a b https://x.y", md("[a *b*](https://x.y)"))
+check("not a link", "[a] b", md("[a] b"))
+
+# Headings.
+check("h1 has no prefix", "Top", md("# Top"))
+check("h2 prefix", "## Sub", md("## Sub"))
+check("no prefix when off", "Sub", MarkdownTerminal.render("## Sub", 40, PLAIN.set("heading_prefix", false)))
+
+# Lists.
+check("bullets", "• a\n• b", md("- a\n- b"))
+check("other markers", "• a\n• b", md("* a\n+ b"))
+check("ordered from its start", "3. a\n4. b", md("3. a\n4. b"))
+check("nested", "• a\n  • b\n• c", md("- a\n  - b\n- c"))
+check("tasks", "• [✓] done\n• [ ] todo", md("- [x] done\n- [ ] todo"))
+check("item wraps under its text", "• one two\n  three", md("- one two three", 9))
+check("loose items stay tight", "• a\n• b", md("- a\n\n- b"))
+check("continuation paragraph", "• a\n\n  more", md("- a\n\n  more"))
+check("lazy continuation", "• a b", md("- a\nb"))
+check("list after a paragraph", "text\n\n• a", md("text\n- a"))
+check("ordered then bullets", "1. a\n\n• b", md("1. a\n\n- b"))
+
+# Quotes.
+check("quote", "│ a b", md("> a\n> b"))
+check("lazy quote", "│ a b", md("> a\nb"))
+check("quote paragraphs", "│ a\n│ \n│ b", md("> a\n>\n> b"))
+check("quote wraps inside the bar", "│ one\n│ two", md("> one two", 6))
+check("nested quote", "│ │ deep", md("> > deep"))
+
+# Code.
+check("fenced", "  x = 1\n  puts(x)", md("```d6\nx = 1\nputs(x)\n```"))
+check("tilde fence", "  a", md("~~~\na\n~~~"))
+check("language", "d6", MarkdownTerminal::Parser.new().parse("```d6\nx\n```")[0]["language"])
+check("unclosed fence runs to the end", "  a\n  b", md("```\na\nb"))
+check("indented code", "  a\n\n  b", md("    a\n\n    b"))
+check("code isn't wrapped, it's cut", "  abcd", md("```\nabcdefgh\n```", 6))
+check("code keeps markup", "  *not em*", md("```\n*not em*\n```"))
+
+# Rules and tables.
+check("rule fills the width", "─────", md("***", 5))
+table = "| Name | n |\n|:--|--:|\n| paint | 1 |\n| widgets | 22 |"
+check("table", "┌─────────┬────┐\n│ Name    │  n │\n├─────────┼────┤\n│ paint   │  1 │\n│ widgets │ 22 │\n└─────────┴────┘", md(table))
+check("centered column", "│  ab  │", Paint.lines(md("| ab |\n|:-:|\n| abcd |"))[1])
+check("narrow table cuts the widest column", "│ widge… │ 22 │", Paint.lines(md(table, 15))[4])
+check("escaped pipe", "│ a|b │", Paint.lines(md("| a\\|b |\n|---|"))[1])
+check("missing cells are empty", "│ x │   │", Paint.lines(md("| a | b |\n|---|---|\n| x |"))[3])
+
+# Spacing, margin, themes.
+check("blank line between blocks", "a\n\nb", md("a\n\n\n\nb"))
+check("margin", "  a\n\n  b", MarkdownTerminal.render("a\n\nb", 40, MarkdownTerminal::Theme.plain()))
+check("own bullet", "- a", MarkdownTerminal.render("* a", 20, PLAIN.set("bullet", "-")))
+check("crlf", "a b", md("a\r\nb"))
+check("empty", "", md(""))
+Paint.use_profile(:ansi256)
+dark = MarkdownTerminal::Theme.dark().set("margin", 0)
+check("styled heading", "\e[1;38;5;39m## Hi\e[0m", MarkdownTerminal.render("## Hi", 40, dark))
+check("styled code span has padding", "\e[38;5;203;48;5;236m x \e[0m",
+  MarkdownTerminal::Inline.new(dark).render("`x`"))
+check("plain theme stays plain", "x", MarkdownTerminal::Inline.new(PLAIN).render("`x`"))
+check("auto picks by background", true, MarkdownTerminal::Theme.auto().get("heading2").get("foreground") != nil)
+Paint.use_profile(:none)
+
+puts("#{STATS["checks"]} checks, #{STATS["failures"]} failures")
+exit(STATS["failures"] == 0 ? 0 : 1)

@@ -238,6 +238,26 @@
       "version": "0.1.3"
     },
     {
+      "archive": "paint.tar",
+      "code_sha256": "9aa9d0dd90aab59ac6462c73f9a47483a64095fbfcc39c37ebf9398fa8d9badd",
+      "dependencies": {},
+      "name": "paint",
+      "sha256": "72dbd32f5809bfe5e8af661ab9634715bc72131049b40bddac79305ff8b4c4aa",
+      "size": 48128,
+      "version": "0.1.0"
+    },
+    {
+      "archive": "markdown_terminal.tar",
+      "code_sha256": "b5608fe592b86d2d0b38f17422639585a645d66fa08b2edf3b002755f2fc357f",
+      "dependencies": {
+        "paint": "^0.1.0"
+      },
+      "name": "markdown_terminal",
+      "sha256": "1cbc5baa90635d2326cec17fe328f10114b5b8da44fa93679675f6fa79060ed6",
+      "size": 35840,
+      "version": "0.1.0"
+    },
+    {
       "archive": "minitest.tar",
       "code_sha256": "c373d9513f622531ad03518712b6d269e11ea94ff0f2c4cc4dcfba2fd7ba7520",
       "dependencies": {},
@@ -274,15 +294,6 @@
       "sha256": "0da296fbb84a3deaaa88076675fe664082d2752b2eb6ae23c61a9efb3d9235ec",
       "size": 16384,
       "version": "0.2.7"
-    },
-    {
-      "archive": "paint.tar",
-      "code_sha256": "64cc9ecac43d02ac96a1761560e808af79e0abd1f493a6203ab8d47fef0d00d1",
-      "dependencies": {},
-      "name": "paint",
-      "sha256": "6abe14d1fb23c622c0ac1f230ae6fd71f0c0b7616356c9e250c199fab726c2b3",
-      "size": 47104,
-      "version": "0.1.0"
     },
     {
       "archive": "presence.tar",

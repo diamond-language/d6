@@ -27,6 +27,10 @@ come only in minor releases, marked **Breaking** here.
   pages, a table, twelve spinners, a gradient progress bar, a paginator and key help. Each
   takes key names from `Terminal::Keys` and returns its view as a String, so a program owns
   its loop and tests feed keys. It ports the design of Charm's Bubbles.
+- The new `markdown_terminal` cut 0.1.0 draws Markdown in the terminal with paint: styled
+  headings, emphasis, inline code and links, lists with task boxes, quotes, code blocks,
+  tables and rules, wrapped to a width. Dark, light and plain themes are d6 values with
+  parts to change, and a pipe gets plain text. It ports the design of Charm's Glamour.
 - The new `presence` cut 0.1.0 combines SQLite session heartbeats into one status per user in a game or room.
 
 ## 2.5.2
