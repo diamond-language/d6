@@ -1,1 +1,0 @@
-{"name": "markdown_terminal", "version": "0.1.0", "summary": "Markdown rendered for the terminal: styled, wrapped and laid out", "license": "MIT", "d6": ">=2.5.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}], "dependencies": {"paint": "^0.1.0"}}

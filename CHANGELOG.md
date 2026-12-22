@@ -17,20 +17,21 @@ come only in minor releases, marked **Breaking** here.
   MySQL and MariaDB. It began as Goblin's voice channels.
 - websocket 0.2.10: a connection's `close_code()` and `close_reason()` give the code and
   reason of the Close frame its peer sent, such as a server's "This call is full".
-- The new `paint` cut 0.1.0 styles terminal output: colors in true color, 256 or 16 colors
-  (each turned into the nearest the terminal shows, and none at all into a pipe), text
-  attributes, padding, margins, ten border styles, widths that wrap, and alignment. It joins
-  and places blocks side by side or stacked, and measures text without counting escape
-  sequences. It ports the design of Charm's Lip Gloss.
-- The new `widgets` cut 0.1.0 has components for terminal programs, drawn with paint: a text
-  input with shell editing keys, a scrolling viewport, a list with fuzzy filtering and
-  pages, a table, twelve spinners, a gradient progress bar, a paginator and key help. Each
-  takes key names from `Terminal::Keys` and returns its view as a String, so a program owns
-  its loop and tests feed keys. It ports the design of Charm's Bubbles.
-- The new `markdown_terminal` cut 0.1.0 draws Markdown in the terminal with paint: styled
-  headings, emphasis, inline code and links, lists with task boxes, quotes, code blocks,
-  tables and rules, wrapped to a width. Dark, light and plain themes are d6 values with
-  parts to change, and a pipe gets plain text. It ports the design of Charm's Glamour.
+- The new `terminal_paint` cut 0.1.0 styles terminal output: colors in true color, 256 or
+  16 colors (each turned into the nearest the terminal shows, and none at all into a
+  pipe), text attributes, padding, margins, ten border styles, widths that wrap, and
+  alignment. It joins and places blocks side by side or stacked, and measures text without
+  counting escape sequences. It ports the design of Charm's Lip Gloss.
+- The new `terminal_widgets` cut 0.1.0 has components for terminal programs, drawn with
+  terminal_paint: a text input with shell editing keys, a scrolling viewport, a list with
+  fuzzy filtering and pages, a table, twelve spinners, a gradient progress bar, a paginator
+  and key help. Each takes key names from `Terminal::Keys` and returns its view as a
+  String, so a program owns its loop and tests feed keys. It ports the design of Charm's
+  Bubbles.
+- The new `terminal_markdown` cut 0.1.0 draws Markdown in the terminal with terminal_paint:
+  styled headings, emphasis, inline code and links, lists with task boxes, quotes, code
+  blocks, tables and rules, wrapped to a width. Dark, light and plain themes are d6 values
+  with parts to change, and a pipe gets plain text. It ports the design of Charm's Glamour.
 - The new `presence` cut 0.1.0 combines SQLite session heartbeats into one status per user in a game or room.
 
 ## 2.5.2

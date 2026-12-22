@@ -1,1 +1,0 @@
-{"name": "paint", "version": "0.1.0", "summary": "Colors, borders, padding and layout for terminal output", "license": "MIT", "d6": ">=2.5.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}

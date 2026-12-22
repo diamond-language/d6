@@ -1,0 +1,647 @@
+## Markdown drawn for the terminal: headings, emphasis, inline code, links, lists with
+## task boxes, block quotes, code blocks, tables and rules, wrapped to a width and styled
+## with the `terminal_paint` cut. For a README in a CLI's `--help`, release notes, or a chat
+## message. A port of the ideas in Charm's Glamour (MIT) to d6.
+##
+## It reads the Markdown the `markdown` cut does: ATX headings, paragraphs, fenced and
+## indented code, nested bullet and ordered lists, tables, block quotes, rules, inline
+## code, links, autolinks, images, `**strong**`, `*emphasis*`, `~~strikethrough~~` and
+## backslash escapes. HTML passes through as text.
+##
+## Output that isn't a terminal gets no escape sequences (see `TerminalPaint.profile`), so the
+## same call prints readable plain text into a pipe.
+##
+## ```ruby
+## require_cut "terminal_markdown"
+##
+## TerminalMarkdown.render("Hello, *terminal*.\n\n- one\n- two", 30)   # => "  Hello, terminal.\n\n  • one\n  • two"
+## ```
+require_cut "terminal_paint"
+
+module TerminalMarkdown
+  # `items[index]`, or nil past either end.
+  def self.at(items: Array, index: Int) = index >= 0 && index < items.length() ? items[index] : nil
+
+  ## Renders `source` to fit `width` columns, margin included, with `theme` (a
+  ## `TerminalMarkdown::Theme`; dark by default).
+  def self.render(source: String, width: Int = 80, theme = nil) -> String
+    theme = theme || TerminalMarkdown::Theme.dark()
+    blocks = TerminalMarkdown::Parser.new().parse(source)
+    TerminalMarkdown::Renderer.new(theme).document(blocks, width)
+  end
+
+  ## How rendered Markdown looks: a `TerminalPaint::Style` for each part, the characters for
+  ## bullets, quotes and rules, and the left margin. Start from `dark`, `light` or `plain`
+  ## and change parts with `set`.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_markdown"
+  ##
+  ## theme = TerminalMarkdown::Theme.plain().set("bullet", "-").set("margin", 0)
+  ## TerminalMarkdown.render("* a\n* b", 20, theme)   # => "- a\n- b"
+  ## ```
+  class Theme
+    ## The style names: `heading1` to `heading6`, `text`, `strong`, `emphasis`,
+    ## `strikethrough`, `code`, `code_block`, `link`, `link_text`, `image`, `quote`,
+    ## `rule`, `bullet_style`, `task`, `table_header`, `table_border`. The other settings:
+    ## `bullet` ("•"), `quote_bar` ("│ "), `rule_char` ("─"), `heading_prefix` (true: "## "
+    ## before level 2 and down), `code_indent` (2) and `margin` (2).
+    def initialize(settings: Hash)
+      @settings = settings
+    end
+
+    ## A copy with `name` set to `value`.
+    def set(name: String, value) -> TerminalMarkdown::Theme
+      TerminalMarkdown::Theme.new(@settings.merge({name => value}))
+    end
+
+    ## A setting, or a plain style for a style name nobody set.
+    def get(name: String)
+      found = @settings[name]
+      found == nil ? TerminalPaint::Style.new() : found
+    end
+
+    def self.base() -> Hash
+      {"bullet": "•", "quote_bar": "│ ", "rule_char": "─", "heading_prefix": true,
+       "code_indent": 2, "margin": 2}
+    end
+
+    ## Colors for a dark background.
+    def self.dark() -> TerminalMarkdown::Theme
+      s = TerminalPaint::Style.new()
+      TerminalMarkdown::Theme.new(TerminalMarkdown::Theme.base().merge({
+        "heading1": s.bold().foreground(228).background(63).padding(0, 1),
+        "heading2": s.bold().foreground(39), "heading3": s.bold().foreground(39),
+        "heading4": s.bold().foreground(39), "heading5": s.bold().foreground(39),
+        "heading6": s.foreground(35),
+        "text": s.foreground(252), "strong": s.bold(), "emphasis": s.italic(),
+        "strikethrough": s.strikethrough(), "code": s.foreground(203).background(236),
+        "code_block": s.foreground(244), "link": s.foreground(30).underline(),
+        "link_text": s.foreground(35).bold(), "image": s.foreground(212),
+        "quote": s.foreground(244), "rule": s.foreground(240), "bullet_style": s.foreground(252),
+        "task": s.foreground(212), "table_header": s.bold(), "table_border": s.foreground(240)
+      }))
+    end
+
+    ## Colors for a light background.
+    def self.light() -> TerminalMarkdown::Theme
+      s = TerminalPaint::Style.new()
+      TerminalMarkdown::Theme.new(TerminalMarkdown::Theme.base().merge({
+        "heading1": s.bold().foreground(228).background(63).padding(0, 1),
+        "heading2": s.bold().foreground(27), "heading3": s.bold().foreground(27),
+        "heading4": s.bold().foreground(27), "heading5": s.bold().foreground(27),
+        "heading6": s.foreground(29),
+        "text": s.foreground(234), "strong": s.bold(), "emphasis": s.italic(),
+        "strikethrough": s.strikethrough(), "code": s.foreground(203).background(254),
+        "code_block": s.foreground(242), "link": s.foreground(36).underline(),
+        "link_text": s.foreground(29).bold(), "image": s.foreground(205),
+        "quote": s.foreground(242), "rule": s.foreground(249), "bullet_style": s.foreground(234),
+        "task": s.foreground(205), "table_header": s.bold(), "table_border": s.foreground(249)
+      }))
+    end
+
+    ## No colors or attributes, the same layout. For logs and plain-text mail.
+    def self.plain() -> TerminalMarkdown::Theme = TerminalMarkdown::Theme.new(TerminalMarkdown::Theme.base())
+
+    ## `dark` or `light`, by `TerminalPaint.dark_background?`.
+    def self.auto() -> TerminalMarkdown::Theme
+      TerminalPaint.dark_background?() ? TerminalMarkdown::Theme.dark() : TerminalMarkdown::Theme.light()
+    end
+  end
+
+  ## Turns Markdown into a list of blocks, each a Hash with a `"type"`: `heading`
+  ## (`level`, `text`), `paragraph` (`text`), `code` (`language`, `lines`), `quote`
+  ## (`blocks`), `list` (`ordered`, `start`, `items`: each `{"task", "blocks"}`), `rule`,
+  ## `table` (`header`, `align`, `rows`) or `html` (`lines`). Inline text stays raw.
+  class Parser
+    HEADING = Regexp.new("^ {0,3}(#" + "{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
+    RULE = Regexp.new("^ {0,3}(?:(?:-[ \t]*){3,}|(?:\\*[ \t]*){3,}|(?:_[ \t]*){3,})$")
+    FENCE = Regexp.new("^( {0,3})(`{3,}|~{3,})[ \t]*([^`]*)$")
+    QUOTE = Regexp.new("^ {0,3}> ?(.*)$")
+    MARKER = Regexp.new("^( *)([-*+]|[0-9]{1,9}[.)])( +|$)(.*)$")
+    DELIMITER = Regexp.new("^ *\\|? *:?-+:? *(\\| *:?-+:? *)*\\|? *$")
+    TASK = Regexp.new("^\\[([ xX])\\] +(.*)$")
+
+    def parse(source: String) -> Array
+      lines = TerminalPaint.lines(source.gsub("\r\n", "\n").gsub("\t", "    "))
+      self.blocks(lines)
+    end
+
+    def blank?(line: String) -> Bool = line.strip() == ""
+
+    def table_start?(lines: Array, index: Int) -> Bool
+      index + 1 < lines.length() && lines[index].include?("|") && lines[index + 1].include?("-") &&
+        DELIMITER.match?(lines[index + 1])
+    end
+
+    # Whether `line` ends a paragraph without a blank line.
+    def interrupts?(lines: Array, index: Int) -> Bool
+      line = lines[index]
+      HEADING.match?(line) || FENCE.match?(line) || QUOTE.match?(line) || RULE.match?(line) ||
+        MARKER.match?(line) || self.table_start?(lines, index)
+    end
+
+    def blocks(lines: Array) -> Array
+      out = []
+      index = 0
+      while index < lines.length()
+        line = lines[index]
+        if self.blank?(line)
+          index += 1
+        elsif FENCE.match?(line)
+          index = self.fenced(lines, index, out)
+        elsif RULE.match?(line)
+          out.push({"type": "rule"})
+          index += 1
+        elsif HEADING.match?(line)
+          found = HEADING.match(line)
+          out.push({"type": "heading", "level": found[1].length(), "text": (found[2] || "").strip()})
+          index += 1
+        elsif QUOTE.match?(line)
+          index = self.quote(lines, index, out)
+        elsif MARKER.match?(line)
+          index = self.list(lines, index, out)
+        elsif self.table_start?(lines, index)
+          index = self.table(lines, index, out)
+        elsif line.start_with?("    ")
+          index = self.indented(lines, index, out)
+        elsif line.lstrip().start_with?("<")
+          index = self.html(lines, index, out)
+        else
+          index = self.paragraph(lines, index, out)
+        end
+      end
+      out
+    end
+
+    def fenced(lines: Array, start: Int, out: Array) -> Int
+      found = FENCE.match(lines[start])
+      indent = found[1].length()
+      fence = found[2]
+      body = []
+      index = start + 1
+      while index < lines.length()
+        stripped = lines[index].lstrip()
+        if stripped.start_with?(fence.slice(0, 1) * fence.length()) && stripped.strip().chars().all?() do |c| c == fence.slice(0, 1) end
+          index += 1
+          break
+        end
+        line = lines[index]
+        trim = [indent, line.length() - line.lstrip().length()].min()
+        body.push(line.slice(trim, line.length() - trim))
+        index += 1
+      end
+      out.push({"type": "code", "language": found[3].strip(), "lines": body})
+      index
+    end
+
+    def indented(lines: Array, start: Int, out: Array) -> Int
+      body = []
+      index = start
+      while index < lines.length() && (lines[index].start_with?("    ") || self.blank?(lines[index]))
+        body.push(lines[index].length() >= 4 ? lines[index].slice(4, lines[index].length() - 4) : "")
+        index += 1
+      end
+      body.pop() while !body.empty?() && body[-1].strip() == ""
+      out.push({"type": "code", "language": "", "lines": body})
+      index
+    end
+
+    def html(lines: Array, start: Int, out: Array) -> Int
+      body = []
+      index = start
+      while index < lines.length() && !self.blank?(lines[index])
+        body.push(lines[index])
+        index += 1
+      end
+      out.push({"type": "html", "lines": body})
+      index
+    end
+
+    def quote(lines: Array, start: Int, out: Array) -> Int
+      inner = []
+      index = start
+      while index < lines.length()
+        found = QUOTE.match(lines[index])
+        if found != nil
+          inner.push(found[1])
+        elsif !self.blank?(lines[index]) && !inner.empty?() && !self.blank?(inner[-1]) && !self.interrupts?(lines, index)
+          inner.push(lines[index])
+        else
+          break
+        end
+        index += 1
+      end
+      out.push({"type": "quote", "blocks": self.blocks(inner)})
+      index
+    end
+
+    def paragraph(lines: Array, start: Int, out: Array) -> Int
+      text = []
+      index = start
+      while index < lines.length() && !self.blank?(lines[index])
+        break if index > start && self.interrupts?(lines, index)
+        text.push(lines[index])
+        index += 1
+      end
+      out.push({"type": "paragraph", "text": text.join("\n")})
+      index
+    end
+
+    def list(lines: Array, start: Int, out: Array) -> Int
+      first = MARKER.match(lines[start])
+      base = first[1].length()
+      ordered = first[2].match?(Regexp.new("[0-9]"))
+      start_number = ordered ? first[2].to_i() : 1
+      items = []
+      index = start
+      while index < lines.length()
+        found = MARKER.match(lines[index])
+        break if found == nil || found[1].length() != base
+        break if found[2].match?(Regexp.new("[0-9]")) != ordered
+        content_indent = base + found[2].length() + [found[3].length(), 1].max()
+        body = [found[4]]
+        index += 1
+        while index < lines.length()
+          line = lines[index]
+          if self.blank?(line)
+            following = index + 1
+            following += 1 while following < lines.length() && self.blank?(lines[following])
+            break if following >= lines.length()
+            next_line = lines[following]
+            break if next_line.length() - next_line.lstrip().length() < content_indent
+            body.push("")
+            index += 1
+          elsif line.length() - line.lstrip().length() >= content_indent
+            body.push(line.slice(content_indent, line.length() - content_indent))
+            index += 1
+          elsif MARKER.match?(line) || self.interrupts?(lines, index) || self.blank?(body[-1])
+            break
+          else
+            body.push(line.lstrip())
+            index += 1
+          end
+        end
+        task = nil
+        checked = TASK.match(body[0])
+        if checked != nil
+          task = checked[1] != " "
+          body[0] = checked[2]
+        end
+        items.push({"task": task, "blocks": self.blocks(body)})
+        # A blank line between items is allowed.
+        while index < lines.length() && self.blank?(lines[index])
+          following = MARKER.match(TerminalMarkdown.at(lines, index + 1) || "")
+          break if following == nil || following[1].length() != base
+          index += 1
+        end
+      end
+      out.push({"type": "list", "ordered": ordered, "start": start_number, "items": items})
+      index
+    end
+
+    def cells(line: String) -> Array
+      text = line.strip()
+      text = text.slice(1, text.length() - 1) if text.start_with?("|")
+      text = text.slice(0, text.length() - 1) if text.end_with?("|") && !text.end_with?("\\|")
+      cells = []
+      current = StringBuilder.new()
+      escaped = false
+      text.each_char() do |char|
+        if escaped
+          current.append(char == "|" ? "|" : "\\" + char)
+          escaped = false
+        elsif char == "\\"
+          escaped = true
+        elsif char == "|"
+          cells.push(current.to_s().strip())
+          current = StringBuilder.new()
+        else
+          current.append(char)
+        end
+      end
+      cells.push(current.to_s().strip())
+      cells
+    end
+
+    def table(lines: Array, start: Int, out: Array) -> Int
+      header = self.cells(lines[start])
+      align = self.cells(lines[start + 1]).map() do |cell|
+        left = cell.start_with?(":")
+        right = cell.end_with?(":")
+        left && right ? :center : (right ? :right : :left)
+      end
+      rows = []
+      index = start + 2
+      while index < lines.length() && !self.blank?(lines[index]) && lines[index].include?("|")
+        rows.push(self.cells(lines[index]))
+        index += 1
+      end
+      out.push({"type": "table", "header": header, "align": align, "rows": rows})
+      index
+    end
+  end
+
+  ## Draws parsed blocks with a theme. `TerminalMarkdown.render` makes one for you.
+  class Renderer
+    def initialize(theme: TerminalMarkdown::Theme)
+      @theme = theme
+    end
+
+    def style(name: String) -> TerminalPaint::Style = @theme.get(name)
+
+    ## The whole document: blocks fitted to `width`, then the margin.
+    def document(blocks: Array, width: Int) -> String
+      margin = @theme.get("margin")
+      lines = self.blocks(blocks, [width - margin, 1].max(), false)
+      pad = " " * margin
+      lines.map() do |line| line == "" ? "" : pad + line end.join("\n")
+    end
+
+    # Lines for `blocks`, a blank line between them (in a `tight` list item, not before a
+    # nested list).
+    def blocks(blocks: Array, width: Int, tight: Bool) -> Array
+      lines = []
+      blocks.each_with_index() do |block, index|
+        # In a tight list item only a nested list follows without a blank line.
+        lines.push("") if index > 0 && (!tight || block["type"] != "list")
+        lines = lines + self.block(block, width)
+      end
+      lines
+    end
+
+    def block(block: Hash, width: Int) -> Array
+      case block["type"]
+      when "heading" then self.heading(block, width)
+      when "paragraph" then self.paragraph(block["text"], width)
+      when "code" then self.code(block, width)
+      when "quote"
+        bar = self.style("quote").render(@theme.get("quote_bar"))
+        inner = self.blocks(block["blocks"], [width - TerminalPaint.width(bar), 1].max(), false)
+        inner.map() do |line| bar + line end
+      when "list" then self.list(block, width)
+      when "rule" then [self.style("rule").render(@theme.get("rule_char") * width)]
+      when "table" then self.table(block, width)
+      else block["lines"].map() do |line| TerminalPaint.truncate(line, width) end
+      end
+    end
+
+    def heading(block: Hash, width: Int) -> Array
+      level = block["level"]
+      text = TerminalMarkdown::Inline.new(@theme).render(block["text"])
+      if level > 1 && @theme.get("heading_prefix")
+        text = "#" * level + " " + text
+      end
+      TerminalPaint.wrap(self.style("heading#{level}").render(text), width)
+    end
+
+    def paragraph(text: String, width: Int) -> Array
+      # A line ending in two spaces or a backslash breaks; other newlines are spaces.
+      pieces = text.split("\n").map_with_index() do |line, index|
+        if line.end_with?("  ") || line.end_with?("\\")
+          line.sub(Regexp.new("( +|\\\\)$"), "") + "\n"
+        else
+          line.strip() + " "
+        end
+      end
+      joined = pieces.join("").strip()
+      inline = TerminalMarkdown::Inline.new(@theme).render(joined)
+      TerminalPaint.wrap(self.style("text").render(inline), width)
+    end
+
+    def code(block: Hash, width: Int) -> Array
+      indent = " " * @theme.get("code_indent")
+      room = [width - indent.length(), 1].max()
+      body = block["lines"]
+      body = [""] if body.empty?()
+      body.map() do |line| line == "" ? "" : indent + self.style("code_block").render(TerminalPaint.truncate(line, room)) end
+    end
+
+    def list(block: Hash, width: Int) -> Array
+      lines = []
+      block["items"].each_with_index() do |item, index|
+        marker = block["ordered"] ? "#{block["start"] + index}. " : @theme.get("bullet") + " "
+        marker = self.style("bullet_style").render(marker)
+        if item["task"] != nil
+          marker = marker + self.style("task").render(item["task"] ? "[✓] " : "[ ] ")
+        end
+        room = [width - TerminalPaint.width(marker), 1].max()
+        inner = self.blocks(item["blocks"], room, true)
+        inner = [""] if inner.empty?()
+        hang = " " * TerminalPaint.width(marker)
+        inner.each_with_index() do |line, offset|
+          lines.push((offset == 0 ? marker : (line == "" ? "" : hang)) + line)
+        end
+      end
+      lines
+    end
+
+    def table(block: Hash, width: Int) -> Array
+      inline = TerminalMarkdown::Inline.new(@theme)
+      header = block["header"].map() do |cell| inline.render(cell) end
+      count = header.length()
+      rows = block["rows"].map() do |row|
+        (0...count).map() do |column| inline.render(TerminalMarkdown.at(row, column) || "") end
+      end
+      # Each column as wide as its widest cell, the widest cut until the table fits.
+      widths = (0...count).map() do |column|
+        widest = TerminalPaint.width(header[column])
+        rows.each() do |row| widest = [widest, TerminalPaint.width(row[column])].max() end
+        [widest, 1].max()
+      end
+      room = width - (3 * count + 1)
+      while widths.sum() > room && widths.max() > 1
+        widest = widths.index(widths.max())
+        widths[widest] -= 1
+      end
+      border = self.style("table_border")
+      def table_line(cells)
+        parts = cells.map_with_index() do |cell, column|
+          cut = TerminalPaint.width(cell) > widths[column] ? TerminalPaint.truncate(cell, widths[column] - 1) + "…" : cell
+          gap = widths[column] - TerminalPaint.width(cut)
+          where = TerminalMarkdown.at(block["align"], column) || :left
+          before, after = TerminalPaint.split(gap, TerminalPaint.position(where))
+          " " + " " * before + cut + " " * after + " "
+        end
+        border.render("│") + parts.join(border.render("│")) + border.render("│")
+      end
+      def table_rule(left, middle, right)
+        border.render(left + widths.map() do |w| "─" * (w + 2) end.join(middle) + right)
+      end
+      out = [table_rule("┌", "┬", "┐")]
+      out.push(table_line(header.map() do |cell| self.style("table_header").render(cell) end))
+      out.push(table_rule("├", "┼", "┤"))
+      rows.each() do |row| out.push(table_line(row)) end
+      out.push(table_rule("└", "┴", "┘"))
+      out
+    end
+  end
+
+  ## Inline Markdown to styled text: code spans, links, images, autolinks, strong,
+  ## emphasis, strikethrough and backslash escapes.
+  class Inline
+    PUNCTUATION = "!\"$#%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+    AUTOLINK = Regexp.new("^<((?:https?|mailto):[^ <>]+)>")
+
+    def initialize(theme: TerminalMarkdown::Theme)
+      @theme = theme
+    end
+
+    def style(name: String) -> TerminalPaint::Style = @theme.get(name)
+
+    def render(text: String) -> String
+      chars = text.chars()
+      out = StringBuilder.new()
+      index = 0
+      while index < chars.length()
+        char = chars[index]
+        if char == "\\" && index + 1 < chars.length() && PUNCTUATION.include?(chars[index + 1])
+          out.append(chars[index + 1])
+          index += 2
+          next
+        end
+        if char == "`"
+          taken = self.code_span(chars, index, out)
+          if taken > 0
+            index += taken
+            next
+          end
+        end
+        if char == "!" && TerminalMarkdown.at(chars, index + 1) == "["
+          taken = self.link(chars, index + 1, out, true)
+          if taken > 0
+            index += taken + 1
+            next
+          end
+        end
+        if char == "["
+          taken = self.link(chars, index, out, false)
+          if taken > 0
+            index += taken
+            next
+          end
+        end
+        if char == "<"
+          found = AUTOLINK.match(chars.drop(index).join(""))
+          if found != nil
+            out.append(self.style("link").render(found[1]))
+            index += found[0].length()
+            next
+          end
+        end
+        if char == "*" || char == "_" || char == "~"
+          taken = self.emphasis(chars, index, out)
+          if taken > 0
+            index += taken
+            next
+          end
+        end
+        out.append(char)
+        index += 1
+      end
+      out.to_s()
+    end
+
+    # A run of n backticks, the code, and n backticks again: the characters taken, or 0.
+    def code_span(chars: Array, start: Int, out: StringBuilder) -> Int
+      run = 0
+      run += 1 while start + run < chars.length() && chars[start + run] == "`"
+      index = start + run
+      while index < chars.length()
+        if chars[index] == "`"
+          close = 0
+          close += 1 while index + close < chars.length() && chars[index + close] == "`"
+          if close == run
+            code = chars.slice(start + run, index - start - run).join("")
+            code = code.slice(1, code.length() - 2) if code.length() >= 2 && code.start_with?(" ") && code.end_with?(" ")
+            # Padding only shows behind a background; without one it reads as stray spaces.
+            style = self.style("code")
+            padded = style.get("background") != nil && TerminalPaint.profile() != :none
+            out.append(style.render(padded ? " #{code} " : code))
+            return index + close - start
+          end
+          index += close
+        else
+          index += 1
+        end
+      end
+      0
+    end
+
+    # [text](url), or ![alt](url) when `image`: the characters taken from `start` (the
+    # "["), or 0 when it isn't a link.
+    def link(chars: Array, start: Int, out: StringBuilder, image: Bool) -> Int
+      depth = 0
+      index = start
+      close = nil
+      while index < chars.length()
+        depth += 1 if chars[index] == "["
+        if chars[index] == "]"
+          depth -= 1
+          if depth == 0
+            close = index
+            break
+          end
+        end
+        index += 1
+      end
+      return 0 if close == nil || TerminalMarkdown.at(chars, close + 1) != "("
+      finish = close + 2
+      finish += 1 while finish < chars.length() && chars[finish] != ")"
+      finish = nil if finish >= chars.length()
+      return 0 if finish == nil
+      label = chars.slice(start + 1, close - start - 1).join("")
+      target = chars.slice(close + 2, finish - close - 2).join("").strip()
+      target = target.split(" ")[0] || ""
+      if image
+        out.append(self.style("image").render("Image: #{label} →") + " " + self.style("link").render(target))
+      else
+        shown = self.render(label)
+        out.append(self.style("link_text").render(shown))
+        out.append(" " + self.style("link").render(target)) if target != "" && TerminalPaint.strip(shown) != target
+      end
+      finish + 1 - start
+    end
+
+    # Delimited text: ** or __ strong, * or _ emphasis, ~~ strikethrough. The characters
+    # taken, or 0 when nothing closes it.
+    def emphasis(chars: Array, start: Int, out: StringBuilder) -> Int
+      char = chars[start]
+      double = TerminalMarkdown.at(chars, start + 1) == char
+      return 0 if char == "~" && !double
+      # An underscore inside a word (snake_case) isn't emphasis.
+      if char == "_" && start > 0 && chars[start - 1].match?(Regexp.new("[A-Za-z0-9]"))
+        return 0
+      end
+      size = double ? 2 : 1
+      return 0 if TerminalMarkdown.at(chars, start + size) == nil || chars[start + size] == " "
+      delimiter = char * size
+      index = start + size
+      while index < chars.length()
+        if chars[index] == "\\"
+          index += 2
+          next
+        end
+        if chars[index] == "`"
+          index += 1
+          index += 1 while index < chars.length() && chars[index] != "`"
+          index += 1
+          next
+        end
+        if chars.slice(index, size).join("") == delimiter && TerminalMarkdown.at(chars, index - 1) != " "
+          # A single * doesn't close on the first half of a **.
+          if size == 1 && TerminalMarkdown.at(chars, index + 1) == char
+            index += 2
+            next
+          end
+          inner = self.render(chars.slice(start + size, index - start - size).join(""))
+          name = char == "~" ? "strikethrough" : (double ? "strong" : "emphasis")
+          out.append(self.style(name).render(inner))
+          return index + size - start
+        end
+        index += 1
+      end
+      0
+    end
+  end
+end

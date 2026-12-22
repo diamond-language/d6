@@ -418,22 +418,22 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `log_viewer` | Format structured JSON log streams |
 | `logger` | Leveled text and structured JSON logging |
 | `markdown` | Render Markdown to HTML, with heading ids and a table of contents |
-| `markdown_terminal` | Markdown rendered for the terminal: styled, wrapped and laid out |
 | `minitest` | Assertions, skips, setup/teardown hooks and a test runner (a copy of `lib/minitest.d6`); `facet new` projects list it in `Cutfile.dev` |
 | `mjolnir` | Stateless data mapper on Arel: schemas, immutable queries, changesets, a Repo, and migrations |
 | `multipart` | Parse multipart form data and file uploads |
 | `mustache` | Mustache templates rendered at run time |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |
-| `paint` | Colors, borders, padding and layout for terminal output |
 | `presence` | Combine session heartbeats into online status with SQLite |
 | `rack` | Compose HTTP request middleware |
 | `redis` | Redis client using RESP2 and RESP3 |
 | `registry` | Cut registry storage primitives |
 | `resend` | Email through the Resend HTTPS API, as a heimdall mailer or a sendmail command |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
+| `terminal_markdown` | Markdown rendered for the terminal: styled, wrapped and laid out |
+| `terminal_paint` | Colors, borders, padding and layout for terminal output |
+| `terminal_widgets` | Text input, list, table, viewport, spinner and progress bar for terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |
 | `websocket` | WebSocket handshake and framing with [custom client transports](networking.md#http-and-websocket-client-transports) |
-| `widgets` | Text input, list, table, viewport, spinner and progress bar for terminal programs |
 | `window` | Desktop windows showing a web page that can call d6 functions (needs the `d6-window` helper, Linux for now) |
 
 ## What's deliberately out of scope so far

@@ -789,23 +789,23 @@ test-html-package: $(TARGET)
 test-markdown-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/markdown/test.sh
 
-.PHONY: test-markdown-terminal-package
-test-markdown-terminal-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/markdown_terminal/test.sh
+.PHONY: test-terminal-markdown-package
+test-terminal-markdown-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal_markdown/test.sh
 
 test-mustache-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mustache/test.sh
 
-.PHONY: test-paint-package
-test-paint-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/paint/test.sh
+.PHONY: test-terminal-paint-package
+test-terminal-paint-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal_paint/test.sh
 
 test-terminal-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal/test.sh </dev/null
 
-.PHONY: test-widgets-package
-test-widgets-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/widgets/test.sh
+.PHONY: test-terminal-widgets-package
+test-terminal-widgets-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal_widgets/test.sh
 
 test-window-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/window/test.sh
@@ -1426,11 +1426,11 @@ test-integration:
 	$(MAKE) test-toml-package
 	$(MAKE) test-html-package
 	$(MAKE) test-markdown-package
-	$(MAKE) test-markdown-terminal-package
+	$(MAKE) test-terminal-markdown-package
 	$(MAKE) test-mustache-package
-	$(MAKE) test-paint-package
+	$(MAKE) test-terminal-paint-package
 	$(MAKE) test-terminal-package
-	$(MAKE) test-widgets-package
+	$(MAKE) test-terminal-widgets-package
 	$(MAKE) test-window-package
 	$(MAKE) test-log-viewer-package
 	$(MAKE) test-active-karma-package

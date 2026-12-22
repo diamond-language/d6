@@ -1,0 +1,248 @@
+module TerminalWidgets
+  ## A list to pick from, page by page, with a title, a status line and help. Items are
+  ## Strings, or Hashes with a `"title"` and a `"description"`. Up and down (`k`, `j`) move,
+  ## left and right (`h`, `l`) change page, home and end (`g`, `G`) jump, and `/` filters:
+  ## type to narrow the list, enter to keep the filter, escape to drop it.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## fruit = TerminalWidgets::List.new(["apple", "banana", "cherry"], 20, 8).title("Fruit")
+  ## fruit.update("down")
+  ## fruit.selected()       # => "banana"
+  ## ["/", "c", "h", "enter"].each() do |key| fruit.update(key) end
+  ## fruit.visible()        # => ["cherry"]
+  ## ```
+  class List
+    def initialize(items: Array, width: Int, height: Int)
+      @items = items
+      @width = width
+      @height = height
+      @title = "List"
+      @cursor = 0
+      @filter = TerminalWidgets::TextInput.new("Filter: ")
+      @filtering = false
+      @term = ""
+      @show_help = true
+      @show_descriptions = true
+      @noun = ["item", "items"]
+      @pages = TerminalWidgets::Paginator.new(1)
+      @help = TerminalWidgets::Help.new()
+      @title_style = TerminalPaint::Style.new().foreground("#fffdf5").background("#5f5fd7").padding(0, 1)
+      @selected_style = TerminalPaint::Style.new().foreground(TerminalPaint.adaptive("#ee6ff8", "#ee6ff8"))
+      @description_style = TerminalPaint::Style.new().faint()
+      @status_style = TerminalPaint::Style.new().faint()
+      @up = TerminalWidgets::Binding.new(["up", "k"], "↑/k", "up")
+      @down = TerminalWidgets::Binding.new(["down", "j"], "↓/j", "down")
+      @top = TerminalWidgets::Binding.new(["home", "g"], "g/home", "go to start")
+      @bottom = TerminalWidgets::Binding.new(["end", "G"], "G/end", "go to end")
+      @start_filter = TerminalWidgets::Binding.new(["/"], "/", "filter")
+      @clear_filter = TerminalWidgets::Binding.new(["escape"], "esc", "clear filter")
+      @accept_filter = TerminalWidgets::Binding.new(["enter", "tab"], "enter", "apply filter")
+      @cancel_filter = TerminalWidgets::Binding.new(["escape"], "esc", "cancel")
+      @toggle_help = TerminalWidgets::Binding.new(["?"], "?", "more")
+      @extra = []
+      self.layout()
+    end
+
+    ## Bindings of your own, such as enter to open an item, for the help line.
+    def extra_keys(bindings: Array)
+      @extra = bindings
+      self
+    end
+
+    def title(text: String)
+      @title = text
+      self
+    end
+
+    ## What the status line calls one item and several (`"item"`, `"items"` by default).
+    def noun(one: String, many: String)
+      @noun = [one, many]
+      self
+    end
+
+    def show_help(on: Bool)
+      @show_help = on
+      self.layout()
+    end
+
+    def show_descriptions(on: Bool)
+      @show_descriptions = on
+      self.layout()
+    end
+
+    def styles(title: TerminalPaint::Style, selected: TerminalPaint::Style, description: TerminalPaint::Style, status: TerminalPaint::Style)
+      @title_style = title
+      @selected_style = selected
+      @description_style = description
+      @status_style = status
+      self
+    end
+
+    ## Replaces the items, keeping the filter. The cursor stays in range.
+    def items(items: Array)
+      @items = items
+      self.layout()
+    end
+
+    def resize(width: Int, height: Int)
+      @width = width
+      @height = height
+      self.layout()
+    end
+
+    def filtering?() -> Bool = @filtering
+    def filter_term() -> String = @term
+
+    def keys() -> Array
+      return [@accept_filter, @cancel_filter] if @filtering
+      bindings = [@up, @down] + @pages.keys() + [@start_filter]
+      bindings.push(@clear_filter) if @term != ""
+      bindings + @extra
+    end
+
+    def self.title_of(item) -> String = item.is_a?(Hash) ? item["title"].to_s() : item.to_s()
+
+    def self.description_of(item) -> String = item.is_a?(Hash) ? (item["description"] || "").to_s() : ""
+
+    # Whether every character of `term` appears in `text`, in order, ignoring case.
+    def self.matches?(text: String, term: String) -> Bool
+      haystack = text.downcase()
+      position = 0
+      term.downcase().each_char() do |char|
+        found = haystack.index(char, position)
+        return false if found == nil
+        position = found + 1
+      end
+      true
+    end
+
+    ## The items the filter lets through: those containing the term come first, then those
+    ## holding its letters in order.
+    def visible() -> Array
+      term = @filtering ? @filter.value() : @term
+      return @items if term == ""
+      close = []
+      loose = []
+      @items.each() do |item|
+        title = TerminalWidgets::List.title_of(item)
+        if title.downcase().include?(term.downcase())
+          close.push(item)
+        elsif TerminalWidgets::List.matches?(title, term)
+          loose.push(item)
+        end
+      end
+      close + loose
+    end
+
+    ## The item under the cursor, or nil when none shows.
+    def selected()
+      shown = self.visible()
+      shown.empty?() ? nil : shown[@cursor]
+    end
+
+    ## Its index in `visible`.
+    def index() -> Int = @cursor
+
+    def select(index: Int)
+      count = self.visible().length()
+      @cursor = [[index, 0].max(), [count - 1, 0].max()].min()
+      @pages.go(@cursor / @pages.per_page())
+      self
+    end
+
+    # Lines each item takes, with the blank line after it.
+    def item_height() -> Int = @show_descriptions ? 3 : 2
+
+    # Lines left for items after the title, status, pager and help.
+    def layout()
+      chrome = 4 + (@show_help ? 2 : 0)
+      per_page = [(@height - chrome + 1) / self.item_height(), 1].max()
+      @pages.set_per_page(per_page)
+      @pages.total_items(self.visible().length())
+      self.select(@cursor)
+    end
+
+    def update(key: String) -> Bool
+      return self.update_filter(key) if @filtering
+      if @up.match?(key)
+        self.select(@cursor - 1)
+      elsif @down.match?(key)
+        self.select(@cursor + 1)
+      elsif @top.match?(key)
+        self.select(0)
+      elsif @bottom.match?(key)
+        self.select(self.visible().length() - 1)
+      elsif @start_filter.match?(key)
+        @filtering = true
+        @filter.set_value(@term)
+        self.layout()
+      elsif @clear_filter.match?(key) && @term != ""
+        @term = ""
+        self.layout()
+      elsif @toggle_help.match?(key)
+        @show_help = !@show_help
+        self.layout()
+      elsif @pages.update(key)
+        @cursor = @pages.bounds(self.visible().length())[0]
+      else
+        return false
+      end
+      true
+    end
+
+    def update_filter(key: String) -> Bool
+      if @accept_filter.match?(key)
+        @filtering = false
+        @term = @filter.value()
+      elsif @cancel_filter.match?(key)
+        @filtering = false
+      elsif !@filter.update(key)
+        return false
+      end
+      @cursor = 0
+      self.layout()
+      true
+    end
+
+    def view() -> String
+      shown = self.visible()
+      lines = []
+      if @filtering
+        lines.push(TerminalWidgets.fit(@filter.view(), @width))
+      else
+        lines.push(TerminalWidgets.fit(@title_style.render(@title), @width))
+      end
+      noun = shown.length() == 1 ? @noun[0] : @noun[1]
+      status = "#{shown.length()} #{noun}"
+      status = status + " · “#{@term}”" if @term != "" && !@filtering
+      lines.push(TerminalWidgets.fit(@status_style.render(status), @width))
+      lines.push(" " * @width)
+      start, finish = @pages.bounds(shown.length())
+      if shown.empty?()
+        lines.push(TerminalWidgets.fit(@status_style.render("No #{@noun[1]}."), @width))
+      end
+      (start...finish).each() do |index|
+        item = shown[index]
+        chosen = index == @cursor
+        marker = chosen ? "│ " : "  "
+        title = marker + TerminalWidgets::List.title_of(item)
+        lines.push(TerminalWidgets.fit(chosen ? @selected_style.render(title) : title, @width))
+        if @show_descriptions
+          description = marker + TerminalWidgets::List.description_of(item)
+          styled = chosen ? @selected_style.faint().render(description) : @description_style.render(description)
+          lines.push(TerminalWidgets.fit(styled, @width))
+        end
+        lines.push(" " * @width)
+      end
+      footer = []
+      footer.push(TerminalWidgets.fit("  " + @pages.view(), @width)) if @pages.pages() > 1
+      if @show_help
+        footer.push(TerminalWidgets.fit("  " + @help.width([@width - 2, 0].max()).short_view(self.keys()), @width))
+      end
+      lines.push(" " * @width) while lines.length() < @height - footer.length()
+      (lines.take([@height - footer.length(), 0].max()) + footer).join("\n")
+    end
+  end
+end

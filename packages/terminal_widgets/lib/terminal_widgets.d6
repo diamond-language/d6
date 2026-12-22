@@ -1,0 +1,145 @@
+## Components for terminal programs: a text input, a scrolling viewport, a selectable
+## list with filtering, a table, a spinner, a progress bar, a paginator and a key help
+## line. A port of the ideas in Charm's Bubbles (MIT) to d6.
+##
+## Every widget is a plain object with two methods that matter:
+##
+## - `update(key)` takes one key name, as `Terminal::Keys` from the `terminal` cut gives
+##   them ("up", "enter", "ctrl-c", "a"), and returns `true` when the widget used it.
+## - `view()` returns what to draw, a String of lines styled with the `terminal_paint` cut.
+##
+## Nothing here reads the keyboard or writes to the terminal, so a widget is tested by
+## feeding it keys and looking at its view, and any loop can drive it.
+##
+## ```ruby
+## require_cut "terminal_widgets"
+##
+## input = TerminalWidgets::TextInput.new()
+## ["h", "i", "left", "!"].each() do |key| input.update(key) end
+## input.value()   # => "h!i"
+## ```
+require_cut "terminal_paint"
+
+module TerminalWidgets
+  ## A set of keys that do one thing, with how help shows it: for example
+  ## `TerminalWidgets::Binding.new(["up", "k"], "↑/k", "up")`. Widgets keep theirs in `keys()`, and
+  ## `TerminalWidgets::Help` lists them. A disabled binding matches nothing and is left out of help.
+  class Binding
+    def initialize(keys: Array, help_key: String, help: String)
+      @keys = keys
+      @help_key = help_key
+      @help = help
+      @enabled = true
+    end
+
+    def keys() = @keys
+    def help_key() = @help_key
+    def help() = @help
+    def enabled?() -> Bool = @enabled
+
+    ## Turns the binding on or off. Returns the binding.
+    def enable(on: Bool = true)
+      @enabled = on
+      self
+    end
+
+    ## Whether `key` is one of this binding's keys.
+    def match?(key: String) -> Bool = @enabled && @keys.include?(key)
+  end
+
+  # Whether `key` is a character to type rather than a named key: key names such as
+  # "up" and "ctrl-a" are longer than one character.
+  def self.printable?(key: String) -> Bool = key.chars().length() == 1 && key.getbyte(0) >= 32
+
+  # Lines of `text` cut and padded to exactly `width` columns.
+  def self.fit(text: String, width: Int) -> String
+    cut = TerminalPaint.truncate(text, width)
+    cut + " " * [width - TerminalPaint.width(cut), 0].max()
+  end
+
+  # Like `fit`, but cut text ends in "…".
+  def self.ellipsize(text: String, width: Int) -> String
+    return TerminalWidgets.fit(text, width) if TerminalPaint.width(text) <= width || width <= 0
+    TerminalWidgets.fit(TerminalPaint.truncate(text, width - 1) + "…", width)
+  end
+
+  ## Shows key bindings: on one line (`short_view`), or as columns of groups (`full_view`).
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## quit = TerminalWidgets::Binding.new(["q"], "q", "quit")
+  ## up = TerminalWidgets::Binding.new(["up", "k"], "↑/k", "up")
+  ## TerminalWidgets::Help.new().short_view([up, quit])   # => "↑/k up • q quit"
+  ## ```
+  class Help
+    def initialize()
+      @width = 0
+      @separator = " • "
+      @key_style = TerminalPaint::Style.new().foreground(TerminalPaint.adaptive("#909090", "#626262"))
+      @description_style = TerminalPaint::Style.new().foreground(TerminalPaint.adaptive("#b2b2b2", "#4a4a4a"))
+      @separator_style = TerminalPaint::Style.new().foreground(TerminalPaint.adaptive("#dddada", "#3c3c3c"))
+    end
+
+    ## The most columns help may take; 0 means no limit. Bindings that don't fit are
+    ## dropped, and "…" shows that some were.
+    def width(n: Int)
+      @width = n
+      self
+    end
+
+    ## The styles for keys, descriptions and separators.
+    def styles(key: TerminalPaint::Style, description: TerminalPaint::Style, separator: TerminalPaint::Style)
+      @key_style = key
+      @description_style = description
+      @separator_style = separator
+      self
+    end
+
+    def entry(binding) -> String
+      @key_style.render(binding.help_key()) + " " + @description_style.render(binding.help())
+    end
+
+    ## The enabled `bindings` on one line.
+    def short_view(bindings: Array) -> String
+      out = ""
+      bindings.each() do |binding|
+        next unless binding.enabled?()
+        piece = out == "" ? self.entry(binding) : @separator_style.render(@separator) + self.entry(binding)
+        if @width > 0 && TerminalPaint.width(out + piece) > @width
+          tail = " …"
+          out = out + tail if TerminalPaint.width(out + tail) <= @width
+          return out
+        end
+        out = out + piece
+      end
+      out
+    end
+
+    ## `groups` (each an Array of bindings) as columns, side by side.
+    def full_view(groups: Array) -> String
+      columns = []
+      groups.each() do |group|
+        shown = group.select() do |binding| binding.enabled?() end
+        next if shown.empty?()
+        keys = shown.map() do |binding| @key_style.render(binding.help_key()) end.join("\n")
+        descriptions = shown.map() do |binding| @description_style.render(binding.help()) end.join("\n")
+        columns.push(TerminalPaint.join_horizontal(:top, keys, " ", descriptions))
+      end
+      blocks = []
+      columns.each_with_index() do |column, index|
+        blocks.push("    ") if index > 0
+        blocks.push(column)
+      end
+      TerminalPaint.join_horizontal(:top, *blocks)
+    end
+  end
+end
+
+require "./terminal_widgets/spinner"
+require "./terminal_widgets/progress"
+require "./terminal_widgets/paginator"
+require "./terminal_widgets/text_input"
+require "./terminal_widgets/viewport"
+require "./terminal_widgets/list"
+require "./terminal_widgets/table"
