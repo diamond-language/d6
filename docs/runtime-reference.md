@@ -398,7 +398,15 @@ Times below are milliseconds. Rates cover all four workers together.
 Pauses summed to 92.85 worker-seconds. Each collection stops its own VM.
 Pauses can overlap, so summing them cannot tell us how long a request waited.
 Eight pauses exceeded 20 ms. Five fell within 205 ms of one another across all
-four threads. The log alone cannot separate collector work from scheduling delays.
+four threads. Of the 64 pauses over 10 ms, 43 ended at minute 51, second 58
+of an hour (UTC), including 18 of the 19 slow minor collections. Those 24
+one-second intervals contained only 424 collections in total.
+
+The service started at 04:51:57 UTC. Each worker checks for expired uploads
+on its first one-second tick and repeats the sweep hourly. Each sweep builds
+a set of referenced blobs and scans storage. This timing makes synchronized
+maintenance worth testing first. The log does not identify the running code
+or distinguish collector work from scheduling delays.
 
 Median tracked bytes before and after collection were 1,115,300 and 557,588 for
 major collections and 2,247,844 and 1,210,022 for minor collections. The median

@@ -116,8 +116,8 @@ New package work should be driven by a concrete application or interoperability 
 Collections are stop-the-world within each isolated VM.
 
 - Repeat the [24-hour server measurement](runtime-reference.md#server-pause-measurement)
-  on a workload with larger live heaps. Capture request latency and CPU scheduling
-  alongside GC pauses to explain outliers that occur on several workers together.
+  with one worker claiming each hourly maintenance run. Capture sweep times, request
+  latency and CPU scheduling alongside GC pauses. Compare with larger live heaps.
 - Compare promotion and collection thresholds only if pauses affect request latency.
   Measure both memory use and throughput before changing defaults.
 - Investigate incremental marking only if pause measurements justify the added barrier
