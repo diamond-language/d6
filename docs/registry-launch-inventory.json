@@ -276,6 +276,15 @@
       "version": "0.2.7"
     },
     {
+      "archive": "paint.tar",
+      "code_sha256": "64cc9ecac43d02ac96a1761560e808af79e0abd1f493a6203ab8d47fef0d00d1",
+      "dependencies": {},
+      "name": "paint",
+      "sha256": "6abe14d1fb23c622c0ac1f230ae6fd71f0c0b7616356c9e250c199fab726c2b3",
+      "size": 47104,
+      "version": "0.1.0"
+    },
+    {
       "archive": "presence.tar",
       "code_sha256": "bb0a770cfb465274093d2f1342a72024ed4adbae72713e7dc08a8d75b677de1c",
       "dependencies": {},
