@@ -115,9 +115,11 @@ New package work should be driven by a concrete application or interoperability 
 
 Collections are stop-the-world within each isolated VM.
 
-- Measure pause distributions on long-lived application workloads (`DIAMOND_GC_LOG`,
-  [runtime reference](runtime-reference.md)).
-- Tune promotion and collection thresholds using evidence.
+- Repeat the [24-hour server measurement](runtime-reference.md#server-pause-measurement)
+  with one worker claiming each hourly maintenance run. Capture sweep times, request
+  latency and CPU scheduling alongside GC pauses. Compare with larger live heaps.
+- Compare promotion and collection thresholds only if pauses affect request latency.
+  Measure both memory use and throughput before changing defaults.
 - Investigate incremental marking only if pause measurements justify the added barrier
   and state-machine complexity.
 

@@ -322,6 +322,7 @@ and `DIAMOND_TRACE_JIT` ([deployment](deployment.md)); `DIAMOND_CACHE_DIR`, `DIA
   signal still leaves a record; `DIAMOND_TRACE_GC` prints only at a normal exit.
   `<thread>` numbers OS threads in the order they first collect, from 1. A path that
   cannot be opened turns the log off.
+  See the [server pause measurement](#server-pause-measurement) for an example.
 - `DIAMOND_TRACE_TAIL_CALLS` -- `tail calls: N optimized in place`: how many
   tail calls ran as a jump rather than a nested call ([callables](callables.md)). `0` for a
   program whose recursion did not qualify.
@@ -375,3 +376,45 @@ one class is rewritten to dispatch directly.
 - `DIAMOND_DEBUG_VERIFY` -- the bytecode verifier (run on every `ProgramBuilder#run`
   program and on the embedded prelude) disassembles what it checks and normally
   discards the text. With this set the disassembly goes to standard error.
+
+## Server pause measurement
+
+Skindicate 4 ran d6 2.5.2 with four workers for a full day without a restart.
+The sample runs from 2026-12-21 05:00 UTC inclusive to 2026-12-22 05:00 UTC
+exclusive. Filtering the append-only log by its first column excludes the earlier
+2.5.1 deployment and the first eight minutes after the upgrade. The largest pause
+in the whole file, 41.199 ms, occurred during the earlier startup.
+
+For each row, sort pause times in microseconds across all threads and take
+the nearest rank (round the percentile times the count up to a one-based index).
+Times below are milliseconds. Rates cover all four workers together.
+
+| Collection | Count | Per minute | p50 | p95 | p99 | Max | Over 10 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Major | 74,074 | 51.44 | 1.113 | 1.804 | 3.378 | 27.309 | 45 |
+| Minor | 3,683 | 2.56 | 0.968 | 2.313 | 8.667 | 23.428 | 19 |
+| All | 77,757 | 54.00 | 1.106 | 1.812 | 3.537 | 27.309 | 64 |
+
+Pauses summed to 92.85 worker-seconds. Each collection stops its own VM.
+Pauses can overlap, so summing them cannot tell us how long a request waited.
+Eight pauses exceeded 20 ms. Five fell within 205 ms of one another across all
+four threads. Of the 64 pauses over 10 ms, 43 ended at minute 51, second 58
+of an hour (UTC), including 18 of the 19 slow minor collections. Those 24
+one-second intervals contained only 424 collections in total.
+
+The service started at 04:51:57 UTC. Each worker checks for expired uploads
+on its first one-second tick and repeats the sweep hourly. Each sweep builds
+a set of referenced blobs and scans storage. This timing makes synchronized
+maintenance worth testing first. The log does not identify the running code
+or distinguish collector work from scheduling delays.
+
+Median tracked bytes before and after collection were 1,115,300 and 557,588 for
+major collections and 2,247,844 and 1,210,022 for minor collections. The median
+after a major collection was 552,408 bytes in the first hour and 561,210 in the
+last. These are per-VM measurements. Shortly after the sample the process had
+92.4 MiB resident and a 107.7 MiB lifetime high-water mark. The service cgroup
+peaked at 160.8 MiB against a 320 MiB limit with no OOM events. Those peaks
+include startup. Neither is a time series of the managed heap.
+
+This workload gives no clear reason to change the default thresholds. A larger
+live heap or a different allocation pattern could give a different result.
