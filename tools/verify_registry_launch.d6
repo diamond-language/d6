@@ -1,6 +1,9 @@
 # Verify the reviewed launch inventory through public facet resolution and reinstall.
 #
-#   diamond verify_registry_launch.d6 REGISTRY_URL [--inventory FILE]
+#   diamond verify_registry_launch.d6 REGISTRY_URL [--inventory FILE] [--external FILE]...
+#
+# --external names a published inventory (repeatable) whose cuts may resolve as dependencies of the
+# verified ones; they are checked against it too.
 require "lib/files"
 
 root = File.dirname(__dir__)
@@ -14,7 +17,7 @@ def run(argv, cwd)
   result.stdout()
 end
 
-def verify(root, registry, inventory_path)
+def verify(root, registry, inventory_path, externals = {})
   raise ArgumentError.new("public verification requires HTTPS") unless registry.start_with?("https://")
   cuts = JSON.parse(File.read(inventory_path))["cuts"]
   dependencies = []
@@ -38,10 +41,15 @@ def verify(root, registry, inventory_path)
     run([facet, "update"], work)
     lock_bytes = File.read(work + "/Cutfile.lock")
     lock = JSON.parse(lock_bytes)
-    unless lock.keys().sort() == cuts.map() do |cut| cut["name"] end.sort()
+    # Dependencies published from another inventory (--external) resolve too, and are
+    # checked against that inventory.
+    names = cuts.map() do |cut| cut["name"] end
+    extra = lock.keys().reject() do |name| names.include?(name) end
+    unless names.all?() do |name| lock.key?(name) end && extra.all?() do |name| externals.key?(name) end
       raise ArgumentError.new("resolved cut set differs from inventory")
     end
-    cuts.each() do |cut|
+    checked = cuts + extra.map() do |name| externals[name] end
+    checked.each() do |cut|
       locked = lock[cut["name"]]
       if locked["source"] != "registry" || locked["registry"] != registry
         raise ArgumentError.new("registry source mismatch: " + cut["name"])
@@ -67,16 +75,21 @@ end
 
 registry = nil
 inventory = root + "/docs/registry-launch-inventory.json"
+external_paths = []
 index = 0
 while index < ARGV.length()
   arg = ARGV[index]
-  if arg == "--inventory"
+  if arg == "--inventory" || arg == "--external"
     index += 1
     if index >= ARGV.length()
-      warn("--inventory needs a value")
+      warn("#{arg} needs a value")
       exit(2)
     end
-    inventory = ARGV[index]
+    if arg == "--inventory"
+      inventory = ARGV[index]
+    else
+      external_paths.push(ARGV[index])
+    end
   elsif registry == nil && !arg.start_with?("--")
     registry = arg
   else
@@ -86,11 +99,15 @@ while index < ARGV.length()
   index += 1
 end
 if registry == nil
-  warn("usage: verify_registry_launch.d6 REGISTRY_URL [--inventory FILE]")
+  warn("usage: verify_registry_launch.d6 REGISTRY_URL [--inventory FILE] [--external FILE]...")
   exit(2)
 end
 begin
-  verify(root, registry, inventory)
+  externals = {}
+  external_paths.each() do |path|
+    JSON.parse(File.read(path))["cuts"].each() do |cut| externals[cut["name"]] = cut end
+  end
+  verify(root, registry, inventory, externals)
 rescue e: StandardError
   warn("public verification failed: #{e.message()}")
   exit(1)

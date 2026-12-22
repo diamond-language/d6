@@ -287,11 +287,12 @@ REGISTRY = "https://cuts.rolld6.codes"
 
 # The page source for one cut: its README with a version and links line under
 # the title, then the API reference.
-def cut_page_markdown(root: String, name: String, repository: String) -> String
-  dir = "#{root}/packages/#{name}"
+# `cut` is the cut's entry from cut_locations (tools/lib/cut_locations.d6).
+def cut_page_markdown(cut: Hash, name: String) -> String
+  dir = cut["dir"]
   manifest = JSON.parse(File.read("#{dir}/Cutfile"))
   meta = "**Version #{manifest["version"]}** · [registry page](#{REGISTRY}/cuts/#{name}) · " +
-    "[source](#{repository}/tree/main/packages/#{name})"
+    "[source](#{cut["repository"]}/tree/main/#{cut["path"]})"
   lines = File.read("#{dir}/README.md").split("\n")
   title = lines.find_index() do |line| line.start_with?("# ") end
   if title == nil
@@ -305,14 +306,14 @@ def cut_page_markdown(root: String, name: String, repository: String) -> String
 end
 
 # The Cuts landing page: every public cut with its summary and version.
-def cut_index_markdown(root: String, names: Array) -> String
+def cut_index_markdown(sources: Hash, names: Array) -> String
   rows = names.map() do |name|
-    manifest = JSON.parse(File.read("#{root}/packages/#{name}/Cutfile"))
+    manifest = JSON.parse(File.read("#{sources[name]["dir"]}/Cutfile"))
     "| [#{name}](#{name}.html) | #{manifest["summary"]} | #{manifest["version"]} |"
   end
   ["# All cuts", "",
-    "Cuts are d6 packages. These are the ones published from this repository to the " +
-    "[registry](#{REGISTRY}); each page has the cut's README and its API reference. " +
+    "Cuts are d6 packages. These are the ones published to the [registry](#{REGISTRY}) " +
+    "from the d6 repository and the repositories it lists; each page has the cut's README and its API reference. " +
     "[Packages](../reference/packages.html) explains how to install and publish them.", "",
     "| Cut | Summary | Version |", "|---|---|---|"].concat(rows).join("\n") + "\n"
 end

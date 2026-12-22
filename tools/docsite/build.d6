@@ -22,6 +22,7 @@ require "../../packages/markdown/lib/markdown"
 require "highlight"
 require "cutdoc"
 require "search"
+require "../lib/cut_locations"
 
 REPOSITORY = "https://github.com/diamond-language/d6"
 
@@ -126,15 +127,19 @@ def neighbour(page, rel: String, label: String) -> String
   "<a class=\"pager-#{rel}\" href=\"../#{page.url()}\" rel=\"#{rel}\"><span>#{label}</span>#{escape(page.title())}</a>"
 end
 
-# The file on GitHub that a page is made from.
-def edit_path(source: String) -> String
-  return "packages/#{source.slice(4, source.length() - 4)}/README.md" if source.start_with?("cut:")
-  return "tools/docsite/cutdoc.d6" if source == "cuts:index"
-  "docs/#{source}"
+# The GitHub page that edits the file a page is made from. A cut's README may live in
+# another repository (CUT_SOURCES, set below).
+def edit_url(source: String) -> String
+  if source.start_with?("cut:")
+    cut = CUT_SOURCES[source.slice(4, source.length() - 4)]
+    return "#{cut["repository"]}/edit/main/#{cut["path"]}/README.md"
+  end
+  return "#{REPOSITORY}/edit/main/tools/docsite/cutdoc.d6" if source == "cuts:index"
+  "#{REPOSITORY}/edit/main/docs/#{source}"
 end
 
 def layout(page: Page, nav: String, previous, following) -> String
-  edit = "#{REPOSITORY}/edit/main/#{edit_path(page.source())}"
+  edit = edit_url(page.source())
   [
     "<!doctype html>",
     "<html lang=\"en\">",
@@ -195,8 +200,9 @@ sections = contents(docs + "/docsite.txt")
 files = markdown_files(docs)
 
 # "@cuts" stands for the Cuts landing page and one page per public cut (the
-# ones the registry launch inventory publishes from packages/).
-cut_names = JSON.parse(File.read("#{root}/applications/registry/launch-cuts.json")).keys().sort()
+# ones published from packages/ and from the repositories in external-cuts.json).
+CUT_SOURCES = cut_locations(root)
+cut_names = CUT_SOURCES.keys().sort()
 sections = sections.map() do |section|
   sources = []
   section.sources().each() do |source|
@@ -227,10 +233,11 @@ order.each() do |pair|
   source = pair[0]
   if source.start_with?("cut:")
     name = source.slice(4, source.length() - 4)
-    markdown = docs_renderer({}, "#{REPOSITORY}/blob/main/packages/#{name}/")
-    rendered = markdown.render(cut_page_markdown(root, name, REPOSITORY))
+    cut = CUT_SOURCES[name]
+    markdown = docs_renderer({}, "#{cut["repository"]}/blob/main/#{cut["path"]}/")
+    rendered = markdown.render(cut_page_markdown(cut, name))
   elsif source == "cuts:index"
-    rendered = docs_renderer({}, "").render(cut_index_markdown(root, cut_names))
+    rendered = docs_renderer({}, "").render(cut_index_markdown(CUT_SOURCES, cut_names))
   else
     folder = File.dirname(source) == "." ? "docs/" : "docs/#{File.dirname(source)}/"
     fallback = "#{REPOSITORY}/blob/main/#{folder}"

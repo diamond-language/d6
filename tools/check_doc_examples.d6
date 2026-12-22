@@ -28,6 +28,8 @@
 # repository's packages, under a timeout. DIAMOND_BIN names the interpreter
 # (default: the one running this script, via build/d6).
 
+require "lib/cut_locations"
+
 TIMEOUT_SECONDS = "10"
 SKIP_MARKER = "<!-- doc-check: skip -->"
 NO_RUN_MARKER = "<!-- docsite: no-run -->"
@@ -340,7 +342,23 @@ if ARGV.length() == 0
 end
 root = File.expand_path(File.dirname(__FILE__) + "/..")
 diamond = ENV["DIAMOND_BIN"] == nil ? root + "/build/d6" : File.expand_path(ENV["DIAMOND_BIN"])
-cuts = root + "/packages"
+# cuts/ holds every package here and the cuts from other repositories
+# (applications/registry/external-cuts.json), once tools/fetch_external_cuts.sh has
+# checked them out.
+cuts = Dir.mktmpdir("doc-check-cuts-")
+Dir.entries(root + "/packages").each() do |name|
+  next if name.start_with?(".")
+  Process.run(["ln", "-s", root + "/packages/" + name, cuts + "/" + name])
+end
+external = {}
+begin
+  external = cut_locations(root).reject() do |name, source| source["repository"] == D6_REPOSITORY end
+rescue missing: ArgumentError
+  warn("doc examples: #{missing.message()}; cuts from other repositories are left out")
+end
+external.each() do |name, source|
+  Process.run(["ln", "-s", source["dir"], cuts + "/" + name])
+end
 failures = []
 block_count = 0
 skipped = 0
@@ -356,6 +374,7 @@ ARGV.each() do |path|
     earlier.push(block)
   end
 end
+Process.run(["rm", "-rf", cuts])
 failures.each() do |failure| puts(failure) end
 puts("doc examples: #{block_count} blocks checked, #{skipped} skipped, #{failures.length()} failures")
 exit(failures.length() == 0 ? 0 : 1)

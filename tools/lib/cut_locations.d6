@@ -1,0 +1,46 @@
+# Where each public cut's source lives: this repository's packages/ for the cuts in
+# applications/registry/launch-cuts.json, and checkouts of other repositories for the ones
+# applications/registry/external-cuts.json lists. tools/fetch_external_cuts.sh makes those
+# checkouts, in build/external-cuts unless EXTERNAL_CUTS_DIR names another directory.
+#
+# external-cuts.json maps a repository's short name to its URL, the commit the docs show
+# (the one its cuts were last published from) and its cut directories:
+#
+#   {"legbracelet": {"repository": "https://github.com/diamond-language/legbracelet",
+#                    "ref": "<commit>", "cuts": ["terminal_paint"]}}
+
+D6_REPOSITORY = "https://github.com/diamond-language/d6"
+
+# The directory external repositories are checked out under.
+def external_cuts_dir(root: String) -> String
+  ENV["EXTERNAL_CUTS_DIR"] == nil ? root + "/build/external-cuts" : File.expand_path(ENV["EXTERNAL_CUTS_DIR"])
+end
+
+# The parsed external-cuts.json, or {} when there is none.
+def external_cut_repositories(root: String) -> Hash
+  path = root + "/applications/registry/external-cuts.json"
+  File.exist?(path) ? JSON.parse(File.read(path)) : {}
+end
+
+# name => {"dir", "repository", "path"}: the cut's local directory, the repository it is
+# published from, and its directory within that repository. With external false, only this
+# repository's cuts.
+def cut_locations(root: String, external: Bool = true) -> Hash
+  sources = {}
+  JSON.parse(File.read(root + "/applications/registry/launch-cuts.json")).keys().each() do |name|
+    sources[name] = {"dir": root + "/packages/" + name, "repository": D6_REPOSITORY, "path": "packages/" + name}
+  end
+  return sources unless external
+  base = external_cuts_dir(root)
+  external_cut_repositories(root).each() do |short, spec|
+    checkout = base + "/" + short
+    unless File.directory?(checkout)
+      raise ArgumentError.new("#{checkout} is missing: run tools/fetch_external_cuts.sh first")
+    end
+    spec["cuts"].each() do |name|
+      raise ArgumentError.new("cut #{name} is listed twice") if sources.key?(name)
+      sources[name] = {"dir": checkout + "/" + name, "repository": spec["repository"], "path": name}
+    end
+  end
+  sources
+end

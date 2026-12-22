@@ -35,6 +35,11 @@ message="$(prepare "$work/failed" --selection "$work/selection.json" || true)"
 [[ "$message" == *"dependency missing"* ]] || { echo "unexpected: $message" >&2; exit 1; }
 [[ ! -e "$work/failed" ]]
 
+# With --external naming an inventory that publishes its dependencies, the same selection
+# seeds just that cut, as for cuts from another repository.
+prepare "$work/external" --selection "$work/selection.json" --external "$expected" > /dev/null
+[[ "$(command grep -c '"name":' "$work/external/inventory.json")" == 1 ]] || { echo "--external seeded more than the selection" >&2; exit 1; }
+
 # A selection naming a version that is not the one in the tree fails on identity.
 printf '{"registry": "99.0.0"}\n' > "$work/selection.json"
 message="$(prepare "$work/failed" --selection "$work/selection.json" || true)"

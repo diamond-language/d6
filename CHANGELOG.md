@@ -17,24 +17,29 @@ come only in minor releases, marked **Breaking** here.
   MySQL and MariaDB. It began as Goblin's voice channels.
 - websocket 0.2.10: a connection's `close_code()` and `close_reason()` give the code and
   reason of the Close frame its peer sent, such as a server's "This call is full".
-- The new `terminal_paint` cut 0.1.0 styles terminal output: colors in true color, 256 or
-  16 colors (each turned into the nearest the terminal shows, and none at all into a
-  pipe), text attributes, padding, margins, ten border styles, widths that wrap, and
-  alignment. It draws tables, nested lists and trees, joins and places blocks side by side
-  or stacked, and measures text without counting escape sequences. It ports the design of
-  Charm's Lip Gloss.
-- The new `terminal_widgets` cut 0.1.0 has components for terminal programs, drawn with
-  terminal_paint: a text input with shell editing keys and a text area that wraps, a
-  scrolling viewport, a list with fuzzy filtering and pages, a table, a file picker,
-  twelve spinners, a gradient progress bar, a stopwatch and a timer, a paginator and key
-  help. Each takes key names from `Terminal::Keys`, mouse wheel and clicks included, and
-  returns its view as a String, so a program owns its loop and tests feed keys. It ports
-  the design of Charm's Bubbles.
-- The new `terminal_markdown` cut 0.1.0 draws Markdown in the terminal with terminal_paint:
-  styled headings (ATX and setext), emphasis, inline code and links, lists with task
-  boxes, quotes, code blocks highlighted for a dozen languages, tables, definition lists,
-  footnotes and rules, wrapped to a width. Dark, light and plain themes are d6 values with
-  parts to change, and a pipe gets plain text. It ports the design of Charm's Glamour.
+- The new [legbracelet](https://github.com/diamond-language/legbracelet) repository holds
+  three cuts that port the designs of Charm's terminal libraries. Each was published at
+  0.1.0:
+  - `terminal_paint` styles terminal output. Colors come in true color, 256 or 16 colors,
+    each turned into the nearest the terminal shows, and none at all into a pipe. It
+    handles text attributes, padding, margins, ten border styles, widths that wrap, and
+    alignment. It draws tables, nested lists and trees, joins and places blocks, and
+    measures text without counting escape sequences (Lip Gloss).
+  - `terminal_widgets` has components for terminal programs: a text input and a text area,
+    a viewport, a list with fuzzy filtering, a table, a file picker, spinners, a gradient
+    progress bar, a stopwatch and timer, a paginator and key help. Each takes key names
+    from `Terminal::Keys`, mouse wheel and clicks included, and returns its view as a
+    String (Bubbles).
+  - `terminal_markdown` draws Markdown in the terminal: headings, emphasis, code
+    highlighted for a dozen languages, lists with task boxes, quotes, tables, definition
+    lists, footnotes and rules, wrapped to a width, with dark, light and plain themes
+    (Glamour).
+- Cuts can be published and documented from other repositories.
+  `applications/registry/external-cuts.json` pins each repository to a commit.
+  `tools/fetch_external_cuts.sh` checks it out for the docs site, the cut API pages and
+  `make test-docs`, and each page links to the cut's own repository.
+  `tools/prepare_registry_seed.d6` and `tools/verify_registry_launch.d6` take
+  `--external INVENTORY` for dependencies published from another inventory.
 - terminal 0.2.0: `Terminal::Screen.open(:cells)` or `open(:all)` turns on mouse input.
   `Terminal::Keys` reports clicks, wheel turns, drags and moves as keys such as
   `"mouse:left:press:11:3"`, which `Terminal::Mouse.parse` reads into a Hash.

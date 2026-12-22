@@ -1,10 +1,12 @@
 # Writes the API reference of every published cut, as the docs site shows it,
 # to OUTPUT/NAME.md, so tools/check_doc_examples.d6 can run the examples in the
-# cuts' `##` doc comments (make test-docs does).
+# cuts' `##` doc comments (make test-docs does). Cuts from other repositories
+# (applications/registry/external-cuts.json) need tools/fetch_external_cuts.sh first.
 #
 #   build/d6 tools/docsite/cut_api_pages.d6 OUTPUT
 
 require "cutdoc"
+require "../lib/cut_locations"
 
 if ARGV.length() != 1
   puts("usage: cut_api_pages.d6 OUTPUT")
@@ -13,8 +15,8 @@ end
 output = ARGV[0]
 root = File.expand_path(File.dirname(__FILE__) + "/../..")
 Dir.mkdir_p(output)
-names = JSON.parse(File.read("#{root}/applications/registry/launch-cuts.json")).keys().sort()
-names.each() do |name|
-  api = cut_api_markdown("#{root}/packages/#{name}", name)
+sources = cut_locations(root)
+sources.keys().sort().each() do |name|
+  api = cut_api_markdown(sources[name]["dir"], name)
   File.write("#{output}/#{name}.md", api) if api != ""
 end
