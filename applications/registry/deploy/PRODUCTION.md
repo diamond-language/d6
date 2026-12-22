@@ -1169,3 +1169,10 @@ On 2026-12-22 UTC we published the new cut `terminal_program` 0.1.0 from diamond
 verification (`~/diamond-registry-backups/cutbackup-2026-12-22-224911-pre-terminal_program`). We shredded the local file
 and revoked credential 100 (30 minutes, `publish:terminal_program`) immediately after publication.
 `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 4, each including a locked reinstall.
+
+On 2026-12-22 UTC we published `terminal_program` 0.2.0 from diamond-language/legbracelet main `10435aa`
+(legbracelet#28: terminal answers, Kitty keyboard events and cursors in views). The archive SHA-256 was
+`1bf1ddf874545c92c1b6af87b6987ac70027edaf33cf1d7cc2d1962ea5e6d6cc`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-22-230212-pre-terminal_program`). We shredded the local file
+and revoked credential 101 (30 minutes, `publish:terminal_program`) immediately after publication.
+`tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 4, each including a locked reinstall.
