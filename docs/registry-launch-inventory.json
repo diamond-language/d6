@@ -343,6 +343,17 @@
       "version": "0.1.3"
     },
     {
+      "archive": "widgets.tar",
+      "code_sha256": "6aea7d9567a673d17105e0a03846701bfd9c29212474ff8d44def4798c6733e0",
+      "dependencies": {
+        "paint": "^0.1.0"
+      },
+      "name": "widgets",
+      "sha256": "6c47b15ea231f05670191763a4b8cd53327567f7095e04d2768b9999e63f51be",
+      "size": 53760,
+      "version": "0.1.0"
+    },
+    {
       "archive": "window.tar",
       "code_sha256": "8701100e016cc66e03c077a8bcaa2124af542853cc640c2bbcf399fca8291d1a",
       "dependencies": {},

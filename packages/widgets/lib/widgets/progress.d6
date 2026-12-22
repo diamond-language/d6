@@ -1,0 +1,88 @@
+module Widgets
+  ## A progress bar. `view(0.5)` draws it half full. By default it blends from purple to pink
+  ## and ends with the percentage.
+  ##
+  ## ```ruby
+  ## require_cut "widgets"
+  ##
+  ## bar = Widgets::Progress.new(12)
+  ## bar.view(0.5)                        # => "████░░░  50%"
+  ## Widgets::Progress.new(8, false).view(0.25)   # => "██░░░░░░"
+  ## ```
+  class Progress
+    ## A bar `width` columns wide, the percentage included when `show_percentage`.
+    def initialize(width: Int = 40, show_percentage: Bool = true)
+      @width = width
+      @show_percentage = show_percentage
+      @full = "█"
+      @empty = "░"
+      @gradient = [Paint::Color.parse("#5a56e0"), Paint::Color.parse("#ee6ff8")]
+      @full_color = nil
+      @empty_color = Paint::Color.parse("#606060")
+    end
+
+    def width(n: Int)
+      @width = n
+      self
+    end
+
+    ## The characters for the filled and the empty part.
+    def characters(full: String, empty: String)
+      @full = full
+      @empty = empty
+      self
+    end
+
+    ## Fills with one color instead of a blend.
+    def color(full, empty = "#606060")
+      @full_color = Paint::Color.parse(full)
+      @gradient = nil
+      @empty_color = Paint::Color.parse(empty)
+      self
+    end
+
+    ## Fills with a blend from `start` to `finish` across the whole bar.
+    def gradient(start, finish)
+      @gradient = [Paint::Color.parse(start), Paint::Color.parse(finish)]
+      @full_color = nil
+      self
+    end
+
+    # An RGB triple of any color.
+    def self.rgb(color: Paint::Color) -> Array
+      color.rgb() || Paint::Color.palette(color.index())
+    end
+
+    # The color `share` (0.0 to 1.0) of the way along the gradient.
+    def blend(share: Float) -> Paint::Color
+      a = Widgets::Progress.rgb(@gradient[0])
+      b = Widgets::Progress.rgb(@gradient[1])
+      mixed = [0, 1, 2].map() do |i| (a[i] + (b[i] - a[i]) * share).round() end
+      Paint::Color.new(nil, mixed)
+    end
+
+    ## The bar at `percent`, from 0.0 to 1.0 (clamped).
+    def view(percent) -> String
+      percent = [[percent.to_f(), 0.0].max(), 1.0].min()
+      label = ""
+      if @show_percentage
+        number = (percent * 100).round().to_s()
+        label = " " + " " * (3 - number.length()) + number + "%"
+      end
+      cells = [@width - Paint.width(label), 0].max()
+      filled = (cells * percent).round()
+      out = StringBuilder.new()
+      filled.times() do |cell|
+        color = @full_color
+        if color == nil
+          share = cells <= 1 ? 0.0 : cell.to_f() / (cells - 1)
+          color = self.blend(share)
+        end
+        out.append(Paint::Style.new().foreground(color).render(@full))
+      end
+      empty = Paint::Style.new().foreground(@empty_color).render(@empty * (cells - filled))
+      out.append(empty) if cells > filled
+      out.to_s() + label
+    end
+  end
+end

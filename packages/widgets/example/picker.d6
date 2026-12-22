@@ -1,0 +1,72 @@
+# A full-screen picker built from widgets and the terminal cut: a filterable list
+# of cuts, and a pretend install with a spinner and a progress bar. Run it in a
+# project with both cuts installed:  d6 picker.d6
+require_cut "terminal"
+require_cut "widgets"
+
+CUTS = [
+  {"title": "paint", "description": "Colors, borders and layout"},
+  {"title": "widgets", "description": "Inputs, lists, tables and more"},
+  {"title": "terminal", "description": "Keys, widths and redraws"},
+  {"title": "gremlin", "description": "HTTP server"},
+  {"title": "mjolnir", "description": "Database access"},
+  {"title": "heimdall", "description": "Accounts and sessions"},
+  {"title": "graphql", "description": "GraphQL schemas and execution"},
+  {"title": "markdown", "description": "Markdown to HTML"}
+]
+
+# Every line padded to the screen, so Screen.draw overwrites the last frame.
+def frame(text: String, rows: Int, columns: Int) -> Array
+  lines = Paint.lines(Paint.place(columns, rows, :left, :top, text))
+  lines.map() do |line| Widgets.fit(line, columns) end
+end
+
+def run()
+  keys = Terminal::Keys.new()
+  enter = Widgets::Binding.new(["enter"], "enter", "install")
+  quit = Widgets::Binding.new(["q", "ctrl-c"], "q", "quit")
+  list = nil
+  spinner = Widgets::Spinner.new(:dot, Paint::Style.new().foreground(205))
+  bar = Widgets::Progress.new(30)
+  installing = nil
+  started = 0.0
+  frame_style = Paint::Style.new().padding(1, 2)
+
+  Terminal::Screen.open() do |screen|
+    loop do
+      rows, columns = screen.size()
+      if list == nil
+        list = Widgets::List.new(CUTS, columns - 4, rows - 2).title("Install a cut").extra_keys([enter, quit])
+      end
+      list.resize(columns - 4, rows - 2)
+
+      # The install screen takes over until it finishes.
+      body = list.view()
+      if installing != nil
+        elapsed = Time.monotonic() - started
+        done = [elapsed / 2.0, 1.0].min()
+        label = done < 1.0 ? "#{spinner.at(elapsed)} Installing #{installing}…" : "✓ Installed #{installing}"
+        body = Paint.join_vertical(:left, label, "", bar.view(done), "", Paint::Style.new().faint().render("any key to go back"))
+      end
+      screen.draw(frame(frame_style.render(body), rows, columns))
+
+      bytes = screen.read(80)
+      break if bytes == nil
+      pressed = bytes.empty?() && keys.pending?() ? keys.flush() : keys.feed(bytes)
+      pressed.each() do |key|
+        if installing != nil
+          installing = nil if key != ""
+          next
+        end
+        next if list.update(key)
+        return nil if quit.match?(key)
+        if enter.match?(key) && list.selected() != nil
+          installing = list.selected()["title"]
+          started = Time.monotonic()
+        end
+      end
+    end
+  end
+end
+
+run()

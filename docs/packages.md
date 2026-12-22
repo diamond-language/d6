@@ -432,6 +432,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |
 | `websocket` | WebSocket handshake and framing with [custom client transports](networking.md#http-and-websocket-client-transports) |
+| `widgets` | Text input, list, table, viewport, spinner and progress bar for terminal programs |
 | `window` | Desktop windows showing a web page that can call d6 functions (needs the `d6-window` helper, Linux for now) |
 
 ## What's deliberately out of scope so far

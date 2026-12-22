@@ -22,6 +22,11 @@ come only in minor releases, marked **Breaking** here.
   attributes, padding, margins, ten border styles, widths that wrap, and alignment. It joins
   and places blocks side by side or stacked, and measures text without counting escape
   sequences. It ports the design of Charm's Lip Gloss.
+- The new `widgets` cut 0.1.0 has components for terminal programs, drawn with paint: a text
+  input with shell editing keys, a scrolling viewport, a list with fuzzy filtering and
+  pages, a table, twelve spinners, a gradient progress bar, a paginator and key help. Each
+  takes key names from `Terminal::Keys` and returns its view as a String, so a program owns
+  its loop and tests feed keys. It ports the design of Charm's Bubbles.
 - The new `presence` cut 0.1.0 combines SQLite session heartbeats into one status per user in a game or room.
 
 ## 2.5.2

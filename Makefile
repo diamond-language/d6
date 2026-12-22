@@ -799,6 +799,10 @@ test-paint-package: $(TARGET)
 test-terminal-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/terminal/test.sh </dev/null
 
+.PHONY: test-widgets-package
+test-widgets-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/widgets/test.sh
+
 test-window-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/window/test.sh
 
@@ -1421,6 +1425,7 @@ test-integration:
 	$(MAKE) test-mustache-package
 	$(MAKE) test-paint-package
 	$(MAKE) test-terminal-package
+	$(MAKE) test-widgets-package
 	$(MAKE) test-window-package
 	$(MAKE) test-log-viewer-package
 	$(MAKE) test-active-karma-package

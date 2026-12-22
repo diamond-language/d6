@@ -1,0 +1,68 @@
+module Widgets
+  ## A spinner that shows work is going on. Call `tick` once per `interval` seconds and draw
+  ## `view`, or draw `at(seconds)` with the time since the work began.
+  ##
+  ## ```ruby
+  ## require_cut "widgets"
+  ##
+  ## spinner = Widgets::Spinner.new(:line)
+  ## spinner.view()   # => "|"
+  ## spinner.tick()
+  ## spinner.view()   # => "/"
+  ## spinner.at(0.25)   # => "-"
+  ## ```
+  class Spinner
+    ## The kinds `Spinner.new` takes, each its frames and seconds per frame.
+    KINDS = {
+      "line": [["|", "/", "-", "\\"], 0.1],
+      "dot": [["⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"], 0.1],
+      "mini_dot": [["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 1.0 / 12],
+      "jump": [["⢄", "⢂", "⢁", "⡁", "⡈", "⡐", "⡠"], 0.1],
+      "pulse": [["█", "▓", "▒", "░"], 1.0 / 8],
+      "points": [["∙∙∙", "●∙∙", "∙●∙", "∙∙●"], 1.0 / 7],
+      "globe": [["🌍", "🌎", "🌏"], 0.25],
+      "moon": [["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"], 1.0 / 8],
+      "monkey": [["🙈", "🙉", "🙊"], 1.0 / 3],
+      "meter": [["▱▱▱", "▰▱▱", "▰▰▱", "▰▰▰", "▰▰▱", "▰▱▱", "▱▱▱"], 1.0 / 7],
+      "hamburger": [["☱", "☲", "☴", "☲"], 1.0 / 3],
+      "ellipsis": [["", ".", "..", "..."], 1.0 / 3]
+    }
+
+    ## A spinner of one of the `KINDS` (`:line`, `:dot`, `:mini_dot`, `:jump`, `:pulse`,
+    ## `:points`, `:globe`, `:moon`, `:monkey`, `:meter`, `:hamburger`, `:ellipsis`), or your
+    ## own frames and seconds per frame. `style` colors it.
+    def initialize(kind = :dot, style = nil, frames = nil, interval = nil)
+      if frames == nil
+        found = KINDS[kind.to_s()]
+        raise ArgumentError.new("unknown spinner #{kind.inspect()}") if found == nil
+        frames = found[0]
+        interval = found[1]
+      end
+      raise ArgumentError.new("a spinner needs frames") if frames.empty?()
+      @frames = frames
+      @interval = interval || 0.1
+      @style = style || Paint::Style.new()
+      @frame = 0
+    end
+
+    ## Seconds each frame shows.
+    def interval() -> Float = @interval
+
+    def frames() -> Array = @frames
+
+    ## Moves to the next frame.
+    def tick()
+      @frame = (@frame + 1) % @frames.length()
+      self
+    end
+
+    ## The current frame, styled.
+    def view() -> String = @style.render(@frames[@frame])
+
+    ## The frame to show `seconds` after starting, styled.
+    def at(seconds) -> String
+      index = (seconds / @interval).floor() % @frames.length()
+      @style.render(@frames[index])
+    end
+  end
+end

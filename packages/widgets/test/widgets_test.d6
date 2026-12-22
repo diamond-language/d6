@@ -1,0 +1,168 @@
+# Tests for the widgets cut. `bash test.sh` runs them in a project with the local
+# cuts installed. Paint's profile is :none, so views are plain text.
+
+require_cut "widgets"
+
+STATS = {"checks" => 0, "failures" => 0}
+
+def check(name: String, expected, actual)
+  STATS["checks"] += 1
+  return if actual == expected
+  STATS["failures"] += 1
+  puts("FAIL #{name}")
+  puts("  expected: #{expected.inspect()}")
+  puts("  actual:   #{actual.inspect()}")
+end
+
+def press(widget, keys: Array)
+  keys.each() do |key| widget.update(key) end
+  widget
+end
+
+Paint.use_profile(:none)
+
+# Bindings and help.
+up = Widgets::Binding.new(["up", "k"], "↑/k", "up")
+quit = Widgets::Binding.new(["q"], "q", "quit")
+check("binding matches", true, up.match?("k"))
+check("disabled matches nothing", false, Widgets::Binding.new(["x"], "x", "x").enable(false).match?("x"))
+help = Widgets::Help.new()
+check("short help", "↑/k up • q quit", help.short_view([up, quit]))
+check("disabled left out", "q quit", help.short_view([Widgets::Binding.new(["x"], "x", "x").enable(false), quit]))
+check("cut to width", "↑/k up …", Widgets::Help.new().width(12).short_view([up, quit, quit]))
+check("full help", "↑/k up      q quit\nq   quit          ", help.full_view([[up, quit], [quit]]))
+check("printable", [true, true, false, false], ["a", "日", "up", "ctrl-a"].map() do |key| Widgets.printable?(key) end)
+
+# Spinner.
+spinner = Widgets::Spinner.new(:line)
+check("first frame", "|", spinner.view())
+check("tick", "/", spinner.tick().view())
+check("wraps", "|", spinner.tick().tick().tick().view())
+check("at a time", "\\", spinner.at(0.35))
+check("dot interval", 0.1, Widgets::Spinner.new().interval())
+check("own frames", "b", Widgets::Spinner.new(nil, nil, ["a", "b"], 0.5).tick().view())
+refused = false
+begin
+  Widgets::Spinner.new(:wobble)
+rescue error: ArgumentError
+  refused = true
+end
+check("unknown spinner", true, refused)
+
+# Progress.
+check("half", "████░░░  50%", Widgets::Progress.new(12).view(0.5))
+check("no percentage", "██░░░░░░", Widgets::Progress.new(8, false).view(0.25))
+check("clamped", "████ 100%", Widgets::Progress.new(9).view(1.7))
+check("empty", "░░░░   0%", Widgets::Progress.new(9).view(-1))
+check("characters", "##--", Widgets::Progress.new(4, false).characters("#", "-").view(0.5))
+Paint.use_profile(:true_color)
+blend = Widgets::Progress.new(2, false).gradient("#000000", "#ffffff").view(1.0)
+check("gradient ends", "\e[38;2;0;0;0m█\e[0m\e[38;2;255;255;255m█\e[0m", blend)
+Paint.use_profile(:none)
+
+# Paginator.
+pages = Widgets::Paginator.new(2).total_items(5)
+check("pages", 3, pages.pages())
+check("dots", "•○○", pages.view())
+check("next", true, pages.update("l"))
+check("bounds", [2, 4], pages.bounds(5))
+check("numbers", "2/3", pages.style(:numbers).view())
+press(pages, ["right", "right"])
+check("last page bounds", [4, 5], pages.bounds(5))
+check("stops at the end", false, pages.update("right"))
+check("shrinking keeps the page in range", 0, pages.total_items(1).page())
+
+# Text input.
+input = Widgets::TextInput.new()
+press(input, ["h", "i", "left", "!"])
+check("insert at cursor", "h!i", input.value())
+check("cursor position", 2, input.position())
+press(input, ["home", "delete"])
+check("home and delete", "!i", input.value())
+press(input, ["end", "backspace", "backspace", "backspace"])
+check("backspace past start", "", input.value())
+input.set_value("one two three")
+press(input, ["ctrl-w"])
+check("ctrl-w deletes a word", "one two ", input.value())
+press(input, ["ctrl-a", "right", "ctrl-k"])
+check("ctrl-k deletes to the end", "o", input.value())
+input.set_value("abc").set_position(1)
+press(input, ["ctrl-u"])
+check("ctrl-u deletes to the start", "bc", input.value())
+check("unknown keys aren't used", false, input.update("f5"))
+check("limit", "ab", press(Widgets::TextInput.new().limit(2), ["a", "b", "c"]).value())
+check("view shows the cursor at the end", "> ab ", Widgets::TextInput.new().set_value("ab").view())
+check("placeholder", "Name: Ada", Widgets::TextInput.new("Name: ").placeholder("Ada").view())
+check("password", "> •••• ", Widgets::TextInput.new().echo(:password).set_value("pass").view())
+check("hidden", "> ", Widgets::TextInput.new().echo(:none).set_value("pass").blur().view())
+check("blurred ignores keys", "", press(Widgets::TextInput.new().blur(), ["a"]).value())
+scrolled = Widgets::TextInput.new("").width(4).set_value("abcdefgh")
+check("scrolls to the cursor", "fgh ", scrolled.view())
+press(scrolled, ["home"])
+check("scrolls back", "abcd", scrolled.view())
+Paint.use_profile(:ansi)
+check("cursor is reversed", "> a\e[7m \e[0m", Widgets::TextInput.new().set_value("a").view())
+Paint.use_profile(:none)
+
+# Viewport.
+pager = Widgets::Viewport.new(4, 2).content("one\ntwo\nthree\nfour\nfive")
+check("viewport view", "one \ntwo ", pager.view())
+check("down", true, pager.update("j"))
+check("cuts wide lines", "two \nthre", pager.view())
+press(pager, ["end"])
+check("bottom", true, pager.at_bottom?())
+check("percent", 1.0, pager.scroll_percent())
+check("can't go further", false, pager.update("down"))
+press(pager, ["b"])
+check("page up", 1, pager.offset())
+check("pads short content", "x   \n    ", Widgets::Viewport.new(4, 2).content("x").view())
+check("shorter content moves up", 0, pager.content("a").offset())
+
+# List.
+fruit = Widgets::List.new(["apple", "banana", "cherry", "date"], 24, 12).title("Fruit")
+check("list starts at the top", "apple", fruit.selected())
+press(fruit, ["down", "down"])
+check("moves", "cherry", fruit.selected())
+press(fruit, ["up", "up", "up"])
+check("stops at the top", "apple", fruit.selected())
+press(fruit, ["G"])
+check("end", "date", fruit.selected())
+press(fruit, ["/", "a"])
+check("filtering", true, fruit.filtering?())
+check("contains first, then letters in order", ["apple", "banana", "date"], fruit.visible())
+press(fruit, ["n", "enter"])
+check("filter applied", ["banana"], fruit.visible())
+check("filter term", "an", fruit.filter_term())
+check("help while filtered mentions clearing", true, fruit.keys().map() do |b| b.help() end.include?("clear filter"))
+press(fruit, ["escape"])
+check("escape clears", 4, fruit.visible().length())
+press(fruit, ["/", "z", "escape"])
+check("cancel keeps the old filter", "", fruit.filter_term())
+lines = Paint.lines(Widgets::List.new(["apple", "banana"], 16, 9).title("Fruit").show_descriptions(false).view())
+check("list view", [" Fruit          ", "2 items         ", "                ", "│ apple         ",
+  "                ", "  banana        ", "                "], lines.take(7))
+check("list fills its height", 9, lines.length())
+check("every line fills the width", true, lines.all?() do |line| Paint.width(line) == 16 end)
+described = Widgets::List.new([{"title": "Ada", "description": "mathematician"}], 20, 10)
+check("descriptions", "│ mathematician     ", Paint.lines(described.view())[4])
+paged = Widgets::List.new((1..20).map() do |n| "item #{n}" end, 20, 10).show_descriptions(false)
+press(paged, ["right"])
+check("next page", "item 3", paged.selected())
+check("pager shows", true, paged.view().include?("○•"))
+check("empty list", nil, Widgets::List.new([], 20, 10).selected())
+
+# Table.
+cities = Widgets::Table.new([["City", 8], ["People", 7]],
+  [["Tokyo", "37.2M"], ["Delhi", "32.9M"], ["Shanghai", "29.2M"], ["São Paulo", "22.4M"]], 4)
+check("table view", " City      People  \n───────────────────\n Tokyo     37.2M   \n Delhi     32.9M   ", cities.view())
+press(cities, ["down", "down"])
+check("scrolls with the cursor", " Delhi     32.9M   \n Shanghai  29.2M   ", Paint.lines(cities.view()).drop(2).join("\n"))
+check("selected", ["Shanghai", "29.2M"], cities.selected())
+press(cities, ["G"])
+check("cut cells", " São Pau…  22.4M   ", Paint.lines(cities.view())[3])
+check("top", true, cities.update("g"))
+check("blurred ignores keys", false, cities.blur().update("down"))
+check("empty table", nil, Widgets::Table.new([["A", 3]], [], 4).selected())
+
+puts("#{STATS["checks"]} checks, #{STATS["failures"]} failures")
+exit(STATS["failures"] == 0 ? 0 : 1)
