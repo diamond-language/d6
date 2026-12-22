@@ -1144,3 +1144,21 @@ credential 97 (30 minutes, `publish:terminal_paint`) immediately after publicati
 verified d6's 35 public cuts, including a locked reinstall. The check of legbracelet's inventory reports
 terminal_paint as differing until the other two cuts are bumped. terminal_widgets and terminal_markdown 0.1.0
 require `^0.1.0`, so a lock holding all three resolves terminal_paint 0.1.0. Their next versions widen the range.
+
+On 2026-12-22 UTC we published `terminal` 0.3.0 from d6 main `70d68e20` (#820: Alt keys, bracketed paste, focus
+reports and modifier keys). The archive SHA-256 was
+`ebe89adc225ab8e1e3de8c6184537299006f3315c5425a02401c9d91be2b1ae9`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-22-223034-pre-terminal`). We shredded the local file and
+revoked credential 98 (30 minutes, `publish:terminal`) immediately after publication. `tools/verify_registry_launch.d6`
+verified d6's 35 public cuts, including a locked reinstall.
+
+On 2026-12-22 UTC we published `terminal_widgets` 0.2.0 and `terminal_markdown` 0.2.0 from diamond-language/legbracelet
+main `4c85b17` (legbracelet#25, the rest of Bubbles; legbracelet#26, the rest of Glamour). Both now require
+terminal_paint `^0.2.0`. The archive SHA-256s were
+`e837e817e9e1c777e71253525f42c99274ea494c0c4e6c308501f287cbeaac32` (terminal_widgets) and
+`851017bc6c288d29e4d95fb6d55e450b3274de4c6ad4093e089bc6f41f398eea` (terminal_markdown). The pre-publication snapshot
+passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-22-223408-pre-terminal_widgets-terminal_markdown`). We shredded the local
+file and revoked credential 99 (30 minutes, one `publish:` scope per cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 3, each including a locked reinstall,
+so the terminal_paint mismatch noted above is resolved.
