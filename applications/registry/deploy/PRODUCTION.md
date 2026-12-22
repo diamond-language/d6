@@ -1134,3 +1134,13 @@ snapshot passed restore verification
 (`~/diamond-registry-backups/cutbackup-2026-12-22-211513-pre-terminal-terminal_paint-terminal_widgets-terminal_markdown`).
 We shredded the local file and revoked credential 96 (30 minutes, one `publish:` scope per cut) immediately after
 publication. `tools/verify_registry_launch.d6` verified all 38 public cuts, including a locked reinstall.
+
+On 2026-12-22 UTC we published `terminal_paint` 0.2.0 from diamond-language/legbracelet main `abca3717`
+(legbracelet#24: the rest of Lip Gloss, including layers, hyperlinks, underline styles and gradients). It was the first cut
+published from another repository (`publish_cuts.sh --repo ../legbracelet`, after #819). The archive SHA-256
+was `b88891c06137c5b3723f849744c90d1ff06d1ad40863d9db2059fd184dadedeb`. The pre-publication snapshot passed
+restore verification (`~/diamond-registry-backups/cutbackup-2026-12-22-220706-pre-terminal_paint`). We shredded the local file and revoked
+credential 97 (30 minutes, `publish:terminal_paint`) immediately after publication. `tools/verify_registry_launch.d6`
+verified d6's 35 public cuts, including a locked reinstall. The check of legbracelet's inventory reports
+terminal_paint as differing until the other two cuts are bumped. terminal_widgets and terminal_markdown 0.1.0
+require `^0.1.0`, so a lock holding all three resolves terminal_paint 0.1.0. Their next versions widen the range.

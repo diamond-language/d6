@@ -1,7 +1,7 @@
 {
   "legbracelet": {
     "repository": "https://github.com/diamond-language/legbracelet",
-    "ref": "1fa7fb2c3361dd1bfdbe7a7ea30bd75d2045fbe5",
+    "ref": "abca371777cde5340f2141534d8f5614b6b81d5e",
     "cuts": ["terminal_markdown", "terminal_paint", "terminal_widgets"]
   }
 }
