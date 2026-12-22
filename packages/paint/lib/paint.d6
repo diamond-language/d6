@@ -168,7 +168,33 @@ module Paint
       end
       lines.push(current.to_s()) if used > 0 || current.length() > 0
     end
-    lines
+    Paint.carry_styles(lines)
+  end
+
+  ## `lines` made to stand alone: a style still open at the end of a line is reset there
+  ## and started again at the beginning of the next, so each line can be indented, framed
+  ## or drawn on its own. `wrap` does this to the lines it returns.
+  ##
+  ## ```ruby
+  ## require_cut "paint"
+  ##
+  ## Paint.carry_styles(["\e[1mone", "two\e[0m"])   # => ["\x1b[1mone\x1b[0m", "\x1b[1mtwo\x1b[0m"]
+  ## ```
+  def self.carry_styles(lines: Array) -> Array[String]
+    open = ""
+    lines.map() do |line|
+      out = open + line
+      Paint.tokens(line).each() do |token|
+        piece, escape = token
+        next unless escape && piece.start_with?("\e[") && piece.end_with?("m")
+        if piece == RESET || piece == "\e[m"
+          open = ""
+        else
+          open = open + piece
+        end
+      end
+      open == "" || out.end_with?(RESET) ? out : out + RESET
+    end
   end
 
   # ---- Color profiles ----

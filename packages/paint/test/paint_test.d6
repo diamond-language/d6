@@ -36,6 +36,8 @@ check("wrap at spaces", ["the quick", "brown fox"], Paint.wrap("the quick brown 
 check("wrap a long word", ["abcd", "ef"], Paint.wrap("abcdef", 4))
 check("wrap keeps newlines", ["a", "b"], Paint.wrap("a\nb", 4))
 check("wrap skips escapes", ["\e[1mab\e[0m cd"], Paint.wrap("\e[1mab\e[0m cd", 5))
+check("wrap carries open styles", ["\e[1mab\e[0m", "\e[1mcd\e[0m"], Paint.wrap("\e[1mab cd\e[0m", 2))
+check("carry leaves closed lines", ["\e[1ma\e[0m", "b"], Paint.carry_styles(["\e[1ma\e[0m", "b"]))
 
 # Colors and their downgrades.
 check("hex", [255, 136, 0], Paint::Color.parse("#ff8800").rgb())
