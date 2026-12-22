@@ -46,6 +46,27 @@ A lone ESC could be the start of a sequence, so it waits too. When a read
 comes back empty and `pending?` is true, call `flush`: the ESC becomes
 `"escape"`.
 
+## Terminal::Mouse
+
+`Terminal::Screen.open(:cells)` turns on mouse events for clicks, the wheel and drags, and
+`open(:all)` for every move as well. `Terminal::Keys` reports each event as a key,
+`"mouse:BUTTON:ACTION:X:Y"`, among the others, and `Terminal::Mouse.parse(key)` reads it
+into a Hash:
+
+```ruby
+require_cut "terminal"
+
+keys = Terminal::Keys.new()
+key = keys.feed("\e[<0;12;4M")[0]   # what a left click at column 12, row 4 sends
+key                                  # => "mouse:left:press:11:3"
+Terminal::Mouse.parse(key)["x"]      # => 11
+```
+
+BUTTON is `left`, `middle`, `right`, `none` (moving with no button held), `wheel-up`,
+`wheel-down`, `wheel-left` or `wheel-right`, with `shift+`, `alt+` or `ctrl+` in front for
+held modifiers. ACTION is `press`, `release`, `drag` or `move`. X and Y count columns and
+rows from 0 at the top left. `Terminal::Mouse.event?(key)` tells mouse keys from the rest.
+
 ## Terminal::Cells
 
 - `Terminal::Cells.fit(text, width)` cuts or pads `text` to exactly `width`
@@ -58,7 +79,7 @@ and emoji line up.
 
 ## Terminal::Screen
 
-- `Terminal::Screen.open() do |screen| ... end` runs the block in raw mode on
+- `Terminal::Screen.open(mouse = nil) do |screen| ... end` runs the block in raw mode on
   the alternate screen, and restores the terminal however the block ends.
   It raises `IOError` when standard input is not a terminal.
 - `size()` is `[rows, columns]`.
