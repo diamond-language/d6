@@ -1162,3 +1162,10 @@ passed restore verification
 file and revoked credential 99 (30 minutes, one `publish:` scope per cut) immediately after publication.
 `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 3, each including a locked reinstall,
 so the terminal_paint mismatch noted above is resolved.
+
+On 2026-12-22 UTC we published the new cut `terminal_program` 0.1.0 from diamond-language/legbracelet main `446bc0c`
+(legbracelet#27: Bubble Tea's runtime, on terminal 0.3.0). The archive SHA-256 was
+`3ca20a7fe0dc2b9b4a2927ef26ae2019658fc30f0d6854885161606e9212abf7`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-22-224911-pre-terminal_program`). We shredded the local file
+and revoked credential 100 (30 minutes, `publish:terminal_program`) immediately after publication.
+`tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 4, each including a locked reinstall.
