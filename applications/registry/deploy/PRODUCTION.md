@@ -1122,3 +1122,15 @@ window, real lockout waits) with `publish_cuts.sh`. The archive SHA-256 was
 verification (`~/diamond-registry-backups/cutbackup-2026-12-21-035601-pre-heimdall`). We shredded the local file and
 revoked credential 93 (30 minutes, `publish:heimdall`) immediately after publication. `tools/verify_registry_launch.d6`
 verified all 33 public cuts, including a locked reinstall.
+
+On 2026-12-22 UTC we published `terminal` 0.2.0 and the new `terminal_paint`, `terminal_widgets` and
+`terminal_markdown` 0.1.0 from main `8c4c680e` (#818: ports of Charm's Lip Gloss, Bubbles and Glamour, and mouse
+input in `terminal`) with `publish_cuts.sh`. The archive SHA-256s were
+`c940819d377cf005faa3b9ff3614467a7e6d85e35d4ad255f7933f96650dd139` (terminal),
+`aec78b1273a07c4e805dc3cdf701bc9632bb9343561bc1884a801dd7ebb10a23` (terminal_paint),
+`c09538c1afed644e5e9fc375d8ae6c755324d1c3f9bba917df1f287db1424db3` (terminal_widgets) and
+`a7d5e39827965e21fd8874b96b97c6f3e23b87f3884407269ee2e5eeefcfb6a1` (terminal_markdown). The pre-publication
+snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-22-211513-pre-terminal-terminal_paint-terminal_widgets-terminal_markdown`).
+We shredded the local file and revoked credential 96 (30 minutes, one `publish:` scope per cut) immediately after
+publication. `tools/verify_registry_launch.d6` verified all 38 public cuts, including a locked reinstall.
