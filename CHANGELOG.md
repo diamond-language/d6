@@ -21,8 +21,8 @@ come only in minor releases, marked **Breaking** here.
   16 colors (each turned into the nearest the terminal shows, and none at all into a
   pipe), text attributes, padding, margins, ten border styles, widths that wrap, and
   alignment. It draws tables, nested lists and trees, joins and places blocks side by side
-  or stacked, and measures text without
-  counting escape sequences. It ports the design of Charm's Lip Gloss.
+  or stacked, and measures text without counting escape sequences. It ports the design of
+  Charm's Lip Gloss.
 - The new `terminal_widgets` cut 0.1.0 has components for terminal programs, drawn with
   terminal_paint: a text input with shell editing keys, a scrolling viewport, a list with
   fuzzy filtering and pages, a table, twelve spinners, a gradient progress bar, a paginator
