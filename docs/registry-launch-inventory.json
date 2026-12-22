@@ -326,12 +326,12 @@
     },
     {
       "archive": "terminal.tar",
-      "code_sha256": "3cf60c98ba08937630fc024cbb7dd4f319acfc88602793f60b5c6888af509193",
+      "code_sha256": "569d01a9271406fe74a0fa12c2a9164a86c0774380b48083e4600b088a13d156",
       "dependencies": {},
       "name": "terminal",
-      "sha256": "c940819d377cf005faa3b9ff3614467a7e6d85e35d4ad255f7933f96650dd139",
-      "size": 28160,
-      "version": "0.2.0"
+      "sha256": "ebe89adc225ab8e1e3de8c6184537299006f3315c5425a02401c9d91be2b1ae9",
+      "size": 31232,
+      "version": "0.3.0"
     },
     {
       "archive": "window.tar",

@@ -40,7 +40,17 @@ This installs the cut into `cuts/terminal/`; load it with `require_cut "terminal
 `"enter"`, `"tab"`, `"backspace"`, `"escape"`, `"ctrl-c"`, `"up"`, `"down"`,
 `"left"`, `"right"`, `"home"`, `"end"`, `"insert"`, `"delete"`, `"page-up"`,
 `"page-down"` and `"shift-tab"`. A key split across reads waits for the rest.
-Alt with a key arrives as `"escape"` and then the key.
+Modifiers held with those keys come in front: `"ctrl-left"`, `"shift-up"`. Alt held
+with any other key comes as one key, `"alt-b"` or `"alt-backspace"`;
+`Terminal::Keys.new(false)` reports `"escape"` and then the key instead, as before 0.3.0.
+Text pasted with bracketed paste on comes as one key, `"paste:"` and the text, and focus
+reports as `"focus-in"` and `"focus-out"`:
+
+```ruby
+require_cut "terminal"
+
+Terminal::Keys.new().feed("\eb\e[1;5D\e[200~hi\e[201~")   # => ["alt-b", "ctrl-left", "paste:hi"]
+```
 
 A lone ESC could be the start of a sequence, so it waits too. When a read
 comes back empty and `pending?` is true, call `flush`: the ESC becomes
@@ -79,8 +89,9 @@ and emoji line up.
 
 ## Terminal::Screen
 
-- `Terminal::Screen.open(mouse = nil) do |screen| ... end` runs the block in raw mode on
-  the alternate screen, and restores the terminal however the block ends.
+- `Terminal::Screen.open(mouse = nil, paste = false, focus = false) do |screen| ... end`
+  runs the block in raw mode on the alternate screen, and restores the terminal however
+  the block ends. `paste` turns on bracketed paste and `focus` focus reports.
   It raises `IOError` when standard input is not a terminal.
 - `size()` is `[rows, columns]`.
 - `read(wait)` returns the bytes that arrive within `wait` milliseconds: `""`

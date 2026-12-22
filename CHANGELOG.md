@@ -40,6 +40,13 @@ come only in minor releases, marked **Breaking** here.
   `make test-docs`, and each page links to the cut's own repository.
   `tools/prepare_registry_seed.d6` and `tools/verify_registry_launch.d6` take
   `--external INVENTORY` for dependencies published from another inventory.
+- terminal 0.3.0: `Terminal::Keys` reports Alt held with a key as one key, `"alt-b"`, where
+  it used to report `"escape"` and then the key. **Breaking**: `Terminal::Keys.new(false)`
+  keeps the old keys. Modifiers held with cursor and editing keys come in front
+  (`"ctrl-left"`, `"shift-up"`). `Terminal::Screen.open(mouse, paste, focus)` turns on
+  bracketed paste, so pasted text arrives as one `"paste:..."` key, and focus reports,
+  `"focus-in"` and `"focus-out"`. The Bubble Tea runtime being written in legbracelet
+  needs these keys.
 - terminal 0.2.0: `Terminal::Screen.open(:cells)` or `open(:all)` turns on mouse input.
   `Terminal::Keys` reports clicks, wheel turns, drags and moves as keys such as
   `"mouse:left:press:11:3"`, which `Terminal::Mouse.parse` reads into a Hash.

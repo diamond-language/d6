@@ -23,10 +23,16 @@ module Terminal
     TILDES = {"1" => "home", "2" => "insert", "3" => "delete", "4" => "end", "5" => "page-up",
               "6" => "page-down", "7" => "home", "8" => "end"}
 
+    # Around text pasted with bracketed paste on.
+    PASTE_START = "\e[200~"
+    PASTE_END = "\e[201~"
+
     ## A decoder with nothing pending. Keep one for the life of the program: it holds partial
-    ## sequences between reads.
-    def initialize()
+    ## sequences between reads. With `alt` (the default), Alt held with a key comes as one
+    ## key, `"alt-b"`; with `alt` false, as `"escape"` and then the key, as before 0.3.0.
+    def initialize(alt: Bool = true)
       @pending = ""
+      @alt = alt
     end
 
     ## Whether part of a key is waiting for more bytes: a split escape sequence or multi-byte
@@ -51,9 +57,16 @@ module Terminal
     ## - `"up"`, `"down"`, `"left"`, `"right"`, `"home"`, `"end"`, `"insert"`, `"delete"`,
     ##   `"page-up"`, `"page-down"`
     ## - control keys as `"ctrl-c"`, `"ctrl-d"` and so on
+    ## - modifiers held with a cursor or editing key in front of it: `"ctrl-left"`,
+    ##   `"shift-up"`, `"alt-delete"`, `"ctrl-shift-right"`
+    ## - Alt held with any other key as `"alt-"` and the key: `"alt-b"`, `"alt-backspace"`,
+    ##   `"alt-ctrl-a"` (see `new`)
+    ## - text pasted while `Screen.open` has bracketed paste on as one key, `"paste:"` and
+    ##   the text
+    ## - `"focus-in"` and `"focus-out"` when the terminal window gains or loses focus, while
+    ##   `Screen.open` has focus reports on
     ##
-    ## Alt with a key arrives as `"escape"` followed by the key. Bytes that end partway
-    ## through a key are kept for the next call.
+    ## Bytes that end partway through a key are kept for the next call.
     ##
     ## ```ruby
     ## require_cut "terminal"
@@ -146,10 +159,20 @@ module Terminal
       return 0 if remaining == 1
       second = @pending.byteslice(index + 1, 1)
       unless second == "[" || second == "O"
-        # ESC then a key: Alt held down. Report the Escape, then the key.
-        keys.push("escape")
-        return 1
+        unless @alt
+          # ESC then a key: Alt held down. Report the Escape, then the key.
+          keys.push("escape")
+          return 1
+        end
+        # ESC then a key: Alt held down. Decode the key, then name it with alt-.
+        inner = []
+        taken = self.decode_at(index + 1, inner)
+        return 0 if taken == 0
+        inner.each() do |key| keys.push(key.start_with?("alt-") || key.include?(":") ? key : "alt-" + key) end
+        return taken + 1
       end
+      return self.decode_paste(index, keys) if @pending.byteslice(index, 6) == PASTE_START
+      return 0 if PASTE_START.start_with?(@pending.byteslice(index, remaining)) && remaining < 6
       # Parameters run until a final byte between @ and ~.
       stop = index + 2
       while stop < @pending.bytesize()
@@ -165,9 +188,40 @@ module Terminal
         keys.push(key) if key != nil
         return stop - index + 1
       end
-      key = final == "~" ? TILDES[parameters.split(";")[0]] : FINALS[final]
+      if second == "[" && parameters == "" && (final == "I" || final == "O")
+        keys.push(final == "I" ? "focus-in" : "focus-out")
+        return stop - index + 1
+      end
+      fields = parameters.split(";")
+      key = final == "~" ? TILDES[fields[0]] : FINALS[final]
+      if key != nil && fields.length() >= 2
+        key = Terminal::Keys.modifiers(fields[1].to_i()) + key
+      end
       keys.push(key) if key != nil
       stop - index + 1
+    end
+
+    # The names in front of a key for an xterm modifier parameter: 1 + shift (1) + alt (2)
+    # + ctrl (4).
+    def self.modifiers(code: Int) -> String
+      bits = code - 1
+      return "" if bits <= 0
+      out = ""
+      out = out + "ctrl-" if (bits & 4) != 0
+      out = out + "alt-" if (bits & 2) != 0
+      out = out + "shift-" if (bits & 1) != 0
+      out
+    end
+
+    # A bracketed paste: everything up to ESC [ 201 ~ is one "paste:" key, newlines and all.
+    def decode_paste(index: Int, keys: Array) -> Int
+      body = index + PASTE_START.bytesize()
+      rest = @pending.byteslice(body, @pending.bytesize() - body)
+      finish = rest.index(PASTE_END)
+      return 0 if finish == nil
+      text = rest.slice(0, finish)
+      keys.push("paste:" + text.gsub("\r\n", "\n").gsub("\r", "\n"))
+      PASTE_START.bytesize() + text.bytesize() + PASTE_END.bytesize()
     end
   end
 
@@ -348,6 +402,8 @@ module Terminal
     ##
     ## `mouse` turns on mouse events, which arrive as keys (see `Terminal::Mouse`): `:cells` for
     ## clicks, the wheel and drags, `:all` for every move as well. They're off again afterwards.
+    ## `paste` turns on bracketed paste, so pasted text arrives as one `"paste:..."` key rather
+    ## than as keys typed one by one, and `focus` reports `"focus-in"` and `"focus-out"`.
     ##
     ## A small to-do list: arrow keys move, space toggles, `q` quits:
     ##
@@ -383,8 +439,10 @@ module Terminal
     ##   end
     ## end
     ## ```
-    def self.open(mouse = nil, &block)
+    def self.open(mouse = nil, paste: Bool = false, focus: Bool = false, &block)
       modes = Terminal::Screen.mouse_modes(mouse)
+      modes.push(2004) if paste
+      modes.push(1004) if focus
       screen = Terminal::Screen.new()
       STDIN.raw() do
         screen.write(ENTER + modes.map() do |mode| "\e[?#{mode}h" end.join(""))
