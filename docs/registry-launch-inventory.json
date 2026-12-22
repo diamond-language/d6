@@ -326,42 +326,42 @@
     },
     {
       "archive": "terminal.tar",
-      "code_sha256": "1eea7afb2c5629f95cb4c7abee6ee027445787a4edc6864fa1f06f2943bd7af8",
+      "code_sha256": "3cf60c98ba08937630fc024cbb7dd4f319acfc88602793f60b5c6888af509193",
       "dependencies": {},
       "name": "terminal",
-      "sha256": "f093448848a16ba91ab21d77518d36eda3b8b0d87a11f41424e70d03944d7742",
-      "size": 23040,
-      "version": "0.1.3"
+      "sha256": "c940819d377cf005faa3b9ff3614467a7e6d85e35d4ad255f7933f96650dd139",
+      "size": 28160,
+      "version": "0.2.0"
     },
     {
       "archive": "terminal_paint.tar",
-      "code_sha256": "61cff39d4e91899c23f48cffcb09213ffef40008b39d1cb6b33fc62fefbf4aac",
+      "code_sha256": "554a8bdfb58b496be4b35381a9f4c77c250572be33979cf059628653f19477c5",
       "dependencies": {},
       "name": "terminal_paint",
-      "sha256": "c4a27c50a2414255e965c7ceb87f6a50d86d187f959c838744291cfbcdf210a4",
-      "size": 49152,
+      "sha256": "aec78b1273a07c4e805dc3cdf701bc9632bb9343561bc1884a801dd7ebb10a23",
+      "size": 66048,
       "version": "0.1.0"
     },
     {
       "archive": "terminal_markdown.tar",
-      "code_sha256": "657ca16496305ab0c90150d82778e2dcd3c3b9edaebfed739a8f71b7dc3aa193",
+      "code_sha256": "afa6f76ca4c21bec5bfcecf4f9fa4529725dee82c131c7c3116e0ff8daed7c2a",
       "dependencies": {
         "terminal_paint": "^0.1.0"
       },
       "name": "terminal_markdown",
-      "sha256": "a85af31348e7b6327bd5dbcc7e30f6ab214cc83f85c72a946fad57783190f791",
-      "size": 36352,
+      "sha256": "a7d5e39827965e21fd8874b96b97c6f3e23b87f3884407269ee2e5eeefcfb6a1",
+      "size": 56832,
       "version": "0.1.0"
     },
     {
       "archive": "terminal_widgets.tar",
-      "code_sha256": "bce2e624364b25a2bd06bff7c5f3f4cbd5ddc570dd05c3e66d78998afd42130c",
+      "code_sha256": "1d9a61194dc0f29a25c78caccc1f23e628972dc474d8c4514a10508a620c1550",
       "dependencies": {
         "terminal_paint": "^0.1.0"
       },
       "name": "terminal_widgets",
-      "sha256": "13206a269acd9e85f3be08972474292d2212bdf230b60ad4d8a9f3c63a92eaa5",
-      "size": 54784,
+      "sha256": "c09538c1afed644e5e9fc375d8ae6c755324d1c3f9bba917df1f287db1424db3",
+      "size": 83456,
       "version": "0.1.0"
     },
     {

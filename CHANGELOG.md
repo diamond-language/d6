@@ -31,9 +31,10 @@ come only in minor releases, marked **Breaking** here.
   returns its view as a String, so a program owns its loop and tests feed keys. It ports
   the design of Charm's Bubbles.
 - The new `terminal_markdown` cut 0.1.0 draws Markdown in the terminal with terminal_paint:
-  styled headings, emphasis, inline code and links, lists with task boxes, quotes, code
-  blocks, tables and rules, wrapped to a width. Dark, light and plain themes are d6 values
-  with parts to change, and a pipe gets plain text. It ports the design of Charm's Glamour.
+  styled headings (ATX and setext), emphasis, inline code and links, lists with task
+  boxes, quotes, code blocks highlighted for a dozen languages, tables, definition lists,
+  footnotes and rules, wrapped to a width. Dark, light and plain themes are d6 values with
+  parts to change, and a pipe gets plain text. It ports the design of Charm's Glamour.
 - terminal 0.2.0: `Terminal::Screen.open(:cells)` or `open(:all)` turns on mouse input.
   `Terminal::Keys` reports clicks, wheel turns, drags and moves as keys such as
   `"mouse:left:press:11:3"`, which `Terminal::Mouse.parse` reads into a Hash.

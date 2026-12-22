@@ -3,10 +3,11 @@
 ## with the `terminal_paint` cut. For a README in a CLI's `--help`, release notes, or a chat
 ## message. A port of the ideas in Charm's Glamour (MIT) to d6.
 ##
-## It reads the Markdown the `markdown` cut does: ATX headings, paragraphs, fenced and
-## indented code, nested bullet and ordered lists, tables, block quotes, rules, inline
-## code, links, autolinks, images, `**strong**`, `*emphasis*`, `~~strikethrough~~` and
-## backslash escapes. HTML passes through as text.
+## It reads the Markdown the `markdown` cut does, and a little more: ATX and setext
+## headings, paragraphs, fenced code (syntax highlighted for common languages) and
+## indented code, nested bullet and ordered lists, tables, block quotes, rules, definition
+## lists, footnotes, inline code, links, autolinks, images, `**strong**`, `*emphasis*`,
+## `~~strikethrough~~` and backslash escapes. HTML passes through as text.
 ##
 ## Output that isn't a terminal gets no escape sequences (see `TerminalPaint.profile`), so the
 ## same call prints readable plain text into a pipe.
@@ -43,9 +44,11 @@ module TerminalMarkdown
   class Theme
     ## The style names: `heading1` to `heading6`, `text`, `strong`, `emphasis`,
     ## `strikethrough`, `code`, `code_block`, `link`, `link_text`, `image`, `quote`,
-    ## `rule`, `bullet_style`, `task`, `table_header`, `table_border`. The other settings:
+    ## `rule`, `bullet_style`, `task`, `table_header`, `table_border`, `footnote`,
+    ## `definition_term`, `definition_marker_style`, and `syntax_keyword`, `syntax_string`,
+    ## `syntax_comment`, `syntax_number` and `syntax_constant` for code. The other settings:
     ## `bullet` ("•"), `quote_bar` ("│ "), `rule_char` ("─"), `heading_prefix` (true: "## "
-    ## before level 2 and down), `code_indent` (2) and `margin` (2).
+    ## before level 2 and down), `code_indent` (2), `margin` (2) and `definition_marker` ("→ ").
     def initialize(settings: Hash)
       @settings = settings
     end
@@ -63,7 +66,7 @@ module TerminalMarkdown
 
     def self.base() -> Hash
       {"bullet": "•", "quote_bar": "│ ", "rule_char": "─", "heading_prefix": true,
-       "code_indent": 2, "margin": 2}
+       "code_indent": 2, "margin": 2, "definition_marker": "→ "}
     end
 
     ## Colors for a dark background.
@@ -79,7 +82,11 @@ module TerminalMarkdown
         "code_block": s.foreground(244), "link": s.foreground(30).underline(),
         "link_text": s.foreground(35).bold(), "image": s.foreground(212),
         "quote": s.foreground(244), "rule": s.foreground(240), "bullet_style": s.foreground(252),
-        "task": s.foreground(212), "table_header": s.bold(), "table_border": s.foreground(240)
+        "task": s.foreground(212), "table_header": s.bold(), "table_border": s.foreground(240),
+        "syntax_keyword": s.foreground(141), "syntax_string": s.foreground(150),
+        "syntax_comment": s.foreground(242).italic(), "syntax_number": s.foreground(215),
+        "syntax_constant": s.foreground(215), "footnote": s.foreground(212),
+        "definition_term": s.bold(), "definition_marker_style": s.foreground(240)
       }))
     end
 
@@ -96,7 +103,11 @@ module TerminalMarkdown
         "code_block": s.foreground(242), "link": s.foreground(36).underline(),
         "link_text": s.foreground(29).bold(), "image": s.foreground(205),
         "quote": s.foreground(242), "rule": s.foreground(249), "bullet_style": s.foreground(234),
-        "task": s.foreground(205), "table_header": s.bold(), "table_border": s.foreground(249)
+        "task": s.foreground(205), "table_header": s.bold(), "table_border": s.foreground(249),
+        "syntax_keyword": s.foreground(91), "syntax_string": s.foreground(28),
+        "syntax_comment": s.foreground(245).italic(), "syntax_number": s.foreground(166),
+        "syntax_constant": s.foreground(166), "footnote": s.foreground(205),
+        "definition_term": s.bold(), "definition_marker_style": s.foreground(249)
       }))
     end
 
@@ -112,7 +123,9 @@ module TerminalMarkdown
   ## Turns Markdown into a list of blocks, each a Hash with a `"type"`: `heading`
   ## (`level`, `text`), `paragraph` (`text`), `code` (`language`, `lines`), `quote`
   ## (`blocks`), `list` (`ordered`, `start`, `items`: each `{"task", "blocks"}`), `rule`,
-  ## `table` (`header`, `align`, `rows`) or `html` (`lines`). Inline text stays raw.
+  ## `table` (`header`, `align`, `rows`), `definitions` (`items`: each `{"terms",
+  ## "definitions"}`), `html` (`lines`), and last `footnotes` (`notes`: each `{"number",
+  ## "label", "blocks"}`) when any are referenced. Inline text stays raw.
   class Parser
     HEADING = Regexp.new("^ {0,3}(#" + "{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
     RULE = Regexp.new("^ {0,3}(?:(?:-[ \t]*){3,}|(?:\\*[ \t]*){3,}|(?:_[ \t]*){3,})$")
@@ -121,10 +134,73 @@ module TerminalMarkdown
     MARKER = Regexp.new("^( *)([-*+]|[0-9]{1,9}[.)])( +|$)(.*)$")
     DELIMITER = Regexp.new("^ *\\|? *:?-+:? *(\\| *:?-+:? *)*\\|? *$")
     TASK = Regexp.new("^\\[([ xX])\\] +(.*)$")
+    SETEXT = Regexp.new("^ {0,3}(=+|-+)[ \t]*$")
+    DEFINITION = Regexp.new("^ {0,3}:[ \t]+(.*)$")
+    NOTE = Regexp.new("^ {0,3}\\[\\^([^\\] \t]+)\\]:[ \t]?(.*)$")
+    REFERENCE = Regexp.new("\\[\\^([^\\] \t]+)\\]")
 
     def parse(source: String) -> Array
       lines = TerminalPaint.lines(source.gsub("\r\n", "\n").gsub("\t", "    "))
-      self.blocks(lines)
+      notes = {}
+      lines = self.take_notes(lines, notes)
+      out = self.blocks(lines)
+      footnotes = self.number_notes(lines, notes)
+      out.push({"type": "footnotes", "notes": footnotes}) unless footnotes.empty?()
+      out
+    end
+
+    # Lines without footnote definitions (`[^label]: text`, then lines indented four
+    # spaces), which go into `notes` by label. Code blocks are left alone.
+    def take_notes(lines: Array, notes: Hash) -> Array
+      kept = []
+      fence = nil
+      index = 0
+      while index < lines.length()
+        line = lines[index]
+        found = FENCE.match(line)
+        if found != nil
+          marker = found[2].slice(0, 1)
+          fence = fence == nil ? marker : (marker == fence ? nil : fence)
+        end
+        defined = fence == nil ? NOTE.match(line) : nil
+        if defined == nil
+          kept.push(line)
+          index += 1
+          next
+        end
+        body = [defined[2]]
+        index += 1
+        while index < lines.length()
+          ahead = index
+          ahead += 1 while ahead < lines.length() && self.blank?(lines[ahead])
+          break unless ahead < lines.length() && lines[ahead].start_with?("    ")
+          (index...ahead).each() do |blank| body.push("") end
+          body.push(lines[ahead].slice(4, lines[ahead].length() - 4))
+          index = ahead + 1
+        end
+        notes[defined[1]] = body unless notes.has_key?(defined[1])
+      end
+      kept
+    end
+
+    # Notes that are referenced, numbered in the order their first reference appears:
+    # `{"number", "label", "blocks"}` each.
+    def number_notes(lines: Array, notes: Hash) -> Array
+      out = []
+      seen = {}
+      text = lines.join("\n")
+      position = 0
+      while position < text.bytesize()
+        found = REFERENCE.match_data(text, position)
+        break if found == nil
+        label = found[1]
+        if notes.has_key?(label) && !seen.has_key?(label)
+          seen[label] = true
+          out.push({"number": out.length() + 1, "label": label, "blocks": self.blocks(notes[label])})
+        end
+        position = found.offset(0)[1]
+      end
+      out
     end
 
     def blank?(line: String) -> Bool = line.strip() == ""
@@ -236,16 +312,76 @@ module TerminalMarkdown
       index
     end
 
+    # A paragraph, or, when its text is followed by `===` or `---`, a heading, or by
+    # `: definition`, a definition list.
     def paragraph(lines: Array, start: Int, out: Array) -> Int
       text = []
       index = start
       while index < lines.length() && !self.blank?(lines[index])
-        break if index > start && self.interrupts?(lines, index)
+        if index > start
+          underline = SETEXT.match(lines[index])
+          if underline != nil
+            level = underline[1].start_with?("=") ? 1 : 2
+            heading = text.map() do |line| line.strip() end.join(" ")
+            out.push({"type": "heading", "level": level, "text": heading})
+            return index + 1
+          end
+          return self.definitions(lines, start, out) if DEFINITION.match?(lines[index])
+          break if self.interrupts?(lines, index)
+        end
         text.push(lines[index])
         index += 1
       end
       out.push({"type": "paragraph", "text": text.join("\n")})
       index
+    end
+
+    # Terms, one per line, each group followed by `: definition` lines. A definition goes
+    # on over lines that are indented or don't start a new one, and a blank line may come
+    # between groups. `{"type": "definitions", "items": [{"terms", "definitions"}]}`.
+    def definitions(lines: Array, start: Int, out: Array) -> Int
+      items = []
+      index = start
+      loop do
+        terms = []
+        while index < lines.length() && !self.blank?(lines[index]) && !DEFINITION.match?(lines[index])
+          terms.push(lines[index].strip())
+          index += 1
+        end
+        break if terms.empty?() || index >= lines.length() || !DEFINITION.match?(lines[index])
+        texts = []
+        while index < lines.length()
+          found = DEFINITION.match(lines[index])
+          line = lines[index]
+          if found != nil
+            texts.push(found[1])
+          elsif self.blank?(line)
+            break
+          elsif line.start_with?("  ") || (!self.interrupts?(lines, index) && self.definition_continues?(lines, index))
+            texts[-1] = texts[-1] + "\n" + line.strip()
+          else
+            break
+          end
+          index += 1
+        end
+        items.push({"terms": terms, "definitions": texts})
+        # Past blank lines, another group goes on the list; anything else ends it.
+        ahead = index
+        ahead += 1 while ahead < lines.length() && self.blank?(lines[ahead])
+        group_end = ahead
+        group_end += 1 while group_end < lines.length() && !self.blank?(lines[group_end]) && !DEFINITION.match?(lines[group_end])
+        break unless group_end > ahead && group_end < lines.length() && DEFINITION.match?(lines[group_end])
+        index = ahead
+      end
+      out.push({"type": "definitions", "items": items})
+      index
+    end
+
+    # Whether an unindented line after a definition belongs to it, rather than being the
+    # term of the next group (a line followed by `: ...`).
+    def definition_continues?(lines: Array, index: Int) -> Bool
+      following = TerminalMarkdown.at(lines, index + 1)
+      following == nil || !DEFINITION.match?(following)
     end
 
     def list(lines: Array, start: Int, out: Array) -> Int
@@ -346,12 +482,21 @@ module TerminalMarkdown
   class Renderer
     def initialize(theme: TerminalMarkdown::Theme)
       @theme = theme
+      @notes = {}
     end
 
     def style(name: String) -> TerminalPaint::Style = @theme.get(name)
 
+    # Inline Markdown, with footnote references numbered.
+    def inline() -> TerminalMarkdown::Inline = TerminalMarkdown::Inline.new(@theme, @notes)
+
     ## The whole document: blocks fitted to `width`, then the margin.
     def document(blocks: Array, width: Int) -> String
+      @notes = {}
+      blocks.each() do |block|
+        next unless block["type"] == "footnotes"
+        block["notes"].each() do |note| @notes[note["label"]] = note["number"] end
+      end
       margin = @theme.get("margin")
       lines = self.blocks(blocks, [width - margin, 1].max(), false)
       pad = " " * margin
@@ -382,13 +527,50 @@ module TerminalMarkdown
       when "list" then self.list(block, width)
       when "rule" then [self.style("rule").render(@theme.get("rule_char") * width)]
       when "table" then self.table(block, width)
+      when "definitions" then self.definitions(block, width)
+      when "footnotes" then self.footnotes(block, width)
       else block["lines"].map() do |line| TerminalPaint.truncate(line, width) end
       end
     end
 
+    # Each term on its line, then its definitions after the definition marker.
+    def definitions(block: Hash, width: Int) -> Array
+      lines = []
+      marker = self.style("definition_marker_style").render(@theme.get("definition_marker"))
+      hang = " " * TerminalPaint.width(marker)
+      room = [width - TerminalPaint.width(marker), 1].max()
+      block["items"].each_with_index() do |item, index|
+        lines.push("") if index > 0
+        item["terms"].each() do |term|
+          lines = lines + TerminalPaint.wrap(self.style("definition_term").render(self.inline().render(term)), width)
+        end
+        item["definitions"].each() do |text|
+          self.paragraph(text, room).each_with_index() do |line, offset|
+            lines.push((offset == 0 ? marker : hang) + line)
+          end
+        end
+      end
+      lines
+    end
+
+    # A rule, then each note after its number.
+    def footnotes(block: Hash, width: Int) -> Array
+      lines = [self.style("rule").render(@theme.get("rule_char") * [width, 20].min())]
+      block["notes"].each() do |note|
+        marker = self.style("footnote").render("[#{note["number"]}]") + " "
+        hang = " " * TerminalPaint.width(marker)
+        inner = self.blocks(note["blocks"], [width - TerminalPaint.width(marker), 1].max(), false)
+        inner = [""] if inner.empty?()
+        inner.each_with_index() do |line, offset|
+          lines.push((offset == 0 ? marker : (line == "" ? "" : hang)) + line)
+        end
+      end
+      lines
+    end
+
     def heading(block: Hash, width: Int) -> Array
       level = block["level"]
-      text = TerminalMarkdown::Inline.new(@theme).render(block["text"])
+      text = self.inline().render(block["text"])
       if level > 1 && @theme.get("heading_prefix")
         text = "#" * level + " " + text
       end
@@ -405,7 +587,7 @@ module TerminalMarkdown
         end
       end
       joined = pieces.join("").strip()
-      inline = TerminalMarkdown::Inline.new(@theme).render(joined)
+      inline = self.inline().render(joined)
       TerminalPaint.wrap(self.style("text").render(inline), width)
     end
 
@@ -414,7 +596,19 @@ module TerminalMarkdown
       room = [width - indent.length(), 1].max()
       body = block["lines"]
       body = [""] if body.empty?()
-      body.map() do |line| line == "" ? "" : indent + self.style("code_block").render(TerminalPaint.truncate(line, room)) end
+      base = self.style("code_block")
+      # Tokens may span lines (a block comment), so they're split at each newline.
+      lines = [StringBuilder.new()]
+      TerminalMarkdown::Highlight.tokens(block["language"], body.join("\n")).each() do |token|
+        style = token[1] == nil ? base : self.style(token[1]).inherit(base)
+        TerminalPaint.lines(token[0]).each_with_index() do |piece, offset|
+          lines.push(StringBuilder.new()) if offset > 0
+          lines[-1].append(style.render(piece)) if piece != ""
+        end
+      end
+      lines.map_with_index() do |built, index|
+        body[index] == "" ? "" : indent + TerminalPaint.truncate(built.to_s(), room)
+      end
     end
 
     def list(block: Hash, width: Int) -> Array
@@ -437,7 +631,7 @@ module TerminalMarkdown
     end
 
     def table(block: Hash, width: Int) -> Array
-      inline = TerminalMarkdown::Inline.new(@theme)
+      inline = self.inline()
       header = block["header"].map() do |cell| inline.render(cell) end
       count = header.length()
       rows = block["rows"].map() do |row|
@@ -478,13 +672,27 @@ module TerminalMarkdown
   end
 
   ## Inline Markdown to styled text: code spans, links, images, autolinks, strong,
-  ## emphasis, strikethrough and backslash escapes.
+  ## emphasis, strikethrough and backslash escapes. `notes` numbers footnote references:
+  ## `[^label]` shows as `[n]` for a label it holds.
   class Inline
     PUNCTUATION = "!\"$#%&'()*+,-./:;<=>?@[\\]^_`{|}~"
     AUTOLINK = Regexp.new("^<((?:https?|mailto):[^ <>]+)>")
 
-    def initialize(theme: TerminalMarkdown::Theme)
+    def initialize(theme: TerminalMarkdown::Theme, notes: Hash = {})
       @theme = theme
+      @notes = notes
+    end
+
+    # A footnote reference `[^label]` with a known label: the characters taken, or 0.
+    def note(chars: Array, start: Int, out: StringBuilder) -> Int
+      return 0 unless TerminalMarkdown.at(chars, start + 1) == "^"
+      close = start + 2
+      close += 1 while close < chars.length() && chars[close] != "]"
+      return 0 if close >= chars.length()
+      number = @notes[chars.slice(start + 2, close - start - 2).join("")]
+      return 0 if number == nil
+      out.append(self.style("footnote").render("[#{number}]"))
+      close + 1 - start
     end
 
     def style(name: String) -> TerminalPaint::Style = @theme.get(name)
@@ -515,7 +723,8 @@ module TerminalMarkdown
           end
         end
         if char == "["
-          taken = self.link(chars, index, out, false)
+          taken = self.note(chars, index, out)
+          taken = self.link(chars, index, out, false) if taken == 0
           if taken > 0
             index += taken
             next
@@ -645,3 +854,5 @@ module TerminalMarkdown
     end
   end
 end
+
+require "./terminal_markdown/highlight"

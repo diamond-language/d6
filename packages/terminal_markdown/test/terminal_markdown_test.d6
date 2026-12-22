@@ -106,5 +106,48 @@ check("plain theme stays plain", "x", TerminalMarkdown::Inline.new(PLAIN).render
 check("auto picks by background", true, TerminalMarkdown::Theme.auto().get("heading2").get("foreground") != nil)
 TerminalPaint.use_profile(:none)
 
+
+# Setext headings.
+setext = TerminalMarkdown::Parser.new().parse("Title\n=====\n\nSub\ntitle\n---\n\ntext\n\n---")
+check("setext levels", [["heading", 1, "Title"], ["heading", 2, "Sub title"]], setext.take(2).map() do |b| [b["type"], b["level"], b["text"]] end)
+check("a rule after a blank line stays a rule", ["paragraph", "rule"], setext.drop(2).map() do |b| b["type"] end)
+check("setext drawn", "Title\n\n## Sub", md("Title\n===\n\nSub\n---"))
+
+# Definition lists.
+terms = TerminalMarkdown::Parser.new().parse("Apple\n: A fruit\n: A company\n\nPear\nQuince\n: Fruits\n  that grow\n\nafter")
+check("definition items", [[["Apple"], ["A fruit", "A company"]], [["Pear", "Quince"], ["Fruits\nthat grow"]]], terms[0]["items"].map() do |i| [i["terms"], i["definitions"]] end)
+check("a paragraph ends the list", ["definitions", "paragraph"], terms.map() do |b| b["type"] end)
+check("definitions drawn", "Apple\n→ A fruit\n→ A company\n\nPear\n→ Fruits that grow", md("Apple\n: A fruit\n: A company\n\nPear\n: Fruits\nthat grow"))
+check("definition wraps under its marker", "Term\n→ one two\n  three", md("Term\n: one two three", 9))
+check("a colon mid-paragraph is text", "paragraph", TerminalMarkdown::Parser.new().parse("a\nb: c")[0]["type"])
+
+# Footnotes.
+noted = "Text[^b] and more[^a] and again[^b].\n\n[^a]: First.\n[^b]: Second,\n    two lines.\n[^c]: Unused."
+check("footnotes drawn", "Text[1] and more[2] and again[1].\n\n────────────────────\n[1] Second, two lines.\n[2] First.", md(noted))
+parsed = TerminalMarkdown::Parser.new().parse(noted)
+check("unused notes dropped", ["b", "a"], parsed[-1]["notes"].map() do |n| n["label"] end)
+check("unknown reference stays text", "see [^zz]", md("see [^zz]"))
+check("a definition inside code stays code", "  [^x]: not a note", md("```\n[^x]: not a note\n```").split("\n")[0])
+check("no footnotes, no rule", false, md("plain [^x]").include?("──"))
+
+# Syntax highlighting.
+check("languages", ["d6", "d6", "python", "javascript", "c", "shell", nil], ["d6", "Ruby", "py", "ts", "c++", "bash", "brainfuck"].map() do |name| TerminalMarkdown::Highlight.language(name) end)
+def kinds(name, code) = TerminalMarkdown::Highlight.tokens(name, code).reject() do |t| t[1] == nil end
+check("d6 tokens", [["def", "syntax_keyword"], ["\"hi\"", "syntax_string"], ["nil", "syntax_constant"], ["# done", "syntax_comment"]],
+  kinds("d6", "def f = \"hi\" || nil # done"))
+check("d6 predicates are words", [["defined?", "syntax_keyword"]], kinds("d6", "defined?(x)"))
+check("escaped quotes", [["\"a\\\"b\"", "syntax_string"]], kinds("js", "\"a\\\"b\""))
+check("block comment over lines", [["/* a\nb */", "syntax_comment"], ["1", "syntax_number"]], kinds("go", "/* a\nb */ 1"))
+check("sql folds case", [["SELECT", "syntax_keyword"], ["FROM", "syntax_keyword"], ["-- all", "syntax_comment"]], kinds("sql", "SELECT x FROM t -- all"))
+check("python triple quotes", [["\"\"\"doc\nmore\"\"\"", "syntax_string"]], kinds("python", "\"\"\"doc\nmore\"\"\""))
+check("words inside words aren't keywords", [], kinds("d6", "ending defer x_if"))
+check("unknown language is one token", [["a = 1", nil]], TerminalMarkdown::Highlight.tokens("", "a = 1"))
+check("plain theme draws highlighted code plainly", "  x = 1 # one\n\n  y", md("```d6\nx = 1 # one\n\ny\n```"))
+TerminalPaint.use_profile(:ansi256)
+colored = TerminalMarkdown.render("```d6\n/* no */ def x\n```", 40, TerminalMarkdown::Theme.dark().set("margin", 0))
+check("keywords colored", true, colored.include?("\e[38;5;141m") && colored.include?("def"))
+spanning = TerminalMarkdown.render("```go\n/* a\nb */\n```", 40, TerminalMarkdown::Theme.dark().set("margin", 0))
+check("each line of a long comment styled", 2, TerminalPaint.lines(spanning).select() do |line| line.include?("\e[") end.length())
+TerminalPaint.use_profile(:none)
 puts("#{STATS["checks"]} checks, #{STATS["failures"]} failures")
 exit(STATS["failures"] == 0 ? 0 : 1)

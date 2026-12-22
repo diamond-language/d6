@@ -1,7 +1,7 @@
 # terminal_markdown
 
 Markdown drawn for the terminal: headings, emphasis, inline code, links, lists with task
-boxes, block quotes, code blocks, tables and rules, wrapped to a width and styled with the
+boxes, block quotes, highlighted code, tables, definition lists and footnotes, wrapped to a width and styled with the
 [terminal_paint](https://github.com/diamond-language/d6/tree/main/packages/terminal_paint) cut. Use it for a
 README in a CLI's help, release notes, or messages in a chat client. It ports the design
 of Charm's [Glamour](https://github.com/charmbracelet/glamour) (MIT) to d6. Needs d6 2.5.0
@@ -39,19 +39,32 @@ quotes wrap at spaces; code blocks are cut, not wrapped, so code keeps its lines
 wider than `width` shortens its widest columns and ends cut cells in "…".
 
 It reads the Markdown the [markdown](https://github.com/diamond-language/d6/tree/main/packages/markdown)
-cut does:
+cut does, and a few extensions:
 
-- ATX headings (`#` to `######`), paragraphs, and hard breaks from two trailing spaces or
+- ATX headings (`#` to `######`) and setext headings (underlined with `===` or `---`),
+  paragraphs, and hard breaks from two trailing spaces or
   a backslash;
-- fenced (```` ``` ```` or `~~~`) and indented code;
+- fenced (```` ``` ```` or `~~~`) and indented code, fenced code highlighted by its
+  language: d6 and Ruby, Python, JavaScript and TypeScript, Go, C and C++, Rust, shell,
+  SQL, JSON and YAML;
 - bullet and ordered lists, nested by indentation, with `[ ]` and `[x]` task boxes;
 - block quotes, nested, with lazy continuation lines;
 - tables with `:--`, `:-:` and `--:` alignment, and rules;
+- definition lists: a term on its own line, then `: definition` lines;
+- footnotes: `[^label]` shows as `[1]`, numbered in order of use, and the notes
+  (`[^label]: text`, more lines indented four spaces) come last under a short rule;
 - inline code, links (shown with their URL), autolinks, images (shown as
   `Image: alt → url`), `**strong**`, `*emphasis*`, `~~strikethrough~~` and backslash
   escapes.
 
 HTML is shown as text.
+
+```ruby
+require_cut "terminal_markdown"
+
+source = "Cut\n: A d6 package[^1].\n\n[^1]: Published to the registry."
+TerminalMarkdown.render(source, 40)   # => "  Cut\n  → A d6 package[1].\n\n  ────────────────────\n  [1] Published to the registry."
+```
 
 ## Themes
 
@@ -68,21 +81,24 @@ TerminalMarkdown.render("* tea\n* cake", 20, compact)   # => "- tea\n- cake"
 
 The styles are `TerminalPaint::Style`s named `heading1` to `heading6`, `text`, `strong`,
 `emphasis`, `strikethrough`, `code`, `code_block`, `link`, `link_text`, `image`, `quote`,
-`rule`, `bullet_style`, `task`, `table_header` and `table_border`. The other settings are
-`bullet` (`"•"`), `quote_bar` (`"│ "`), `rule_char` (`"─"`), `heading_prefix` (`true`
-shows `## ` before level 2 and down), `code_indent` (2) and `margin` (2).
+`rule`, `bullet_style`, `task`, `table_header`, `table_border`, `footnote`,
+`definition_term` and `definition_marker_style`, and for code `syntax_keyword`,
+`syntax_string`, `syntax_comment`, `syntax_number` and `syntax_constant`. The other
+settings are `bullet` (`"•"`), `quote_bar` (`"│ "`), `rule_char` (`"─"`),
+`heading_prefix` (`true` shows `## ` before level 2 and down), `code_indent` (2),
+`margin` (2) and `definition_marker` (`"→ "`).
 
 ## Lower level
 
 `TerminalMarkdown::Parser.new().parse(source)` returns the document as Hashes, one per
 block, each with a `"type"`: `heading`, `paragraph`, `code`, `quote`, `list`, `rule`,
-`table` or `html`. `TerminalMarkdown::Renderer.new(theme).document(blocks, width)` draws
-them, and `TerminalMarkdown::Inline.new(theme).render(text)` styles one line of inline
-Markdown.
+`table`, `definitions`, `html` or, last, `footnotes`.
+`TerminalMarkdown::Renderer.new(theme).document(blocks, width)` draws them,
+`TerminalMarkdown::Inline.new(theme).render(text)` styles one line of inline Markdown, and
+`TerminalMarkdown::Highlight.tokens(language, code)` splits code into styled tokens.
 
 ## Differences from Glamour
 
-- Code blocks aren't syntax highlighted.
+- Highlighting knows a dozen languages by keyword, string, comment and number, where
+  Glamour uses Chroma's lexers for hundreds.
 - Themes are d6 values, not JSON style files, and colors follow `TerminalPaint.profile`.
-- Footnotes, definition lists and setext headings (underlined with `===`) aren't read,
-  matching the markdown cut.
