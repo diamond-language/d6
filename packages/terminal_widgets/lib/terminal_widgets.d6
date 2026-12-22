@@ -47,6 +47,38 @@ module TerminalWidgets
     def match?(key: String) -> Bool = @enabled && @keys.include?(key)
   end
 
+  ## -1 for a mouse wheel turned up, 1 for down and 0 for any other key, from the
+  ## `"mouse:..."` keys `Terminal::Keys` reports when `Screen.open(:cells)` turns the mouse
+  ## on. The viewport, list and table scroll by it.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## TerminalWidgets.wheel("mouse:wheel-down:press:3:9")   # => 1
+  ## TerminalWidgets.wheel("j")                            # => 0
+  ## ```
+  def self.wheel(key: String) -> Int
+    return 0 unless key.start_with?("mouse:")
+    button = key.split(":")[1].split("+")[-1]
+    return -1 if button == "wheel-up"
+    return 1 if button == "wheel-down"
+    0
+  end
+
+  ## The row of a left click as `[x, y]`, or nil for any other key.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## TerminalWidgets.click("mouse:left:press:3:9")   # => [3, 9]
+  ## TerminalWidgets.click("mouse:left:release:3:9") # => nil
+  ## ```
+  def self.click(key: String)
+    parts = key.split(":")
+    return nil unless parts.length() == 5 && parts[0] == "mouse" && parts[1].split("+")[-1] == "left" && parts[2] == "press"
+    [parts[3].to_i(), parts[4].to_i()]
+  end
+
   # Whether `key` is a character to type rather than a named key: key names such as
   # "up" and "ctrl-a" are longer than one character.
   def self.printable?(key: String) -> Bool = key.chars().length() == 1 && key.getbyte(0) >= 32
@@ -143,3 +175,6 @@ require "./terminal_widgets/text_input"
 require "./terminal_widgets/viewport"
 require "./terminal_widgets/list"
 require "./terminal_widgets/table"
+require "./terminal_widgets/text_area"
+require "./terminal_widgets/timer"
+require "./terminal_widgets/file_picker"

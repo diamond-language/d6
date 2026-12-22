@@ -1,0 +1,214 @@
+module TerminalWidgets
+  ## Sizes as people read them: `"512B"`, `"1.5K"`, `"20M"`, `"1.1G"`.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## TerminalWidgets.file_size(512)          # => "512B"
+  ## TerminalWidgets.file_size(1536)         # => "1.5K"
+  ## TerminalWidgets.file_size(20971520)     # => "20M"
+  ## ```
+  def self.file_size(bytes: Int) -> String
+    return "#{bytes}B" if bytes < 1024
+    size = bytes.to_f()
+    unit = "B"
+    ["K", "M", "G", "T"].each() do |next_unit|
+      break if size < 1024
+      size = size / 1024
+      unit = next_unit
+    end
+    size < 10 ? "%.1f%s" % [(size * 10).floor() / 10.0, unit] : "%d%s" % [size.floor(), unit]
+  end
+
+  ## Browses directories to pick a file. Directories come first, marked with `/`, and files
+  ## show their size. Up and down (`k`, `j`) move, enter or right (`l`) opens a directory or
+  ## picks a file, backspace or left (`h`) goes up a directory, and `.` shows or hides dot
+  ## files. After a file is picked, `chosen` is its path.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## dir = Dir.mktmpdir()
+  ## Dir.mkdir(File.join(dir, "notes"))
+  ## File.write(File.join(dir, "todo.txt"), "milk")
+  ## picker = TerminalWidgets::FilePicker.new(dir, 20, 3)
+  ## picker.view()                 # => "> notes/            \n  todo.txt        4B\n                    "
+  ## picker.update("down")
+  ## picker.update("enter")
+  ## File.basename(picker.chosen())   # => "todo.txt"
+  ## Dir.delete_tree(dir)
+  ## ```
+  class FilePicker
+    def initialize(directory: String, width: Int, height: Int)
+      @directory = File.expand_path(directory)
+      @width = width
+      @height = height
+      @cursor = 0
+      @start = 0
+      @hidden = false
+      @extensions = []
+      @directories_only = false
+      @chosen = nil
+      @error = nil
+      @cursor_style = TerminalPaint::Style.new().bold()
+      @directory_style = TerminalPaint::Style.new().foreground("#5fafff")
+      @size_style = TerminalPaint::Style.new().faint()
+      @up = TerminalWidgets::Binding.new(["up", "k"], "↑/k", "up")
+      @down = TerminalWidgets::Binding.new(["down", "j"], "↓/j", "down")
+      @open = TerminalWidgets::Binding.new(["enter", "right", "l"], "enter", "open")
+      @back = TerminalWidgets::Binding.new(["backspace", "left", "h"], "←/h", "back")
+      @toggle_hidden = TerminalWidgets::Binding.new(["."], ".", "dot files")
+      self.load()
+    end
+
+    def keys() -> Array = [@up, @down, @open, @back, @toggle_hidden]
+
+    def directory() -> String = @directory
+
+    ## The path under the cursor, or nil in an empty directory.
+    def selected()
+      return nil if @entries.empty?()
+      File.join(@directory, @entries[@cursor][0])
+    end
+
+    ## The picked file's path, or nil before one is picked.
+    def chosen() = @chosen
+
+    ## Why the directory couldn't be read, or nil.
+    def error() = @error
+
+    ## The entries shown, as names, directories first.
+    def entries() -> Array = @entries.map() do |entry| entry[0] end
+
+    ## Only files with these extensions (`[".d6", ".md"]`) are shown and can be picked.
+    def allowed(extensions: Array)
+      @extensions = extensions
+      self.load()
+      self
+    end
+
+    ## Picks directories instead of files: enter on a directory picks it, and right (`l`)
+    ## opens it.
+    def directories_only(on: Bool = true)
+      @directories_only = on
+      @open = TerminalWidgets::Binding.new(on ? ["enter"] : ["enter", "right", "l"], "enter", on ? "pick" : "open")
+      self.load()
+      self
+    end
+
+    def show_hidden(on: Bool = true)
+      @hidden = on
+      self.load()
+      self
+    end
+
+    def resize(width: Int, height: Int)
+      @width = width
+      @height = height
+      self.select(@cursor)
+      self
+    end
+
+    ## Lists `directory` and moves the cursor to the top.
+    def go(directory: String)
+      @directory = File.expand_path(directory)
+      @cursor = 0
+      @start = 0
+      self.load()
+      self
+    end
+
+    # Reads the directory into [name, directory?, size] entries.
+    def load()
+      @error = nil
+      names = []
+      begin
+        names = Dir.entries(@directory)
+      rescue problem: StandardError
+        @error = problem.message()
+      end
+      dirs = []
+      files = []
+      names.sort().each() do |name|
+        next if name == "." || name == ".."
+        next if !@hidden && name.start_with?(".")
+        path = File.join(@directory, name)
+        if File.directory?(path)
+          dirs.push([name, true, 0])
+        elsif !@directories_only && (@extensions.empty?() || @extensions.include?(File.extname(name)))
+          size = 0
+          begin
+            size = File.size(path)
+          rescue missing: StandardError
+            size = 0
+          end
+          files.push([name, false, size])
+        end
+      end
+      @entries = dirs + files
+      self.select(@cursor)
+    end
+
+    def select(index: Int)
+      @cursor = [[index, 0].max(), [@entries.length() - 1, 0].max()].min()
+      @start = @cursor if @cursor < @start
+      @start = @cursor - @height + 1 if @cursor >= @start + @height
+      @start = [@start, 0].max()
+      self
+    end
+
+    def update(key: String) -> Bool
+      if @up.match?(key) || TerminalWidgets.wheel(key) < 0
+        self.select(@cursor - 1)
+      elsif @down.match?(key) || TerminalWidgets.wheel(key) > 0
+        self.select(@cursor + 1)
+      elsif @open.match?(key)
+        return true if @entries.empty?()
+        name, directory, size = @entries[@cursor]
+        path = File.join(@directory, name)
+        if directory && !(@directories_only && key == "enter")
+          self.go(path)
+        else
+          @chosen = path
+        end
+      elsif @directories_only && (key == "right" || key == "l")
+        return true if @entries.empty?()
+        self.go(File.join(@directory, @entries[@cursor][0]))
+      elsif @back.match?(key)
+        from = File.basename(@directory)
+        self.go(File.dirname(@directory))
+        index = self.entries().index(from)
+        self.select(index) if index != nil
+      elsif @toggle_hidden.match?(key)
+        self.show_hidden(!@hidden)
+      else
+        return false
+      end
+      true
+    end
+
+    def view() -> String
+      lines = []
+      if @error != nil
+        lines.push(TerminalWidgets.fit(@error, @width))
+      elsif @entries.empty?()
+        lines.push(TerminalWidgets.fit(@size_style.render("Nothing here."), @width))
+      end
+      shown = @entries.slice(@start, @height) || []
+      shown.each_with_index() do |entry, offset|
+        name, directory, size = entry
+        chosen = @start + offset == @cursor
+        label = (chosen ? "> " : "  ") + name + (directory ? "/" : "")
+        right = directory ? "" : TerminalWidgets.file_size(size)
+        room = [@width - right.length() - 1, 1].max()
+        text = TerminalWidgets.ellipsize(label, room)
+        text = directory ? @directory_style.render(text) : text
+        text = chosen ? @cursor_style.render(text) : text
+        lines.push(text + " " + @size_style.render(right.rjust(@width - room - 1)))
+      end
+      lines = lines.take(@height)
+      lines.push(" " * @width) while lines.length() < @height
+      lines.join("\n")
+    end
+  end
+end

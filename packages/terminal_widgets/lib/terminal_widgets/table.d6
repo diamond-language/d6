@@ -104,10 +104,22 @@ module TerminalWidgets
         self.select(0)
       elsif @bottom.match?(key)
         self.select(@rows.length() - 1)
+      elsif TerminalWidgets.wheel(key) != 0
+        self.select(@cursor + TerminalWidgets.wheel(key))
       else
         return false
       end
       @cursor != before
+    end
+
+    ## Moves the cursor to the row drawn on line `row` of the view (0 is the header), as
+    ## for a mouse click: subtract the row the table starts at from the click's y. Returns
+    ## whether `row` was on a row of data.
+    def click(row: Int) -> Bool
+      index = @start + row - 2
+      return false if row < 2 || row - 2 >= self.page() || index >= @rows.length()
+      self.select(index)
+      true
     end
 
     # One row of cells, each fitted to its column and padded.

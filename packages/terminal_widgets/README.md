@@ -1,9 +1,10 @@
 # terminal_widgets
 
-Components for terminal programs: a text input, a scrolling viewport, a list with
-filtering, a table, a spinner, a progress bar, a paginator and key help. It ports the
-design of Charm's [Bubbles](https://github.com/charmbracelet/bubbles) (MIT) to d6, and
-draws with the [terminal_paint](https://github.com/diamond-language/d6/tree/main/packages/terminal_paint) cut. Needs d6 2.5.0 or later.
+Components for terminal programs: a text input and a text area, a scrolling viewport, a
+list with filtering, a table, a file picker, a spinner, a progress bar, a stopwatch and a
+timer, a paginator and key help, with mouse input. It ports the design of Charm's
+[Bubbles](https://github.com/charmbracelet/bubbles) (MIT) to d6, and draws with the
+[terminal_paint](https://github.com/diamond-language/d6/tree/main/packages/terminal_paint) cut. Needs d6 2.5.0 or later.
 
 Every widget is a plain object with two methods that matter:
 
@@ -105,6 +106,31 @@ table = TerminalWidgets::Table.new([["Cut", 8], ["Version", 7]], [["markdown", "
 TerminalPaint.lines(table.view())[2]   # => " markdown  0.1.3   "
 ```
 
+**`TerminalWidgets::TextArea.new(width, height)`**: several lines of text. Enter starts a
+line, long lines wrap at the width, and the view scrolls to the cursor. It takes the text
+input's editing keys, with up and down moving by screen line and page-up and page-down by
+a screen. `limit(n)` counts newlines too; `show_line_numbers`, `placeholder(text)`,
+`value()`, `set_value(text)` and `cursor()` (`[line, character]`) do what they say.
+
+**`TerminalWidgets::FilePicker.new(directory, width, height)`**: browses for a file.
+Directories come first, with a `/`, and files show their size. Enter or right opens a
+directory or picks a file, backspace or left goes up, and `.` shows dot files. After a
+pick, `chosen()` is the path. `allowed([".md"])` limits the files shown, and
+`directories_only` picks a directory instead.
+
+**`TerminalWidgets::Stopwatch.new()`** and **`TerminalWidgets::Timer.new(seconds)`** count
+up and down. Like the spinner they never read the clock: pass the time to `start(now)`,
+`stop(now)` and `view(now)`, which shows `"4.2s"`, `"3m05s"` or `"1h02m03s"`. `s` starts
+and stops either and `r` resets it, through `update(key, now)`. A timer is `done?(now)`
+at zero.
+
+```ruby
+require_cut "terminal_widgets"
+
+tea = TerminalWidgets::Timer.new(180).start(0.0)
+tea.view(45.0)   # => "2m15s"
+```
+
 **`TerminalWidgets::Spinner.new(kind = :dot)`**: shows that work is going on. The kinds are
 `:line`, `:dot`, `:mini_dot`, `:jump`, `:pulse`, `:points`, `:globe`, `:moon`, `:monkey`,
 `:meter`, `:hamburger` and `:ellipsis`. Call `tick` every `interval` seconds and draw
@@ -123,10 +149,31 @@ shows dots (`•○○`) or, after `style(:numbers)`, `2/3`.
 `TerminalWidgets::Binding.new(keys, help_key, help)` makes your own, and `match?(key)` tests a
 key against one.
 
+## The mouse
+
+Open the screen with `Terminal::Screen.open(:cells)` (terminal 0.2.0) and mouse events
+arrive among the keys as `"mouse:..."` names. Pass them to `update` like any key: the
+viewport, list, table and file picker scroll with the wheel. A click carries the screen
+position, and only your program knows where each widget is drawn, so
+`TerminalWidgets.click(key)` gives `[x, y]` and the list's and table's `click(row)` take
+the row within the widget:
+
+```ruby
+require_cut "terminal_widgets"
+
+list = TerminalWidgets::List.new(["one", "two", "three"], 20, 12)
+x, y = TerminalWidgets.click("mouse:left:press:4:8")
+list.click(y - 2)   # => true
+list.selected()     # => "two"
+```
+
+`example/picker.d6` takes clicks and the wheel.
+
 ## Differences from Bubbles
 
 - There is no runtime: widgets take key names and return Strings, and your program owns
-  the loop. Time-based widgets take the time (`Spinner#at`) instead of sending messages.
+  the loop. Time-based widgets (spinner, stopwatch, timer) take the time instead of
+  sending messages.
 - Widgets are mutable objects, and setters return the widget to chain.
-- Mouse input, the multi-line text area, the file picker and the timer and stopwatch
-  aren't ported yet.
+- Mouse clicks go through `click(row)` with a row inside the widget, because widgets
+  don't know where they are drawn.

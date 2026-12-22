@@ -186,9 +186,24 @@ module TerminalWidgets
         self.layout()
       elsif @pages.update(key)
         @cursor = @pages.bounds(self.visible().length())[0]
+      elsif TerminalWidgets.wheel(key) != 0
+        self.select(@cursor + TerminalWidgets.wheel(key))
       else
         return false
       end
+      true
+    end
+
+    ## Selects the item drawn on line `row` of the view (0 is the title line), as for a
+    ## mouse click: subtract the row the list starts at from the click's y. Returns whether
+    ## `row` was on an item.
+    def click(row: Int) -> Bool
+      line = row - 3
+      return false if @filtering || line < 0
+      index = @pages.bounds(self.visible().length())[0] + line / self.item_height()
+      return false if line % self.item_height() == self.item_height() - 1
+      return false if index >= @pages.bounds(self.visible().length())[1]
+      self.select(index)
       true
     end
 

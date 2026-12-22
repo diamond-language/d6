@@ -1,5 +1,6 @@
 # A full-screen picker built from terminal_widgets and the terminal cut: a filterable list
-# of cuts, and a pretend install with a spinner and a progress bar. Run it in a
+# of cuts, and a pretend install with a spinner and a progress bar. Keys or the mouse:
+# click an item to select it, click it again (or press enter) to install. Run it in a
 # project with both cuts installed:  d6 picker.d6
 require_cut "terminal"
 require_cut "terminal_widgets"
@@ -33,7 +34,7 @@ def run()
   started = 0.0
   frame_style = TerminalPaint::Style.new().padding(1, 2)
 
-  Terminal::Screen.open() do |screen|
+  Terminal::Screen.open(:cells) do |screen|
     loop do
       rows, columns = screen.size()
       if list == nil
@@ -55,6 +56,18 @@ def run()
       break if bytes == nil
       pressed = bytes.empty?() && keys.pending?() ? keys.flush() : keys.feed(bytes)
       pressed.each() do |key|
+        # Of the mouse, only presses and the wheel count: a click's release is ignored.
+        click = TerminalWidgets.click(key)
+        next if Terminal::Mouse.event?(key) && click == nil && TerminalWidgets.wheel(key) == 0
+        if click != nil && installing == nil
+          before = list.index()
+          # The list is drawn one row down, inside the frame's padding.
+          if list.click(click[1] - 1) && list.index() == before
+            installing = list.selected()["title"]
+            started = Time.monotonic()
+          end
+          next
+        end
         if installing != nil
           installing = nil if key != ""
           next

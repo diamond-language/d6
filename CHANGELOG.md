@@ -24,11 +24,12 @@ come only in minor releases, marked **Breaking** here.
   or stacked, and measures text without counting escape sequences. It ports the design of
   Charm's Lip Gloss.
 - The new `terminal_widgets` cut 0.1.0 has components for terminal programs, drawn with
-  terminal_paint: a text input with shell editing keys, a scrolling viewport, a list with
-  fuzzy filtering and pages, a table, twelve spinners, a gradient progress bar, a paginator
-  and key help. Each takes key names from `Terminal::Keys` and returns its view as a
-  String, so a program owns its loop and tests feed keys. It ports the design of Charm's
-  Bubbles.
+  terminal_paint: a text input with shell editing keys and a text area that wraps, a
+  scrolling viewport, a list with fuzzy filtering and pages, a table, a file picker,
+  twelve spinners, a gradient progress bar, a stopwatch and a timer, a paginator and key
+  help. Each takes key names from `Terminal::Keys`, mouse wheel and clicks included, and
+  returns its view as a String, so a program owns its loop and tests feed keys. It ports
+  the design of Charm's Bubbles.
 - The new `terminal_markdown` cut 0.1.0 draws Markdown in the terminal with terminal_paint:
   styled headings, emphasis, inline code and links, lists with task boxes, quotes, code
   blocks, tables and rules, wrapped to a width. Dark, light and plain themes are d6 values

@@ -88,6 +88,8 @@ module TerminalWidgets
         self.go_top()
       elsif @bottom.match?(key)
         self.go_bottom()
+      elsif TerminalWidgets.wheel(key) != 0
+        self.scroll_down(3 * TerminalWidgets.wheel(key))
       else
         return false
       end
