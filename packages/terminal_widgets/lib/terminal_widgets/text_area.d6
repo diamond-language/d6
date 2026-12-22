@@ -1,0 +1,313 @@
+module TerminalWidgets
+  ## A text field of several lines: enter starts a new line, long lines wrap to `width`, and
+  ## the view scrolls to keep the cursor in sight. The editing keys are the one-line field's
+  ## (left, right, home, end, backspace, delete, `ctrl-a`, `ctrl-e`, `ctrl-k`, `ctrl-u`,
+  ## `ctrl-w`), plus up and down, which move by screen lines, and page-up and page-down.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## notes = TerminalWidgets::TextArea.new(10, 3)
+  ## "hi".each_char() do |key| notes.update(key) end
+  ## notes.update("enter")
+  ## notes.update("x")
+  ## notes.value()               # => "hi\nx"
+  ## notes.cursor()              # => [1, 1]
+  ## ```
+  class TextArea
+    def initialize(width: Int, height: Int)
+      @width = width
+      @height = height
+      @rows = [[]]
+      @row = 0
+      @column = 0
+      @offset = 0
+      @limit = 0
+      @line_numbers = false
+      @placeholder = ""
+      @focused = true
+      @cursor_style = TerminalPaint::Style.new().reverse()
+      @text_style = TerminalPaint::Style.new()
+      @placeholder_style = TerminalPaint::Style.new().faint()
+      @number_style = TerminalPaint::Style.new().faint()
+    end
+
+    def value() -> String = @rows.map() do |row| row.join("") end.join("\n")
+
+    ## `[line, character]` of the cursor, both from 0.
+    def cursor() -> Array = [@row, @column]
+    def line_count() -> Int = @rows.length()
+    def length() -> Int = self.value().chars().length()
+    def focused?() -> Bool = @focused
+
+    ## Replaces the text and puts the cursor at its end.
+    def set_value(text: String)
+      @rows = text.split("\n", -1).map() do |line| line.chars() end
+      @rows = [[]] if @rows.empty?()
+      self.trim_to_limit()
+      @row = @rows.length() - 1
+      @column = @rows[@row].length()
+      self.scroll()
+      self
+    end
+
+    def reset() = self.set_value("")
+
+    ## Moves the cursor, kept in range.
+    def set_cursor(line: Int, character: Int)
+      @row = [[line, 0].max(), @rows.length() - 1].min()
+      @column = [[character, 0].max(), @rows[@row].length()].min()
+      self.scroll()
+      self
+    end
+
+    ## The most characters, newlines included, the field takes; 0 means no limit.
+    def limit(n: Int)
+      @limit = n
+      self
+    end
+
+    ## Numbers each line in a faint gutter.
+    def show_line_numbers(on: Bool = true)
+      @line_numbers = on
+      self
+    end
+
+    ## Shown, faint, while the field is empty.
+    def placeholder(text: String)
+      @placeholder = text
+      self
+    end
+
+    def resize(width: Int, height: Int)
+      @width = width
+      @height = height
+      self.scroll()
+      self
+    end
+
+    def styles(text: TerminalPaint::Style, placeholder: TerminalPaint::Style, cursor: TerminalPaint::Style, numbers: TerminalPaint::Style)
+      @text_style = text
+      @placeholder_style = placeholder
+      @cursor_style = cursor
+      @number_style = numbers
+      self
+    end
+
+    def focus()
+      @focused = true
+      self
+    end
+
+    def blur()
+      @focused = false
+      self
+    end
+
+    def trim_to_limit()
+      return if @limit <= 0
+      while self.length() > @limit
+        if @rows[-1].empty?() && @rows.length() > 1
+          @rows.pop()
+        else
+          @rows[-1].pop()
+        end
+      end
+    end
+
+    def full?() -> Bool = @limit > 0 && self.length() >= @limit
+
+    def update(key: String) -> Bool
+      return false unless @focused
+      if TerminalWidgets.printable?(key)
+        return false if self.full?()
+        @rows[@row].insert(@column, key)
+        @column += 1
+      else
+        return false unless self.edit(key)
+      end
+      self.scroll()
+      true
+    end
+
+    # The keys besides typing. Returns false for a key it doesn't use.
+    def edit(key: String) -> Bool
+      line = @rows[@row]
+      case key
+      when "enter"
+        return true if self.full?()
+        @rows.insert(@row + 1, line.drop(@column))
+        @rows[@row] = line.take(@column)
+        @row += 1
+        @column = 0
+      when "left", "ctrl-b"
+        if @column > 0
+          @column -= 1
+        elsif @row > 0
+          @row -= 1
+          @column = @rows[@row].length()
+        end
+      when "right", "ctrl-f"
+        if @column < line.length()
+          @column += 1
+        elsif @row < @rows.length() - 1
+          @row += 1
+          @column = 0
+        end
+      when "up" then self.move_visual(-1)
+      when "down" then self.move_visual(1)
+      when "page-up" then self.move_visual(-@height)
+      when "page-down" then self.move_visual(@height)
+      when "home", "ctrl-a" then @column = 0
+      when "end", "ctrl-e" then @column = line.length()
+      when "backspace"
+        if @column > 0
+          line.delete_at(@column - 1)
+          @column -= 1
+        elsif @row > 0
+          @column = @rows[@row - 1].length()
+          @rows[@row - 1] = @rows[@row - 1] + line
+          @rows.delete_at(@row)
+          @row -= 1
+        end
+      when "delete", "ctrl-d"
+        if @column < line.length()
+          line.delete_at(@column)
+        elsif @row < @rows.length() - 1
+          @rows[@row] = line + @rows[@row + 1]
+          @rows.delete_at(@row + 1)
+        end
+      when "ctrl-k"
+        if @column < line.length()
+          @rows[@row] = line.take(@column)
+        elsif @row < @rows.length() - 1
+          @rows[@row] = line + @rows[@row + 1]
+          @rows.delete_at(@row + 1)
+        end
+      when "ctrl-u"
+        @rows[@row] = line.drop(@column)
+        @column = 0
+      when "ctrl-w"
+        start = @column
+        start -= 1 while start > 0 && line[start - 1] == " "
+        start -= 1 while start > 0 && line[start - 1] != " "
+        @rows[@row] = line.take(start) + line.drop(@column)
+        @column = start
+      else
+        return false
+      end
+      true
+    end
+
+    # Columns left for text after the gutter.
+    def text_width() -> Int
+      gutter = @line_numbers ? @rows.length().to_s().length() + 1 : 0
+      [@width - gutter, 1].max()
+    end
+
+    # Where each wrapped piece of `line` starts, as character indexes. A piece holds as
+    # many characters as fit in the text width, and a cursor at the end of a full piece
+    # goes on the next one.
+    def breaks(line: Array) -> Array
+      starts = [0]
+      used = 0
+      width = self.text_width()
+      line.each_with_index() do |char, index|
+        size = char.display_width()
+        if used + size > width
+          starts.push(index)
+          used = 0
+        end
+        used += size
+      end
+      starts.push(line.length()) if used >= width && line.length() > 0
+      starts
+    end
+
+    # The screen lines of the whole text: [row, start, finish] each.
+    def visual_lines() -> Array
+      out = []
+      @rows.each_with_index() do |line, row|
+        starts = self.breaks(line)
+        starts.each_with_index() do |start, piece|
+          finish = piece + 1 < starts.length() ? starts[piece + 1] : line.length()
+          out.push([row, start, finish])
+        end
+      end
+      out
+    end
+
+    # Which screen line the cursor is on.
+    def cursor_line(lines: Array) -> Int
+      found = 0
+      lines.each_with_index() do |entry, index|
+        found = index if entry[0] == @row && entry[1] <= @column
+      end
+      found
+    end
+
+    # Moves the cursor `n` screen lines, keeping its column on screen where it can.
+    def move_visual(n: Int)
+      lines = self.visual_lines()
+      here = self.cursor_line(lines)
+      across = @column - lines[here][1]
+      index = [[here + n, 0].max(), lines.length() - 1].min()
+      row, start, finish = lines[index]
+      # A wrapped line's last character position belongs to the next screen line.
+      final = index + 1 >= lines.length() || lines[index + 1][0] != row
+      last = final ? finish : [finish - 1, start].max()
+      @row = row
+      @column = [start + across, last].min()
+    end
+
+    # Keeps the cursor's screen line inside the view.
+    def scroll()
+      here = self.cursor_line(self.visual_lines())
+      @offset = here if here < @offset
+      @offset = here - @height + 1 if here >= @offset + @height
+      @offset = [@offset, 0].max()
+    end
+
+    def view() -> String
+      lines = self.visual_lines()
+      digits = @rows.length().to_s().length()
+      empty = @rows.length() == 1 && @rows[0].empty?()
+      here = self.cursor_line(lines)
+      out = []
+      (@offset...[@offset + @height, lines.length()].min()).each() do |index|
+        row, start, finish = lines[index]
+        gutter = ""
+        if @line_numbers
+          number = start == 0 ? (row + 1).to_s() : ""
+          gutter = @number_style.render(" " * (digits - number.length()) + number + " ")
+        end
+        out.push(gutter + self.draw_line(index == here, row, start, finish, empty))
+      end
+      blank = @line_numbers ? " " * (digits + 1) : ""
+      out.push(TerminalWidgets.fit(blank, @width)) while out.length() < @height
+      out.join("\n")
+    end
+
+    # One screen line, padded to the text width, with the cursor drawn on it.
+    def draw_line(has_cursor: Bool, row: Int, start: Int, finish: Int, empty: Bool) -> String
+      width = self.text_width()
+      if empty && @placeholder != ""
+        text = TerminalWidgets.fit(@placeholder, width)
+        return @placeholder_style.render(text) unless @focused
+        first = text.chars()[0]
+        return @cursor_style.render(first) + @placeholder_style.render(text.chars().drop(1).join(""))
+      end
+      chars = @rows[row].slice(start, finish - start) || []
+      if has_cursor && @focused
+        at = @column - start
+        under = at < chars.length() ? chars[at] : " "
+        before = chars.take(at).join("")
+        after = at < chars.length() ? chars.drop(at + 1).join("") : ""
+        drawn = @text_style.render(before) + @cursor_style.render(under) + @text_style.render(after)
+        used = TerminalPaint.width(before) + under.display_width() + TerminalPaint.width(after)
+        return drawn + " " * [width - used, 0].max()
+      end
+      @text_style.render(TerminalWidgets.fit(chars.join(""), width))
+    end
+  end
+end

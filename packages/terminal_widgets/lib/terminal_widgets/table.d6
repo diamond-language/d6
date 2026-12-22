@@ -1,0 +1,148 @@
+module TerminalWidgets
+  ## Rows under a header, with a selected row. Columns are `[title, width]` pairs; a cell
+  ## wider than its column is cut. Up and down (`k`, `j`) move, page-up and page-down (`b`,
+  ## `f`) move a page, `u` and `d` half a page, and home and end (`g`, `G`) jump.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## cities = TerminalWidgets::Table.new([["City", 8], ["People", 7]], [["Tokyo", "37.2M"], ["Delhi", "32.9M"]], 4)
+  ## cities.update("down")
+  ## cities.selected()   # => ["Delhi", "32.9M"]
+  ## cities.view()       # => " City      People  \n───────────────────\n Tokyo     37.2M   \n Delhi     32.9M   "
+  ## ```
+  class Table
+    def initialize(columns: Array, rows: Array, height: Int)
+      @columns = columns
+      @rows = rows
+      @height = height
+      @cursor = 0
+      @start = 0
+      @focused = true
+      @header_style = TerminalPaint::Style.new().bold()
+      @cell_style = TerminalPaint::Style.new().padding(0, 1)
+      @selected_style = TerminalPaint::Style.new().foreground("#ffffd7").background("#5f5fd7")
+      @rule = "─"
+      @up = TerminalWidgets::Binding.new(["up", "k"], "↑/k", "up")
+      @down = TerminalWidgets::Binding.new(["down", "j"], "↓/j", "down")
+      @page_up = TerminalWidgets::Binding.new(["page-up", "b"], "b/pgup", "page up")
+      @page_down = TerminalWidgets::Binding.new(["page-down", "f", " "], "f/pgdn", "page down")
+      @half_up = TerminalWidgets::Binding.new(["u", "ctrl-u"], "u", "½ page up")
+      @half_down = TerminalWidgets::Binding.new(["d", "ctrl-d"], "d", "½ page down")
+      @top = TerminalWidgets::Binding.new(["home", "g"], "g/home", "go to start")
+      @bottom = TerminalWidgets::Binding.new(["end", "G"], "G/end", "go to end")
+    end
+
+    def keys() -> Array = [@up, @down, @page_up, @page_down, @top, @bottom]
+
+    def rows(rows: Array)
+      @rows = rows
+      self.select(@cursor)
+    end
+
+    def columns(columns: Array)
+      @columns = columns
+      self
+    end
+
+    ## The table's height in lines, header and rule included.
+    def resize(height: Int)
+      @height = height
+      self.select(@cursor)
+    end
+
+    def styles(header: TerminalPaint::Style, cell: TerminalPaint::Style, selected: TerminalPaint::Style)
+      @header_style = header
+      @cell_style = cell
+      @selected_style = selected
+      self
+    end
+
+    def focus()
+      @focused = true
+      self
+    end
+
+    def blur()
+      @focused = false
+      self
+    end
+
+    def index() -> Int = @cursor
+
+    ## The row under the cursor, or nil when there are none.
+    def selected() = @rows.empty?() ? nil : @rows[@cursor]
+
+    # Rows that fit under the header and its rule.
+    def page() -> Int = [@height - 2, 1].max()
+
+    ## Moves the cursor to row `index`, kept in range, scrolling to show it.
+    def select(index: Int)
+      @cursor = [[index, 0].max(), [@rows.length() - 1, 0].max()].min()
+      @start = @cursor if @cursor < @start
+      @start = @cursor - self.page() + 1 if @cursor >= @start + self.page()
+      self
+    end
+
+    def update(key: String) -> Bool
+      return false unless @focused
+      before = @cursor
+      half = [self.page() / 2, 1].max()
+      if @up.match?(key)
+        self.select(@cursor - 1)
+      elsif @down.match?(key)
+        self.select(@cursor + 1)
+      elsif @page_up.match?(key)
+        self.select(@cursor - self.page())
+      elsif @page_down.match?(key)
+        self.select(@cursor + self.page())
+      elsif @half_up.match?(key)
+        self.select(@cursor - half)
+      elsif @half_down.match?(key)
+        self.select(@cursor + half)
+      elsif @top.match?(key)
+        self.select(0)
+      elsif @bottom.match?(key)
+        self.select(@rows.length() - 1)
+      elsif TerminalWidgets.wheel(key) != 0
+        self.select(@cursor + TerminalWidgets.wheel(key))
+      else
+        return false
+      end
+      @cursor != before
+    end
+
+    ## Moves the cursor to the row drawn on line `row` of the view (0 is the header), as
+    ## for a mouse click: subtract the row the table starts at from the click's y. Returns
+    ## whether `row` was on a row of data.
+    def click(row: Int) -> Bool
+      index = @start + row - 2
+      return false if row < 2 || row - 2 >= self.page() || index >= @rows.length()
+      self.select(index)
+      true
+    end
+
+    # One row of cells, each fitted to its column and padded.
+    def line(cells: Array, style: TerminalPaint::Style) -> String
+      out = StringBuilder.new()
+      @columns.each_with_index() do |column, index|
+        cell = TerminalWidgets.ellipsize((cells[index] || "").to_s(), column[1])
+        out.append(@cell_style.inherit(style).render(cell))
+      end
+      out.to_s()
+    end
+
+    def view() -> String
+      plain = TerminalPaint::Style.new()
+      lines = [self.line(@columns.map() do |column| column[0] end, @header_style)]
+      width = TerminalPaint.width(lines[0])
+      lines.push(@rule * width)
+      shown = @rows.slice(@start, self.page()) || []
+      shown.each_with_index() do |row, offset|
+        chosen = @focused && @start + offset == @cursor
+        lines.push(self.line(row, chosen ? @selected_style : plain))
+      end
+      lines.join("\n")
+    end
+  end
+end

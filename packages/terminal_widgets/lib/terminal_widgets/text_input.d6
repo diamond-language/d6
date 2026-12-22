@@ -1,0 +1,193 @@
+module TerminalWidgets
+  ## A one-line text field with a cursor: typing inserts at the cursor, and the usual
+  ## editing keys work (left, right, home, end, backspace, delete, and `ctrl-a`, `ctrl-e`,
+  ## `ctrl-b`, `ctrl-f`, `ctrl-d`, `ctrl-k`, `ctrl-u`, `ctrl-w` as in a shell). Text wider
+  ## than `width` scrolls to keep the cursor in view.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## name = TerminalWidgets::TextInput.new("Name: ").placeholder("Ada")
+  ## name.view()       # => "Name: Ada"
+  ## "Grace".each_char() do |key| name.update(key) end
+  ## name.update("ctrl-w")
+  ## name.value()      # => ""
+  ## ```
+  class TextInput
+    def initialize(prompt: String = "> ")
+      @prompt = prompt
+      @chars = []
+      @position = 0
+      @offset = 0
+      @placeholder = ""
+      @limit = 0
+      @width = 0
+      @echo = :normal
+      @mask = "•"
+      @focused = true
+      @cursor_style = TerminalPaint::Style.new().reverse()
+      @text_style = TerminalPaint::Style.new()
+      @placeholder_style = TerminalPaint::Style.new().faint()
+      @prompt_style = TerminalPaint::Style.new()
+    end
+
+    def value() -> String = @chars.join("")
+    def position() -> Int = @position
+    def focused?() -> Bool = @focused
+
+    ## Replaces the text and puts the cursor at its end.
+    def set_value(text: String)
+      @chars = text.chars()
+      @chars = @chars.take(@limit) if @limit > 0
+      @position = @chars.length()
+      self
+    end
+
+    ## Moves the cursor to character `n`, kept in range.
+    def set_position(n: Int)
+      @position = [[n, 0].max(), @chars.length()].min()
+      self
+    end
+
+    def reset()
+      @chars = []
+      @position = 0
+      @offset = 0
+      self
+    end
+
+    ## Shown, faint, while the field is empty.
+    def placeholder(text: String)
+      @placeholder = text
+      self
+    end
+
+    ## The most characters the field takes; 0 means no limit.
+    def limit(n: Int)
+      @limit = n
+      self
+    end
+
+    ## The columns the text may take after the prompt; 0 means as wide as the text.
+    def width(n: Int)
+      @width = n
+      self
+    end
+
+    ## `:normal`, `:password` (each character shows as `mask`) or `:none` (nothing shows).
+    def echo(mode: Symbol, mask: String = "•")
+      @echo = mode
+      @mask = mask
+      self
+    end
+
+    def styles(prompt: TerminalPaint::Style, text: TerminalPaint::Style, placeholder: TerminalPaint::Style, cursor: TerminalPaint::Style)
+      @prompt_style = prompt
+      @text_style = text
+      @placeholder_style = placeholder
+      @cursor_style = cursor
+      self
+    end
+
+    ## A blurred field ignores keys and hides its cursor, for forms with several fields.
+    def focus()
+      @focused = true
+      self
+    end
+
+    def blur()
+      @focused = false
+      self
+    end
+
+    def update(key: String) -> Bool
+      return false unless @focused
+      if TerminalWidgets.printable?(key)
+        return false if @limit > 0 && @chars.length() >= @limit
+        @chars.insert(@position, key)
+        @position += 1
+        return true
+      end
+      case key
+      when "left", "ctrl-b" then self.set_position(@position - 1)
+      when "right", "ctrl-f" then self.set_position(@position + 1)
+      when "home", "ctrl-a" then self.set_position(0)
+      when "end", "ctrl-e" then self.set_position(@chars.length())
+      when "backspace"
+        return true if @position == 0
+        @chars.delete_at(@position - 1)
+        @position -= 1
+      when "delete", "ctrl-d"
+        @chars.delete_at(@position) if @position < @chars.length()
+      when "ctrl-k" then @chars = @chars.take(@position)
+      when "ctrl-u"
+        @chars = @chars.drop(@position)
+        @position = 0
+      when "ctrl-w"
+        start = @position
+        start -= 1 while start > 0 && @chars[start - 1] == " "
+        start -= 1 while start > 0 && @chars[start - 1] != " "
+        @chars = @chars.take(start) + @chars.drop(@position)
+        @position = start
+      else
+        return false
+      end
+      true
+    end
+
+    # What each character shows as.
+    def shown() -> Array
+      case @echo
+      when :password then @chars.map() do |char| @mask end
+      when :none then []
+      else @chars
+      end
+    end
+
+    # Keeps the cursor inside the visible window of `@width` columns.
+    def scroll(shown: Array)
+      if @width <= 0
+        @offset = 0
+        return nil
+      end
+      cursor = [@position, shown.length()].min()
+      @offset = cursor if cursor < @offset
+      loop do
+        used = 1
+        index = @offset
+        while index < cursor
+          used += shown[index].display_width()
+          index += 1
+        end
+        break if used <= @width || @offset >= cursor
+        @offset += 1
+      end
+    end
+
+    def view() -> String
+      prompt = @prompt_style.render(@prompt)
+      if @chars.empty?() && @placeholder != ""
+        return prompt + @placeholder_style.render(@placeholder) unless @focused
+        first = @placeholder.slice(0, 1)
+        rest = @placeholder.slice(1, @placeholder.length() - 1)
+        return prompt + @cursor_style.render(first) + @placeholder_style.render(rest)
+      end
+      shown = self.shown()
+      self.scroll(shown)
+      out = StringBuilder.new()
+      used = 0
+      cursor = [@position, shown.length()].min()
+      index = @offset
+      while index < shown.length()
+        cells = shown[index].display_width()
+        break if @width > 0 && used + cells > @width
+        piece = shown[index]
+        out.append(@focused && index == cursor ? @cursor_style.render(piece) : @text_style.render(piece))
+        used += cells
+        index += 1
+      end
+      out.append(@cursor_style.render(" ")) if @focused && cursor >= index && (@width == 0 || used < @width)
+      prompt + out.to_s()
+    end
+  end
+end

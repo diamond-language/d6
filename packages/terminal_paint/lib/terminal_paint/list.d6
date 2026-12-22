@@ -1,0 +1,220 @@
+module TerminalPaint
+  ## A list with bullets or numbers, nested lists inside it. Items are Strings (several
+  ## lines are fine) or other `TerminalPaint::List`s, which are indented under the item
+  ## before them.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_paint"
+  ##
+  ## groceries = TerminalPaint::List.new("Fruit", TerminalPaint::List.new("Apple", "Pear").enumerator(:dash), "Bread")
+  ## groceries.render()   # => "• Fruit\n  - Apple\n  - Pear\n• Bread"
+  ## TerminalPaint::List.new("a", "b").enumerator(:roman).render()   # => "I. a\nII. b"
+  ## ```
+  class List
+    def initialize(*items)
+      @items = items
+      @enumerator = :bullet
+      @enumerator_style = TerminalPaint::Style.new()
+      @item_style = TerminalPaint::Style.new()
+      @align = false
+    end
+
+    ## Adds items.
+    def item(*items)
+      @items = @items + items
+      self
+    end
+
+    def items() -> Array = @items
+
+    ## The marker before each item: `:bullet` (•), `:dash` (-), `:asterisk` (*), `:arabic`
+    ## (1.), `:alphabet` (A.), `:roman` (I.), or a callable taking the items and the index
+    ## and returning the marker.
+    def enumerator(kind)
+      @enumerator = kind
+      self
+    end
+
+    def enumerator_style(style: TerminalPaint::Style)
+      @enumerator_style = style
+      self
+    end
+
+    def item_style(style: TerminalPaint::Style)
+      @item_style = style
+      self
+    end
+
+    ## Right-aligns markers of different widths ("9." and "10."), so the items line up.
+    def align_markers(on: Bool = true)
+      @align = on
+      self
+    end
+
+    def self.roman(n: Int) -> String
+      values = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"],
+                [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]
+      out = ""
+      values.each() do |pair|
+        while n >= pair[0]
+          out = out + pair[1]
+          n -= pair[0]
+        end
+      end
+      out
+    end
+
+    # A, B, ... Z, AA, AB, ... for 0, 1, ...
+    def self.alphabet(n: Int) -> String
+      out = ""
+      n += 1
+      while n > 0
+        n -= 1
+        out = [65 + n % 26].pack("C") + out
+        n = n / 26
+      end
+      out
+    end
+
+    def marker(items: Array, index: Int) -> String
+      case @enumerator
+      when :bullet then "•"
+      when :dash then "-"
+      when :asterisk then "*"
+      when :arabic then "#{index + 1}."
+      when :alphabet then "#{TerminalPaint::List.alphabet(index)}."
+      when :roman then "#{TerminalPaint::List.roman(index + 1)}."
+      else @enumerator.call(items, index)
+      end
+    end
+
+    def render() -> String
+      entries = @items.reject() do |item| item.is_a?(TerminalPaint::List) end
+      markers = []
+      entries.each_with_index() do |entry, index| markers.push(self.marker(entries, index)) end
+      widest = 0
+      markers.each() do |marker| widest = [widest, TerminalPaint.width(marker)].max() end
+      lines = []
+      indent = 0
+      position = 0
+      @items.each() do |item|
+        if item.is_a?(TerminalPaint::List)
+          TerminalPaint.lines(item.render()).each() do |line|
+            lines.push(line == "" ? "" : " " * indent + line)
+          end
+          next
+        end
+        marker = markers[position]
+        position += 1
+        marker = " " * (widest - TerminalPaint.width(marker)) + marker if @align
+        prefix = @enumerator_style.render(marker) + " "
+        indent = TerminalPaint.width(prefix)
+        TerminalPaint.lines(@item_style.render(item.to_s())).each_with_index() do |line, offset|
+          lines.push((offset == 0 ? prefix : " " * indent) + line)
+        end
+      end
+      lines.join("\n")
+    end
+
+    def to_s() -> String = self.render()
+  end
+
+  ## A tree: a root and its children, drawn with branch lines. Children are Strings or
+  ## other trees; a tree without a root puts its children under the item before it.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_paint"
+  ##
+  ## files = TerminalPaint::Tree.new(".").child("README.md", TerminalPaint::Tree.new("lib").child("paint.d6"), "test.sh")
+  ## files.render()   # => ".\n├── README.md\n├── lib\n│   └── paint.d6\n└── test.sh"
+  ## ```
+  class Tree
+    def initialize(root = nil)
+      @root = root
+      @children = []
+      @branches = ["├── ", "└── "]
+      @indents = ["│   ", "    "]
+      @enumerator_style = TerminalPaint::Style.new()
+      @item_style = TerminalPaint::Style.new()
+      @root_style = TerminalPaint::Style.new()
+    end
+
+    def root() = @root
+    def children() -> Array = @children
+
+    ## Adds children.
+    def child(*children)
+      @children = @children + children
+      self
+    end
+
+    ## `:default` (├── and └──) or `:rounded` (├── and ╰──).
+    def enumerator(kind: Symbol)
+      @branches = kind == :rounded ? ["├── ", "╰── "] : ["├── ", "└── "]
+      self
+    end
+
+    ## The branch markers and the indents under them, for a middle child and the last one.
+    def branches(middle: String, last: String, middle_indent: String, last_indent: String)
+      @branches = [middle, last]
+      @indents = [middle_indent, last_indent]
+      self
+    end
+
+    def enumerator_style(style: TerminalPaint::Style)
+      @enumerator_style = style
+      self
+    end
+
+    def item_style(style: TerminalPaint::Style)
+      @item_style = style
+      self
+    end
+
+    def root_style(style: TerminalPaint::Style)
+      @root_style = style
+      self
+    end
+
+    def render() -> String
+      lines = []
+      lines = TerminalPaint.lines(self.root_label()) if @root != nil
+      lines = lines + self.child_lines()
+      lines.join("\n")
+    end
+
+    def to_s() -> String = self.render()
+
+    # The children's lines, with branches. A rootless tree's children hang under the
+    # child before it, drawn with that child's indent.
+    def child_lines() -> Array
+      shown = @children.reject() do |child| child.is_a?(TerminalPaint::Tree) && child.root() == nil end
+      lines = []
+      position = -1
+      @children.each() do |child|
+        if child.is_a?(TerminalPaint::Tree) && child.root() == nil
+          last = position == shown.length() - 1
+          indent = @enumerator_style.render(@indents[last ? 1 : 0])
+          child.child_lines().each() do |line| lines.push(indent + line) end
+          next
+        end
+        position += 1
+        last = position == shown.length() - 1
+        branch = @enumerator_style.render(@branches[last ? 1 : 0])
+        indent = @enumerator_style.render(@indents[last ? 1 : 0])
+        if child.is_a?(TerminalPaint::Tree)
+          label = TerminalPaint.lines(child.root_label())
+          label.each_with_index() do |line, offset| lines.push((offset == 0 ? branch : indent) + line) end
+          child.child_lines().each() do |line| lines.push(indent + line) end
+        else
+          TerminalPaint.lines(@item_style.render(child.to_s())).each_with_index() do |line, offset|
+            lines.push((offset == 0 ? branch : indent) + line)
+          end
+        end
+      end
+      lines
+    end
+
+    def root_label() -> String = @root_style.render(@root.to_s())
+  end
+end

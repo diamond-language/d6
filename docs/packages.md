@@ -429,6 +429,9 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `registry` | Cut registry storage primitives |
 | `resend` | Email through the Resend HTTPS API, as a heimdall mailer or a sendmail command |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
+| `terminal_markdown` | Markdown rendered for the terminal: styled, wrapped and laid out |
+| `terminal_paint` | Colors, borders, padding and layout for terminal output |
+| `terminal_widgets` | Text input and area, list, table, file picker, viewport, spinner, progress bar and timers for terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |
 | `websocket` | WebSocket handshake and framing with [custom client transports](networking.md#http-and-websocket-client-transports) |
 | `window` | Desktop windows showing a web page that can call d6 functions (needs the `d6-window` helper, Linux for now) |

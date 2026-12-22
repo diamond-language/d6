@@ -160,9 +160,75 @@ module Terminal
       return 0 if stop >= @pending.bytesize()
       final = @pending.byteslice(stop, 1)
       parameters = @pending.byteslice(index + 2, stop - index - 2)
+      if parameters.start_with?("<") && (final == "M" || final == "m")
+        key = Terminal::Mouse.key(parameters.slice(1, parameters.length() - 1), final == "m")
+        keys.push(key) if key != nil
+        return stop - index + 1
+      end
       key = final == "~" ? TILDES[parameters.split(";")[0]] : FINALS[final]
       keys.push(key) if key != nil
       stop - index + 1
+    end
+  end
+
+  ## Mouse events, when `Screen.open(:cells)` or `Screen.open(:all)` turns them on.
+  ## `Terminal::Keys` reports each one as a key String, `"mouse:BUTTON:ACTION:X:Y"`, beside
+  ## the other keys, and `Terminal::Mouse.parse` reads it:
+  ##
+  ## - BUTTON is `left`, `middle`, `right`, `none` (a move with no button held),
+  ##   `wheel-up`, `wheel-down`, `wheel-left`, `wheel-right`, or `button-8` to `button-11`,
+  ##   with `shift+`, `alt+` and `ctrl+` in front for modifiers held down;
+  ## - ACTION is `press`, `release`, `drag` (moving with a button held) or `move`;
+  ## - X and Y are the column and row, counted from 0 at the top left.
+  ##
+  ## ```ruby
+  ## require_cut "terminal"
+  ##
+  ## keys = Terminal::Keys.new()
+  ## keys.feed("\e[<0;5;3M\e[<64;5;3M")   # => ["mouse:left:press:4:2", "mouse:wheel-up:press:4:2"]
+  ## Terminal::Mouse.parse("mouse:ctrl+left:press:4:2")["ctrl"]   # => true
+  ## ```
+  module Mouse
+    BUTTONS = {0 => "left", 1 => "middle", 2 => "right", 3 => "none", 64 => "wheel-up", 65 => "wheel-down",
+               66 => "wheel-left", 67 => "wheel-right", 128 => "button-8", 129 => "button-9",
+               130 => "button-10", 131 => "button-11"}
+
+    # The key name for an SGR report's parameters ("b;x;y"), or nil when they're malformed.
+    def self.key(parameters: String, release: Bool)
+      parts = parameters.split(";")
+      return nil if parts.length() != 3 || !parts.all?() do |part| part.match?(Regexp.new("^[0-9]+$")) end
+      code = parts[0].to_i()
+      column = parts[1].to_i() - 1
+      row = parts[2].to_i() - 1
+      button = BUTTONS[code & 195]
+      return nil if button == nil
+      motion = (code & 32) != 0
+      action = if release
+                 "release"
+               elsif motion
+                 button == "none" ? "move" : "drag"
+               else
+                 "press"
+               end
+      modifiers = ""
+      modifiers = modifiers + "shift+" if (code & 4) != 0
+      modifiers = modifiers + "alt+" if (code & 8) != 0
+      modifiers = modifiers + "ctrl+" if (code & 16) != 0
+      "mouse:#{modifiers}#{button}:#{action}:#{[column, 0].max()}:#{[row, 0].max()}"
+    end
+
+    ## Whether `key` is a mouse event.
+    def self.event?(key: String) -> Bool = key.start_with?("mouse:")
+
+    ## A mouse key as a Hash: `"button"`, `"action"`, `"x"`, `"y"`, and `"shift"`, `"alt"` and
+    ## `"ctrl"` as Bools. nil for any other key.
+    def self.parse(key: String)
+      return nil unless Terminal::Mouse.event?(key)
+      parts = key.split(":")
+      return nil if parts.length() != 5
+      names = parts[1].split("+")
+      {"button": names[-1], "action": parts[2], "x": parts[3].to_i(), "y": parts[4].to_i(),
+       "shift": names.include?("shift"), "alt": names.include?("alt"), "ctrl": names.include?("ctrl")}
     end
   end
 
@@ -280,6 +346,9 @@ module Terminal
     ## crash doesn't leave the user's terminal broken. Raises `IOError` when standard input
     ## isn't a terminal.
     ##
+    ## `mouse` turns on mouse events, which arrive as keys (see `Terminal::Mouse`): `:cells` for
+    ## clicks, the wheel and drags, `:all` for every move as well. They're off again afterwards.
+    ##
     ## A small to-do list: arrow keys move, space toggles, `q` quits:
     ##
     ## ```ruby
@@ -314,15 +383,27 @@ module Terminal
     ##   end
     ## end
     ## ```
-    def self.open(&block)
+    def self.open(mouse = nil, &block)
+      modes = Terminal::Screen.mouse_modes(mouse)
       screen = Terminal::Screen.new()
       STDIN.raw() do
-        screen.write(ENTER)
+        screen.write(ENTER + modes.map() do |mode| "\e[?#{mode}h" end.join(""))
         begin
           yield(screen)
         ensure
-          screen.write(LEAVE)
+          screen.write(modes.reverse().map() do |mode| "\e[?#{mode}l" end.join("") + LEAVE)
         end
+      end
+    end
+
+    # The DEC private modes for a mouse setting: clicks and the wheel (1000), drags too
+    # (1002) or every move (1003), all reported in SGR form (1006).
+    def self.mouse_modes(mouse) -> Array
+      case mouse
+      when nil, false then []
+      when :cells then [1000, 1002, 1006]
+      when :all then [1000, 1003, 1006]
+      else raise ArgumentError.new("mouse is nil, :cells (clicks, wheel and drags) or :all (every move)")
       end
     end
 

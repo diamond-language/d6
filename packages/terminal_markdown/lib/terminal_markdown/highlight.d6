@@ -1,0 +1,157 @@
+module TerminalMarkdown
+  ## Colors code blocks by token: keywords, strings, comments, numbers and constants, each
+  ## with the theme's `syntax_keyword`, `syntax_string`, `syntax_comment`, `syntax_number`
+  ## and `syntax_constant` style. It knows d6 and Ruby, Python, JavaScript and TypeScript,
+  ## Go, C and C++, Rust, shell, SQL, JSON and YAML, by the fence's language name. Other
+  ## code is drawn in the `code_block` style alone.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_markdown"
+  ##
+  ## TerminalMarkdown::Highlight.language("py")   # => "python"
+  ## tokens = TerminalMarkdown::Highlight.tokens("d6", "puts(1) # hi")
+  ## tokens   # => [["puts(", nil], ["1", "syntax_number"], [") ", nil], ["# hi", "syntax_comment"]]
+  ## ```
+  module Highlight
+    RUBY = "def end if elsif else unless while until for in do return class module struct require " +
+           "require_cut yield begin rescue ensure raise case when then and or not self super loop " +
+           "next break alias undef defined? sealed abstract private protected public"
+    LANGUAGES = {
+      "d6": {"keywords": RUBY, "constants": "true false nil", "line": ["#"], "block": [], "quotes": ["\"", "'"]},
+      "python": {"keywords": "def class if elif else for while in return import from as with try except finally " +
+                             "raise lambda pass break continue yield and or not is global nonlocal async await del assert",
+                 "constants": "True False None", "line": ["#"], "block": [], "quotes": ["\"\"\"", "'''", "\"", "'"]},
+      "javascript": {"keywords": "function const let var if else for while do return class new import export from " +
+                                 "default async await try catch finally throw switch case break continue typeof " +
+                                 "instanceof in of this extends yield interface type enum implements static get set",
+                     "constants": "true false null undefined NaN", "line": ["//"], "block": [["/*", "*/"]],
+                     "quotes": ["`", "\"", "'"]},
+      "go": {"keywords": "func package import var const type struct interface map chan if else for range return go " +
+                         "defer select switch case default break continue fallthrough goto",
+             "constants": "true false nil iota", "line": ["//"], "block": [["/*", "*/"]], "quotes": ["`", "\"", "'"]},
+      "c": {"keywords": "int char void long short float double unsigned signed struct union enum typedef static const " +
+                        "extern return if else for while do switch case default break continue goto sizeof inline " +
+                        "volatile bool auto class public private protected template typename namespace using new " +
+                        "delete virtual override include define ifdef ifndef endif pragma",
+            "constants": "true false NULL nullptr", "line": ["//"], "block": [["/*", "*/"]], "quotes": ["\"", "'"]},
+      "rust": {"keywords": "fn let mut pub struct enum impl trait use mod crate self Self match if else for while loop " +
+                           "return break continue as where ref move async await dyn const static type unsafe extern in",
+               "constants": "true false None Some Ok Err", "line": ["//"], "block": [["/*", "*/"]], "quotes": ["\""]},
+      "shell": {"keywords": "if then else elif fi for while until do done case esac in function return local export " +
+                            "readonly set unset source exit",
+                "constants": "true false", "line": ["#"], "block": [], "quotes": ["\"", "'"]},
+      "sql": {"keywords": "select from where insert into values update set delete create table drop alter index join " +
+                          "left right inner outer on as and or not is in order by group having limit offset primary key " +
+                          "foreign references distinct union all case when then else end begin commit default unique",
+              "constants": "null true false", "line": ["--"], "block": [["/*", "*/"]], "quotes": ["'", "\""],
+              "fold": true},
+      "json": {"keywords": "", "constants": "true false null", "line": [], "block": [], "quotes": ["\""]},
+      "yaml": {"keywords": "", "constants": "true false null yes no", "line": ["#"], "block": [], "quotes": ["\"", "'"]}
+    }
+    ALIASES = {"d6": "d6", "ruby": "d6", "rb": "d6", "python": "python", "py": "python",
+               "javascript": "javascript", "js": "javascript", "jsx": "javascript", "typescript": "javascript",
+               "ts": "javascript", "tsx": "javascript", "go": "go", "golang": "go", "c": "c", "h": "c",
+               "cpp": "c", "c++": "c", "hpp": "c", "cc": "c", "rust": "rust", "rs": "rust", "sh": "shell",
+               "bash": "shell", "shell": "shell", "zsh": "shell", "console": "shell", "sql": "sql",
+               "json": "json", "yaml": "yaml", "yml": "yaml"}
+
+    ## The language a fence's name stands for, or nil when it isn't one of these.
+    def self.language(name: String)
+      ALIASES[name.downcase().split(" ")[0] || ""]
+    end
+
+    # Words as a Hash, for lookups.
+    def self.words(text: String) -> Hash
+      out = {}
+      text.split(" ").each() do |word| out[word] = true end
+      out
+    end
+
+    def self.word_char?(char) -> Bool = char != nil && (char.match?(Regexp.new("^[A-Za-z0-9_]$")) || char.bytesize() > 1)
+
+    # Whether `chars` holds `text` from `index`.
+    def self.at?(chars: Array, index: Int, text: String) -> Bool
+      text.chars().each_with_index() do |char, offset|
+        return false unless TerminalMarkdown.at(chars, index + offset) == char
+      end
+      true
+    end
+
+    ## `code` split into `[text, style name]` pairs, the style name nil for plain text. Text
+    ## in an unknown language is one plain token.
+    def self.tokens(name: String, code: String) -> Array
+      language = TerminalMarkdown::Highlight.language(name)
+      return [[code, nil]] if language == nil
+      spec = LANGUAGES[language]
+      fold = spec["fold"] == true
+      keywords = TerminalMarkdown::Highlight.words(fold ? spec["keywords"].downcase() : spec["keywords"])
+      constants = TerminalMarkdown::Highlight.words(fold ? spec["constants"].downcase() : spec["constants"])
+      chars = code.chars()
+      out = []
+      plain = StringBuilder.new()
+      index = 0
+      while index < chars.length()
+        token = TerminalMarkdown::Highlight.token(chars, index, spec)
+        if token == nil && TerminalMarkdown::Highlight.word_char?(chars[index]) && !TerminalMarkdown::Highlight.word_char?(TerminalMarkdown.at(chars, index - 1))
+          finish = index
+          finish += 1 while TerminalMarkdown::Highlight.word_char?(TerminalMarkdown.at(chars, finish))
+          finish += 1 if language == "d6" && (TerminalMarkdown.at(chars, finish) == "?" || TerminalMarkdown.at(chars, finish) == "!")
+          word = chars.slice(index, finish - index).join("")
+          key = fold ? word.downcase() : word
+          kind = nil
+          if word.match?(Regexp.new("^[0-9]"))
+            kind = "syntax_number"
+          elsif keywords[key]
+            kind = "syntax_keyword"
+          elsif constants[key]
+            kind = "syntax_constant"
+          end
+          token = [finish - index, kind]
+        end
+        if token == nil || token[1] == nil
+          length = token == nil ? 1 : token[0]
+          plain.append(chars.slice(index, length).join(""))
+          index += length
+          next
+        end
+        out.push([plain.to_s(), nil]) if plain.to_s() != ""
+        plain = StringBuilder.new()
+        out.push([chars.slice(index, token[0]).join(""), token[1]])
+        index += token[0]
+      end
+      out.push([plain.to_s(), nil]) if plain.to_s() != ""
+      out
+    end
+
+    # A comment or string starting at `index`: [length, style name], or nil.
+    def self.token(chars: Array, index: Int, spec: Hash)
+      spec["block"].each() do |pair|
+        next unless TerminalMarkdown::Highlight.at?(chars, index, pair[0])
+        finish = index + pair[0].length()
+        finish += 1 while finish < chars.length() && !TerminalMarkdown::Highlight.at?(chars, finish, pair[1])
+        finish = [finish + pair[1].length(), chars.length()].min()
+        return [finish - index, "syntax_comment"]
+      end
+      spec["line"].each() do |start|
+        next unless TerminalMarkdown::Highlight.at?(chars, index, start)
+        finish = index
+        finish += 1 while finish < chars.length() && chars[finish] != "\n"
+        return [finish - index, "syntax_comment"]
+      end
+      spec["quotes"].each() do |quote|
+        next unless TerminalMarkdown::Highlight.at?(chars, index, quote)
+        # Backticks and triple quotes may span lines; other strings end at the line.
+        multi = quote.length() > 1 || quote == "`"
+        finish = index + quote.length()
+        while finish < chars.length() && !TerminalMarkdown::Highlight.at?(chars, finish, quote)
+          break if chars[finish] == "\n" && !multi
+          finish += 1 if chars[finish] == "\\"
+          finish += 1
+        end
+        finish = [finish + (TerminalMarkdown::Highlight.at?(chars, finish, quote) ? quote.length() : 0), chars.length()].min()
+        return [finish - index, "syntax_string"]
+      end
+      nil
+    end
+  end
+end

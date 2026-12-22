@@ -1,0 +1,138 @@
+module TerminalWidgets
+  ## Seconds as a clock: `"4.2s"` under a minute, `"3m05s"` under an hour, then `"1h02m03s"`.
+  ## A timer and a stopwatch show their time this way.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## TerminalWidgets.duration(4.25)   # => "4.2s"
+  ## TerminalWidgets.duration(185)    # => "3m05s"
+  ## TerminalWidgets.duration(3723)   # => "1h02m03s"
+  ## ```
+  def self.duration(seconds) -> String
+    seconds = [seconds.to_f(), 0.0].max()
+    return "%.1fs" % ((seconds * 10).floor() / 10.0) if seconds < 60
+    whole = seconds.floor()
+    return "%dm%02ds" % [whole / 60, whole % 60] if whole < 3600
+    "%dh%02dm%02ds" % [whole / 3600, whole % 3600 / 60, whole % 60]
+  end
+
+  ## A stopwatch: it counts up while running. Like the spinner it never reads the clock
+  ## itself: pass the time, in seconds from any fixed point (`Time.now().to_f()`, or the
+  ## seconds since the program started), to `start`, `stop`, `elapsed` and `view`. `"s"`
+  ## starts and stops it and `"r"` resets it, at the time given to `update`.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## watch = TerminalWidgets::Stopwatch.new()
+  ## watch.start(100.0)
+  ## watch.view(104.5)    # => "4.5s"
+  ## watch.stop(110.0)
+  ## watch.view(500.0)    # => "10.0s"
+  ## ```
+  class Stopwatch
+    def initialize()
+      @banked = 0.0
+      @started = nil
+      @toggle = TerminalWidgets::Binding.new(["s"], "s", "start/stop")
+      @reset = TerminalWidgets::Binding.new(["r"], "r", "reset")
+    end
+
+    def keys() -> Array = [@toggle, @reset]
+    def running?() -> Bool = @started != nil
+
+    def start(now)
+      @started = now.to_f() unless self.running?()
+      self
+    end
+
+    def stop(now)
+      if self.running?()
+        @banked += now.to_f() - @started
+        @started = nil
+      end
+      self
+    end
+
+    ## Back to zero, still running if it was.
+    def reset(now)
+      @banked = 0.0
+      @started = now.to_f() if self.running?()
+      self
+    end
+
+    ## Seconds counted so far.
+    def elapsed(now) -> Float = self.running?() ? @banked + now.to_f() - @started : @banked
+
+    def update(key: String, now) -> Bool
+      if @toggle.match?(key)
+        self.running?() ? self.stop(now) : self.start(now)
+      elsif @reset.match?(key)
+        self.reset(now)
+      else
+        return false
+      end
+      true
+    end
+
+    def view(now) -> String = TerminalWidgets.duration(self.elapsed(now))
+  end
+
+  ## A countdown from `seconds`: it shows the time left and is `done?` at zero. Pass the
+  ## time as for a stopwatch. `"s"` pauses and resumes it, and `"r"` starts it over.
+  ##
+  ## ```ruby
+  ## require_cut "terminal_widgets"
+  ##
+  ## timer = TerminalWidgets::Timer.new(90).start(0.0)
+  ## timer.view(30.0)     # => "1m00s"
+  ## timer.done?(95.0)    # => true
+  ## timer.view(95.0)     # => "0.0s"
+  ## ```
+  class Timer
+    def initialize(seconds)
+      @total = seconds.to_f()
+      @watch = TerminalWidgets::Stopwatch.new()
+      @toggle = TerminalWidgets::Binding.new(["s"], "s", "pause/resume")
+      @reset = TerminalWidgets::Binding.new(["r"], "r", "restart")
+    end
+
+    def keys() -> Array = [@toggle, @reset]
+    def total() -> Float = @total
+    def running?() -> Bool = @watch.running?()
+
+    def start(now)
+      @watch.start(now)
+      self
+    end
+
+    def stop(now)
+      @watch.stop(now)
+      self
+    end
+
+    ## Back to the full time, still running if it was.
+    def reset(now)
+      @watch.reset(now)
+      self
+    end
+
+    ## Seconds left, never below 0.
+    def remaining(now) -> Float = [@total - @watch.elapsed(now), 0.0].max()
+    def done?(now) -> Bool = self.remaining(now) <= 0
+
+    def update(key: String, now) -> Bool
+      if @toggle.match?(key)
+        self.running?() ? self.stop(now) : self.start(now)
+      elsif @reset.match?(key)
+        self.reset(now)
+      else
+        return false
+      end
+      true
+    end
+
+    def view(now) -> String = TerminalWidgets.duration(self.remaining(now))
+  end
+end
