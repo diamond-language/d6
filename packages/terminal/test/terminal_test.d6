@@ -23,7 +23,7 @@ check("the rest of it, and control keys", ["日", "enter", "ctrl-c", "backspace"
 check("page keys and shift-tab", ["page-up", "page-down", "shift-tab"], keys.feed("\e[5~\e[6~\e[Z"))
 check("a lone ESC waits", [], keys.feed("\e"))
 check("and is Escape once nothing follows", ["escape"], keys.flush())
-check("Alt-x is Escape then x", ["escape", "x"], keys.feed("\ex"))
+check("Alt-x is one key", ["alt-x"], keys.feed("\ex"))
 check("nothing is left over", false, keys.pending?())
 
 # Mouse reports (SGR), when Screen.open turns them on.
@@ -60,5 +60,20 @@ unless IO.tty?(:stdin)
   check("open needs a terminal", true, refused)
 end
 
+
+# Alt, modifiers, bracketed paste and focus (0.3.0).
+check("alt letter", ["alt-b"], Terminal::Keys.new().feed("\eb"))
+check("alt backspace", ["alt-backspace"], Terminal::Keys.new().feed("\e\x7f"))
+check("alt ctrl", ["alt-ctrl-a"], Terminal::Keys.new().feed("\e\x01"))
+check("alt off keeps escape then key", ["escape", "b"], Terminal::Keys.new(false).feed("\eb"))
+check("ctrl arrow", ["ctrl-left", "shift-up", "alt-right", "ctrl-shift-down"], Terminal::Keys.new().feed("\e[1;5D\e[1;2A\e[1;3C\e[1;6B"))
+check("modified tilde key", ["ctrl-delete"], Terminal::Keys.new().feed("\e[3;5~"))
+check("paste", ["paste:hi\nthere", "x"], Terminal::Keys.new().feed("\e[200~hi\r\nthere\e[201~x"))
+split = Terminal::Keys.new()
+check("paste waits for its end", [], split.feed("\e[200~par"))
+check("paste across reads", ["paste:part"], split.feed("t\e[201~"))
+check("paste start split", [], Terminal::Keys.new().feed("\e[20"))
+check("focus", ["focus-in", "focus-out"], Terminal::Keys.new().feed("\e[I\e[O"))
+check("ss3 still works", ["up"], Terminal::Keys.new().feed("\eOA"))
 puts("#{STATS["checks"]} checks, #{STATS["failures"]} failures")
 exit(STATS["failures"] == 0 ? 0 : 1)
