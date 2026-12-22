@@ -749,7 +749,6 @@ jobs:
           - {format: deb, image: 'debian:13', name: deb-debian13}
           - {format: rpm, image: 'fedora:44', name: rpm-fc44}
           - {format: rpm, image: 'fedora:45', name: rpm-fc45}
-          - {format: tar, image: '', name: tar}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -764,8 +763,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash packaging/ci.sh ${{ matrix.package.format }} ${{ matrix.package.image }}
 
-  # Builds the portable tools (static musl d6, facet, d6-lsp, d6-dap, in an
-  # Alpine container) and runs packaging/portable_tools_smoke.sh with them in clean
+  # Builds the release tarball (static musl d6, facet, d6-lsp, d6-dap, in an
+  # Alpine container) and runs packaging/tarball_smoke.sh on it in clean
   # Ubuntu, Debian, Fedora, Arch, Alpine and openSUSE containers.
   # The build and the seeded distro images are prebuilt on ghcr.io
   # (tools/ci_images/, tools/ci_image.sh), so a run installs nothing from

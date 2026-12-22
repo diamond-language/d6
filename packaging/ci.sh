@@ -6,10 +6,9 @@
 #   bash packaging/ci.sh deb|rpm [IMAGE]
 #   bash packaging/ci.sh tar
 #
-# `tar` builds the release tarball in ubuntu:26.04 like the .deb, then unpacks it in clean
-# Ubuntu, Fedora (44 with OpenSSL 3, 45 with OpenSSL 4) and Arch (x86-64 only) containers that have only
-# the runtime libraries and what `d6 build` needs, and runs packaging/tarball_smoke.sh there.
-# None of them has OpenSSL's development package: the tarball and its kit carry OpenSSL.
+# `tar` builds the release tarball: static musl tools from an Alpine container
+# (tools/build_portable.sh), unpacked and smoke-tested in clean Ubuntu, Debian, Fedora, Arch,
+# Alpine and openSUSE containers (tools/test_portable_distros.sh, packaging/tarball_smoke.sh).
 #
 # No step installs from a distribution mirror. Every container runs a seeded
 # image from ghcr.io (tools/ci_image.sh): pulled when it exists, else built
@@ -34,7 +33,7 @@ format="${1:-}"
 case "$format" in
     deb) image="${2:-ubuntu:26.04}" ;;
     rpm) image="${2:-fedora:44}" ;;
-    tar) image=ubuntu:26.04 ;;
+    tar) image="" ;;
     *) echo "usage: packaging/ci.sh deb|rpm [IMAGE] | tar" >&2; exit 64 ;;
 esac
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,6 +46,17 @@ fi
 export CI_IMAGE_ENGINE="$runtime"
 source "$repo/tools/ci_image.sh"
 version="$(sed -n 's/.*DIAMOND_VERSION\[\] = "\(.*\)";/\1/p' "$repo/src/main.c")"
+
+# The tarball needs none of the package images below.
+if [[ "$format" == tar ]]; then
+    out="$repo/build/packages/tar"
+    rm -rf "$out"
+    mkdir -p "$out"
+    "$repo/tools/build_portable.sh" "$out"
+    cd "$repo"
+    tools/test_portable_distros.sh "$out/d6-$version-linux-$(uname -m).tar.gz"
+    exit 0
+fi
 
 # seed NAME BASE SCRIPT: sets CI_IMAGE to BASE with SCRIPT run once at build time.
 seed() {
@@ -67,12 +77,13 @@ prepare_seed() {
 }
 
 apt_install='sh /setup/apt_seed.sh'
-if [[ "$format" == deb || "$format" == tar ]]; then
+if [[ "$format" == deb ]]; then
     build_deps="$apt_install gcc make git dpkg-dev libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev libzstd-dev"
-    # d6-lang-window (packaging/build.sh) needs the WebKitGTK headers; the tarball has no helper.
-    [[ "$format" == deb ]] && build_deps="$build_deps pkg-config libwebkitgtk-6.0-dev"
-    # The static OpenSSL link (the tarball, built on 26.04) needs libjitterentropy, which
-    # Debian 13 and Ubuntu 24.04 don't package. Ubuntu 24.04's gcc is 13; d6 needs gcc-14.
+    # d6-lang-window (packaging/build.sh) needs the WebKitGTK headers.
+    build_deps="$build_deps pkg-config libwebkitgtk-6.0-dev"
+    # libjitterentropy is left from the former glibc tarball's static OpenSSL link. It stays
+    # so the seeded image keeps its key and is still pulled, not rebuilt from a mirror.
+    # Ubuntu 24.04's gcc is 13; d6 needs gcc-14.
     case "$image" in
         ubuntu:26.04) build_deps="$build_deps libjitterentropy3-dev" ;;
         ubuntu:24.04) build_deps="$build_deps gcc-14" ;;
@@ -92,25 +103,6 @@ mkdir -p "$out"
     bash -c "set -e; mkdir /work
         tar -C /src --exclude=./build --exclude='./reginold/*.o' --exclude='./reginold/*.a' -cf - . | tar -C /work -xf -
         bash /work/packaging/build.sh $format /out"
-
-if [[ "$format" == tar ]]; then
-    images="ubuntu:26.04 fedora:44 fedora:45"
-    # Arch publishes no arm64 image, so it is checked on x86-64 only.
-    [[ "$(uname -m)" == x86_64 ]] && images="$images archlinux:latest"
-    for smoke_image in $images; do
-        case "$smoke_image" in
-            ubuntu:*) setup="$apt_install ca-certificates curl git gcc libc6-dev libsqlite3-dev libpq-dev libmariadb-dev libcrypt-dev zlib1g-dev" ;;
-            fedora:*) setup='dnf install -y curl git gcc glibc-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel && dnf clean all' ;;
-            archlinux:*) setup='pacman -Syu --noconfirm curl git gcc sqlite postgresql-libs mariadb-libs libxcrypt zlib && pacman -Scc --noconfirm' ;;
-        esac
-        seed d6-tarball-smoke "$smoke_image" "$setup"
-        "$runtime" run --rm --security-opt label=disable -v "$out:/packages:ro" -v "$repo/packaging:/packaging:ro" \
-            -v "$repo/packaging/portable_smoke.d6:/smoke.d6:ro" "$CI_IMAGE" \
-            bash -c "set -e; sh /packaging/tarball_smoke.sh $version"
-        echo "tarball smoke passed on $smoke_image"
-    done
-    exit 0
-fi
 
 # Until 0.22.0 the package was called diamond-lang. Installing d6-lang over the
 # last release under that name must replace it, not sit beside it. Only the

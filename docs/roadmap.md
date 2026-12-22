@@ -304,20 +304,21 @@ Current coverage and the full inventory of checked platform assumptions:
 Current packages: [packaging](../packaging/) builds a `.deb` each on Ubuntu 26.04, Ubuntu 24.04
 and Debian 13 and an `.rpm` each on Fedora 44 and 45, for x86-64 and arm64. Each package runs only on the distro release it
 was built on: Fedora 45 moved to OpenSSL 4, so the Fedora 44 package doesn't install there.
-The tarballs link OpenSSL statically and cover other glibc distributions. The portable static
-build ([deployment](deployment.md#the-portable-d6)) is
-built and tested in CI but no longer attached to releases.
-
-- **Shipping the portable build again** -- it was attached to v0.29.0 and then withdrawn
-  until its caveats are worked out: no JIT and the baseline x86-64 ISA ("Portable binary
-  speed" below). Its `d6 build` appends static executables but can't link (no kit).
+The tarballs are static musl builds ([deployment](deployment.md#the-portable-d6)) and run on any
+Linux of their architecture.
 
 - **More distros and releases** -- older Fedora, openSUSE, Arch and Alpine packages. A
   `__builtin_*_overflow` fallback for `ckd_*` would reach GCC 13.
 - **Portable binary speed** -- the static musl `d6` (`tools/build_portable.sh`) targets
-  baseline x86-64 and has no JIT. Measure what the baseline ISA and musl's allocator cost
-  against the x86-64-v3 packages; if it is large, try runtime dispatch for the hot paths or a
-  faster allocator. The JIT is gated on glibc; check what keeps it off musl.
+  baseline x86-64 and has no JIT, and it is the release tarball now. A first look
+  (2026-12-22, short benchmarks) put it level with the 2.5.2 glibc tarball on most and 10-20%
+  behind on closures, iterator blocks and integer arithmetic. Measure what the baseline ISA and
+  musl's allocator cost against the x86-64-v3 packages; if it is large, try runtime dispatch
+  for the hot paths or a faster allocator. The JIT is gated on glibc; check what keeps it off musl.
+- **A static kit in the tarball** -- the release tarball has no build kit, so its `d6 build`
+  only appends (no `--link`, `--cc`, `--target` or `--lto`). A static musl kit already builds
+  (`make aot-kit-cross STATIC=1` against the portable builder's sysroot, CI's `test-static-kit`);
+  shipping one needs a C compiler that links musl on the user's machine, which most don't have.
 - Test each package in a clean container of its target before calling it supported, without
   upgrading the system first (that is how the 0.22 walkthrough found missing dependencies).
 

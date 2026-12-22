@@ -97,17 +97,18 @@ A release is a `vX.Y.Z` tag, pushed once the PR run for that exact tree passed. 
 `main`, or for a 1.0.x patch release on the `1.0` release branch. The version in
 `src/main.c` and a `## X.Y.Z` section in `CHANGELOG.md` must already match it. The push
 starts the `release` workflow. It builds the `.deb`, the Fedora 44 and 45 `.rpm`s and the
-tarball from the tagged tree on an x86-64 and an arm64 runner, installs each into a clean
-container of its distribution (the tarball into Ubuntu 26.04, Fedora 44 and Fedora 45, plus
-Arch on x86-64) and runs the smoke test (`packaging/ci.sh`). Those containers are seeded
-images on ghcr.io, so neither the release nor CI's `test-packages` job installs from a
-distribution mirror. The install image carries the dependencies the package declares, and
-the package then installs without repositories. A changed dependency list gets a new image,
-built and pushed by the next CI run from this repository. Once all eight jobs pass,
-`packaging/publish_release.sh` creates the GitHub release with every package attached and
-that changelog section as its notes. Only that last job has `contents: write`, and the
-workflow doesn't rerun the test matrix. To retry a failed run, use the workflow's manual
-dispatch with the tag; the release is updated in place, replacing files of the same name.
+static musl tarball from the tagged tree on an x86-64 and an arm64 runner, installs each into
+a clean container of its distribution (the tarball into Ubuntu 26.04, Debian 12, Fedora 44,
+Alpine and openSUSE Leap, plus Arch on x86-64) and runs the smoke test (`packaging/ci.sh`).
+Those containers are seeded images on ghcr.io, so neither the release nor CI's
+`test-packages` job installs from a distribution mirror. The install image carries the
+dependencies the package declares, and the package then installs without repositories. A
+changed dependency list gets a new image, built and pushed by the next CI run from this
+repository. Once all twelve package jobs pass, `packaging/publish_release.sh` creates the
+GitHub release with every package attached and that changelog section as its notes. Only that
+last job has `contents: write`, and the workflow doesn't rerun the test matrix. To retry a
+failed run, use the workflow's manual dispatch with the tag; the release is updated in place,
+replacing files of the same name.
 Tags before 0.20 have no `packaging/` and can't be published this way.
 
 The release also publishes the VS Code extension to the Marketplace and, with the

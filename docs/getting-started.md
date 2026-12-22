@@ -12,14 +12,14 @@ There are four ways to install d6, and each gives you the same four programs: `d
 
 |                     | Package (.rpm, .deb)             | mise, prebuilt                   | mise, asdf plugin             | From source                   |
 |---------------------|----------------------------------|----------------------------------|-------------------------------|-------------------------------|
-| Runs on             | Fedora 44/45, Ubuntu 26.04/24.04, Debian 13 | Linux with glibc 2.38 or later   | wherever d6 builds            | Linux, macOS, FreeBSD, Alpine |
+| Runs on             | Fedora 44/45, Ubuntu 26.04/24.04, Debian 13 | any 64-bit Linux                 | wherever d6 builds            | Linux, macOS, FreeBSD, Alpine |
 | Installs            | system-wide, as root             | per user                         | per user                      | in a prefix of your choice    |
-| Libraries           | installed by apt or dnf          | four shared libraries (below)    | development packages (below)  | development packages (below)  |
-| C compiler          | only for `d6 build --link`       | only for `d6 build --link`       | GCC 14+ or Clang 19+          | GCC 14+ or Clang 19+          |
+| Libraries           | installed by apt or dnf          | none (all built in)              | development packages (below)  | development packages (below)  |
+| C compiler          | only for `d6 build --link`       | never (no `d6 build --link`)     | GCC 14+ or Clang 19+          | GCC 14+ or Clang 19+          |
 | New release         | when you download it             | 24 hours after it's published    | as soon as it's tagged        | as soon as it's tagged        |
 | Several versions    | no, one per system               | yes, pinned per project          | yes, plus `main`              | one per checkout              |
 | Upgrade             | install the next release's package | `mise upgrade`                 | `mise upgrade` (rebuilds)     | `git pull` and rebuild        |
-| Machine code        | x86-64-v3, or any 64-bit ARM     | x86-64-v3, or any 64-bit ARM     | tuned to your CPU             | tuned to your CPU             |
+| Machine code        | x86-64-v3, or any 64-bit ARM     | any x86-64 or 64-bit ARM, no JIT | tuned to your CPU             | tuned to your CPU             |
 
 A package is the simplest choice on Fedora, Ubuntu and Debian. Use mise to install without root, to
 keep several versions, or to pin a version per project. Build from source on other systems
@@ -80,19 +80,12 @@ nothing is compiled:
 mise use -g github:diamond-language/d6
 ```
 
-It needs Linux on x86-64 (x86-64-v3, as for the packages) or 64-bit ARM, glibc 2.38 or
-later (Ubuntu 24.04, Fedora 39, Debian 13 and later), and four shared libraries: SQLite,
-libpq, MariaDB Connector/C and zlib:
-
-```sh
-sudo dnf install sqlite-libs libpq mariadb-connector-c zlib-ng-compat   # Fedora
-sudo apt install libsqlite3-0 libpq5 libmariadb3 zlib1g                 # Ubuntu
-sudo pacman -S sqlite postgresql-libs mariadb-libs zlib                 # Arch
-```
-
-OpenSSL and libcrypt are built into the programs, so the tarball works the same on
-distributions with OpenSSL 3 and with OpenSSL 4 (Fedora 45, Arch). Every release is tested
-on Ubuntu 26.04, Fedora 44 and Fedora 45, and on Arch for x86-64.
+The programs are static: every library d6 uses (SQLite, PostgreSQL, MySQL and MariaDB,
+OpenSSL, zlib, libcrypt) is built in, and they don't use the system's C library. So they run on
+any Linux on x86-64 or 64-bit ARM, old or new, glibc or musl (Alpine). The machine needs only CA
+certificates for TLS, and `curl` (plus `git` for Git sources) for `facet`. Every release is
+tested in clean Ubuntu 26.04, Debian 12, Fedora 44, Alpine and openSUSE Leap containers, and on
+Arch for x86-64.
 
 Things to know about the prebuilt route:
 
@@ -101,9 +94,14 @@ Things to know about the prebuilt route:
   it at once (`mise use -g github:diamond-language/d6@2.5.2`), or set
   `MISE_MINIMUM_RELEASE_AGE=0` for one command.
 - `latest` is never a release candidate. Ask for one by its full version.
-- `d6 build` needs nothing extra. `d6 build --link`, which links your program with `gcc`, needs
-  `gcc` and the development packages of SQLite, libpq, MariaDB Connector/C, libcrypt and zlib:
-  the "From source" list below without OpenSSL, which the tarball carries.
+- Compared with the packages, the static programs give up some speed and one build option:
+  - there's no JIT (`DIAMOND_JIT=1` is ignored);
+  - the x86-64 build targets any x86-64 CPU, not x86-64-v3;
+  - `d6 build` appends your program to a copy of `d6`, which needs nothing extra and gives a
+    static executable that runs on any Linux. `--link`, `--cc`, `--target` and `--lto` need
+    the build kit, which only the packages and source builds carry.
+
+  Use a package or the asdf plugin when you need either.
 
 **asdf plugin.** The [asdf-diamond](https://github.com/diamond-language/asdf-diamond) plugin
 builds the release from source on your machine:
@@ -114,18 +112,17 @@ mise use -g d6@latest
 ```
 
 It needs everything "From source" lists below, plus `curl` and `tar`, and each install compiles
-for a few minutes. In return it works wherever d6 builds, including systems the tarball doesn't
-cover. It has a release as soon as the tag exists, and the programs it builds are tuned to your
-CPU (the release build uses `-march=native`). `mise install d6@ref:main` builds the current `main` beside
-the releases. `mise upgrade` skips `ref:` installs, so refresh one with
-`mise install -f d6@ref:main`.
+for a few minutes. In return it builds the full d6 (the x86-64 JIT, and `d6 build --link`)
+wherever d6 builds, including macOS and FreeBSD. It has a release as soon as the tag exists,
+and the programs it builds are tuned to your CPU (the release build uses `-march=native`).
+`mise install d6@ref:main` builds the current `main` beside the releases. `mise upgrade` skips
+`ref:` installs, so refresh one with `mise install -f d6@ref:main`.
 
 ### Unpacked anywhere
 
 The prebuilt route installs the release's `d6-VERSION-linux-x86_64.tar.gz` or
 `d6-VERSION-linux-aarch64.tar.gz`. Without mise, download the one for your CPU, unpack it
-anywhere and put its `bin/` on your `PATH`. It has the requirements listed above, and `d6`
-finds the rest of the tarball relative to itself.
+anywhere and put its `bin/` on your `PATH`. It needs only what the prebuilt route lists above.
 
 ### From source
 

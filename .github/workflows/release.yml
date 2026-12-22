@@ -1,13 +1,12 @@
 name: release
 
-# Pushing a vX.Y.Z tag builds the .debs (Ubuntu 26.04 and 24.04, Debian 13), the .rpms (Fedora 44 and 45) and the tarball from
-# the tagged tree on x86-64 and on arm64 hardware, installs each into a clean container and
-# smoke-tests it (packaging/ci.sh). Then it creates the GitHub release with every package
-# attached and the changelog section as its notes. Stable tags also build and
-# check the public docs and browser runtime before publishing. The portable static tools
-# (tools/build_portable.sh) are
-# built and tested by ci.yml but not attached until their limits are resolved. A
-# release is only tagged after the PR run for the same tree passed, so this
+# Pushing a vX.Y.Z tag builds the .debs (Ubuntu 26.04 and 24.04, Debian 13), the .rpms (Fedora
+# 44 and 45) and the tarball from the tagged tree on x86-64 and on arm64 hardware, installs each
+# into a clean container and smoke-tests it (packaging/ci.sh). The tarball is the static musl
+# build (tools/build_portable.sh), smoke-tested in six distributions' containers. Then it
+# creates the GitHub release with every package attached and the changelog section as its
+# notes. Stable tags also build and check the public docs and browser runtime before
+# publishing. A release is only tagged after the PR run for the same tree passed, so this
 # workflow does not repeat the test matrix.
 # workflow_dispatch reruns it for an existing tag; the tag must contain
 # packaging/ (0.20 and later).

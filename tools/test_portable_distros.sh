@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Runs packaging/portable_tools_smoke.sh with the portable tools
-# (tools/build_portable.sh) inside clean containers of several Linux
-# distributions, to check the same static binaries work on each. Each
-# container gets only what d6 expects of any host: CA certificates, plus curl
-# and bash for facet and the new project's test.sh.
+# Unpacks the release tarball (tools/build_portable.sh) and runs packaging/tarball_smoke.sh
+# on it inside clean containers of several Linux distributions, to check the same static
+# binaries work on each. Each container gets only what d6 expects of any host: CA
+# certificates, plus curl and bash for facet and the new project's test.sh.
 #
-#   tools/test_portable_distros.sh [TOOLS_DIR]   default: build/portable/d6-linux-$(uname -m)
+#   tools/test_portable_distros.sh [TARBALL]   default: build/portable/d6-*-linux-$(uname -m).tar.gz
 #
 # PORTABLE_DISTROS overrides the image list (space separated).
 # PORTABLE_SMOKE_OFFLINE=1 skips the checks that need the network.
@@ -28,7 +27,15 @@ prepare_smoke() {
         "COPY setup.sh /setup/" "RUN sh /setup/setup.sh && rm -rf /setup" > "$1/Containerfile"
 }
 
-tools="$(cd "${1:-build/portable/d6-linux-$(uname -m)}" && pwd)"
+tarball="${1:-$(ls -t build/portable/d6-*-linux-"$(uname -m)".tar.gz 2>/dev/null | head -1)}"
+if [[ ! -f "$tarball" ]]; then
+    echo "test_portable_distros: no tarball; run tools/build_portable.sh first" >&2
+    exit 1
+fi
+# Unpacked here, not in the containers: openSUSE's image has no tar, and d6 itself needs none.
+unpacked="$(mktemp -d)"
+tar -xzf "$tarball" -C "$unpacked" --strip-components=1
+version="$(basename "$tarball" | sed -E "s/^d6-(.*)-linux-[^-]*\.tar\.gz$/\1/")"
 engine="$(command -v podman || command -v docker || true)"
 if [[ -z "$engine" ]]; then
     echo "test_portable_distros: needs podman or docker" >&2
@@ -38,7 +45,7 @@ images="${PORTABLE_DISTROS:-docker.io/library/ubuntu:26.04 \
 docker.io/library/debian:12 docker.io/library/fedora:44 docker.io/library/archlinux:latest \
 docker.io/library/alpine:3.23 docker.io/opensuse/leap:15.6}"
 log="$(mktemp)"
-trap 'rm -f "$log"' EXIT
+trap 'rm -rf "$log" "$unpacked"' EXIT
 
 failed=0
 for image in $images; do
@@ -62,11 +69,12 @@ for image in $images; do
             fi
             run_image="$CI_IMAGE" ;;
     esac
-    if "$engine" run --rm -v "$tools":/opt/d6:ro,Z \
+    if "$engine" run --rm -v "$unpacked":/opt/somewhere-else:ro,Z \
         -v "$PWD/packaging/portable_smoke.d6":/smoke.d6:ro,Z \
-        -v "$PWD/packaging/portable_tools_smoke.sh":/smoke.sh:ro,Z \
+        -v "$PWD/packaging/tarball_smoke.sh":/packaging/tarball_smoke.sh:ro,Z \
+        -v "$PWD/packaging/portable_tools_smoke.sh":/packaging/portable_tools_smoke.sh:ro,Z \
         -e PORTABLE_SMOKE_OFFLINE="${PORTABLE_SMOKE_OFFLINE:-}" \
-        "$run_image" sh -c "PATH=/opt/d6:\$PATH sh /smoke.sh" > "$log" 2>&1; then
+        "$run_image" sh /packaging/tarball_smoke.sh "$version" > "$log" 2>&1; then
         echo "pass $image"
     else
         echo "FAIL $image"
