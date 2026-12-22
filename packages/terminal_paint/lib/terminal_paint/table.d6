@@ -1,0 +1,173 @@
+module TerminalPaint
+  ## A table drawn with a border: headers, rows of cells (multi-line cells too), a style per
+  ## cell, and a total width the columns shrink or grow to fill. Build it with setters and
+  ## call `render`. (`TerminalWidgets::Table` is the interactive table with a cursor.)
+  ##
+  ## ```ruby
+  ## require_cut "terminal_paint"
+  ##
+  ## table = TerminalPaint::Table.new().headers("Cut", "Version").row("paint", "0.1.0")
+  ## table.render()   # => "╭───────┬─────────╮\n│ Cut   │ Version │\n├───────┼─────────┤\n│ paint │ 0.1.0   │\n╰───────┴─────────╯"
+  ## ```
+  class Table
+    HEADER = -1
+
+    def initialize()
+      @headers = []
+      @rows = []
+      @border = TerminalPaint::Border.rounded()
+      @border_style = TerminalPaint::Style.new()
+      @sides = {"top": true, "bottom": true, "left": true, "right": true, "header": true,
+                "column": true, "row": false}
+      @style_func = nil
+      @width = nil
+    end
+
+    def headers(*cells)
+      @headers = cells.map() do |cell| cell.to_s() end
+      self
+    end
+
+    ## Adds one row.
+    def row(*cells)
+      @rows.push(cells.map() do |cell| cell.to_s() end)
+      self
+    end
+
+    ## Adds rows, each an Array of cells.
+    def rows(rows: Array)
+      rows.each() do |cells| self.row(*cells) end
+      self
+    end
+
+    def border(border: TerminalPaint::Border)
+      @border = border
+      self
+    end
+
+    def border_style(style: TerminalPaint::Style)
+      @border_style = style
+      self
+    end
+
+    ## Which lines to draw: `"top"`, `"bottom"`, `"left"`, `"right"`, `"header"` (under the
+    ## headers), `"column"` (between columns) and `"row"` (between rows; off by default).
+    def border_side(name: String, on: Bool)
+      raise ArgumentError.new("unknown border side #{name.inspect()}") unless @sides.has_key?(name)
+      @sides = @sides.merge({name => on})
+      self
+    end
+
+    ## Styles each cell: `style(row, column)` returns a `TerminalPaint::Style`, where row is
+    ## `TerminalPaint::Table::HEADER` (-1) for the headers. Without one, cells get one space of
+    ## padding on each side, and headers are bold too.
+    def style_func(callable)
+      @style_func = callable
+      self
+    end
+
+    ## The table's total width, borders included. Columns shrink (their cells wrap) or grow
+    ## evenly to fill it.
+    def width(n: Int)
+      @width = n
+      self
+    end
+
+    def cell_style(row: Int, column: Int) -> TerminalPaint::Style
+      return @style_func.call(row, column) if @style_func != nil
+      base = TerminalPaint::Style.new().padding(0, 1)
+      row == HEADER ? base.bold() : base
+    end
+
+    # Every row as cells, the header first when there is one, padded to the widest row.
+    def grid() -> Array
+      grid = []
+      grid.push([HEADER, @headers]) unless @headers.empty?()
+      @rows.each_with_index() do |cells, index| grid.push([index, cells]) end
+      count = 0
+      grid.each() do |entry| count = [count, entry[1].length()].max() end
+      grid.map() do |entry|
+        cells = entry[1].dup()
+        cells.push("") while cells.length() < count
+        [entry[0], cells]
+      end
+    end
+
+    def render() -> String
+      grid = self.grid()
+      return "" if grid.empty?()
+      count = grid[0][1].length()
+
+      # Natural widths from each cell as its style draws it.
+      widths = Array.new(count, 0)
+      grid.each() do |entry|
+        entry[1].each_with_index() do |cell, column|
+          drawn = self.cell_style(entry[0], column).render(cell)
+          widths[column] = [widths[column], TerminalPaint.width(drawn)].max()
+        end
+      end
+      widths = self.fit(widths) if @width != nil
+
+      lines = []
+      lines.push(self.rule(widths, @border.top_left(), @border.middle_top(), @border.top_right(), @border.top())) if @sides["top"]
+      grid.each_with_index() do |entry, index|
+        if index > 0
+          after_header = grid[index - 1][0] == HEADER
+          if (after_header && @sides["header"]) || (!after_header && @sides["row"])
+            lines.push(self.rule(widths, @border.middle_left(), @border.middle(), @border.middle_right(), @border.top()))
+          end
+        end
+        lines = lines + self.draw_row(entry[0], entry[1], widths)
+      end
+      lines.push(self.rule(widths, @border.bottom_left(), @border.middle_bottom(), @border.bottom_right(), @border.bottom())) if @sides["bottom"]
+      lines.join("\n")
+    end
+
+    def to_s() -> String = self.render()
+
+    # Widths changed to make the table `@width` wide in all.
+    def fit(widths: Array) -> Array
+      frame = (@sides["left"] ? 1 : 0) + (@sides["right"] ? 1 : 0) + (@sides["column"] ? widths.length() - 1 : 0)
+      target = [@width - frame, widths.length()].max()
+      widths = widths.dup()
+      while widths.sum() > target && widths.max() > 1
+        widest = widths.index(widths.max())
+        widths[widest] -= 1
+      end
+      column = 0
+      while widths.sum() < target
+        widths[column % widths.length()] += 1
+        column += 1
+      end
+      widths
+    end
+
+    def rule(widths: Array, left: String, middle: String, right: String, fill: String) -> String
+      pieces = widths.map() do |width| TerminalPaint::Style.run(fill, width) end
+      line = @sides["column"] ? pieces.join(middle) : pieces.join("")
+      line = left + line if @sides["left"]
+      line = line + right if @sides["right"]
+      @border_style.render(line)
+    end
+
+    # The lines of one row: each cell drawn at its column's width, all as tall as the
+    # tallest.
+    def draw_row(row: Int, cells: Array, widths: Array) -> Array
+      blocks = cells.map_with_index() do |cell, column|
+        TerminalPaint.lines(self.cell_style(row, column).width(widths[column]).render(cell))
+      end
+      height = 0
+      blocks.each() do |block| height = [height, block.length()].max() end
+      separator = @border_style.render(@border.left())
+      (0...height).map() do |line|
+        parts = blocks.map_with_index() do |block, column|
+          line < block.length() ? block[line] : " " * widths[column]
+        end
+        text = @sides["column"] ? parts.join(separator) : parts.join("")
+        text = separator + text if @sides["left"]
+        text = text + @border_style.render(@border.right()) if @sides["right"]
+        text
+      end
+    end
+  end
+end

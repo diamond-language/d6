@@ -902,3 +902,6 @@ module TerminalPaint
     (Array.new(before, " " * width) + lines + Array.new(after, " " * width)).join("\n")
   end
 end
+
+require "./terminal_paint/table"
+require "./terminal_paint/list"

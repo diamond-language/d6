@@ -105,6 +105,33 @@ box = TerminalPaint::Style.new().border(TerminalPaint::Border.normal())
 TerminalPaint.join_horizontal(:top, box.render("a"), " ", box.render("b\nc"))   # => "┌─┐ ┌─┐\n│a│ │b│\n└─┘ │c│\n    └─┘"
 ```
 
+## Tables, lists and trees
+
+`TerminalPaint::Table` draws headers and rows inside a border. Cells may span several
+lines, `style_func(callable)` styles each one (row `-1` is the header), `border_side`
+turns lines on and off (`"row"` lines are off by default), and `width(n)` makes columns
+shrink, wrapping their cells, or grow to fill `n` columns.
+
+```ruby
+require_cut "terminal_paint"
+
+table = TerminalPaint::Table.new().headers("Lang", "Year").row("d6", "2026").border(TerminalPaint::Border.normal())
+table.render()   # => "┌──────┬──────┐\n│ Lang │ Year │\n├──────┼──────┤\n│ d6   │ 2026 │\n└──────┴──────┘"
+```
+
+`TerminalPaint::List` takes Strings and nested lists, with `enumerator(:bullet)`, `:dash`,
+`:asterisk`, `:arabic`, `:alphabet`, `:roman` or a callable. `TerminalPaint::Tree` takes a
+root and children, Strings or trees, and draws branch lines:
+
+```ruby
+require_cut "terminal_paint"
+
+TerminalPaint::List.new("Plan", TerminalPaint::List.new("Draft", "Ship").enumerator(:arabic)).render()   # => "• Plan\n  1. Draft\n  2. Ship"
+TerminalPaint::Tree.new("src").child("main.d6", "lib.d6").enumerator(:rounded).render()   # => "src\n├── main.d6\n╰── lib.d6"
+```
+
+Each has `enumerator_style` and `item_style` (and the tree `root_style`) for colors.
+
 ## Measuring text
 
 `TerminalPaint.width(text)` is the columns its widest line takes, `TerminalPaint.height(text)` its
@@ -138,4 +165,3 @@ makes it, as class variables do in d6, so set it in each thread that renders.
 - Setters return new styles, as Lip Gloss's do, but names follow d6: `padding_left`,
   `border_foreground`, `join_horizontal`. Positions are symbols or Floats.
 - Color profiles are detected from the environment, without querying the terminal.
-- The table, list and tree renderers aren't ported yet.

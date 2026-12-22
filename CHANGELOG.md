@@ -20,7 +20,8 @@ come only in minor releases, marked **Breaking** here.
 - The new `terminal_paint` cut 0.1.0 styles terminal output: colors in true color, 256 or
   16 colors (each turned into the nearest the terminal shows, and none at all into a
   pipe), text attributes, padding, margins, ten border styles, widths that wrap, and
-  alignment. It joins and places blocks side by side or stacked, and measures text without
+  alignment. It draws tables, nested lists and trees, joins and places blocks side by side
+  or stacked, and measures text without
   counting escape sequences. It ports the design of Charm's Lip Gloss.
 - The new `terminal_widgets` cut 0.1.0 has components for terminal programs, drawn with
   terminal_paint: a text input with shell editing keys, a scrolling viewport, a list with

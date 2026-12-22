@@ -119,5 +119,47 @@ check("place", "     \n  x  \n     ", TerminalPaint.place(5, 3, :center, :middle
 check("place too small", "abc", TerminalPaint.place_horizontal(2, :center, "abc"))
 check("place bottom right", "   \n  x", TerminalPaint.place(3, 2, :right, :bottom, "x"))
 
+
+# Tables.
+def plain_cell(row, column) = TerminalPaint::Style.new()
+def arrow(items, index) = "→"
+table = TerminalPaint::Table.new().headers("Cut", "Version").row("paint", "0.1.0")
+check("table", "╭───────┬─────────╮\n│ Cut   │ Version │\n├───────┼─────────┤\n│ paint │ 0.1.0   │\n╰───────┴─────────╯", table.render())
+check("table without headers", "╭───┬───╮\n│ a │ b │\n╰───┴───╯", TerminalPaint::Table.new().row("a", "b").render())
+check("empty table", "", TerminalPaint::Table.new().render())
+check("short rows padded", "╭───┬───╮\n│ a │ b │\n│ c │   │\n╰───┴───╯", TerminalPaint::Table.new().rows([["a", "b"], ["c"]]).render())
+check("row lines", "+---+\n| a |\n+---+\n| b |\n+---+",
+  TerminalPaint::Table.new().border(TerminalPaint::Border.ascii()).border_side("row", true).rows([["a"], ["b"]]).render())
+check("no outer border", "a│b\nc│d",
+  TerminalPaint::Table.new().border(TerminalPaint::Border.normal()).border_side("top", false).border_side("bottom", false)
+    .border_side("left", false).border_side("right", false).style_func(plain_cell)
+    .rows([["a", "b"], ["c", "d"]]).render())
+check("multi-line cells", "╭───┬───╮\n│ a │ c │\n│ b │   │\n╰───┴───╯", TerminalPaint::Table.new().row("a\nb", "c").render())
+narrow = TerminalPaint::Table.new().width(12).row("one two three", "x")
+check("width wraps the widest column", 12, TerminalPaint.width(narrow.render()))
+check("wrapped cell", "│ one  │ x │", TerminalPaint.lines(narrow.render())[1])
+check("width grows columns", 15, TerminalPaint.width(TerminalPaint::Table.new().width(15).row("a", "b").render()))
+check("bad side", true, raises?() do TerminalPaint::Table.new().border_side("diagonal", true) end)
+
+# Lists.
+check("bullets", "• a\n• b", TerminalPaint::List.new("a", "b").render())
+check("nested", "• Fruit\n  - Apple\n  - Pear\n• Bread",
+  TerminalPaint::List.new("Fruit", TerminalPaint::List.new("Apple", "Pear").enumerator(:dash), "Bread").render())
+check("arabic", "1. a\n2. b", TerminalPaint::List.new("a", "b").enumerator(:arabic).render())
+check("roman", ["I", "IV", "IX", "XIV", "MCMXCIV"], [1, 4, 9, 14, 1994].map() do |n| TerminalPaint::List.roman(n) end)
+check("alphabet", ["A", "Z", "AA", "AZ", "BA"], [0, 25, 26, 51, 52].map() do |n| TerminalPaint::List.alphabet(n) end)
+ten = TerminalPaint::List.new(*(1..10).map() do |n| "x" end).enumerator(:arabic).align_markers()
+check("aligned markers", [" 9. x", "10. x"], TerminalPaint.lines(ten.render()).drop(8))
+check("multi-line item", "* a\n  b", TerminalPaint::List.new("a\nb").enumerator(:asterisk).render())
+check("own enumerator", "→ a\n→ b", TerminalPaint::List.new("a").item("b").enumerator(arrow).render())
+
+# Trees.
+files = TerminalPaint::Tree.new(".").child("README.md", TerminalPaint::Tree.new("lib").child("paint.d6"), "test.sh")
+check("tree", ".\n├── README.md\n├── lib\n│   └── paint.d6\n└── test.sh", files.render())
+check("rounded", "x\n╰── y", TerminalPaint::Tree.new("x").child("y").enumerator(:rounded).render())
+check("rootless tree hangs under the item before", "├── a\n│   └── b\n└── c",
+  TerminalPaint::Tree.new().child("a", TerminalPaint::Tree.new().child("b"), "c").render())
+check("multi-line child", "r\n└── a\n    b", TerminalPaint::Tree.new("r").child("a\nb").render())
+check("own branches", "r\n+- a\n`- b", TerminalPaint::Tree.new("r").child("a", "b").branches("+- ", "`- ", "|  ", "   ").render())
 puts("#{STATS["checks"]} checks, #{STATS["failures"]} failures")
 exit(STATS["failures"] == 0 ? 0 : 1)
