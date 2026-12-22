@@ -1183,3 +1183,12 @@ On 2026-12-22 UTC we published `terminal_program` 0.3.0 from diamond-language/le
 verification (`~/diamond-registry-backups/cutbackup-2026-12-22-230842-pre-terminal_program`). We shredded the local file
 and revoked credential 102 (30 minutes, `publish:terminal_program`) immediately after publication.
 `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 4, each including a locked reinstall.
+
+On 2026-12-22 UTC we published `terminal_widgets` 0.3.0 from diamond-language/legbracelet main `4303201`
+(legbracelet#30: the spinner, stopwatch, timer and progress bar tick through the terminal_program runtime; it now
+depends on terminal_program `^0.3.0`). The archive SHA-256 was
+`5ae0445756fc906bb8b1d2a1e02e8f4616186f9508ca180a02e58f8895a96b25`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-22-231442-pre-terminal_widgets`). We shredded the local file
+and revoked credential 103 (30 minutes, `publish:terminal_widgets`) immediately after publication.
+`tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 4, each including a locked reinstall.
+That closes every Charm parity ticket (legbracelet #1-#23).
