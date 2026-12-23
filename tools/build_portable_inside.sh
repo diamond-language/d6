@@ -30,21 +30,25 @@ export D6_VERSION_SUFFIX=
 make -j"$JOBS" "$@" CFLAGS_RELEASE="-O3 -DNDEBUG $march" release
 make -j"$JOBS" "$@" facet lsp dap
 
-# One directory per architecture with the four tools under their installed
-# names, and the same as a release tarball.
+# The release tarball's layout, the same as the glibc tarball it replaced: one top-level
+# directory holding bin/ (the four tools, and the former diamond names as links), LICENSE and
+# README.md. mise and packaging/build_site_release.sh run bin/d6 from it. There is no
+# lib/diamond/aot kit: a static d6's `d6 build` only appends.
 version="$(build/d6 --version | cut -d' ' -f2)"
-dir="/out/d6-linux-$ARCH"
+root="d6-$version-linux-$ARCH"
+dir="/out/$root"
 rm -rf "$dir"
-mkdir -p "$dir"
-cp build/d6 "$dir/d6"
-cp build/facet "$dir/facet"
-cp build/d6-lsp "$dir/d6-lsp"
-cp build/d6-dap "$dir/d6-dap"
-strip "$dir"/*
-for tool in "$dir"/*; do
+mkdir -p "$dir/bin"
+cp build/d6 build/facet build/d6-lsp build/d6-dap "$dir/bin/"
+strip "$dir"/bin/*
+for tool in "$dir"/bin/*; do
     if ! file "$tool" | grep -q "static"; then
         echo "build_portable: $tool is not statically linked" >&2
         exit 1
     fi
 done
-tar -czf "/out/d6-$version-linux-$ARCH.tar.gz" -C /out --owner=0 --group=0 "d6-linux-$ARCH"
+ln -s d6 "$dir/bin/diamond"
+ln -s d6-lsp "$dir/bin/diamond-lsp"
+ln -s d6-dap "$dir/bin/diamond-dap"
+cp LICENSE README.md "$dir/"
+tar -czf "/out/$root.tar.gz" -C /out --owner=0 --group=0 "$root"

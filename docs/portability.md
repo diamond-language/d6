@@ -16,7 +16,7 @@ alone disagree on enough of the POSIX surface to break a build.
 | Alpine 3.23, x86-64 | musl | GCC | CI (`test-musl`) | `BCrypt.hash` |
 | FreeBSD 15.1, x86-64 | FreeBSD libc | Clang | CI in a QEMU VM (`test-freebsd`) | `BCrypt.hash`; two last-bit math cases |
 | macOS, Apple Silicon | libSystem | Clang | CI (`test-macos`) | `BCrypt.hash` |
-| Static musl ("portable"), x86-64 and aarch64 | musl | GCC | CI smoke tests in six distributions' containers (`test-portable`) | not the full suite; libxcrypt and Connector/C are bundled |
+| Static musl ("portable", the release tarball), x86-64 and aarch64 | musl | GCC | CI smoke tests in six distributions' containers (`test-portable`, and each release) | not the full suite; libxcrypt and Connector/C are bundled |
 | wasm32-wasip1 | wasi-libc | Clang (wasi-sdk) | CI under Node (`test-wasm`) | fibers, threads, sockets, TLS, subprocesses, PostgreSQL, MySQL |
 | OpenBSD 7.9 | OpenBSD libc | Clang | a manual probe only | blocked: no `<ucontext.h>` |
 

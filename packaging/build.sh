@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Builds a .deb or .rpm holding d6, facet, d6-lsp, d6-dap and the AOT kit `d6
-# build` links against, installed under /usr, or a tarball with the same files
-# under one relocatable directory (bin/, lib/diamond/aot).
+# build` links against, installed under /usr. The release tarball is built separately
+# (tools/build_portable.sh).
 #
-#   bash packaging/build.sh deb|rpm|tar [OUTPUT_DIR]
+#   bash packaging/build.sh deb|rpm [OUTPUT_DIR]
 #
-# Run it on the distribution the package is for: Ubuntu (with dpkg-dev) for a
-# .deb or the tarball, Fedora (with rpm-build) for a .rpm. packaging/ci.sh does
-# all three in containers. The build is a clean one: it runs `make clean` first.
+# Run it on the distribution the package is for: Ubuntu or Debian (with dpkg-dev) for a
+# .deb, Fedora (with rpm-build) for a .rpm. packaging/ci.sh does both in containers. The
+# build is a clean one: it runs `make clean` first.
 set -euo pipefail
 
 format="${1:-}"
 case "$format" in
-    deb|rpm|tar) ;;
-    *) echo "usage: packaging/build.sh deb|rpm|tar [OUTPUT_DIR]" >&2; exit 64 ;;
+    deb|rpm) ;;
+    *) echo "usage: packaging/build.sh deb|rpm [OUTPUT_DIR]" >&2; exit 64 ;;
 esac
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
@@ -45,21 +45,8 @@ out="$(mkdir -p "${2:-build/packages}" && cd "${2:-build/packages}" && pwd)"
 # Two runs: `release` drives its own sub-make, which races with the tool
 # targets for shared generated files when both run in one parallel make.
 tools_flags="-O2 -g -DNDEBUG $march"
-# The tarball runs on distributions whose libcrypt sonames differ (libcrypt.so.1 on Debian
-# and Ubuntu, .so.2 on Fedora), so its programs link libxcrypt statically. The kit `make
-# install` copies still says -lcrypt: `d6 build` links against the machine it runs on.
-# OpenSSL is static too: Fedora 45 and Arch have moved to OpenSSL 4 (libssl.so.4) and
-# have no libssl.so.3. --exclude-libs keeps its symbols out of the dynamic symbol table:
-# libpq and libmariadb on the host load the host's own OpenSSL, and an exported SSL_*
-# definition in d6 would capture their calls. Ubuntu's libcrypto.a also needs libjitterentropy
-# and libzstd (`pkg-config --static --libs libcrypto`), which are linked statically with it.
-openssl_archives=(libssl.a libcrypto.a libjitterentropy.a libzstd.a)
-exclude_libs="-Wl,--exclude-libs,$(IFS=:; echo "${openssl_archives[*]}")"
-static_openssl="$exclude_libs ${openssl_archives[*]/#/-l:}"
-link_overrides=()
-[[ "$format" == tar ]] && link_overrides=(LDLIBS_CRYPT=-l:libcrypt.a "OPENSSL_LIBS=$static_openssl")
-make -j"$jobs" CC="$cc" CFLAGS_RELEASE="-O3 -DNDEBUG $march" CFLAGS_DEBUG="$tools_flags" "${link_overrides[@]}" release
-make -j"$jobs" CC="$cc" CFLAGS_DEBUG="$tools_flags" "${link_overrides[@]}" facet lsp dap
+make -j"$jobs" CC="$cc" CFLAGS_RELEASE="-O3 -DNDEBUG $march" CFLAGS_DEBUG="$tools_flags" release
+make -j"$jobs" CC="$cc" CFLAGS_DEBUG="$tools_flags" facet lsp dap
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 stage="$work/stage"
@@ -68,9 +55,9 @@ make CC="$cc" CFLAGS_DEBUG="$tools_flags" install DESTDIR="$stage" PREFIX=/usr >
 # d6-window, the desktop window helper the window cut drives, goes in a package of its own,
 # d6-lang-window: it needs GTK 4 and WebKitGTK, which d6 itself doesn't. It is built after
 # the install above so that d6-lang doesn't pick it up, and only where the WebKitGTK headers
-# are (every .deb and .rpm build image has them; the tarball has no helper).
+# are (every .deb and .rpm build image has them).
 window_stage=""
-if [[ "$format" != tar ]] && pkg-config --exists webkitgtk-6.0 gio-unix-2.0; then
+if pkg-config --exists webkitgtk-6.0 gio-unix-2.0; then
     make CC="$cc" WINDOW_EXTRA_CFLAGS="-g $march" window >/dev/null
     window_stage="$work/window-stage"
     mkdir -p "$window_stage/usr/bin"
@@ -94,48 +81,7 @@ package manager, the d6-lsp language server, the d6-dap debug adapter, and the
 runtime kit d6 build links standalone executables against. The former diamond,
 diamond-lsp and diamond-dap commands remain as links to them."
 
-if [[ "$format" == tar ]]; then
-    # An install prefix (bin/, lib/diamond/aot) under one top-level directory, for
-    # `mise use github:diamond-language/d6` or unpacking anywhere: d6 finds its kit relative
-    # to its own executable.
-    root="d6-${version}-linux-$(uname -m)"
-    mkdir "$work/$root"
-    cp -a "$stage/usr/." "$work/$root/"
-    cp LICENSE README.md "$work/$root/"
-    # `d6 build` links programs against the same static OpenSSL: the archives go in the kit,
-    # and link.args names them relative to it ({kit}/, expanded by d6), so building needs
-    # no OpenSSL development package and works on OpenSSL 4 systems.
-    kit="$work/$root/lib/diamond/aot"
-    kit_archives=""
-    for archive in "${openssl_archives[@]}"; do
-        cp "$(gcc -print-file-name="$archive")" "$kit/"
-        kit_archives+="\\n{kit}/$archive"
-    done
-    # -lssl and -lcrypto are adjacent lines; the first becomes the whole static set.
-    sed -i -e "s|^-lssl\$|$exclude_libs$kit_archives|" -e '/^-lcrypto$/d' "$kit/link.args"
-    grep -qx '{kit}/libcrypto.a' "$kit/link.args" && ! grep -qxE -- '-l(ssl|crypto)' "$kit/link.args" || {
-        echo "packaging: the kit's link.args does not name the static OpenSSL archives" >&2
-        exit 1
-    }
-    mapfile -t binaries < <(find "$work/$root/bin" -type f)
-    strip --strip-unneeded "${binaries[@]}"
-    for binary in "${binaries[@]}"; do
-        if readelf -d "$binary" | grep -q "NEEDED.*\[libcrypt\.so"; then
-            echo "packaging: $binary needs a shared libcrypt; the tarball links it statically" >&2
-            exit 1
-        fi
-        if readelf -d "$binary" | grep -qE "NEEDED.*\[lib(ssl|crypto)\.so"; then
-            echo "packaging: $binary needs a shared OpenSSL; the tarball links it statically" >&2
-            exit 1
-        fi
-        if nm -D --defined-only "$binary" | grep -qE " (SSL|EVP|OPENSSL|CRYPTO|ZSTD|jent)_"; then
-            echo "packaging: $binary exports OpenSSL symbols" >&2
-            exit 1
-        fi
-    done
-    tar -C "$work" --owner=0 --group=0 -czf "$out/$root.tar.gz" "$root"
-    echo "$out/$root.tar.gz"
-elif [[ "$format" == deb ]]; then
+if [[ "$format" == deb ]]; then
     doc="$stage/usr/share/doc/d6-lang"
     mkdir -p "$doc"
     cp LICENSE "$doc/copyright"

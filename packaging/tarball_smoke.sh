@@ -1,37 +1,36 @@
 #!/bin/sh
-# Checks a release tarball (packaging/build.sh tar) inside a clean distribution container
-# that has only the runtime libraries, a C compiler and the development headers `d6 build
-# --link` links against. Run by packaging/ci.sh with the tarball in /packages:
+# Checks the unpacked release tarball (tools/build_portable.sh: static musl tools) in a clean
+# distribution container that has only what d6 expects of any host: CA certificates, plus curl
+# and bash for facet. tools/test_portable_distros.sh mounts the tarball, unpacked, read-only at
+# /opt/somewhere-else, a path nothing was built at. It is POSIX sh: not every image has bash.
 #
 #   sh /packaging/tarball_smoke.sh VERSION
 #
-# It unpacks to a path nothing was built at (d6 must find its kit relative to itself), then
-# runs packaging/portable_tools_smoke.sh (d6, and a facet project installed from the
-# registry) and builds and runs a standalone program, appended and linked.
+# It runs packaging/portable_tools_smoke.sh (d6, `d6 build`, and a facet project installed from
+# the registry).
 set -eu
 
 version="${1:?usage: tarball_smoke.sh VERSION}"
 prefix="/opt/somewhere-else"
-mkdir -p "$prefix"
-tar -xzf /packages/d6-"$version"-linux-*.tar.gz -C "$prefix" --strip-components=1
 PATH="$prefix/bin:$PATH"
 export PATH
 
 [ "$(d6 --version)" = "d6 $version" ]
 echo "ok d6 --version"
-for tool in facet d6-lsp d6-dap diamond; do
+for tool in facet d6-lsp d6-dap diamond diamond-lsp diamond-dap; do
     command -v "$tool" > /dev/null
 done
+[ -f "$prefix/LICENSE" ] && [ -f "$prefix/README.md" ]
 echo "ok tools on PATH"
 
 sh /packaging/portable_tools_smoke.sh
 
+# The tarball carries no kit, so `d6 build --link` must stop with a clear message.
 work="$(mktemp -d)"
-cd "$work"
-printf '%s\n' 'puts("built #{ARGV.join(",")}")' > hello.d6
-d6 build hello.d6 > /dev/null
-[ "$(./hello a b)" = "built a,b" ]
-echo "ok d6 build"
-d6 build hello.d6 -o hello-linked --link > /dev/null
-[ "$(./hello-linked a b)" = "built a,b" ]
-echo "ok d6 build --link"
+printf '%s\n' 'puts("hi")' > "$work/hello.d6"
+if (cd "$work" && d6 build hello.d6 --link > "$work/out" 2>&1); then
+    echo "d6 build --link should fail without a kit" >&2
+    exit 1
+fi
+grep -q "cannot locate d6 build files" "$work/out"
+echo "ok d6 build --link refused"

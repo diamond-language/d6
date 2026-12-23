@@ -52,6 +52,17 @@ come only in minor releases, marked **Breaking** here.
   `"mouse:left:press:11:3"`, which `Terminal::Mouse.parse` reads into a Hash.
 - The new `presence` cut 0.1.0 combines SQLite session heartbeats into one status per user in a game or room.
 
+### Changed
+
+- The release tarballs (`d6-VERSION-linux-x86_64.tar.gz` and `-aarch64`, which `mise use
+  github:diamond-language/d6` installs) are now the static musl build. They run on any Linux of
+  their architecture, old or new, glibc or musl, with no shared libraries to install: the old
+  tarball needed glibc 2.38 and the SQLite, libpq, MariaDB and zlib libraries. In return they
+  have no JIT, the x86-64 one targets any x86-64 CPU rather than x86-64-v3, and `d6 build` only
+  appends (no `--link`, `--cc`, `--target` or `--lto`, since there is no build kit). The
+  packages and source builds keep all three. Each release smoke-tests the tarball in clean
+  Ubuntu, Debian, Fedora, Arch, Alpine and openSUSE containers.
+
 ## 2.5.2
 
 Released 2026-12-21. See the [release notes](docs/release-2.5.2.md) and

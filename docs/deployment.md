@@ -92,7 +92,8 @@ a platform you have no `d6` for.
 ## Linking with a C compiler
 
 **An installed `d6`** (from a package, or `make install`) links with one compiler call
-against its prebuilt kit. It needs no checkout and no `make`.
+against its prebuilt kit. It needs no checkout and no `make`. The release tarball's static `d6`
+has no kit, so it only appends ([the portable d6](#the-portable-d6)).
 
 **A `d6` in a source checkout without a kit** uses that checkout:
 
@@ -313,18 +314,17 @@ architecture needs a linker for it, such as `-fuse-ld=lld` in `CROSS_FLAGS_EXTRA
 
 ### The portable d6
 
-An experimental build, not attached to releases while its limits (below) are worked out.
-`tools/build_portable.sh` produces `d6-VERSION-linux-x86_64.tar.gz` or
-`d6-VERSION-linux-aarch64.tar.gz`, holding `d6`, `facet`, `d6-lsp` and `d6-dap` as fully static
-musl executables that run on any Linux distribution of that architecture. Unpack the tarball
-and put its directory on `PATH`.
+The release tarballs, `d6-VERSION-linux-x86_64.tar.gz` and `d6-VERSION-linux-aarch64.tar.gz`
+(what `mise use github:diamond-language/d6` installs), hold `d6`, `facet`, `d6-lsp` and `d6-dap` as
+fully static musl executables that run on any Linux distribution of that architecture. Unpack
+one and put its `bin/` on `PATH`. `tools/build_portable.sh` builds them.
 
 ```sh
-tools/build_portable.sh           # build/portable/d6-linux-$(uname -m)/ and the tarball
-tools/test_portable_distros.sh    # packaging/portable_tools_smoke.sh on each distro
+tools/build_portable.sh           # build/portable/d6-VERSION-linux-$(uname -m).tar.gz
+tools/test_portable_distros.sh    # packaging/tarball_smoke.sh on each distro
 ```
 
-On every pull request, CI runs them in clean Ubuntu 26.04, Debian 12, Fedora 44, Arch, Alpine
+On every pull request and every release, CI runs them in clean Ubuntu 26.04, Debian 12, Fedora 44, Arch, Alpine
 and openSUSE Leap containers: the smoke script, plus a `facet new` project that installs its
 test cut from the registry and passes its tests.
 

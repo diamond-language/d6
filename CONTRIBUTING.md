@@ -181,7 +181,9 @@ need them: `gcc` and the development packages only `d6 build`.
 installs the package into a fresh container of the same image, and runs
 `packaging/smoke_test.sh` there: `-e`, a script, a `facet new cli` project (its
 `facet install` from cuts.rolld6.codes, then its tests), and `d6 build`. `CONTAINER=podman` uses podman instead of docker. CI runs both in the
-`test-packages` job.
+`test-packages` job. `packaging/ci.sh tar` builds the static release tarball
+(`tools/build_portable.sh`) and smoke-tests it in six distributions' containers, as CI's
+`test-portable` job does.
 
 Self-hosting is in minimal-compat maintenance mode (see docs/roadmap.md):
 `test-all` only confirms the self-hosted frontend still parses and runs

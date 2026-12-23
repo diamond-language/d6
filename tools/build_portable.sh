@@ -14,9 +14,9 @@
 #
 #   tools/build_portable.sh [OUTPUT_DIR]     default: build/portable
 #
-# Needs podman or docker. Writes OUTPUT_DIR/d6-linux-ARCH/ (ARCH from uname -m)
-# holding d6, facet, d6-lsp and d6-dap, and the same as
-# OUTPUT_DIR/d6-VERSION-linux-ARCH.tar.gz, the file a release attaches.
+# Needs podman or docker. Writes OUTPUT_DIR/d6-VERSION-linux-ARCH/ (ARCH from uname -m),
+# holding bin/ (d6, facet, d6-lsp, d6-dap), LICENSE and README.md, and the same as
+# OUTPUT_DIR/d6-VERSION-linux-ARCH.tar.gz, the tarball a release attaches.
 # Static glibc is not an option: its name-service lookups load shared
 # libraries at run time (see docs/deployment.md).
 set -euo pipefail
@@ -46,4 +46,4 @@ git ls-files -z | tar --null -T - -cf "$work/source.tar"
 cp tools/build_portable_inside.sh "$work/inside.sh"
 "$engine" run --rm -v "$work":/in:Z -v "$out":/out:Z -e ARCH="$arch" \
     -e JOBS="${JOBS:-10}" "$builder" sh /in/inside.sh
-echo "build_portable: wrote $out/d6-linux-$arch/ and its tarball"
+echo "build_portable: wrote $(ls -t "$out"/d6-*-linux-"$arch".tar.gz | head -1)"

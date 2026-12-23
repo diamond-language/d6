@@ -2,7 +2,7 @@
 # Checks the portable tools (tools/build_portable.sh) inside a clean
 # distribution container: portable_smoke.d6 exercises d6 itself, then a
 # facet new project installs its test cut from the registry and its tests
-# pass. Run by tools/test_portable_distros.sh with the tools on PATH, so it
+# pass. Run by packaging/tarball_smoke.sh with the tools on PATH, so it
 # is POSIX sh: not every image has bash.
 set -eu
 
