@@ -157,15 +157,15 @@
     },
     {
       "archive": "gremlin.tar",
-      "code_sha256": "2b852d5c13657eaa8c7abcb8c9d8840f959d3f44c84d7ef24e7b415414d5aa25",
+      "code_sha256": "3485693b5d0d61236ac38475e12c5adc9edc484531a766b3373eb3cea07856c4",
       "dependencies": {
         "http": "^0.2.11",
         "logger": "^0.6.0"
       },
       "name": "gremlin",
-      "sha256": "2eb8a8c7fa94e6f9f001473ee6bdcc8d7a58a9d95ed5556017ec8762ce5a5853",
-      "size": 77312,
-      "version": "0.5.16"
+      "sha256": "435371cf5d0b54dfb9fb940680601a148112cf7ca6bcdcb67ab23f6df26c01a5",
+      "size": 78336,
+      "version": "0.5.17"
     },
     {
       "archive": "mjolnir.tar",
@@ -326,12 +326,12 @@
     },
     {
       "archive": "terminal.tar",
-      "code_sha256": "569d01a9271406fe74a0fa12c2a9164a86c0774380b48083e4600b088a13d156",
+      "code_sha256": "383d4fcc1f1ba3a2c3264944764228cbf29692be5e32c02a79c4acd3bf48d160",
       "dependencies": {},
       "name": "terminal",
-      "sha256": "ebe89adc225ab8e1e3de8c6184537299006f3315c5425a02401c9d91be2b1ae9",
-      "size": 31232,
-      "version": "0.3.0"
+      "sha256": "3446f831e8b0a068c60f87e39e143ccb1442c7723ebf508e31b672def4d5bd3b",
+      "size": 31744,
+      "version": "0.3.1"
     },
     {
       "archive": "window.tar",

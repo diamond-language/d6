@@ -17,11 +17,16 @@ module Terminal
   class Keys
     # The final byte of a CSI sequence (ESC [ ... X) and the key it means.
     FINALS = {"A" => "up", "B" => "down", "C" => "right", "D" => "left", "H" => "home", "F" => "end",
-              "Z" => "shift-tab"}
+              "Z" => "shift-tab", "P" => "f1", "Q" => "f2", "S" => "f4"}
 
     # ESC [ N ~ sequences, by N.
     TILDES = {"1" => "home", "2" => "insert", "3" => "delete", "4" => "end", "5" => "page-up",
-              "6" => "page-down", "7" => "home", "8" => "end"}
+              "6" => "page-down", "7" => "home", "8" => "end",
+              "11" => "f1", "12" => "f2", "13" => "f3", "14" => "f4", "15" => "f5", "17" => "f6",
+              "18" => "f7", "19" => "f8", "20" => "f9", "21" => "f10", "23" => "f11", "24" => "f12"}
+
+    # ESC [ [ X, how the Linux console sends the first five function keys.
+    CONSOLE = {"A" => "f1", "B" => "f2", "C" => "f3", "D" => "f4", "E" => "f5"}
 
     # Around text pasted with bracketed paste on.
     PASTE_START = "\e[200~"
@@ -55,7 +60,7 @@ module Terminal
     ## - printable characters as themselves: `"a"`, `"é"`, `"日"`
     ## - `"enter"`, `"tab"`, `"shift-tab"`, `"backspace"`, `"escape"`
     ## - `"up"`, `"down"`, `"left"`, `"right"`, `"home"`, `"end"`, `"insert"`, `"delete"`,
-    ##   `"page-up"`, `"page-down"`
+    ##   `"page-up"`, `"page-down"`, `"f1"` to `"f12"`
     ## - control keys as `"ctrl-c"`, `"ctrl-d"` and so on
     ## - modifiers held with a cursor or editing key in front of it: `"ctrl-left"`,
     ##   `"shift-up"`, `"alt-delete"`, `"ctrl-shift-right"`
@@ -173,6 +178,12 @@ module Terminal
       end
       return self.decode_paste(index, keys) if @pending.byteslice(index, 6) == PASTE_START
       return 0 if PASTE_START.start_with?(@pending.byteslice(index, remaining)) && remaining < 6
+      if @pending.byteslice(index, 3) == "\e[["
+        return 0 if remaining < 4
+        key = CONSOLE[@pending.byteslice(index + 3, 1)]
+        keys.push(key) if key != nil
+        return 4
+      end
       # Parameters run until a final byte between @ and ~.
       stop = index + 2
       while stop < @pending.bytesize()
@@ -194,6 +205,8 @@ module Terminal
       end
       fields = parameters.split(";")
       key = final == "~" ? TILDES[fields[0]] : FINALS[final]
+      # Only after ESC O: ESC [ ... R is where a terminal says the cursor is.
+      key = "f3" if second == "O" && final == "R"
       if key != nil && fields.length() >= 2
         key = Terminal::Keys.modifiers(fields[1].to_i()) + key
       end

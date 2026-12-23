@@ -64,6 +64,13 @@ def gremlin_keep_alive?(request, response)
     !http_connection_closes?(request_connection) && !http_connection_closes?(response_connection)
 end
 
+# Says that the connection closes after this response. An HTTP/1.1 client otherwise keeps it for its next request, which then fails.
+def gremlin_closing(response)
+  status, headers, body = response
+  return response if http_header_lookup(headers, "Connection") != nil
+  [status, headers.merge({"Connection" => "close"}), body]
+end
+
 def gremlin_write_http_response(conn, response, send_body, keep_alive)
   status, original, body = response
   headers = {}
@@ -186,7 +193,7 @@ def gremlin_worker(port, handler, tick_interval = nil, on_tick = nil, limits = n
             gremlin_write_http_response(conn, response, request["method"] != "HEAD", keep)
           else
             keep = false
-            http_write_response(conn, response, request["method"] != "HEAD")
+            http_write_response(conn, gremlin_closing(response), request["method"] != "HEAD")
           end
           if on_event != nil
             gremlin_emit_event(on_event, {"type": "http_request", "accepted_at": accepted_at,

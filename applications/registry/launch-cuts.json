@@ -11,7 +11,7 @@
   "div": "0.4.0",
   "graphql": "0.4.2",
   "graphsql": "0.2.8",
-  "gremlin": "0.5.16",
+  "gremlin": "0.5.17",
   "heimdall": "0.2.1",
   "http": "0.2.14",
   "html": "0.1.4",
@@ -30,7 +30,7 @@
   "redis": "0.4.0",
   "registry": "0.4.0",
   "resend": "0.1.3",
-  "terminal": "0.3.0",
+  "terminal": "0.3.1",
   "toml": "0.1.5",
   "websocket": "0.2.10",
   "window": "0.1.0"

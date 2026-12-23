@@ -103,6 +103,8 @@ printf 'GET /other HTTP/1.1\r\nHost: localhost\r\n\r\n' >&5
 other_response="$(timeout 3 cat <&5)"
 { exec 5<&- 5>&-; } 2>/dev/null || true
 [[ "$other_response" == *$'\r\n\r\nother' ]]
+# The connection closes after one response, and the response says so.
+[[ "$other_response" == *$'\r\nConnection: close\r\n'* ]]
 printf 'x' >&4
 waiting_response="$(timeout 3 cat <&4)"
 { exec 4<&- 4>&-; } 2>/dev/null || true
@@ -165,7 +167,7 @@ exec 3<>"/dev/tcp/127.0.0.1/$port"
 printf 'GET /world HTTP/1.1\r\nHost: localhost\r\n\r\n' >&3
 response="$(cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 13\r\n\r\nhello, /world' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 13\r\n\r\nhello, /world' ]]
 
 exec 3<>"/dev/tcp/127.0.0.1/$port"
 body='{"n":1}'
@@ -173,14 +175,14 @@ printf 'POST /items HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\n\r\n%s'
     "${#body}" "$body" >&3
 response="$(cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 201 Created\r\nContent-Type: text/plain\r\nContent-Length: 15\r\n\r\nposted: {"n":1}' ]]
+[[ "$response" == $'HTTP/1.1 201 Created\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 15\r\n\r\nposted: {"n":1}' ]]
 
 # A HEAD response keeps the handler's headers and Content-Length, never its body.
 exec 3<>"/dev/tcp/127.0.0.1/$port"
 printf 'HEAD /world HTTP/1.1\r\nHost: localhost\r\n\r\n' >&3
 response="$(cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 13\r\n\r' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 13\r\n\r' ]]
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
 rm -f "$out"
@@ -240,7 +242,7 @@ printf 'GET /concurrent HTTP/1.1\r\nHost: localhost\r\n\r\n' >&5
 response="$(timeout 3 cat <&5)"
 { exec 4<&- 4>&-; } 2>/dev/null || true
 { exec 5<&- 5>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\nhello, /concurrent' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 18\r\n\r\nhello, /concurrent' ]]
 
 # A third connection after both prior ones (one closed, one that hung up
 # without ever sending a request) confirms the server's own bookkeeping
@@ -250,7 +252,7 @@ exec 6<>"/dev/tcp/127.0.0.1/$port"
 printf 'GET /third HTTP/1.1\r\nHost: localhost\r\n\r\n' >&6
 response="$(timeout 3 cat <&6)"
 { exec 6<&- 6>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 13\r\n\r\nhello, /third' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 13\r\n\r\nhello, /third' ]]
 
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
@@ -278,7 +280,7 @@ for i in 1 2 3 4 5; do
     response="$(timeout 3 cat <&3)"
     { exec 3<&- 3>&-; } 2>/dev/null || true
     expected_length=$(( 10 + ${#i} ))
-    [[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: '"$expected_length"$'\r\n\r\nhello, /mt'"$i" ]]
+    [[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: '"$expected_length"$'\r\n\r\nhello, /mt'"$i" ]]
 done
 
 kill "$pid" 2>/dev/null || true
@@ -344,7 +346,7 @@ kill -0 "$pid" 2>/dev/null   # still alive -- draining, hasn't been cut off
 printf '\r\n' >&3
 response="$(timeout 3 cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 16\r\n\r\nhello, /inflight' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 16\r\n\r\nhello, /inflight' ]]
 
 # Same uutils-coreutils `timeout` status quirk as this file's first
 # kill/wait pair above -- see its comment for the full writeup.
@@ -488,7 +490,7 @@ exec 3<>"/dev/tcp/127.0.0.1/$port"
 printf 'GET /still-alive HTTP/1.1\r\nHost: localhost\r\n\r\n' >&3
 response="$(timeout 3 cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 19\r\n\r\nhello, /still-alive' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 19\r\n\r\nhello, /still-alive' ]]
 
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
@@ -523,7 +525,7 @@ exec 3<>"/dev/tcp/127.0.0.1/$port"
 printf 'GET /survives HTTP/1.1\r\nHost: localhost\r\n\r\n' >&3
 response="$(timeout 3 cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 16\r\n\r\nhello, /survives' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 16\r\n\r\nhello, /survives' ]]
 grep -q '"message":"tick.handler_failed"' "$out"
 
 kill "$pid" 2>/dev/null || true

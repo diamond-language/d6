@@ -73,6 +73,18 @@ come only in minor releases, marked **Breaking** here.
   packages and source builds keep all three. Each release smoke-tests the tarball in clean
   Ubuntu, Debian, Fedora, Arch, Alpine and openSUSE containers.
 
+### Fixed
+
+- terminal 0.3.1: `Terminal::Keys` reads the function keys, `"f1"` to `"f12"`, alone and with
+  modifiers. They used to be dropped, or on the Linux console typed as letters.
+- gremlin 0.5.17: a response on a connection that closes after it says `Connection: close`.
+  Without `keep_alive: true` it never did, so an HTTP client that keeps connections open could
+  fail on its next request.
+- A joined thread no longer counts against the limit of 64 live threads. It used to until the
+  garbage collector freed it, so a program that started and joined threads one at a time
+  could fail with "too many concurrently active threads" (#823). At the limit, `Thread.new`
+  and `Supervisor#add_child` also collect finished threads that nobody joined.
+
 ## 2.5.2
 
 Released 2026-12-21. See the [release notes](docs/release-2.5.2.md) and
@@ -115,10 +127,6 @@ Released 2026-12-21. See the [release notes](docs/release-2.5.2.md) and
 
 ### Fixed
 
-- A joined thread no longer counts against the limit of 64 live threads. It used to until the
-  garbage collector freed it, so a program that started and joined threads one at a time
-  could fail with "too many concurrently active threads" (#823). At the limit, `Thread.new`
-  and `Supervisor#add_child` also collect finished threads that nobody joined.
 - heimdall 0.2.1 judges rate limits over the last full window, weighting the
   previous fixed window's count by how much of it still overlaps. Fixed windows
   reset at each boundary, so failures that straddled one (a sign-in attempt
