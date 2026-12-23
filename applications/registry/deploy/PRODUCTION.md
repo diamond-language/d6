@@ -1256,3 +1256,9 @@ The pre-publication snapshots passed restore verification
 `cutbackup-2026-12-23-051249-pre-terminal_program`). We shredded the local files and revoked credentials 108 and 109
 (30 minutes each, publishing only those cuts) immediately after publication. `tools/verify_registry_launch.d6`
 verified d6's 35 public cuts and legbracelet's 9, each including a locked reinstall.
+
+On 2026-12-23 UTC we published `calls` 0.2.0 from d6 main `dba5a39c` (#827). The archive SHA-256 was
+`d7a88b86b5e6f4b39a06444999cb1b4016e6c0410dbd6994a2c4c5ec9e12de47`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-23-070251-pre-calls`). We shredded the local file and
+revoked credential 110 (30 minutes, publishing only that cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified all 35 public cuts, including a locked reinstall.
