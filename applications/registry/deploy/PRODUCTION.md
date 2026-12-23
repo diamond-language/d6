@@ -1243,3 +1243,16 @@ The pre-publication snapshot passed restore verification
 the local file and revoked credential 107 (30 minutes, publishing those three cuts) immediately after publication.
 `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 9, each including a locked reinstall.
 That completes the ports of Charm's libraries.
+
+On 2026-12-23 UTC we published `terminal` 0.3.1 and `gremlin` 0.5.17 from d6 main `509079d9` (#825), then
+`terminal_program` 0.3.4 from diamond-language/legbracelet main `051b094` (legbracelet#40). The archive SHA-256s were:
+
+- `terminal` `3446f831e8b0a068c60f87e39e143ccb1442c7723ebf508e31b672def4d5bd3b`
+- `gremlin` `435371cf5d0b54dfb9fb940680601a148112cf7ca6bcdcb67ab23f6df26c01a5`
+- `terminal_program` `e9af868c6f4fd4712298d0cfa0ee5916853753674aee2932ae578dec40354197`
+
+The pre-publication snapshots passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-23-051118-pre-terminal-gremlin` and
+`cutbackup-2026-12-23-051249-pre-terminal_program`). We shredded the local files and revoked credentials 108 and 109
+(30 minutes each, publishing only those cuts) immediately after publication. `tools/verify_registry_launch.d6`
+verified d6's 35 public cuts and legbracelet's 9, each including a locked reinstall.
