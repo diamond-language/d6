@@ -34,6 +34,9 @@ def worker_state(context)
     context["hub"] = Calls::Hub.new(context["db"], TestAccess.new(context["db"]), max_participants: 2,
       recheck_seconds: 1, stun_urls: ["stun:stun.example.org"], turn_urls: ["turn:turn.example.org"],
       turn_secret: "test-secret")
+    # The same rooms with a media server, which is this server too: see /twirp below.
+    media = Calls::LiveKit.new("wss://media.example.org", "test-key", "media-secret", api_url: "http://127.0.0.1:#{ENV["CALLS_PORT"]}")
+    context["media_hub"] = Calls::Hub.new(context["db"], TestAccess.new(context["db"]), recheck_seconds: 1, media: media)
   end
   context
 end
@@ -47,6 +50,16 @@ def handler(request, context)
   db = state["db"]
   path = request["path"]
   if path == "/calls" then return state["hub"].upgrade(request) end
+  if path == "/media-calls" then return state["media_hub"].upgrade(request) end
+  if path == "/twirp/livekit.RoomService/RemoveParticipant"
+    seen = {"body": JSON.parse(request["body"]), "authorization": request["headers"]["authorization"]}
+    db.execute("INSERT INTO removals (request) VALUES (?)", [JSON.stringify(seen)])
+    return [200, {"Content-Type": "application/json"}, "{}"]
+  end
+  if path == "/removals"
+    rows = db.query("SELECT request FROM removals")
+    return text(JSON.stringify(rows.map() do |row| JSON.parse(row["request"]) end))
+  end
   if path.start_with?("/participants?")
     room = param(path)
     return text(JSON.stringify(Calls::Rooms.participants(db, [room])[room]))
@@ -66,7 +79,11 @@ def handler(request, context)
   [404, {"Content-Type": "text/plain"}, "not found"]
 end
 
-def tick(context) = worker_state(context)["hub"].tick()
+def tick(context)
+  state = worker_state(context)
+  state["hub"].tick()
+  state["media_hub"].tick()
+end
 
 def main()
   db = open_db()
@@ -74,6 +91,7 @@ def main()
   Calls::Rooms.statements().each() do |sql| db.execute(sql) end
   db.execute("CREATE TABLE IF NOT EXISTS revoked (room TEXT PRIMARY KEY)")
   db.execute("CREATE TABLE IF NOT EXISTS changes (room TEXT NOT NULL)")
+  db.execute("CREATE TABLE IF NOT EXISTS removals (request TEXT NOT NULL)")
   Calls::Rooms.reset(db)
   db.close()
   gremlin_serve(ENV["CALLS_PORT"].to_i(), handler, threads: 2, tick_interval: 0.1, on_tick: tick)
