@@ -766,6 +766,10 @@ typedef struct DiamondThread {
      * points here when the parent had one. See thread_interrupt. */
     atomic_bool interrupt;
     bool joined;
+    /* Set once this thread's slot in diamond_active_thread_count was given
+     * back, which .join() does: the OS thread is gone by then, and the
+     * object may wait long for a collection. See release_thread_slot. */
+    bool slot_released;
     pthread_mutex_t join_lock;
 } DiamondThread;
 
@@ -1182,6 +1186,8 @@ DIAMOND_INTERNAL void *thread_entry_trampoline(void *argument);
 DIAMOND_INTERNAL DiamondThreadHandle *allocate_thread_handle(DiamondVm *vm,DiamondThread *thread);
 
 DIAMOND_INTERNAL void free_thread(DiamondThread *thread);
+DIAMOND_INTERNAL void release_thread_slot(DiamondThread *thread);
+DIAMOND_INTERNAL bool thread_slot_available(DiamondVm *vm);
 DIAMOND_INTERNAL void defer_thread_reap(DiamondVm *vm,DiamondThread *thread);
 DIAMOND_INTERNAL void reap_finished_workers(DiamondVm *vm);
 

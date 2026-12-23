@@ -743,6 +743,7 @@ DiamondVmStatus thread_invoke_helper(DiamondVm *vm,
         }
         if(target_thread->spawned)
             pthread_join(target_thread->handle,nullptr);
+        release_thread_slot(target_thread);
         if(!target_thread->internal_failure) {
             DiamondValue copied=DIAMOND_NIL;
             const bool copy_ok=copy_value_into_vm(vm,
@@ -1278,8 +1279,7 @@ static DiamondVmStatus supervisor_add_child_method(DiamondVm *vm,const DiamondCh
     }
     const size_t new_index=target_supervisor->child_count;
     pthread_mutex_unlock(&target_supervisor->lock);
-    reap_finished_workers(vm);
-    if(atomic_load(&diamond_active_thread_count)>=diamond_live_thread_limit()) {
+    if(!thread_slot_available(vm)) {
         snprintf(vm->error,sizeof vm->error,
             "too many concurrently active threads");
         return DIAMOND_VM_THREAD_ERROR;
