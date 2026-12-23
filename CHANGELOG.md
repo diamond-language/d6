@@ -9,6 +9,10 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- calls 0.2.0: `Calls::Hub.new(media: Calls::LiveKit.new(url, key, secret))` carries a call's
+  audio and video through a [LiveKit](https://livekit.io) media server. Each browser sends once
+  instead of once per person, so calls can be bigger and shared screens sharper. The hub still
+  decides who joins, and removes people from LiveKit when they leave.
 - The new `calls` cut 0.1.0 adds voice and video calls to a gremlin app. Browsers join a
   room the app names and the server relays WebRTC signaling between them, across workers.
   The app's `authorize(token, room)` decides who may join, and is asked again every few

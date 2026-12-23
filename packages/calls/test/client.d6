@@ -11,8 +11,8 @@ end
 
 def get(path) = http_get("http://#{base()}#{path}")["body"]
 
-def join(token, room)
-  ws = websocket_connect("ws://#{base()}/calls", origin())
+def join(token, room, path = "/calls")
+  ws = websocket_connect("ws://#{base()}#{path}", origin())
   ws.send_text(JSON.stringify({"type": "join", "token": token, "room": room}))
   ws
 end
@@ -124,5 +124,45 @@ def main()
   next_of(dave, "ready")
   dave.send_text(JSON.stringify({"type": "state", "cameraStream": "not a stream id!"}))
   check("bad state refused", closed_with(dave) == "Invalid call message")
+
+  # Without a media server, browsers aren't told of one.
+  check("no media by default", !ready.key?("media"))
+
+  # With one, joining gives the browser its address and a token for this room alone.
+  erin = join("erin", "m", "/media-calls")
+  ready = next_of(erin, "ready")
+  media = ready["media"]
+  claims = verified(media["token"])
+  check("media access", media["url"] == "wss://media.example.org" && claims["iss"] == "test-key" &&
+    claims["sub"] == ready["id"] && claims["name"] == "Erin" && claims["video"]["room"] == "m" &&
+    claims["video"]["roomJoin"] == true && !claims["video"].key?("roomAdmin"))
+  life = claims["exp"] - Time.now().to_i()
+  check("media token is short-lived", life > 0 && life <= 60)
+
+  # Losing access to the call ends the media too.
+  get("/revoke?room=m")
+  check("revoked access ends a media call", closed_with(erin) == "Not allowed")
+  removal = nil
+  50.times() do
+    removals = JSON.parse(get("/removals"))
+    if !removals.empty?()
+      removal = removals[0]
+      break
+    end
+    sleep(0.1)
+  end
+  admin = if removal == nil then nil else verified(removal["authorization"].sub("Bearer ", "")) end
+  check("removed from the media server", removal != nil && removal["body"] == {"room": "m", "identity": ready["id"]} &&
+    admin["video"] == {"room": "m", "roomAdmin": true})
+end
+
+# A token's claims, or nil when the signature is wrong.
+def verified(token)
+  parts = token.split(".")
+  digest = [HMAC.sha256("media-secret", parts[0] + "." + parts[1])].pack("H*")
+  signature = Base64.encode(digest).gsub("+", "-").gsub("/", "_").gsub("=", "")
+  if parts[2] != signature then return nil end
+  body = parts[1].gsub("-", "+").gsub("_", "/")
+  JSON.parse(Base64.decode(body + "=" * ((4 - body.length() % 4) % 4)))
 end
 main()

@@ -32,6 +32,15 @@
       "version": "0.1.1"
     },
     {
+      "archive": "http.tar",
+      "code_sha256": "a8e712d294cb733104391731b266ab7749b169038c3f36b89ad72ad123bfe314",
+      "dependencies": {},
+      "name": "http",
+      "sha256": "df297fd8fe2ff73eb718849a3ceab1716969eab9fc28843e541ee9f023e51c3f",
+      "size": 68608,
+      "version": "0.2.14"
+    },
+    {
       "archive": "websocket.tar",
       "code_sha256": "0f71c9785d02b964cd39cab3061b2d367740488e5cd105276ca540603af90e6c",
       "dependencies": {},
@@ -42,14 +51,15 @@
     },
     {
       "archive": "calls.tar",
-      "code_sha256": "5f0465352d86b1b456e95b6c138e0c3559d0b7c0d2f41ea41643f502020139e6",
+      "code_sha256": "ec9f976171af60c2de4893d1a544b6ab788b5cea2f4a621bc0c4a1fb6d97d010",
       "dependencies": {
+        "http": "^0.2.14",
         "websocket": "^0.2.8"
       },
       "name": "calls",
-      "sha256": "737351a6b3d53ff7ff35baf01af690e42ca787c59a4304d39fa5da04bdc3fdd3",
-      "size": 36352,
-      "version": "0.1.0"
+      "sha256": "d7a88b86b5e6f4b39a06444999cb1b4016e6c0410dbd6994a2c4c5ec9e12de47",
+      "size": 43520,
+      "version": "0.2.0"
     },
     {
       "archive": "cancellation.tar",
@@ -136,15 +146,6 @@
       "sha256": "b84d9e0c765a15a05763790deebf48d90799cc4fcdc0d1235d7d3ed56381f092",
       "size": 35328,
       "version": "0.2.8"
-    },
-    {
-      "archive": "http.tar",
-      "code_sha256": "a8e712d294cb733104391731b266ab7749b169038c3f36b89ad72ad123bfe314",
-      "dependencies": {},
-      "name": "http",
-      "sha256": "df297fd8fe2ff73eb718849a3ceab1716969eab9fc28843e541ee9f023e51c3f",
-      "size": 68608,
-      "version": "0.2.14"
     },
     {
       "archive": "logger.tar",

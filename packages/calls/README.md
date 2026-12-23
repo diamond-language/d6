@@ -8,7 +8,8 @@ and whether they are muted or sharing video. The audio and video themselves go b
 browser, or through a TURN relay when a network blocks that, never through your server.
 
 Every browser connects to every other one, so a room suits a small group. The default limit
-is 8 people.
+is 8 people. For bigger calls, or a sharp screen share with several viewers, add a
+[media server](#a-media-server).
 
 ## Installation
 
@@ -97,6 +98,33 @@ With `turn_secret`, each browser gets a TURN username and credential that expire
 day. They're in the form coturn checks with `use-auth-secret` and `static-auth-secret`, so
 the secret itself never reaches a browser.
 
+- `media:`: a `Calls::LiveKit`, described next.
+
+## A media server
+
+With every browser sending to every other one, a shared 1080p screen with four viewers takes
+four uploads. [LiveKit](https://livekit.io) is a media server you run beside your app: each
+browser sends once, and it passes that on. Give the hub its address and one pair from its
+`keys` setting:
+
+<!-- doc-check: skip -->
+```ruby
+media = Calls::LiveKit.new("wss://media.example.com", ENV["LIVEKIT_KEY"], ENV["LIVEKIT_SECRET"],
+  api_url: "http://127.0.0.1:7880")   # how this app reaches it, when that differs
+Calls::Hub.new(db, access, media: media, max_participants: 25)
+```
+
+The socket works the same way, and still decides who is in the call. `ready` gains
+`"media": {"url": ..., "token": ...}`, for `room.connect(url, token)` in LiveKit's browser
+library. A participant's LiveKit identity is their `id` in the participant list. Browsers
+send no `signal` messages then, and publish tracks with LiveKit's own sources to tell a
+camera from a screen.
+
+A token lasts a minute, long enough to connect. When a connection to the call ends, for any
+reason, the hub also removes that browser from LiveKit. LiveKit renews the tokens of
+connected browsers, so set `token_revocation: {enabled: true}` in its configuration to stop
+a removed one from coming back with a renewed token.
+
 Outside the socket:
 
 - `Calls::Rooms.participants(db, rooms)` returns who is in each room, for a sidebar.
@@ -110,7 +138,8 @@ Outside the socket:
 1. The browser opens the socket and sends
    `{"type": "join", "token": ..., "room": ..., "muted": false, "deafened": false}` as its
    first message. It has 5 seconds to send it.
-2. The server answers `{"type": "ready", "id": ..., "iceServers": [...]}`. `id` names this
+2. The server answers `{"type": "ready", "id": ..., "iceServers": [...]}`, with `"media"` too when there is
+   a media server. `id` names this
    connection to the others, and `iceServers` goes straight into `new RTCPeerConnection`.
    A refused join is closed with code 1008 and a reason, such as `"This call is full"`.
 3. The server then sends `{"type": "participants", "participants": [...]}` whenever the

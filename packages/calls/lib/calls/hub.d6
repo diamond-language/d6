@@ -4,6 +4,8 @@ module Calls
   ## relays WebRTC offers, answers and ICE candidates between the people in it. Audio and
   ## video then travel peer to peer, or through a TURN relay when a network blocks that.
   ## Every peer connects to every other peer, so a room holds at most `max_participants`.
+  ## For bigger calls and sharper screens, pass `media:` a `Calls::LiveKit`: each browser then
+  ## sends its audio and video once, to that server.
   ##
   ## The hub asks a `source` object who may join:
   ##
@@ -48,7 +50,8 @@ module Calls
     CONNECTION_ID = Regexp.new("^[a-f0-9]{32}$")
 
     def initialize(db, source, max_participants: Int = 8, max_connections: Int = 256, recheck_seconds: Int = 10,
-      prefix: String = "call", stun_urls: Array = [], turn_urls: Array = [], turn_secret = nil, allowed_origins = nil)
+      prefix: String = "call", stun_urls: Array = [], turn_urls: Array = [], turn_secret = nil, allowed_origins = nil,
+      media: Calls::LiveKit | Nil = nil)
       Rooms.check_prefix!(prefix)
       @db = db
       @source = source
@@ -60,6 +63,7 @@ module Calls
       @turn_urls = turn_urls
       @turn_secret = turn_secret
       @allowed_origins = allowed_origins
+      @media = media
       @connections = {}
       @sweep_at = 0.0
       @signal_count = 0
@@ -117,6 +121,7 @@ module Calls
         entry["heartbeat"] = now + HEARTBEAT_SECONDS
         entry["heard_at"] = now
         ready = {"type": "ready", "id": id, "iceServers": ice_servers(identity["user_id"])}
+        if @media != nil then ready["media"] = @media.access(room, id, identity["name"]) end
         if !websocket_try_send_text(ws, JSON.stringify(ready)) then return nil end
         announce(room)
         while (frame = ws.receive()) != nil
@@ -132,7 +137,10 @@ module Calls
       ensure
         @connections.delete(id)
         ws.force_close()
-        if entry["room"] != nil then leave(id, entry["room"]) end
+        if entry["room"] != nil
+          if @media != nil then @media.remove(entry["room"], id) end
+          leave(id, entry["room"])
+        end
       end
       nil
     end

@@ -1,0 +1,94 @@
+module Calls
+
+  ## Sends a hub's audio and video through a [LiveKit](https://livekit.io) media server, which
+  ## takes one copy from each person and passes it to the others. Without one, every browser
+  ## sends a separate copy to every other browser, so a call has to stay small.
+  ##
+  ## The hub still decides who may join, tells everyone who is there, and ends calls. LiveKit
+  ## carries the media only: a browser can enter a LiveKit room only with a token the hub gave
+  ## it, and the hub removes it when its connection to the call ends.
+  ##
+  ## - `url` is the address browsers use, such as `"wss://media.example.com"`.
+  ## - `key` and `secret` are one pair from the server's `keys` setting.
+  ## - `api_url` is the address this app uses, when it differs: `"http://127.0.0.1:7880"` for a
+  ##   LiveKit on the same machine.
+  ##
+  ## <!-- doc-check: skip -->
+  ## ```ruby
+  ## media = Calls::LiveKit.new("wss://media.example.com", ENV["LIVEKIT_KEY"], ENV["LIVEKIT_SECRET"])
+  ## Calls::Hub.new(db, access, media: media, max_participants: 25)
+  ## ```
+  class LiveKit
+    # A token only has to last until the browser has connected.
+    TOKEN_SECONDS = 60
+    QUEUE = 256
+
+    def initialize(url: String, key: String, secret: String, api_url: String | Nil = nil)
+      if !url.match?("^wss?://") then raise ArgumentError.new("the LiveKit url starts with wss:// or ws://") end
+      if key == "" || secret == "" then raise ArgumentError.new("LiveKit needs a key and a secret") end
+      @url = url
+      @key = key
+      @secret = secret
+      @api_url = if api_url == nil then url.sub("ws", "http") else api_url end
+      @removals = nil
+    end
+
+    ## What one browser needs to connect: the server's `"url"` and a `"token"` for this room.
+    ## `id` is the browser's connection id, which becomes its LiveKit identity, so the others
+    ## can match its tracks to the hub's participant list.
+    ##
+    ## ```ruby
+    ## require_cut "calls"
+    ##
+    ## media = Calls::LiveKit.new("wss://media.example.com", "key", "secret")
+    ## media.access("project:1", "c0ffee", "Ada")["url"]   # => "wss://media.example.com"
+    ## ```
+    def access(room: String, id: String, name: String) -> Hash
+      grant = {"room": room, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": false}
+      {"url": @url, "token": token({"sub": id, "name": name, "video": grant})}
+    end
+
+    ## Disconnects a browser from a room, without waiting for the server's answer. Someone who
+    ## has left already is not an error.
+    def remove(room: String, id: String)
+      if @removals == nil
+        @removals = Channel.new(QUEUE)
+        Thread.new(LiveKit.remove_each, @api_url, @removals)
+      end
+      body = JSON.stringify({"room": room, "identity": id})
+      admin = token({"sub": "calls", "video": {"room": room, "roomAdmin": true}})
+      @removals.try_send({"body": body, "token": admin})
+    rescue error: WouldBlockError
+      puts("calls: LiveKit is not answering, so a removal was dropped")
+    end
+
+    # Runs on its own thread, so a slow media server never holds up a worker.
+    def self.remove_each(api_url: String, removals)
+      while (job = removals.receive()) != nil
+        begin
+          headers = {"Content-Type": "application/json", "Authorization": "Bearer #{job["token"]}"}
+          response = http_request("POST", api_url + "/twirp/livekit.RoomService/RemoveParticipant", headers, job["body"],
+            {"connect_timeout_ms": 2000, "read_timeout_ms": 5000})
+          status = response["status"]
+          if status != 200 && status != 404 then puts("calls: LiveKit refused a removal: #{status}") end
+        rescue error: StandardError
+          puts("calls: LiveKit removal failed: #{error.message()}")
+        end
+      end
+    end
+
+    # A JSON Web Token signed with the secret, the form LiveKit checks.
+    def token(claims: Hash) -> String
+      now = Time.now().to_i()
+      header = LiveKit.segment(JSON.stringify({"alg": "HS256", "typ": "JWT"}))
+      times = {"iss": @key, "nbf": now - 10, "exp": now + TOKEN_SECONDS}
+      signed = header + "." + LiveKit.segment(JSON.stringify(times.merge(claims)))
+      signature = [HMAC.sha256(@secret, signed)].pack("H*")
+      signed + "." + LiveKit.segment(signature)
+    end
+
+    def self.segment(bytes: String) -> String
+      Base64.encode(bytes).gsub("+", "-").gsub("/", "_").gsub("=", "")
+    end
+  end
+end
