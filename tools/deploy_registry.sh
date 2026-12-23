@@ -21,8 +21,9 @@ host=$(sed -n 's/^host = "\(.*\)"$/\1/p' "$repo/applications/registry/deploy.tom
 case "$backups" in "$repo"/*) echo "backup directory must be outside the source tree" >&2; exit 64 ;; esac
 [[ $# -gt 0 ]] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
-make -s -C "$repo" >/dev/null
-make -s -C "$repo" facet >/dev/null
+# A plain make is the debug build, and any new commit makes it replace a release build/d6.
+[[ -x $repo/build/d6 ]] || make -s -C "$repo" >/dev/null
+make -s -C "$repo" -o build/d6 facet >/dev/null
 tool=$(mktemp -d)
 trap 'rm -rf -- "$tool"' EXIT
 FACET_BIN=$repo/build/facet "$repo/tools/install_local_cuts.sh" "$tool" >/dev/null
