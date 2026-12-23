@@ -430,7 +430,7 @@ The receiver read as an octal number.
 ### `ord() -> Int`
 
 The first character's code point as an `Int`. An empty string raises `IndexError`.
-`Int#chr` is the inverse for ASCII; it makes one byte, so above 127 use `[code].pack("U")`.
+`Int#chr` is the inverse.
 
 ```ruby
 "A".ord()   # => 65
