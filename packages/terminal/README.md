@@ -39,7 +39,7 @@ This installs the cut into `cuts/terminal/`; load it with `require_cut "terminal
 `feed(bytes)` returns the keys in the bytes read so far: `"a"`, `"日"`,
 `"enter"`, `"tab"`, `"backspace"`, `"escape"`, `"ctrl-c"`, `"up"`, `"down"`,
 `"left"`, `"right"`, `"home"`, `"end"`, `"insert"`, `"delete"`, `"page-up"`,
-`"page-down"` and `"shift-tab"`. A key split across reads waits for the rest.
+`"page-down"`, `"shift-tab"` and `"f1"` to `"f12"`. A key split across reads waits for the rest.
 Modifiers held with those keys come in front: `"ctrl-left"`, `"shift-up"`. Alt held
 with any other key comes as one key, `"alt-b"` or `"alt-backspace"`;
 `Terminal::Keys.new(false)` reports `"escape"` and then the key instead, as before 0.3.0.

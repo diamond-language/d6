@@ -62,7 +62,8 @@ connections are unlimited, and none times out. With it:
 ## HTTP keep-alive
 
 `keep_alive: true` reuses HTTP/1.1 sockets. It turns on bounded parsing, with the default
-limits or your `limits:`.
+limits or your `limits:`. Without it every response says `Connection: close`, unless the
+handler set a `Connection` header itself.
 
 - Pipelined requests run in order, and other sockets get a turn between responses.
 - Each request gets its own ID and deadline. Idle connections use the same timeout and

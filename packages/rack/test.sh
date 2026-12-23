@@ -100,7 +100,7 @@ exec 3<>"/dev/tcp/127.0.0.1/$port"
 printf 'GET /hi HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret\r\n\r\n' >&3
 response="$(cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 10\r\n\r\nhello, /hi' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 10\r\n\r\nhello, /hi' ]]
 
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
@@ -125,7 +125,7 @@ exec 3<>"/dev/tcp/127.0.0.1/$port"
 printf 'GET /secret HTTP/1.1\r\nHost: localhost\r\n\r\n' >&3
 response="$(cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nContent-Length: 12\r\n\r\nunauthorized' ]]
+[[ "$response" == $'HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 12\r\n\r\nunauthorized' ]]
 
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
@@ -155,7 +155,7 @@ for i in 1 2 3 4 5 6; do
     response="$(timeout 3 cat <&3)"
     { exec 3<&- 3>&-; } 2>/dev/null || true
     expected_length=$(( 10 + ${#i} ))
-    [[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: '"$expected_length"$'\r\n\r\nhello, /mt'"$i" ]]
+    [[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: '"$expected_length"$'\r\n\r\nhello, /mt'"$i" ]]
 done
 
 kill "$pid" 2>/dev/null || true
@@ -239,7 +239,7 @@ exec 3<>"/dev/tcp/127.0.0.1/$port"
 printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' >&3
 response="$(cat <&3)"
 { exec 3<&- 3>&-; } 2>/dev/null || true
-[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Frame-Options: SAMEORIGIN\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nContent-Length: 7\r\n\r\nsecured' ]]
+[[ "$response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Frame-Options: SAMEORIGIN\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nConnection: close\r\nContent-Length: 7\r\n\r\nsecured' ]]
 count=$((count + 1))
 
 kill "$pid" 2>/dev/null || true

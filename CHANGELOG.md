@@ -113,6 +113,11 @@ Released 2026-12-21. See the [release notes](docs/release-2.5.2.md) and
 
 ### Fixed
 
+- terminal 0.3.1: `Terminal::Keys` reads the function keys, `"f1"` to `"f12"`, alone and with
+  modifiers. They used to be dropped, or on the Linux console typed as letters.
+- gremlin 0.5.17: a response on a connection that closes after it says `Connection: close`.
+  Without `keep_alive: true` it never did, so an HTTP client that keeps connections open could
+  fail on its next request.
 - heimdall 0.2.1 judges rate limits over the last full window, weighting the
   previous fixed window's count by how much of it still overlaps. Fixed windows
   reset at each boundary, so failures that straddled one (a sign-in attempt
