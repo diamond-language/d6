@@ -1214,3 +1214,18 @@ The pre-publication snapshot passed restore verification
 We shredded the local file and revoked credential 105 (30 minutes, publishing those four cuts) immediately after
 publication. `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 5, each including a
 locked reinstall.
+
+On 2026-12-23 UTC we published `terminal_motion`, `terminal_log` and `terminal_cli` 0.1.0, ports of Charm's Harmonica,
+Log and Fang, with `terminal_widgets` 0.3.2 from diamond-language/legbracelet main `d35a4e8` (legbracelet#38). The
+archive SHA-256s were:
+
+- `terminal_motion` `0385581be3ad9b71f45b92b7783bd8727538bb535111cc1d6e328ea53cb57bb2`
+- `terminal_log` `1c2878863bc108fa0141e76b02cdcc751efc933319cc4a3c9b48f0dab9306424`
+- `terminal_cli` `9751c933f76603ba4fac546494ca48022c6ea98a19641fe87f769f407ffba5e5`
+- `terminal_widgets` `b831be9f62175d2411889e851f6fbc673679489655960eafd4b16ad0a0596d80`
+
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-23-025709-pre-terminal_motion-terminal_log-terminal_cli-terminal_widgets`).
+We shredded the local file and revoked credential 106 (30 minutes, publishing those four cuts) immediately after
+publication. `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 8, each including a
+locked reinstall.
