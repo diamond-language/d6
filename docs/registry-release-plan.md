@@ -180,7 +180,7 @@ this source checkout. Follow the [production backup procedure](../applications/r
 
 A repository other than this one can publish cuts too, such as
 [legbracelet](https://github.com/diamond-language/legbracelet) (`terminal_paint`,
-`terminal_widgets`, `terminal_markdown`, `terminal_program`). It keeps its own selection and reviewed
+`terminal_widgets`, `terminal_markdown`, `terminal_program`, `terminal_forms`). It keeps its own selection and reviewed
 inventory (legbracelet: `registry/cuts.json` and `registry/inventory.json`). This
 repository's tools check them, with `--external` naming this inventory so that its
 cuts may depend on ones published from here. From this repository, with the other

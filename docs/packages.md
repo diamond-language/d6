@@ -444,7 +444,7 @@ cuts from this repository are checked against this repository's inventory (see
 
 | Repository | Cuts |
 | --- | --- |
-| [legbracelet](https://github.com/diamond-language/legbracelet) | `terminal_paint` (colors, borders, layout, tables, lists and trees), `terminal_widgets` (text input and area, list, table, file picker, viewport, spinner, progress, timers), `terminal_markdown` (Markdown drawn for the terminal) and `terminal_program` (programs as a model, update and view), ports of Charm's Lip Gloss, Bubbles, Glamour and Bubble Tea |
+| [legbracelet](https://github.com/diamond-language/legbracelet) | `terminal_paint` (colors, borders, layout, tables, lists and trees), `terminal_widgets` (text input and area, list, table, file picker, viewport, spinner, progress, timers), `terminal_forms` (forms and prompts), `terminal_markdown` (Markdown drawn for the terminal) and `terminal_program` (programs as a model, update and view), ports of Charm's Lip Gloss, Bubbles, Huh, Glamour and Bubble Tea |
 
 ## What's deliberately out of scope so far
 

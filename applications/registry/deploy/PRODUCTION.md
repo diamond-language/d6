@@ -1192,3 +1192,25 @@ verification (`~/diamond-registry-backups/cutbackup-2026-12-22-231442-pre-termin
 and revoked credential 103 (30 minutes, `publish:terminal_widgets`) immediately after publication.
 `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 4, each including a locked reinstall.
 That closes every Charm parity ticket (legbracelet #1-#23).
+
+On 2026-12-23 UTC we published `terminal_program` 0.3.1 from diamond-language/legbracelet main `75e130e`
+(legbracelet#31). The archive SHA-256 was
+`bfd536ee7848beb81ac0e72d021090d1d0d739ada76fe48e222467741bd764d2`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-23-023323-pre-terminal_program`). We shredded the local file
+and revoked credential 104 (30 minutes, `publish:terminal_program`) immediately after publication.
+`tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 4, each including a locked reinstall.
+
+On 2026-12-23 UTC we published `terminal_forms` 0.1.0, a port of Charm's Huh, with `terminal_paint` 0.2.1,
+`terminal_program` 0.3.2 and `terminal_widgets` 0.3.1 from diamond-language/legbracelet main `173a4a8` (legbracelet#37).
+The archive SHA-256s were:
+
+- `terminal_paint` `2016add187fd93f1139976030d7d90adfca8100e219ebf4356cbc4909c40c877`
+- `terminal_program` `ac910a8abdeb88b8610f53188c9936220309e832be6d706c9d48c512819e63d6`
+- `terminal_widgets` `e40f99dd9eb7c32b06710862e63290c367de346888b971f67357d74ebffa1f19`
+- `terminal_forms` `56f6c0a861621170dcd0f031e635a075c5bd49ced4c82df396309dc07de841ed`
+
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-23-024850-pre-terminal_paint-terminal_program-terminal_widgets-terminal_forms`).
+We shredded the local file and revoked credential 105 (30 minutes, publishing those four cuts) immediately after
+publication. `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 5, each including a
+locked reinstall.
