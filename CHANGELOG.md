@@ -18,7 +18,7 @@ come only in minor releases, marked **Breaking** here.
 - websocket 0.2.10: a connection's `close_code()` and `close_reason()` give the code and
   reason of the Close frame its peer sent, such as a server's "This call is full".
 - The new [legbracelet](https://github.com/diamond-language/legbracelet) repository holds
-  three cuts that port the designs of Charm's terminal libraries. Each was published at
+  the cuts that port the designs of Charm's terminal libraries. Each was published at
   0.1.0:
   - `terminal_paint` styles terminal output. Colors come in true color, 256 or 16 colors,
     each turned into the nearest the terminal shows, and none at all into a pipe. It
@@ -34,6 +34,14 @@ come only in minor releases, marked **Breaking** here.
     highlighted for a dozen languages, lists with task boxes, quotes, tables, definition
     lists, footnotes and rules, wrapped to a width, with dark, light and plain themes
     (Glamour).
+  - `terminal_forms` asks for text, choices, confirmations and files, with validation, themes
+    and a mode for screen readers (Huh).
+  - `terminal_motion` moves things on springs and as projectiles (Harmonica).
+  - `terminal_log` writes leveled, colorful logs with fields, or JSON and logfmt (Log).
+  - `terminal_cli` makes command-line programs with commands, flags, styled help and errors,
+    shell completions and man pages (Fang).
+  - `terminal_ssh` serves terminal programs over SSH, with middleware for logging, limits, Git
+    and scp. It runs OpenSSH's `sshd` with a configuration of its own (Wish).
 - Cuts can be published and documented from other repositories.
   `applications/registry/external-cuts.json` pins each repository to a commit.
   `tools/fetch_external_cuts.sh` checks it out for the docs site, the cut API pages and

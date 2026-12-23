@@ -1229,3 +1229,17 @@ The pre-publication snapshot passed restore verification
 We shredded the local file and revoked credential 106 (30 minutes, publishing those four cuts) immediately after
 publication. `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 8, each including a
 locked reinstall.
+
+On 2026-12-23 UTC we published `terminal_ssh` 0.1.0, a port of Charm's Wish, with `terminal_log` 0.1.1 and
+`terminal_program` 0.3.3 from diamond-language/legbracelet main `8263084` (legbracelet#39). The archive SHA-256s
+were:
+
+- `terminal_log` `1b3cc22926a218c9eb61137bb5703162880e45079ebde2b2b3a0e27f3551f8d4`
+- `terminal_program` `ef08c128af3b2619e968ced1f88987dcb4fc717d3b8c03dd28b32ef4f3d8163f`
+- `terminal_ssh` `a11934cf667a140e98f09da10ef4f5f2038b5dbf98d1e3c0e24c63d2a886d266`
+
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-23-031814-pre-terminal_log-terminal_program-terminal_ssh`). We shredded
+the local file and revoked credential 107 (30 minutes, publishing those three cuts) immediately after publication.
+`tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 9, each including a locked reinstall.
+That completes the ports of Charm's libraries.
