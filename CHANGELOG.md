@@ -34,6 +34,8 @@ come only in minor releases, marked **Breaking** here.
     highlighted for a dozen languages, lists with task boxes, quotes, tables, definition
     lists, footnotes and rules, wrapped to a width, with dark, light and plain themes
     (Glamour).
+  - `terminal_program` runs programs as a model, an update and a view, with commands, timers
+    and a renderer that writes only what changed (Bubble Tea).
   - `terminal_forms` asks for text, choices, confirmations and files, with validation, themes
     and a mode for screen readers (Huh).
   - `terminal_motion` moves things on springs and as projectiles (Harmonica).
@@ -118,6 +120,10 @@ Released 2026-12-21. See the [release notes](docs/release-2.5.2.md) and
 - gremlin 0.5.17: a response on a connection that closes after it says `Connection: close`.
   Without `keep_alive: true` it never did, so an HTTP client that keeps connections open could
   fail on its next request.
+- A joined thread no longer counts against the limit of 64 live threads. It used to until the
+  garbage collector freed it, so a program that started and joined threads one at a time
+  could fail with "too many concurrently active threads" (#823). At the limit, `Thread.new`
+  and `Supervisor#add_child` also collect finished threads that nobody joined.
 - heimdall 0.2.1 judges rate limits over the last full window, weighting the
   previous fixed window's count by how much of it still overlaps. Fixed windows
   reset at each boundary, so failures that straddled one (a sign-in attempt

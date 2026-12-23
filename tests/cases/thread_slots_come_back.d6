@@ -1,0 +1,40 @@
+# A slot of the live-thread limit comes back when a thread is joined, and when a finished
+# thread that nobody joined is garbage, without waiting for a collection to come by.
+def add(a, b) = a + b
+
+sum = 0
+40.times() do |i|
+  thread = Thread.new(add, i, 1)
+  sum += thread.join()
+  sum += thread.join() * 0
+end
+puts(sum)
+
+def drop(n)
+  thread = Thread.new(add, n, n)
+  sleep(0.001) while thread.alive?()
+  nil
+end
+20.times() do |i| drop(i) end
+puts("dropped")
+
+# Joined threads that are still referred to don't count either.
+kept = (1..10).to_a().map() do |i|
+  thread = Thread.new(add, i, i)
+  thread.join()
+  thread
+end
+puts(kept.map() do |thread| thread.join() end.sum())
+
+# Live ones do.
+def wait_for(channel) = channel.receive()
+channel = Channel.new(3)
+live = (1..3).to_a().map() do |i| Thread.new(wait_for, channel) end
+begin
+  Thread.new(add, 1, 2)
+  puts("a fourth")
+rescue error: ThreadError
+  puts(error.message())
+end
+3.times() do |i| channel.send(i) end
+puts(live.map() do |thread| thread.join() end.sum())

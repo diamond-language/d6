@@ -1161,6 +1161,25 @@ static void report_unjoined_thread_failure(const DiamondThread *thread) {
         detail!=nullptr?detail:"thread failed");
 }
 
+/* Whether a thread may be started. At the limit it first collects: a finished
+ * thread that nobody joined holds its slot until its object is freed. */
+bool thread_slot_available(DiamondVm *vm) {
+    reap_finished_workers(vm);
+    if(atomic_load(&diamond_active_thread_count)<diamond_live_thread_limit())return true;
+    diamond_vm_collect(vm);
+    reap_finished_workers(vm);
+    return atomic_load(&diamond_active_thread_count)<diamond_live_thread_limit();
+}
+
+/* Gives a thread's slot back, once: on .join(), or when it's freed unjoined.
+ * .join() calls this under join_lock; nothing else can reach a thread that is
+ * being freed. */
+void release_thread_slot(DiamondThread *thread) {
+    if(thread->slot_released)return;
+    thread->slot_released=true;
+    atomic_fetch_sub(&diamond_active_thread_count,1);
+}
+
 void free_thread(DiamondThread *thread) {
     if(thread==nullptr)return;
     const bool never_joined=!thread->joined;
@@ -1176,8 +1195,8 @@ void free_thread(DiamondThread *thread) {
     diamond_program_free(thread->child_program);
     free(thread->child_program);
     pthread_mutex_destroy(&thread->join_lock);
+    release_thread_slot(thread);
     free(thread);
-    atomic_fetch_sub(&diamond_active_thread_count,1);
 }
 
 DiamondChannelHandle *allocate_channel_handle(DiamondVm *vm,DiamondChannel *channel) {
