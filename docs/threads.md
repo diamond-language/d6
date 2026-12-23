@@ -69,7 +69,8 @@ Socket, TLS socket, ProgramBuilder, and Thread cannot cross the
 boundary. Passing one raises `TypeError`.
 
 The process permits at most 64 live spawned threads. Exceeding the limit
-raises `ThreadError`.
+raises `ThreadError`. A thread stops counting when it's joined, or, if nobody
+joins it, once it has finished and nothing refers to it.
 
 ## Per-thread initialization
 
