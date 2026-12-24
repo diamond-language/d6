@@ -3,9 +3,8 @@
 PostgreSQL databases, over a TCP, TLS or Unix socket. It speaks PostgreSQL's protocol itself, so
 libpq doesn't have to be installed.
 
-**Experimental.** It needs d6 2.6.0 or later. d6 2.x already has a built-in driver with the
-same API, so most programs don't need this cut yet. In d6 3.0 it is planned to take the
-built-in driver's place.
+This release is for d6 3.0, where it takes the place of the built-in driver of 2.x. On d6 2.x
+`facet` installs 1.0.0, which uses that driver, so `^1.0.0` in your `Cutfile` works on both.
 
 <!-- doc-check: skip -->
 ```ruby

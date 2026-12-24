@@ -20,6 +20,26 @@ talks to MariaDB). They share one shape: `open`, then `execute`, `query`, `prepa
 | Errors | `SQLite3Error` | `PostgreSQLError` | `MySQLError` |
 | `last_insert_row_id` | `sqlite3_last_insert_rowid` | `SELECT lastval()` | `mysql_insert_id` |
 
+## The database cuts
+
+d6 3.0 moves these drivers out of the language and into three cuts: `sqlite3`, `postgresql`
+and `mysql`. The same cuts exist for d6 2.x, where they use the built-in drivers, so one
+program runs on both:
+
+```sh
+facet add sqlite3
+```
+
+<!-- doc-check: skip -->
+```ruby
+require_cut "sqlite3"
+
+db = SQLite3.open("data.db")
+```
+
+On 2.x the cuts are optional. After moving a project from 2.x to 3.0, run `facet update` to
+fetch the release that brings the driver.
+
 ## SQLite3
 
 ```ruby

@@ -267,12 +267,12 @@
     },
     {
       "archive": "mysql.tar",
-      "code_sha256": "14f60fe30aaf226c3d1b4a6333a18fbd5308c936402a4a143347c5c029e8ba31",
+      "code_sha256": "dcc4c3c891170d9b1812a6e78a3fda678b5eb8e22126b8032a19e47250d76d68",
       "dependencies": {},
       "name": "mysql",
-      "sha256": "4e515ab93ee8b903e1f45e56d02d8e18f65c207eea97aad241f575959b50076e",
+      "sha256": "92bfb7c89f3d638674b86c27608ec0b9cbf7f966a2a79f849fe2e8c14e6fab92",
       "size": 36352,
-      "version": "0.1.0"
+      "version": "1.1.0"
     },
     {
       "archive": "network_safety.tar",
@@ -287,12 +287,12 @@
     },
     {
       "archive": "postgresql.tar",
-      "code_sha256": "215c026e7113d2e0e53342e9a5819fda99969cd794fc43843e44d24683ae3699",
+      "code_sha256": "ffd84cee2fc4a912788e3c69878da527e4a345c6f4cee3ca999521c11d1bc557",
       "dependencies": {},
       "name": "postgresql",
-      "sha256": "6ba6a30bf38af5bcd55775ed9a5e598900fbf6d041a8137ea3b83b306f202952",
+      "sha256": "905e5c367989ea7ede003e36dd7f3e7b0ef5982b29a6a160778c5e3f78fb8068",
       "size": 44544,
-      "version": "0.1.0"
+      "version": "1.1.0"
     },
     {
       "archive": "presence.tar",

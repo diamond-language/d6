@@ -1,6 +1,6 @@
 # d6 3.0: move the database drivers into cuts
 
-**Goal:** `SQLite3`, `PostgreSQL` and `MySQL` leave the core and become the cuts `sqlite3`, `postgresql` and `mysql`. Method names, results and error classes stay the same. Work happens on `3.0-prep` (created from main and pushed, no changes yet).
+**Goal:** `SQLite3`, `PostgreSQL` and `MySQL` leave the core and become the cuts `sqlite3`, `postgresql` and `mysql`. Method names, results and error classes stay the same. Work happens on `3.0-prep`.
 
 ## Which ones need FFI
 - **PostgreSQL and MySQL/MariaDB: no.** Write them in d6 over sockets and TLS. They then work in the static tarball and need no client library.
@@ -17,7 +17,7 @@
 3. **Cover builds that can't load libraries. Done.** The static tarball and the browser build keep SQLite linked in, and FFI finds it through a built-in table (`src/ffi_builtin.h`). The `sqlite3` cut runs in both.
 4. **Fill the socket gaps (done, except ed25519).** `UNIXSocket`, `UNIXServer`, `PBKDF2.sha256` and the RSA step of MySQL's logins are in. MariaDB's optional ed25519 login is still to do.
 5. **Write the three cuts. Done.** Run the existing driver tests against old and new side by side, plus live PostgreSQL, MySQL and MariaDB.
-6. **Prepare users in 2.x.** Publish 1.x cuts that simply use the built-in drivers, and warn when a program opens a database without one. The same source then runs on 2.x and 3.0.
+6. **Prepare users in 2.x. Cuts published, warning to come.** `sqlite3`, `postgresql` and `mysql` 1.0.0 (d6 `>=2.0.0 <3.0.0`) use the built-in drivers; the ones here are 1.1.0 (d6 `>=3.0.0`), so `^1.0.0` works on both. The last 2.x release before 3.0 will warn when a program opens a database without its cut. Projects from `facet new -d` list the cut once 1.1.0 is published.
 7. **Move our own code.** Update `database_config`, mjolnir, active_record, the registry, the apps, examples and docs.
 8. **Remove the core drivers** last: their opcodes, object types, compiler and language server entries, and the `libpq` and MariaDB dependencies.
 
@@ -36,4 +36,4 @@
 - **Is losing Kerberos, `.pgpass` and service files acceptable?** I'd say yes, and list it as a breaking change.
 - **Should FFI be on in every 3.0 build?** I'd say yes, still blocked by `--sandbox`. Otherwise SQLite needs a special build.
 - **May `sslmode=require` check the server's certificate?** libpq's doesn't, so a server with a self-signed one needs `sslrootcert` after the move. I'd say yes, since d6 checks certificates everywhere else. As a result, `prefer` (the default) uses no TLS with such a server.
-- **Settled:** `facet new <kind> <path> -d <adapter>` picks a database, and nothing is added without it. The `sqlite3` cut joins those projects in step 6.
+- **Settled:** `facet new <kind> <path> -d <adapter>` picks a database, and nothing is added without it. The database cuts join those projects once 1.1.0 is published.

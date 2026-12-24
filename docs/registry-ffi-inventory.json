@@ -2,10 +2,10 @@
   "cuts": [
     {
       "archive": "ffi.tar",
-      "code_sha256": "eb58772f44e96d05bcc44e11fd3bdbfb54ad07ab205884a0178ca42bfadeadc2",
+      "code_sha256": "208b05b7787b41c59f34d205274fe45083a6df18fd7ecffbe7500096bb6ed9a9",
       "dependencies": {},
       "name": "ffi",
-      "sha256": "08c32aaf32c93a722061b86c6be985c55126779147d90b8fbf74710cd208524d",
+      "sha256": "136954ba673986a5abc2a5c1214205e3c29b3029694626c46d1774b11056f6ed",
       "size": 47104,
       "version": "0.1.2"
     },
@@ -24,14 +24,14 @@
     },
     {
       "archive": "sqlite3.tar",
-      "code_sha256": "75bf73a870d1114f5a7156f8edeca27e105dc85e089ffe5ed89ad014a2d36566",
+      "code_sha256": "f09f76b8f90bcb8ee88ed51da0651bc0d03beb88669a37fb0ffbb10da0ff6558",
       "dependencies": {
         "ffi": "^0.1.2"
       },
       "name": "sqlite3",
-      "sha256": "2d932da0c57dea195a0f42ccadbcea43e294ac0b2a07b52a1da2598006e99d99",
+      "sha256": "ec4fcebc3901459ef8d6509ad7d3fcab9dc453a0d2101a451387a935f1922e89",
       "size": 15360,
-      "version": "0.1.0"
+      "version": "1.1.0"
     }
   ],
   "format": 1

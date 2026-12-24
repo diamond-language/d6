@@ -4,7 +4,7 @@ Call functions in C libraries from d6, without writing or compiling any C.
 
 **Experimental.** Its API may change in any release. d6 3.0 has it in every build, though
 the static tarball and the browser one can reach only the SQLite inside them.
-On d6 2.x, build d6 and facet from source with `make FFI=1 release facet`. For local
+On d6 2.x, `facet` installs an earlier release, and d6 must be built with FFI=1. For local
 development use `tools/install_local_cuts.sh your-project` in a d6 checkout. A
 wrong signature or a bad pointer crashes the process instead of raising, as
 FFI does in every language. The `--sandbox` mode refuses it unless
@@ -33,7 +33,7 @@ FFI uses dlopen and [libffi](https://sourceware.org/libffi/), which needs its
 headers (Fedora: `libffi-devel`; Debian and Ubuntu: `libffi-dev`):
 
 ```sh
-make release                   # d6 3.0; on 2.x, add FFI=1 to each command
+make release
 make test-ffi-package          # this cut's tests
 ```
 

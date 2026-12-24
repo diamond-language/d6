@@ -438,15 +438,15 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `mjolnir` | Stateless data mapper on Arel: schemas, immutable queries, changesets, a Repo, and migrations |
 | `multipart` | Parse multipart form data and file uploads |
 | `mustache` | Mustache templates rendered at run time |
-| `mysql` | MySQL and MariaDB over a socket, without a client library and with the built-in driver's API (experimental) |
+| `mysql` | MySQL and MariaDB over a socket, without a client library and with the built-in driver's API |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |
-| `postgresql` | PostgreSQL over a socket, without libpq and with the built-in driver's API (experimental) |
+| `postgresql` | PostgreSQL over a socket, without libpq and with the built-in driver's API |
 | `presence` | Combine session heartbeats into online status with SQLite |
 | `rack` | Compose HTTP request middleware |
 | `redis` | Redis client using RESP2 and RESP3 |
 | `registry` | Cut registry storage primitives |
 | `resend` | Email through the Resend HTTPS API, as a heimdall mailer or a sendmail command |
-| `sqlite3` | SQLite through FFI, with the built-in driver's API (experimental) |
+| `sqlite3` | SQLite through FFI, with the built-in driver's API |
 | `stealth` | A coming-soon page in front of an unreleased app, with beta keys and invite requests |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |

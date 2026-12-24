@@ -15,11 +15,11 @@ come only in minor releases, marked **Breaking** here.
 - `UNIXSocket.connect(path)` and `UNIXServer.listen(path)` connect programs on one machine through
   a socket file, and behave like the TCP calls.
 - `PBKDF2.sha256(password, salt, iterations, length = 32)` derives a key from a password.
-- The experimental `sqlite3` cut 0.1.0 is SQLite through FFI, with the built-in driver's API.
+- The `sqlite3` cut 1.1.0 is SQLite through FFI, with the built-in driver's API.
   It is the first step of moving the database drivers out of the core in 3.0.
-- The experimental `postgresql` cut 0.1.0 is a PostgreSQL driver written in d6, with the built-in
+- The `postgresql` cut 1.1.0 is a PostgreSQL driver written in d6, with the built-in
   driver's API and no libpq. It connects over TCP, TLS or a Unix socket.
-- The experimental `mysql` cut 0.1.0 does the same for MySQL and MariaDB. It can also encrypt the
+- The `mysql` cut 1.1.0 does the same for MySQL and MariaDB. It can also encrypt the
   connection, which the built-in driver can't.
 - `readpartial(limit)` on a File or a TLSSocket returns the bytes that have arrived, without
   waiting for more. `STDIN` already had it.
@@ -27,6 +27,9 @@ come only in minor releases, marked **Breaking** here.
   that switch to TLS partway through a connection.
 - ffi 0.1.2 (experimental): `FFI::Rows` reads a whole result set from a SQLite-style C library
   in one call, and `FFI::Pointer.owned` ties something C made to the function that releases it.
+- The new `sqlite3`, `postgresql` and `mysql` cuts 1.0.0 get a program ready for d6 3.0, which
+  will move the database drivers out of the language and into these cuts. On 2.x they use the
+  built-in drivers, so nothing else changes and they are optional.
 - The new `stealth` cut 0.1.0 puts a "coming soon" page in front of an app that isn't released
   yet. A beta key lets someone in: one shared key from the environment, or one per person with
   a number of uses and an end date. An optional button collects invite requests for you to
