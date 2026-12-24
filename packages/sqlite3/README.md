@@ -2,7 +2,7 @@
 
 SQLite databases, through the system's SQLite library.
 
-**Experimental.** It needs d6 2.6.0 or later built with `make FFI=1`, and SQLite itself
+**Experimental.** It needs d6 3.0, or d6 2.6.0 or later built with `make FFI=1`, and SQLite itself
 (`sqlite-libs` on Fedora, `libsqlite3-0` on Debian and Ubuntu; macOS has it). d6 2.x
 already has a built-in driver with the same API, so most programs don't need this cut yet.
 In d6 3.0 it is planned to take the built-in driver's place.

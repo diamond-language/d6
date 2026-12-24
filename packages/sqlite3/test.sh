@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Requires a d6 built with FFI=1 on PATH, or DIAMOND_BIN pointing at one.
+# Requires d6 on PATH, or DIAMOND_BIN pointing at one.
 # The built-in driver's own test cases (tests/cases/sqlite3_*) run unchanged against this
 # cut, which defines the same names, and then this cut's tests.
 d6="${DIAMOND_BIN:-d6}"

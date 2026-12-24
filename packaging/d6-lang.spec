@@ -26,6 +26,7 @@ Suggests:       libpq-devel
 Suggests:       mariadb-connector-c-devel
 Suggests:       openssl-devel
 Suggests:       libxcrypt-devel
+Suggests:       libffi-devel
 Suggests:       zlib-devel
 
 %description

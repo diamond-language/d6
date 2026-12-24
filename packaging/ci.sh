@@ -78,7 +78,7 @@ prepare_seed() {
 
 apt_install='sh /setup/apt_seed.sh'
 if [[ "$format" == deb ]]; then
-    build_deps="$apt_install gcc make git dpkg-dev libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev libzstd-dev"
+    build_deps="$apt_install gcc make git dpkg-dev libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev libffi-dev libzstd-dev"
     # d6-lang-window (packaging/build.sh) needs the WebKitGTK headers.
     build_deps="$build_deps pkg-config libwebkitgtk-6.0-dev"
     # libjitterentropy is left from the former glibc tarball's static OpenSSL link. It stays
@@ -89,7 +89,7 @@ if [[ "$format" == deb ]]; then
         ubuntu:24.04) build_deps="$build_deps gcc-14" ;;
     esac
 else
-    build_deps='dnf install -y gcc make git rpm-build openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel zlib-devel pkgconf webkitgtk6.0-devel && dnf clean all'
+    build_deps='dnf install -y gcc make git rpm-build openssl-devel sqlite-devel libpq-devel mariadb-connector-c-devel libxcrypt-devel libffi-devel zlib-devel pkgconf webkitgtk6.0-devel && dnf clean all'
 fi
 seed d6-package-build "$image" "$build_deps"
 build_image="$CI_IMAGE"

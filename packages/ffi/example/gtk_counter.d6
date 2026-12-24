@@ -1,7 +1,7 @@
 # A native GTK 4 window written in d6: a label and a button that counts its
 # clicks. GTK calls the d6 blocks back while g_application_run is running,
 # which is an FFI call on this thread, so callbacks work for the whole life
-# of the app. Needs a d6 built with `make FFI=1` and GTK 4 (Fedora: gtk4;
+# of the app. On d6 2.x, build d6 with `make FFI=1`. Needs GTK 4 (Fedora: gtk4;
 # Debian and Ubuntu: libgtk-4-1).
 #
 #   d6 example/gtk_counter.d6

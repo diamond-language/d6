@@ -104,6 +104,8 @@ module Opcode
   PROCESS_SPAWN_OPTIONS = 184
   PROCESS_PID = 200
   MOVE_PAIR = 201
+  # A call into a C library, through the `ffi` cut (src/vm_ffi.c).
+  FFI = 203
   IO_POLL = 77
   UDP_BIND = 78
   FILE_DELETE = 73
@@ -7093,6 +7095,41 @@ class Parser
     false_result
   end
 
+  # `__diamond_ffi(kind, a, b)`, as compiler_builtins.c's parse_diamond_ffi_call: a call into a
+  # C library, which only the `ffi` cut makes.
+  def parse_diamond_ffi_call()
+    self.advance_token()
+    self.skip_newlines()
+    text = if @current.kind() == :integer then self.token_text(@current) else "" end
+    kind = if text.match?(/\A[0-9]{1,2}\z/) then text.to_i() else 23 end
+    if kind > 22
+      self.fail("__diamond_ffi takes a literal kind from 0 to 22")
+      return 0
+    end
+    self.advance_token()
+    operands = []
+    2.times() do
+      self.skip_newlines()
+      if @current.kind() != :comma
+        self.fail("__diamond_ffi takes a kind and two values")
+        return 0
+      end
+      self.advance_token()
+      self.skip_newlines()
+      operands.push(self.parse_expression())
+    end
+    self.skip_newlines()
+    if @current.kind() != :right_paren
+      self.fail("expected ')' after arguments")
+      return 0
+    end
+    self.advance_token()
+    destination = self.allocate_register()
+    self.emit_instruction3(Opcode::FFI, destination, operands[0], operands[1])
+    self.emit_byte(kind)
+    destination
+  end
+
   # `__diamond_print(value, flags)`, as compiler_builtins.c's parse_diamond_print_call: the
   # prelude's STDOUT/STDERR objects pass literal PRINT flags.
   def parse_diamond_print_call()
@@ -11018,6 +11055,7 @@ class Parser
     return self.parse_print_call(3) if name == "warn" && self.find_function(name) == nil
     return self.parse_diamond_print_call() if name == "__diamond_print" && self.find_function(name) == nil
     return self.parse_diamond_terminal_call() if name == "__diamond_terminal" && self.find_function(name) == nil
+    return self.parse_diamond_ffi_call() if name == "__diamond_ffi" && self.find_function(name) == nil
     if name == "__diamond_mysql_rows" && self.find_function(name) == nil
       return self.parse_shaped_builtin_arguments(name, [name, 209, 4, 0, 0, Type::INT, nil])
     end

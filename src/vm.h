@@ -704,7 +704,7 @@ typedef enum DiamondOpCode : uint8_t {
     /* dest, first, second, selector: calls into C libraries (src/vm_ffi.c), a
      * DiamondFfiFunction selector. Only the private `__diamond_ffi(kind, a, b)`
      * builtin emits it, and the `ffi` cut wraps that. Experimental: builds made
-     * without `make FFI=1` raise. */
+     * without FFI (`make NO_FFI=1`) raise. */
     DIAMOND_OP_FFI,
     /* dest, path, options, selector: UNIXSocket.connect and UNIXServer.listen, a
      * DiamondUnixSocketFunction selector. */

@@ -52,6 +52,8 @@ CPPFLAGS_EXTRA :=
 #   NO_TLS       OpenSSL's TLS: TLSSocket and TLSServer raise
 #   NO_CRYPTO    OpenSSL's libcrypto: Digest, HMAC, SecureRandom and Base64 use portable
 #                code (src/portable_crypto.c); Cipher (AES-GCM) is unavailable
+#   NO_FFI       libffi and dlopen: every call into a C library (the `ffi` cut) raises. Static
+#                builds have no working dlopen, so they leave it out too. FFI=1 forces it on.
 MINIMAL ?=
 NO_MYSQL ?= $(MINIMAL)
 NO_POSTGRES ?= $(MINIMAL)
@@ -59,6 +61,7 @@ NO_SQLITE ?= $(MINIMAL)
 NO_ZLIB ?= $(MINIMAL)
 NO_TLS ?= $(MINIMAL)
 NO_CRYPTO ?= $(MINIMAL)
+NO_FFI ?= $(if $(MINIMAL)$(STATIC),1)
 OPTIONAL_DEFINES := $(if $(NO_MYSQL),-DDIAMOND_NO_MYSQL) $(if $(NO_POSTGRES),-DDIAMOND_NO_POSTGRES) \
 	$(if $(NO_SQLITE),-DDIAMOND_NO_SQLITE) $(if $(NO_ZLIB),-DDIAMOND_NO_ZLIB) \
 	$(if $(NO_TLS),-DDIAMOND_NO_TLS) $(if $(NO_CRYPTO),-DDIAMOND_NO_CRYPTO)
@@ -71,11 +74,12 @@ ifeq ($(origin TZ),command line)
 unexport TZ
 endif
 OPTIONAL_DEFINES += $(if $(TZ_FEATURE),-DDIAMOND_TZ)
-# FFI=1 compiles in calls to C libraries (src/vm_ffi.c, the `ffi` cut) through dlopen and
-# libffi (libffi-devel / libffi-dev). Experimental: without it every FFI call raises.
+# Calls to C libraries (src/vm_ffi.c, the `ffi` cut) go through dlopen and libffi. A cross build
+# (SYSROOT) takes neither path from pkg-config, which describes this machine.
+FFI ?= $(if $(NO_FFI),,1)
 FFI_FEATURE := $(if $(filter 1,$(FFI)),1)
-OPTIONAL_DEFINES += $(if $(FFI_FEATURE),-DDIAMOND_FFI $(shell pkg-config --cflags libffi 2>/dev/null))
-FFI_LIBS := $(if $(FFI_FEATURE),$(or $(shell pkg-config --libs libffi 2>/dev/null),-lffi))
+OPTIONAL_DEFINES += $(if $(FFI_FEATURE),-DDIAMOND_FFI $(if $(SYSROOT),,$(shell pkg-config --cflags libffi 2>/dev/null)))
+FFI_LIBS := $(if $(FFI_FEATURE),$(or $(if $(SYSROOT),,$(shell pkg-config --libs libffi 2>/dev/null)),-lffi))
 # libssl needs libcrypto, and libcrypto alone serves the digest/cipher calls.
 OPTIONAL_LIBS := $(if $(NO_SQLITE),,-lsqlite3) $(if $(NO_POSTGRES),,-lpq) \
 	$(if $(NO_MYSQL),,-lmariadb)
@@ -813,12 +817,10 @@ test-terminal-package: $(TARGET)
 test-window-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/window/test.sh
 
-# Experimental FFI: needs a build made with FFI=1, so it is not part of test-all:
-#   make FFI=1 BUILD_DIR=build-ffi debug test-ffi-package
 test-ffi-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/ffi/test.sh
 
-# The sqlite3 cut, which runs the built-in driver's own test cases; also needs FFI=1.
+# The sqlite3 cut, which runs the built-in driver's own test cases.
 test-sqlite3-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/sqlite3/test.sh
 
@@ -1154,7 +1156,7 @@ aot-kit-cross:
 	@test -n '$(TARGET_TRIPLE)' || { echo 'aot-kit-cross needs TARGET_TRIPLE=<triple> SYSROOT=<dir>' >&2; exit 1; }
 	@test -d '$(SYSROOT)' || { echo 'aot-kit-cross needs SYSROOT=<dir> to be a directory' >&2; exit 1; }
 	@case '$(TARGET_TRIPLE)' in *[!A-Za-z0-9_.-]*) echo 'invalid TARGET_TRIPLE' >&2; exit 1;; esac
-	$(MAKE) MINIMAL= NO_MYSQL= NO_POSTGRES= NO_SQLITE= NO_ZLIB= NO_TLS= NO_CRYPTO= $(PRELUDE_BIN)
+	$(MAKE) MINIMAL= NO_MYSQL= NO_POSTGRES= NO_SQLITE= NO_ZLIB= NO_TLS= NO_CRYPTO= NO_FFI= $(PRELUDE_BIN)
 	rm -rf $(CROSS_WORK)
 	mkdir -p $(CROSS_WORK)
 	cp -R $(REGINOLD_DIR) $(CROSS_WORK)/reginold
@@ -1162,7 +1164,8 @@ aot-kit-cross:
 	$(MAKE) -C $(CROSS_WORK)/reginold CC='$(CROSS_CC) $(CROSS_FLAGS)' libreginold.a
 	$(MAKE) -o $(PRELUDE_BIN) aot-kit CC='$(CROSS_CC)' TARGET_TRIPLE='$(TARGET_TRIPLE)' \
 	    NO_MYSQL='$(NO_MYSQL)' NO_POSTGRES='$(NO_POSTGRES)' NO_SQLITE='$(NO_SQLITE)' \
-	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' TZ='$(TZ_FEATURE)' CPPFLAGS='$(CROSS_CPPFLAGS)' \
+	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' NO_FFI='$(NO_FFI)' FFI='$(FFI_FEATURE)' \
+	    TZ='$(TZ_FEATURE)' CPPFLAGS='$(CROSS_CPPFLAGS)' \
 	    $(if $(STATIC),LDFLAGS_EXTRA='-static $(addprefix -L,$(STATIC_LIB_DIRS))' LDLIBS_EXTRA='$(STATIC_LDLIBS)') \
 	    AOT_CFLAGS='$(CFLAGS_COMMON) -O2 -g0 $(CROSS_FLAGS)' \
 	    AOT_CACHE_ROOT='$(CROSS_WORK)/aot' \
@@ -1302,7 +1305,8 @@ test-cache: debug
 # -fsanitize=fuzzer does; only the link step pulls in libFuzzer's main.
 FUZZ_OBJ_DIR := $(BUILD_DIR)/fuzz
 FUZZ_OBJECTS := $(API_SOURCES:src/%.c=$(FUZZ_OBJ_DIR)/%.o)
-FUZZ_COMPILE_FLAGS := $(subst -fsanitize=fuzzer,-fsanitize=fuzzer-no-link,$(CFLAGS_FUZZ))
+# Without FFI: a program that may read any address it likes would crash by design.
+FUZZ_COMPILE_FLAGS := $(subst -fsanitize=fuzzer,-fsanitize=fuzzer-no-link,$(CFLAGS_FUZZ)) -UDIAMOND_FFI
 FUZZ_LIBS := -lm $(REGINOLD_DIR)/libreginold.a -lsqlite3 -lpq -lmariadb -ldl -lpthread -lssl -lcrypto -lcrypt -lz
 
 $(FUZZ_OBJ_DIR)/%.o: src/%.c

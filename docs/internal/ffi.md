@@ -1,8 +1,8 @@
 # FFI (experimental)
 
 Calls from d6 into C libraries with no C to write: the `ffi` cut on top of one opcode.
-It is only in builds made with `make FFI=1`. This note records how it is built and what is
-open before it could be on by default.
+From d6 3.0 every build has it except static and `MINIMAL` ones; 2.x needs `make FFI=1`. This note
+records how it is built and what is still open.
 
 ## Shape
 
@@ -29,11 +29,10 @@ open before it could be on by default.
   into d6's heap that the GC could free behind it.
 - **Sandbox.** Every kind is denied under `--sandbox` unless `DIAMOND_SANDBOX_ALLOW` names
   `ffi`.
-- **Opt-in.** `FFI=1` adds `-DDIAMOND_FFI` and libffi's flags; without it `ffi_helper`
-  raises a `RuntimeError` naming the switch. Release packages and `MINIMAL` builds are
-  unchanged. The Ubuntu CI image gained libffi-dev and pkg-config for the arm64 job; the
-  `window` image already had libffi's headers through GLib. CI jobs are listed under
-  Platforms below.
+- **On by default (3.0).** The Makefile adds `-DDIAMOND_FFI` and libffi's flags unless `NO_FFI`,
+  `MINIMAL` or `STATIC` is set; without them `ffi_helper` raises a `RuntimeError` saying so. The
+  fuzzers are built without it, since a program that may read any address would crash by design.
+  CI jobs are listed under Platforms below.
 
 ## Cost
 
@@ -158,7 +157,7 @@ no special case, and a `uint64:64` field reads its full range.
 checks bit-fields, structs and unions by value against C itself, including a struct passed
 to a d6 callback by C.
 
-## Open before it could be on by default
+## Open
 
 1. **Bit-fields in unions** are refused.
 2. **Union classification.** See Unions above: a union mixing floating-point and integer
@@ -168,9 +167,7 @@ to a d6 callback by C.
    Apple silicon (`test-ffi-macos` in `ffi-macos.yml`, Homebrew libffi: on pull requests that
    touch FFI, weekly and by hand, since macOS runners are scarce). The WebAssembly and static musl
    builds have no working dlopen, so they would keep it off; FreeBSD is untried.
-4. **Default builds** would need libffi-dev in every CI image and the release packages'
-   dependencies, `d6 build --link` hints, and the self-hosted compiler
-   (`selfhost/parser.d6`) to know `__diamond_ffi`; the self-host survey compiles only
-   `tests/cases`, so it is unaffected while FFI stays out of them.
+4. **Static builds** have no working dlopen. They need a built-in table of the symbols a cut may
+   ask for (step 3 of [database-cuts.md](database-cuts.md)).
 5. **Safety story.** FFI turns any bug into a crash. Whether cuts on the registry may use it,
    and how a program shows that it does, is a policy question, not a technical one.

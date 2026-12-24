@@ -116,7 +116,7 @@ if [[ "$format" == deb ]]; then
         printf 'Depends: %s, curl, ca-certificates\n' "$depends"
         printf 'Recommends: git\n'
         # Only `d6 build --link` needs the compiler and the libraries' development packages.
-        printf 'Suggests: %s, libsqlite3-dev, libpq-dev, libmariadb-dev, libssl-dev, libcrypt-dev, zlib1g-dev\n' "$cc"
+        printf 'Suggests: %s, libsqlite3-dev, libpq-dev, libmariadb-dev, libssl-dev, libcrypt-dev, libffi-dev, zlib1g-dev\n' "$cc"
         printf 'Section: devel\n'
         printf 'Priority: optional\n'
         printf 'Homepage: https://rolld6.codes\n'

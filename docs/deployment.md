@@ -194,7 +194,7 @@ program in `ARGV` like any other argument.
 ### Shared libraries
 
 The binary links the same libraries as the `d6` that built it: OpenSSL, SQLite3, `libpq`, the
-MariaDB client, zlib, `libcrypt` and their dependencies. An appended binary is a copy of that
+MariaDB client, zlib, `libcrypt`, libffi and their dependencies. An appended binary is a copy of that
 `d6`, and a linked one links the build machine's copies. Either way it is exactly as portable
 as `d6` itself, built there. The [portable d6](#the-portable-d6) and a static musl kit (see
 [Static musl binaries](#static-musl-binaries)) make fully static binaries instead.
@@ -234,7 +234,7 @@ d6 build app.d6 -o app-arm64 --runtime=d6-2.3.0-linux-aarch64/bin/d6
 The compiled program moves between targets with the same word size and byte order (the
 program image records both, and a mismatch is refused when it loads). What changes is the
 runtime, which has to be compiled and linked for the target, with the target's own OpenSSL,
-SQLite3, `libpq`, MariaDB client, zlib and `libcrypt`. A *cross kit* holds that runtime, built
+SQLite3, `libpq`, MariaDB client, zlib, `libcrypt` and libffi. A *cross kit* holds that runtime, built
 once per target:
 
 ```sh
@@ -300,7 +300,8 @@ architecture needs a linker for it, such as `-fuse-ld=lld` in `CROSS_FLAGS_EXTRA
   only as a shared library): add `NO_MYSQL=1`, and `MySQL.open` raises `MySQLError` ("MySQL
   support is not compiled into this build").
 - **Leaving out other libraries:** `NO_POSTGRES`, `NO_SQLITE`, `NO_ZLIB`, `NO_TLS` and
-  `NO_CRYPTO` do the same for theirs, and `MINIMAL=1` sets all six. They work for ordinary
+  `NO_CRYPTO` do the same for theirs, `NO_FFI` leaves out calls into C libraries (static kits always
+  do), and `MINIMAL=1` sets all seven. They work for ordinary
   builds too.
 - **TLS** reads the host's CA certificates (`/etc/ssl`), so a minimal image still needs a
   certificate bundle for outbound HTTPS.

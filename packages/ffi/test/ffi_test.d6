@@ -1,5 +1,5 @@
-# Calls real C functions in libc and libm through the ffi cut. Needs a d6
-# built with `make FFI=1`; test.sh runs it.
+# Calls real C functions in libc and libm through the ffi cut. On d6 2.x it needs
+# a build made with `make FFI=1`. test.sh runs it.
 
 require "../lib/ffi"
 

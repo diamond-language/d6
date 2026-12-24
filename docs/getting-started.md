@@ -128,16 +128,16 @@ anywhere and put its `bin/` on your `PATH`. It needs only what the prebuilt rout
 
 On other systems, or for an unreleased version, build from source. You need GCC 14+ or
 Clang 19+ (d6 is C23), `make`, `git`, and the development headers for OpenSSL (3 or 4),
-SQLite, PostgreSQL (libpq), MariaDB Connector/C, zlib and libcrypt. On Fedora and Ubuntu:
+SQLite, PostgreSQL (libpq), MariaDB Connector/C, zlib, libcrypt and libffi. On Fedora and Ubuntu:
 
 ```sh
 # Fedora
 sudo dnf install git make gcc openssl-devel sqlite-devel libpq-devel \
-  mariadb-connector-c-devel libxcrypt-devel zlib-devel
+  mariadb-connector-c-devel libxcrypt-devel libffi-devel zlib-devel
 
 # Ubuntu 26.04
 sudo apt install git make gcc libssl-dev libsqlite3-dev libpq-dev libmariadb-dev \
-  libcrypt-dev zlib1g-dev
+  libcrypt-dev libffi-dev zlib1g-dev
 ```
 
 Alpine, FreeBSD and macOS commands, and how to build without the optional

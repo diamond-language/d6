@@ -74,7 +74,7 @@ Six categories, comma-separated when combining more than one:
   `SIGINT` or `SIGTERM` does to the whole process, which is why it is not on by default
   under `--sandbox`. A program that has to run a shutdown handler needs
   `DIAMOND_SANDBOX_ALLOW=signals`.
-- `ffi` -- the experimental `ffi` cut (builds made with `make FFI=1`). Calling C can do anything
+- `ffi` -- calling C libraries, through the experimental `ffi` cut. Calling C can do anything
   the process can, so allowing it gives up the sandbox entirely; it exists so a trusted program
   can still be run with `--sandbox` for its other limits.
 

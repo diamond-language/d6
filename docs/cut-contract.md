@@ -121,7 +121,8 @@ included. The registry catalog marks such a cut, and facet prints a note when it
 one. Leave it out, or set it to `false`, for a cut that follows SemVer.
 
 `"requires": ["ffi"]` lists d6 build features the cut can't work without. The only one so
-far is `ffi`: a d6 built with `make FFI=1`. Release packages are built without it.
+far is `ffi`: a d6 that can call C libraries. The static tarball and `MINIMAL=1` builds can't, and
+d6 2.x needs `make FFI=1`.
 
 - facet refuses to install a cut that requires a feature its d6 lacks, and says how to get
   it. It checks the registry's release record before downloading, and the cut's own

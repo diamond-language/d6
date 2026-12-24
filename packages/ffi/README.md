@@ -2,11 +2,10 @@
 
 Call functions in C libraries from d6, without writing or compiling any C.
 
-**Experimental.** It needs a d6 built with `make FFI=1`; release packages are
-built without it, and every call there raises a `RuntimeError` saying so.
-Build facet with the same flag (`make FFI=1 facet`) to install this cut.
-For local development use `tools/install_local_cuts.sh your-project` in a d6
-checkout. Its API may change in any release. A
+**Experimental.** Its API may change in any release. d6 3.0 can use it in every build
+but the static tarball and the browser one, where each call raises a `RuntimeError`.
+On d6 2.x, build d6 and facet from source with `make FFI=1 release facet`. For local
+development use `tools/install_local_cuts.sh your-project` in a d6 checkout. A
 wrong signature or a bad pointer crashes the process instead of raising, as
 FFI does in every language. The `--sandbox` mode refuses it unless
 `DIAMOND_SANDBOX_ALLOW` names `ffi`.
@@ -34,8 +33,8 @@ FFI uses dlopen and [libffi](https://sourceware.org/libffi/), which needs its
 headers (Fedora: `libffi-devel`; Debian and Ubuntu: `libffi-dev`):
 
 ```sh
-make FFI=1 release                   # or any other target, with FFI=1
-make FFI=1 test-ffi-package          # this cut's tests
+make release                   # d6 3.0; on 2.x, add FFI=1 to each command
+make test-ffi-package          # this cut's tests
 ```
 
 ## Libraries and functions

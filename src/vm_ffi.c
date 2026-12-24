@@ -8,7 +8,7 @@
  * a wrong signature or a bad pointer crashes the process. The sandbox denies
  * every kind unless DIAMOND_SANDBOX_ALLOW names `ffi`.
  *
- * Experimental, and only in builds made with `make FFI=1` (-DDIAMOND_FFI,
+ * Experimental. Built in unless NO_FFI, MINIMAL or STATIC is set (-DDIAMOND_FFI,
  * -lffi); elsewhere every kind raises a RuntimeError saying so. */
 #include "vm_internal.h"
 
@@ -1433,7 +1433,7 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
     (void)chunk;(void)depth;(void)selector;(void)first;(void)second;
     *out=DIAMOND_NIL;
     snprintf(vm->error,sizeof vm->error,
-        "FFI is not compiled into this build of d6 (it is experimental: build with make FFI=1)");
+        "FFI is not compiled into this build of d6 (static and minimal builds leave it out)");
     return DIAMOND_VM_PROGRAM_ERROR;
 }
 
