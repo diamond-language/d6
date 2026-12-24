@@ -5,3 +5,4 @@ cuts/
 # Executables built with `d6 build`.
 /main
 /{{name}}
+{{database_ignore}}

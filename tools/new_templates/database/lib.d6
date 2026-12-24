@@ -1,0 +1,10 @@
+# The database connection. config/database.json says where it is; DATABASE_CONFIG names
+# another file, such as the one a server keeps outside the project.
+require_cut "database_config"
+
+module Database
+  def self.open()
+    path = ENV["DATABASE_CONFIG"] || "config/database.json"
+    DatabaseConfig.open(DatabaseConfig.load(path))
+  end
+end

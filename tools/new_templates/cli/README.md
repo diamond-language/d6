@@ -20,3 +20,4 @@ d6 build                   # a standalone executable, named after this directory
 
 Add a dependency with `facet add <cut>`, fetch it with `facet install`, and load it with
 `require_cut "<cut>"`.
+{{database_readme}}

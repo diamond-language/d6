@@ -75,6 +75,30 @@ output="$(bash demo_auth/test.sh 2>&1)" || fail "--auth: generated tests failed:
 [[ -f flag_first/lib/flag_first.d6 ]] || fail "--auth before the path made no project"
 ok
 
+# --- -d/--database adds a connection; SQLite's answers without a server ---
+"$facet" new web demo_db -d sqlite3 >/dev/null || fail "facet new web -d sqlite3"
+bash "$root/tools/install_local_cuts.sh" demo_db >/dev/null
+output="$(bash demo_db/test.sh 2>&1)" || fail "-d sqlite3: generated tests failed: $output"
+[[ "$output" == *"test/database_test.d6"* && "$output" != *skipped:* && -f demo_db/demo_db.db ]] ||
+    fail "-d sqlite3: the database test did not run: $output"
+"$facet" check demo_db/cuts/database_config >/dev/null || fail "-d sqlite3: no database_config"
+for adapter in postgresql mysql mariadb; do
+    "$facet" new cli "demo_$adapter" "--database=$adapter" >/dev/null || fail "--database=$adapter"
+    grep -q '{{' -r "demo_$adapter" && fail "--database=$adapter: unsubstituted placeholder"
+    grep -q "\"adapter\": \"$adapter\"" "demo_$adapter/config/database.json" || fail "$adapter: config"
+    mkdir "demo_$adapter/cuts"
+    cp -r demo_db/cuts/minitest demo_db/cuts/database_config "demo_$adapter/cuts/"
+    output="$(env -u DATABASE_PASSWORD bash "demo_$adapter/test.sh" 2>&1)" ||
+        fail "$adapter: generated tests failed: $output"
+    [[ "$output" == *"set DATABASE_PASSWORD"* ]] || fail "$adapter: not skipped: $output"
+done
+"$facet" new -d postgres tcp demo_order >/dev/null 2>&1 && fail "-d before the kind was accepted"
+"$facet" new tcp -d postgres demo_order >/dev/null || fail "-d before the path"
+grep -q '"adapter": "postgresql"' demo_order/config/database.json || fail "postgres means postgresql"
+"$facet" new graphql demo_auth_db --auth -d sqlite >/dev/null || fail "--auth -d sqlite"
+[[ ! -e demo_auth_db/config && ! -e demo_cli/config ]] || fail "config/ in a project without -d"
+ok
+
 # --- the entry points run ---
 [[ "$("$diamond" demo_cli/main.d6 Ada)" == "Hello, Ada!" ]] || fail "cli greeting"
 # --version reads the Cutfile version, from any working directory.
@@ -185,6 +209,11 @@ refuses 64 "module Note" new graphql note
 refuses 64 "--auth works only with" new web web_auth --auth
 refuses 64 "usage: facet new" new graphql one two
 refuses 64 "usage: facet new" new graphql only --auth --auth
+refuses 64 "unknown database 'oracle'" new web shop -d oracle
+refuses 64 "a lib project takes no --database" new lib shop -d sqlite3
+refuses 64 "--auth projects use SQLite" new graphql shop --auth -d mysql
+refuses 64 "usage: facet new" new web shop -d
+refuses 64 "module Database" new web database -d sqlite3
 refuses 64 "already uses" new graphql heimdall
 refuses 64 "module AppState" new graphql app_state
 [[ ! -e app && ! -e missing_parent ]] || fail "a refused command left files behind"
@@ -280,7 +309,8 @@ while read -r name wanted; do
         fail "a template wants $name ^$wanted, packages/ has older $have"
 done < <(sed -nE 's/^ *"([a-z_0-9]+)": \{"registry": "[^"]*", "version": "\^([0-9.]+)"\}.*/\1 \2/p' \
     "$root/tools/new_templates/web/Cutfile" "$root/tools/new_templates/graphql/Cutfile" \
-    "$root/tools/new_templates/graphql_auth/Cutfile" "$root/tools/new_templates/common/Cutfile.dev")
+    "$root/tools/new_templates/graphql_auth/Cutfile" "$root/tools/new_templates/common/Cutfile.dev" \
+    "$work/demo_postgresql/Cutfile")
 [[ "$(cat "$root/tools/new_templates/web/Cutfile" "$root/tools/new_templates/graphql/Cutfile" \
     "$root/tools/new_templates/graphql_auth/Cutfile" "$root/tools/new_templates/common/Cutfile.dev" | grep -c '"version": "^')" == 11 ]] ||
     fail "template dependency lines did not parse"

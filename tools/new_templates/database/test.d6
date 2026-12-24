@@ -1,0 +1,19 @@
+# Checks that the database in config/database.json answers.
+require_cut "minitest"
+require "../lib/database"
+
+def run_tests()
+  def test_connection()
+    if DatabaseConfig.adapter(JSON.parse(File.read("config/database.json"))) != "sqlite3" && ENV["DATABASE_PASSWORD"] == nil
+      Minitest.skip("set DATABASE_PASSWORD to test the connection")
+    end
+    db = Database.open()
+    Minitest.assert_equal([{"answer": 1}], db.query("SELECT 1 AS answer"))
+    db.close()
+  end
+
+  suite = Minitest.new()
+  suite.test("the database answers", test_connection)
+  exit(suite.run() ? 0 : 1)
+end
+run_tests()

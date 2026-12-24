@@ -340,6 +340,46 @@ static constexpr unsigned char LIB_GITIGNORE[] = {
     0
 };
 
+static constexpr unsigned char DATABASE_LIB[] = {
+#if defined(__has_embed)
+#embed "new_templates/database/lib.d6" suffix(,)
+#else
+#include "tools/new_templates/database/lib.d6.inc"
+#endif
+    0
+};
+static constexpr unsigned char DATABASE_TEST[] = {
+#if defined(__has_embed)
+#embed "new_templates/database/test.d6" suffix(,)
+#else
+#include "tools/new_templates/database/test.d6.inc"
+#endif
+    0
+};
+static constexpr unsigned char DATABASE_SQLITE[] = {
+#if defined(__has_embed)
+#embed "new_templates/database/sqlite.json" suffix(,)
+#else
+#include "tools/new_templates/database/sqlite.json.inc"
+#endif
+    0
+};
+static constexpr unsigned char DATABASE_SERVER[] = {
+#if defined(__has_embed)
+#embed "new_templates/database/server.json" suffix(,)
+#else
+#include "tools/new_templates/database/server.json.inc"
+#endif
+    0
+};
+static constexpr unsigned char DATABASE_README[] = {
+#if defined(__has_embed)
+#embed "new_templates/database/README.md" suffix(,)
+#else
+#include "tools/new_templates/database/README.md.inc"
+#endif
+    0
+};
 /* One generated file. `path` may contain {{name}}; `raw` files are
  * copied without placeholder substitution. */
 typedef struct NewFile {
@@ -464,6 +504,32 @@ static const char *const RESERVED[] = {
     "Minitest", "AssertionError", "Skip", nullptr,
 };
 
+/* `-d ADAPTER`: files added to any kind but lib, whose users choose their own database.
+ * graphql --auth keeps its accounts in SQLite, so it takes no other. */
+static const NewFile DATABASE_FILES[] = {
+    {"lib/database.d6", DATABASE_LIB, false, false},
+    {"test/database_test.d6", DATABASE_TEST, false, false},
+};
+static const struct {
+    const char *flag;
+    const char *adapter; /* database_config's name for it */
+    const char *name;
+    const char *port;    /* null for SQLite, which has no server */
+} DATABASES[] = {
+    {"sqlite3", "sqlite3", "SQLite", nullptr},
+    {"sqlite", "sqlite3", "SQLite", nullptr},
+    {"postgresql", "postgresql", "PostgreSQL", "5432"},
+    {"postgres", "postgresql", "PostgreSQL", "5432"},
+    {"mysql", "mysql", "MySQL", "3306"},
+    {"mariadb", "mariadb", "MariaDB", "3306"},
+};
+static constexpr size_t DATABASE_COUNT = sizeof DATABASES / sizeof DATABASES[0];
+#define DATABASE_CUT \
+    "\"database_config\": {\"registry\": \"https://cuts.rolld6.codes\", \"version\": \"^0.2.6\"}"
+static const char *const DATABASE_RESERVED[] = {
+    "database", "database_config", "Database", "DatabaseConfig", nullptr,
+};
+
 static bool in_list(const char *const *list, const char *name) {
     for (; list != nullptr && *list != nullptr; list++)
         if (strcmp(*list, name) == 0) return true;
@@ -511,15 +577,33 @@ typedef struct NewValues {
     char year[16];
     char maintainer[96];
     char contact[224];
+    /* Empty without -d. */
+    const char *cuts;
+    const char *more_cuts;
+    const char *database_ignore;
+    const char *adapter;
+    const char *port;
+    const char *database_name;
+    const char *database_note;
+    char database_readme[1024];
 } NewValues;
 
 static const char *placeholder_value(const NewValues *values, const char *key,
                                      size_t key_length) {
-    if (key_length == 4 && memcmp(key, "name", 4) == 0) return values->name;
-    if (key_length == 4 && memcmp(key, "Name", 4) == 0) return values->camel;
-    if (key_length == 4 && memcmp(key, "year", 4) == 0) return values->year;
-    if (key_length == 10 && memcmp(key, "maintainer", 10) == 0) return values->maintainer;
-    if (key_length == 7 && memcmp(key, "contact", 7) == 0) return values->contact;
+    const struct {
+        const char *key;
+        const char *value;
+    } known[] = {
+        {"name", values->name}, {"Name", values->camel}, {"year", values->year},
+        {"maintainer", values->maintainer}, {"contact", values->contact},
+        {"cuts", values->cuts}, {"more_cuts", values->more_cuts},
+        {"database_ignore", values->database_ignore}, {"adapter", values->adapter},
+        {"port", values->port}, {"database_name", values->database_name},
+        {"database_note", values->database_note}, {"database_readme", values->database_readme},
+    };
+    for (size_t index = 0; index < sizeof known / sizeof known[0]; index++)
+        if (strlen(known[index].key) == key_length && memcmp(known[index].key, key, key_length) == 0)
+            return known[index].value;
     return nullptr;
 }
 
@@ -544,7 +628,7 @@ static bool write_substituted(FILE *file, const char *text, const NewValues *val
     return true;
 }
 
-static bool substitute_path(const char *pattern, const NewValues *values, char *out,
+static bool substitute(const char *pattern, const NewValues *values, char *out,
                             size_t out_size) {
     FILE *file = fmemopen(out, out_size, "w");
     if (file == nullptr) return false;
@@ -556,7 +640,7 @@ static bool write_new_file(const char *root, const NewFile *spec, const NewValue
                            char *error, size_t error_size) {
     char relative[FACET_MAX_PATH];
     char path[FACET_MAX_PATH];
-    if (!substitute_path(spec->path, values, relative, sizeof relative) ||
+    if (!substitute(spec->path, values, relative, sizeof relative) ||
         snprintf(path, sizeof path, "%s/%s", root, relative) >= (int)sizeof path) {
         (void)snprintf(error, error_size, "path for '%s' is too long", spec->path);
         return false;
@@ -581,23 +665,31 @@ void print_new_kind_names(void) {
 }
 
 static void print_new_usage(void) {
-    fputs("usage: facet new <kind> <path> [--auth]\n\nkinds:\n", stderr);
+    fputs("usage: facet new <kind> <path> [--auth] [-d <adapter>]\n\nkinds:\n", stderr);
     for (size_t index = 0; index < sizeof KINDS / sizeof KINDS[0]; index++)
         fprintf(stderr, "  %-7s  %s\n", KINDS[index].kind, KINDS[index].summary);
     fputs("\n--auth (graphql only) adds accounts through heimdall: sign-up, sign-in, sessions,\n"
-          "password reset, email verification and the @auth directive, on SQLite.\n", stderr);
+          "password reset, email verification and the @auth directive, on SQLite.\n"
+          "\n-d, --database <adapter> (not lib) adds a connection to sqlite3, postgresql, mysql or\n"
+          "mariadb: config/database.json, lib/database.d6 and a test for it.\n", stderr);
 }
 
 int cmd_new(int argc, char **argv) {
-    /* `--auth` may come before or after the path. */
-    bool auth = false;
+    /* Options may come before or after the path. */
+    bool auth = false, valid = argc >= 4;
     const char *target = nullptr;
-    for (int index = 3; index < argc; index++) {
-        if (strcmp(argv[index], "--auth") == 0 && !auth) auth = true;
-        else if (target == nullptr && argv[index][0] != '-') target = argv[index];
-        else target = nullptr, argc = -1;
+    const char *adapter = nullptr;
+    for (int index = 3; valid && index < argc; index++) {
+        const char *arg = argv[index];
+        if (strcmp(arg, "--auth") == 0 && !auth) auth = true;
+        else if ((strcmp(arg, "-d") == 0 || strcmp(arg, "--database") == 0) && adapter == nullptr &&
+                 index + 1 < argc)
+            adapter = argv[++index];
+        else if (strncmp(arg, "--database=", 11) == 0 && adapter == nullptr) adapter = arg + 11;
+        else if (target == nullptr && arg[0] != '-') target = arg;
+        else valid = false;
     }
-    if (argc < 4 || target == nullptr) {
+    if (!valid || target == nullptr) {
         print_new_usage();
         return 64;
     }
@@ -613,6 +705,26 @@ int cmd_new(int argc, char **argv) {
         fprintf(stderr, "facet: --auth works only with `facet new graphql`\n");
         return 64;
     }
+    size_t database = DATABASE_COUNT;
+    if (adapter != nullptr) {
+        database = 0;
+        while (database < DATABASE_COUNT && strcmp(DATABASES[database].flag, adapter) != 0) database++;
+        if (database == DATABASE_COUNT) {
+            fprintf(stderr, "facet: unknown database '%s' (sqlite3, postgresql, mysql or mariadb)\n", adapter);
+            return 64;
+        }
+        if (strcmp(argv[2], "lib") == 0) {
+            fprintf(stderr, "facet: a lib project takes no --database: the program that uses it opens one\n");
+            return 64;
+        }
+        if (auth && DATABASES[database].port != nullptr) {
+            fprintf(stderr, "facet: --auth projects use SQLite; leave out --database\n");
+            return 64;
+        }
+        /* An --auth project already opens its own SQLite file. */
+        if (auth) database = DATABASE_COUNT;
+    }
+    const bool with_database = database < DATABASE_COUNT;
     const NewFile *files = auth ? GRAPHQL_AUTH_FILES : KINDS[kind].files;
     const size_t file_count = auth ? sizeof GRAPHQL_AUTH_FILES / sizeof GRAPHQL_AUTH_FILES[0]
                                    : KINDS[kind].file_count;
@@ -626,7 +738,8 @@ int cmd_new(int argc, char **argv) {
     size_t root_length = strlen(root);
     while (root_length > 1 && root[root_length - 1] == '/') root[--root_length] = '\0';
     const char *slash = strrchr(root, '/');
-    NewValues values = {.name = slash != nullptr ? slash + 1 : root};
+    NewValues values = {.name = slash != nullptr ? slash + 1 : root, .cuts = "", .more_cuts = "",
+                        .database_ignore = ""};
     if (!publishable_name(values.name)) {
         fprintf(stderr,
                 "facet: '%s' is not a valid project name: use lowercase ASCII letters, "
@@ -635,7 +748,9 @@ int cmd_new(int argc, char **argv) {
     }
     camel_case(values.name, values.camel, sizeof values.camel);
     if (in_list(RESERVED, values.camel) || in_list(KINDS[kind].reserved, values.name) ||
-        in_list(KINDS[kind].reserved, values.camel)) {
+        in_list(KINDS[kind].reserved, values.camel) ||
+        (with_database && (in_list(DATABASE_RESERVED, values.name) ||
+                           in_list(DATABASE_RESERVED, values.camel)))) {
         fprintf(stderr,
                 "facet: '%s' would name the project's module %s, which a %s project "
                 "already uses; choose another name\n", values.name, values.camel, argv[2]);
@@ -665,9 +780,29 @@ int cmd_new(int argc, char **argv) {
         }
     }
 
-    char lib_dir[FACET_MAX_PATH], test_dir[FACET_MAX_PATH];
+    if (with_database) {
+        const bool server = DATABASES[database].port != nullptr;
+        values.cuts = ",\n  \"dependencies\": {\n    " DATABASE_CUT "\n  }";
+        values.more_cuts = ",\n    " DATABASE_CUT;
+        values.adapter = DATABASES[database].adapter;
+        values.port = server ? DATABASES[database].port : "";
+        values.database_name = DATABASES[database].name;
+        values.database_ignore = server ? "" : "# The SQLite database and its working files.\n*.db\n*.db-shm\n*.db-wal\n";
+        values.database_note = server
+            ? "`DATABASE_PASSWORD` holds the password. `test/database_test.d6` checks the connection, and is\n"
+              "skipped while `DATABASE_PASSWORD` is unset."
+            : "The database is a file made on first use. `test/database_test.d6` checks the connection.";
+        if (!substitute((const char *)DATABASE_README, &values, values.database_readme,
+                        sizeof values.database_readme)) {
+            fprintf(stderr, "facet: project name '%s' is too long\n", values.name);
+            return 64;
+        }
+    }
+
+    char lib_dir[FACET_MAX_PATH], test_dir[FACET_MAX_PATH], config_dir[FACET_MAX_PATH];
     if (snprintf(lib_dir, sizeof lib_dir, "%s/lib", root) >= (int)sizeof lib_dir ||
-        snprintf(test_dir, sizeof test_dir, "%s/test", root) >= (int)sizeof test_dir) {
+        snprintf(test_dir, sizeof test_dir, "%s/test", root) >= (int)sizeof test_dir ||
+        snprintf(config_dir, sizeof config_dir, "%s/config", root) >= (int)sizeof config_dir) {
         fprintf(stderr, "facet: path '%s' is too long\n", root);
         return 64;
     }
@@ -676,11 +811,20 @@ int cmd_new(int argc, char **argv) {
         return 73;
     }
     char error[FACET_MAX_PATH + 128] = "";
-    bool ok = mkdir(lib_dir, 0755) == 0 && mkdir(test_dir, 0755) == 0;
+    bool ok = mkdir(lib_dir, 0755) == 0 && mkdir(test_dir, 0755) == 0 &&
+        (!with_database || mkdir(config_dir, 0755) == 0);
     if (!ok) (void)snprintf(error, sizeof error, "cannot create directories in '%s': %s",
                             root, strerror(errno));
     for (size_t index = 0; ok && index < file_count; index++)
         ok = write_new_file(root, &files[index], &values, error, sizeof error);
+    if (with_database) {
+        const NewFile config = {"config/database.json",
+                                DATABASES[database].port != nullptr ? DATABASE_SERVER : DATABASE_SQLITE,
+                                false, false};
+        ok = ok && write_new_file(root, &config, &values, error, sizeof error);
+        for (size_t index = 0; ok && index < sizeof DATABASE_FILES / sizeof DATABASE_FILES[0]; index++)
+            ok = write_new_file(root, &DATABASE_FILES[index], &values, error, sizeof error);
+    }
     if (!ok) {
         fprintf(stderr, "facet: %s\n", error);
         (void)remove_directory_recursive(root);
@@ -688,6 +832,7 @@ int cmd_new(int argc, char **argv) {
     }
 
     printf("facet: created %s%s %s in %s\n", argv[2], auth ? " (with accounts)" : "", values.name, root);
+    if (with_database) printf("facet: config/database.json connects it to %s\n", values.database_name);
     if (placeholder_maintainer)
         printf("facet: set the maintainer in Cutfile and LICENSE "
                "(git config user.name/user.email were not usable)\n");
