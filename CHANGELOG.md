@@ -9,6 +9,13 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- `facet new <kind> <path> -d <adapter>` (or `--database`) makes a project that connects to
+  `sqlite3`, `postgresql`, `mysql` or `mariadb`, with its settings in `config/database.json`
+  and a test for the connection.
+- The experimental `sqlite3` cut 0.1.0 is SQLite through FFI, with the built-in driver's API.
+  It is the first step of moving the database drivers out of the core in 3.0.
+- ffi 0.1.2 (experimental): `FFI::Rows` reads a whole result set from a SQLite-style C library
+  in one call, and `FFI::Pointer.owned` ties something C made to the function that releases it.
 - The new `stealth` cut 0.1.0 puts a "coming soon" page in front of an app that isn't released
   yet. A beta key lets someone in: one shared key from the environment, or one per person with
   a number of uses and an end date. An optional button collects invite requests for you to

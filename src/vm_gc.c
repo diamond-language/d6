@@ -610,7 +610,7 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
         } else if(unreached->kind==DIAMOND_OBJECT_FFI_MEMORY) {
             DiamondFfiMemory *memory=(DiamondFfiMemory *)unreached;
             size=sizeof(DiamondFfiMemory)+memory->size;
-            free(memory->memory);
+            ffi_memory_release(memory);
         } else {
             size=sizeof(DiamondCell);
         }

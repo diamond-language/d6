@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/types.h>
 
 #include <reginold.h>
@@ -586,12 +587,20 @@ typedef struct DiamondTensor {
 } DiamondTensor;
 
 /* Memory from FFI.alloc that the GC frees: the FFI::Pointer holding this handle keeps it
- * alive. `memory` is null once freed early; `size` stays for bytes_allocated. */
+ * alive. `memory` is null once freed early; `size` stays for bytes_allocated. With `release`,
+ * the address is something C made (size 0) and that C function disposes of it instead of free. */
 typedef struct DiamondFfiMemory {
     DiamondObject object;
     void *memory;
     size_t size;
+    void (*release)(void *);
 } DiamondFfiMemory;
+
+static inline void ffi_memory_release(DiamondFfiMemory *handle) {
+    if(handle->memory!=nullptr&&handle->release!=nullptr)handle->release(handle->memory);
+    else free(handle->memory);
+    handle->memory=nullptr;
+}
 
 typedef struct DiamondDbPrepared {
     struct DiamondDbPrepared *next;

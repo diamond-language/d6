@@ -94,6 +94,15 @@ to get the same bits.
 - `FFI.errno()` is `errno` right after this thread's last FFI call.
 - `FFI.arch()` (`"x86_64"`, `"aarch64"`) and `FFI.os()` (`"linux"`, `"macos"`,
   `"freebsd"`) name the platform, for the choices C makes per platform.
+- `FFI::Pointer.owned(pointer, release)` ties something C made to the C function at
+  `release`, such as `library.address("sqlite3_close_v2")`. That function runs once no
+  Pointer to it is left, on `free()`, or when the program ends.
+
+## Reading rows
+
+`FFI::Rows` reads a whole result set in one call, for a library whose statements work like
+SQLite's: bind by position, step to each row, then ask each column for its type and value.
+Its doc comment lists the functions it takes, and the `sqlite3` cut is the example to follow.
 
 ## Callbacks
 

@@ -250,6 +250,9 @@ void vm_blocking_call_interrupt(DiamondVm *vm) {
             char ignored[256];
             (void)PQcancel((PGcancel *)vm->blocking_call_handle,ignored,sizeof ignored);
 #endif
+        } else if(vm->blocking_call_kind==DIAMOND_BLOCKING_FFI) {
+            const FfiInterrupt *interrupt=vm->blocking_call_handle;
+            interrupt->call(interrupt->argument);
         } else if(vm->blocking_call_kind==DIAMOND_BLOCKING_MYSQL)
             (void)shutdown((int)((intptr_t)vm->blocking_call_handle-1),SHUT_RDWR);
     }

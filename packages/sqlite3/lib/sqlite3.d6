@@ -1,0 +1,224 @@
+## SQLite databases, through the system's SQLite library and the `ffi` cut.
+##
+##     require_cut "sqlite3"
+##
+##     db = SQLite3.open("data.db")
+##     db.execute("INSERT INTO people (name, age) VALUES (?, ?)", ["Ada", 30])
+##     db.query("SELECT * FROM people WHERE age >= ?", [18])
+##
+## It has the API of the driver built into d6 2.x, whose names it replaces.
+require_cut "ffi"
+
+## Everything SQLite refuses: a file it cannot open, bad SQL, a failed
+## constraint, or the use of a closed connection or statement.
+class SQLite3Error < StandardError
+end
+
+## An open connection.
+class SQLite3
+  OK = 0
+  OPEN_FLAGS = {"r": 1, "rw": 2, "rwc": 6}
+  # How many prepared statements a connection keeps for `execute` and `query`.
+  CACHED_STATEMENTS = 64
+
+  # The library and the functions taken from it, opened on first use.
+  @@native = nil
+
+  ## Opens the database file at `path`. `mode` is "r" (read-only), "rw" (it
+  ## must exist) or "rwc" (created if missing, the default). ":memory:" is a
+  ## database that lives as long as the connection.
+  def self.open(path: String, mode = nil) -> SQLite3
+    if mode != nil && !(mode is String)
+      raise TypeError.new("SQLite3.open's mode argument must be a String")
+    end
+    flags = OPEN_FLAGS[mode == nil ? "rwc" : mode]
+    if flags == nil
+      raise TypeError.new("SQLite3.open's mode must be \"r\", \"rw\", or \"rwc\", got \"#{mode}\"")
+    end
+    native = SQLite3.native()
+    slot = FFI::Pointer.alloc(8)
+    code = native.open().call(path, slot, flags, nil)
+    # SQLite makes a connection even when it cannot open the file, to hold the message.
+    handle = slot.read_pointer()
+    raise SQLite3Error.new("cannot open '#{path}': out of memory") if handle.null?()
+    connection = FFI::Pointer.owned(handle, native.close())
+    if code != OK
+      message = native.message().call(connection)
+      connection.free()
+      raise SQLite3Error.new("cannot open '#{path}': #{message}")
+    end
+    SQLite3.new(connection)
+  end
+
+  def self.native() -> SQLite3Library
+    @@native = SQLite3Library.new() if @@native == nil
+    @@native
+  end
+
+  # `connection` is an FFI::Pointer that closes the database when it goes.
+  def initialize(connection)
+    @connection = connection
+    @rows = SQLite3.native().rows()
+    @cache = {}
+  end
+
+  ## Runs one statement and returns how many rows it changed. A statement that
+  ## gives rows raises TypeError (use `query`), except a PRAGMA.
+  def execute(sql: String, params = nil) -> Int = self.cached(sql).execute(params)
+
+  ## Runs one statement and returns its rows as an Array of Hashes, column name
+  ## to value.
+  def query(sql: String, params = nil) -> Array = self.cached(sql).query(params)
+
+  ## Compiles `sql` once, for repeated use.
+  def prepare(sql: String) -> SQLite3Statement
+    self.check_open()
+    native = SQLite3.native()
+    text = FFI::Pointer.from_string(sql)
+    results = FFI::Pointer.alloc(16)
+    code = native.prepare().call(@connection, text, sql.bytesize(), results, results + 8)
+    raise SQLite3Error.new(native.message().call(@connection)) if code != OK
+    statement = results.read_pointer()
+    raise SQLite3Error.new("SQLite3: empty SQL statement") if statement.null?()
+    owned = FFI::Pointer.owned(statement, native.finalize())
+    used = results.read_pointer(8).address() - text.address()
+    if sql.byteslice(used, sql.bytesize() - used).strip() != ""
+      owned.free()
+      raise SQLite3Error.new("SQLite3#execute/#query/#prepare only support one statement per call")
+    end
+    columns = native.column_count().call(statement)
+    returns_rows = columns != 0 && !sql.lstrip().downcase().start_with?("pragma")
+    SQLite3Statement.new(owned, @connection.address(), returns_rows ? columns : 0)
+  end
+
+  ## The rowid of the last row this connection inserted.
+  def last_insert_row_id() -> Int
+    self.check_open()
+    SQLite3.native().last_insert_row_id().call(@connection)
+  end
+
+  ## Closes the connection; closing it again does nothing. A Statement from
+  ## `prepare` stays usable until it is closed too.
+  def close()
+    if !@connection.null?()
+      @cache.each() do |sql, statement| statement.close() end
+      @cache = {}
+      @connection.free()
+    end
+    nil
+  end
+
+  def to_s() -> String = "#<SQLite3>"
+
+  # SQL given to `execute` and `query` is usually one of a few statements, so each is
+  # compiled once. SQLite recompiles one itself when the schema changes, and a statement at
+  # rest holds no lock.
+  def cached(sql) -> SQLite3Statement
+    found = @cache[sql]
+    return found if found != nil
+    statement = self.prepare(sql)
+    if @cache.length() >= CACHED_STATEMENTS
+      @cache.each() do |old_sql, old| old.close() end
+      @cache = {}
+    end
+    @cache[sql] = statement
+    statement
+  end
+
+  def check_open()
+    raise SQLite3Error.new("SQLite3 connection is closed") if @connection.null?()
+  end
+end
+
+## A compiled statement, from `SQLite3#prepare`.
+class SQLite3Statement
+  # `connection` is only an address: SQLite keeps a closed connection alive until its last
+  # statement is finalized.
+  def initialize(pointer, connection, columns)
+    @pointer = pointer
+    @address = pointer.address()
+    @connection = connection
+    @columns = columns
+    @rows = SQLite3.native().rows()
+  end
+
+  ## Runs the statement and returns how many rows it changed.
+  def execute(params = nil) -> Int
+    self.check_open()
+    if @columns != 0
+      raise TypeError.new("SQLite3#execute can't run a statement that returns rows (got #{@columns} column(s)) -- use #query instead")
+    end
+    changed = @rows.execute(@address, @connection, params)
+    self.fail() if changed is Array
+    changed
+  end
+
+  ## Runs the statement and returns its rows as an Array of Hashes.
+  def query(params = nil) -> Array
+    self.check_open()
+    rows = @rows.query(@address, @connection, params)
+    self.fail() if rows.length() == 1 && rows[0] is Int
+    rows
+  end
+
+  ## Frees the statement; closing it again does nothing.
+  def close()
+    if @address != 0
+      @pointer.free()
+      @address = 0
+    end
+    nil
+  end
+
+  def to_s() -> String = "#<SQLite3::Statement>"
+
+  def check_open()
+    raise SQLite3Error.new("SQLite3::Statement is closed") if @address == 0
+  end
+
+  def fail()
+    raise SQLite3Error.new(SQLite3.native().message().call(@connection))
+  end
+end
+
+# SQLite's C functions.
+class SQLite3Library
+  LIBRARIES = {"macos": "libsqlite3.dylib", "linux": "libsqlite3.so.0"}
+
+  attr_reader open: FFI::Function, prepare: FFI::Function, message: FFI::Function
+  attr_reader column_count: FFI::Function, last_insert_row_id: FFI::Function
+  attr_reader close: FFI::Pointer, finalize: FFI::Pointer, rows: FFI::Rows
+
+  def initialize()
+    name = LIBRARIES[FFI.os()]
+    library = FFI::Library.new(name == nil ? "libsqlite3.so" : name)
+    @open = library.function("sqlite3_open_v2", ["string", "pointer", "int", "string"], returns: "int")
+    @prepare = library.function("sqlite3_prepare_v2", ["pointer", "pointer", "int", "pointer", "pointer"],
+      returns: "int")
+    @message = library.function("sqlite3_errmsg", ["pointer"], returns: "string")
+    @column_count = library.function("sqlite3_column_count", ["pointer"], returns: "int")
+    @last_insert_row_id = library.function("sqlite3_last_insert_rowid", ["pointer"], returns: "int64")
+    @close = library.address("sqlite3_close_v2")
+    @finalize = library.address("sqlite3_finalize")
+    @rows = FFI::Rows.new({
+      "reset": library.address("sqlite3_reset"),
+      "clear": library.address("sqlite3_clear_bindings"),
+      "parameter_count": library.address("sqlite3_bind_parameter_count"),
+      "parameter_index": library.address("sqlite3_bind_parameter_index"),
+      "bind_null": library.address("sqlite3_bind_null"),
+      "bind_integer": library.address("sqlite3_bind_int64"),
+      "bind_real": library.address("sqlite3_bind_double"),
+      "bind_text": library.address("sqlite3_bind_text"),
+      "step": library.address("sqlite3_step"),
+      "column_count": library.address("sqlite3_column_count"),
+      "column_name": library.address("sqlite3_column_name"),
+      "column_type": library.address("sqlite3_column_type"),
+      "column_integer": library.address("sqlite3_column_int64"),
+      "column_real": library.address("sqlite3_column_double"),
+      "column_text": library.address("sqlite3_column_blob"),
+      "column_bytes": library.address("sqlite3_column_bytes"),
+      "changes": library.address("sqlite3_changes"),
+      "interrupt": library.address("sqlite3_interrupt")
+    }, {"row": 100, "done": 101, "interrupted": 9, "integer": 1, "real": 2, "null": 5})
+  end
+end

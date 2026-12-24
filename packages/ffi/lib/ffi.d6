@@ -16,7 +16,7 @@ module FFI
   # `__diamond_ffi(kind, a, b)` takes a literal kind (src/vm.h, DiamondFfiFunction): 0 open,
   # 1 symbol, 2 close, 3 prepare, 4 call, 5 alloc, 6 free, 7 read, 8 write, 9 bytes,
   # 10 put_bytes, 11 layout, 12 errno, 13 callback, 14 callback_free, 15 callback_queued,
-  # 16 dispatch, 17 memory, 18 memory_address, 19 platform.
+  # 16 dispatch, 17 memory, 18 memory_address, 19 platform, 20 rows_prepare, 21 rows, 22 own.
 
   ## The size of a C type in bytes: `FFI.size_of("double")` is 8. A Layout
   ## is its struct's size.
@@ -210,6 +210,17 @@ module FFI
       pointer
     end
 
+    ## A Pointer to something C made, which the C function at `release` disposes
+    ## of once no Pointer to it is left, on `free()`, or when the program ends:
+    ##
+    ##     FFI::Pointer.owned(db, library.address("sqlite3_close_v2"))
+    ##
+    ## `release` takes the address as its only argument. Don't close its library
+    ## while such a Pointer is alive.
+    def self.owned(pointer: FFI::Pointer, release: FFI::Pointer) -> FFI::Pointer
+      FFI::Pointer.new(pointer.address(), __diamond_ffi(22, pointer.address(), release.address()))
+    end
+
     def self.null() -> FFI::Pointer = FFI::Pointer.new(0)
 
     def address() -> Int = @address
@@ -256,6 +267,54 @@ module FFI
     end
 
     def to_s() -> String = "#<FFI::Pointer 0x#{@address.to_s(16)}>"
+  end
+
+  ## Reads whole result sets in one call, for a library whose statements work
+  ## like SQLite's: bind values by position, step to the next row, then ask
+  ## each column for its type and value. Calling those functions one at a
+  ## time from d6 costs about twenty times as much.
+  ##
+  ## `functions` are the C functions, as `Library#address` gives them, under
+  ## the names in `FFI::Rows::FUNCTIONS`; `changes` and `interrupt` take the
+  ## connection, the others the statement. `codes` are the numbers in
+  ## `FFI::Rows::CODES`: what `step` returns for a row, at the end and when
+  ## interrupted, and the column types for integers, reals and NULL. Every
+  ## other column type is read as a String.
+  class Rows
+    FUNCTIONS = ["reset", "clear", "parameter_count", "parameter_index", "bind_null", "bind_integer",
+      "bind_real", "bind_text", "step", "column_count", "column_name", "column_type", "column_integer",
+      "column_real", "column_text", "column_bytes", "changes", "interrupt"]
+    CODES = ["row", "done", "interrupted", "integer", "real", "null"]
+
+    def initialize(functions: Hash, codes: Hash)
+      description = []
+      FUNCTIONS.each() do |name|
+        raise ArgumentError.new("FFI::Rows needs a '#{name}' function") if functions[name] == nil
+        description.push(FFI.address_of(functions[name]))
+      end
+      CODES.each() do |name|
+        raise ArgumentError.new("FFI::Rows needs a '#{name}' code") if codes[name] == nil
+        description.push(codes[name])
+      end
+      @id = __diamond_ffi(20, description, nil)
+    end
+
+    ## Every row the statement gives with `params` bound (an Array by
+    ## position, a Hash by `:name`, or nil), as an Array of Hashes. When C
+    ## reports an error instead, its code comes back as `[code]`. The
+    ## statement is reset either way.
+    ##
+    ## `statement` and `connection` are addresses, not Pointers, to keep the
+    ## call short. `Supervisor#stop` interrupts it.
+    def query(statement: Int, connection: Int, params = nil) -> Array
+      __diamond_ffi(21, @id, [statement, connection, params, true])
+    end
+
+    ## Runs the statement and returns how many rows it changed, or `[code]`
+    ## for an error, as `query` does.
+    def execute(statement: Int, connection: Int, params = nil)
+      __diamond_ffi(21, @id, [statement, connection, params, false])
+    end
   end
 
   ## A d6 block C can call through a function pointer, for `qsort`'s

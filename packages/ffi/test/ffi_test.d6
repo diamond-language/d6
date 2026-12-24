@@ -357,6 +357,17 @@ check("full struct result", through_partial.call({"tag" => 3}), {"tag" => 1, "va
 check("partial struct result", through_partial.call({"tag" => 3}), {"tag" => 2, "value" => 0.0})
 partial.free()
 
+# Something C made, released by a C function: early, and by the GC or at the end.
+make_text = libc.function("strdup", ["string"], returns: "pointer")
+release = libc.address("free")
+kept = FFI::Pointer.owned(make_text.call("owned"), release)
+check("owned pointer reads", kept.string(), "owned")
+kept.free()
+check("owned pointer freed early", kept.null?(), true)
+200.times() do |i| FFI::Pointer.owned(make_text.call("left for the GC #{i}"), release) end
+raises("owned null pointer") do FFI::Pointer.owned(FFI::Pointer.null(), release) end
+raises("rows without functions") do FFI::Rows.new({}, {}) end
+
 # Against C itself: functions from test/abi_helper.c, compiled by test.sh with this
 # platform's compiler, take and return structs, bit-fields and unions by value.
 abi_path = ENV["FFI_ABI_LIB"]

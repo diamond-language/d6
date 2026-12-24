@@ -731,6 +731,9 @@ typedef enum {
     DIAMOND_FFI_MEMORY,     /* size -> memory the GC frees, as a handle */
     DIAMOND_FFI_MEMORY_ADDRESS, /* that handle -> its address (0 once freed) */
     DIAMOND_FFI_PLATFORM,   /* -> [architecture, operating system] */
+    DIAMOND_FFI_ROWS_PREPARE, /* [row functions and codes] -> id */
+    DIAMOND_FFI_ROWS,       /* that id, [statement, connection, params, collect] -> rows */
+    DIAMOND_FFI_OWN,        /* address, release function -> handle that releases it */
     DIAMOND_FFI_KIND_COUNT,
 } DiamondFfiFunction;
 

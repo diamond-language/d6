@@ -1,0 +1,36 @@
+# d6 3.0: move the database drivers into cuts
+
+**Goal:** `SQLite3`, `PostgreSQL` and `MySQL` leave the core and become the cuts `sqlite3`, `postgresql` and `mysql`. Method names, results and error classes stay the same. Work happens on `3.0-prep` (created from main and pushed, no changes yet).
+
+## Which ones need FFI
+- **PostgreSQL and MySQL/MariaDB: no.** Write them in d6 over sockets and TLS. They then work in the static tarball and need no client library.
+- **SQLite: yes.** It is a C library with no server to talk to.
+
+## What I measured
+- SQLite point read, 5 columns: 1.2 µs today, 34 µs through today's FFI (26 µs with the JIT). Each column costs several FFI calls, so a plain port is too slow.
+- Decoding a 5-column PostgreSQL row in d6: about 14 µs. Not yet compared with today's driver.
+- PostgreSQL's password login (SCRAM) in d6: about 65 ms per connection.
+
+## Steps
+1. **Make FFI ready for default builds.** Add libffi to packages and CI, and teach the self-hosted compiler about FFI. `Supervisor#stop` already interrupts a SQLite query in the cut.
+2. **Batch FFI calls. Done.** `FFI::Rows` runs a whole statement in one call.
+3. **Cover builds that can't load libraries.** The static tarball and the browser build keep SQLite linked in, and FFI finds it through a built-in symbol table.
+4. **Fill the socket gaps.** Add Unix sockets, a native PBKDF2 for fast logins, and the RSA and ed25519 pieces some MySQL and MariaDB logins need.
+5. **Write the three cuts (`sqlite3` done).** Run the existing driver tests against old and new side by side, plus live PostgreSQL, MySQL and MariaDB.
+6. **Prepare users in 2.x.** Publish 1.x cuts that simply use the built-in drivers, and warn when a program opens a database without one. The same source then runs on 2.x and 3.0.
+7. **Move our own code.** Update `database_config`, mjolnir, active_record, the registry, the apps, examples and docs.
+8. **Remove the core drivers** last: their opcodes, object types, compiler and language server entries, and the `libpq` and MariaDB dependencies.
+
+## Limits before step 8
+- SQLite point reads at most 2x today's time; PostgreSQL and MySQL within 25% on the database benchmark.
+- SQLite meets its limit: a prepared point read takes 1.27x today's time on a file and 1.36x in memory. One-off queries, ranges and full scans are faster than today.
+
+## Risks
+- Summit and Skindicate run on SQLite, so they move only after a soak on a copy of their data.
+- An FFI mistake crashes the process instead of raising. The SQLite cut needs sanitizer runs in CI.
+- Dropping `libpq` loses Kerberos login, `.pgpass` and service files unless we add them.
+
+## Questions for you
+- **Is losing Kerberos, `.pgpass` and service files acceptable?** I'd say yes, and list it as a breaking change.
+- **Should FFI be on in every 3.0 build?** I'd say yes, still blocked by `--sandbox`. Otherwise SQLite needs a special build.
+- **Settled:** `facet new <kind> <path> -d <adapter>` picks a database, and nothing is added without it. The `sqlite3` cut joins those projects in step 6.

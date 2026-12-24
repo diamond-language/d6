@@ -10,7 +10,7 @@ open before it could be on by default.
   `DIAMOND_OP_FFI dest, a, b, kind`, the same "opcode + selector byte" form as `FILE_PATH`
   and `SEMVER`. The kinds (`DiamondFfiFunction`, src/vm.h) are open, symbol, close,
   prepare, call, alloc, free, read, write, bytes, put_bytes, layout, errno, callback,
-  callback_free, callback_queued, dispatch, memory, memory_address and platform. The opcode
+  callback_free, callback_queued, dispatch, memory, memory_address, platform, rows_prepare, rows and own. The opcode
   is appended after `INVOKE_BLOCK`, so no existing opcode number moves. The body is
   `outlined_ffi` (src/vm_outlined.c, which holds the sandbox guard) calling `ffi_helper`
   (src/vm_ffi.c), so the JIT runs it through `diamond_jit_outlined` like other outlined
@@ -91,6 +91,42 @@ it does. The sweep (and VM teardown) frees the block, and its size counts toward
 `bytes_allocated`, so a loop of large allocations triggers collections. `free()` on the
 handle frees early and leaves the handle to be swept. `managed: false` is plain malloc, for
 memory C takes over.
+
+`own` (kind 22, `FFI::Pointer.owned`) makes the same kind of handle for an address C made,
+with the C function that disposes of it: `sqlite3_close_v2` for a connection. The sweep runs
+that function on the VM's own thread, in no particular order between handles, so it must
+tolerate that (which is what `_v2` is for).
+
+## Rows
+
+One FFI call costs around a microsecond through `FFI::Function#call`, and reading a five-column
+row from SQLite takes about 15 calls. `FFI::Rows` (kinds 20 and 21) does the whole statement in
+one: bind the parameters, step to the end, build the Hashes. It takes a table of C functions
+whose signatures are fixed here (`FfiRowFunctions` in `src/vm_ffi.c`), so it calls them directly
+and libffi isn't involved. The shape is SQLite's own statement API; nothing else uses it.
+
+- The column names are read after the first step, because a step can recompile the statement
+  after a schema change. Every row shares the key Strings.
+- The statement is always left reset with its bindings cleared, so a cached one holds no lock.
+- A C error comes back as `[code]`, for the cut to turn into its own exception.
+- `Supervisor#stop` reaches a running step through `DIAMOND_BLOCKING_FFI`, which holds the
+  library's interrupt function and connection. Other FFI calls can't be interrupted yet.
+
+Measured 2026-12-24 on the development laptop, `-O3`, the `sqlite3` cut against the built-in
+driver in the same binary, best of 5, five-column rows, microseconds:
+
+| | built-in | cut |
+|---|---|---|
+| point read, prepared, WAL file | 3.3 | 4.2 |
+| point read, one-off, WAL file | 5.5 | 4.5 |
+| point read, prepared, in memory | 1.6 | 2.2 |
+| 20-row range | 12.0 | 9.5 |
+| one row of a full scan | 0.84 | 0.52 |
+| update | 33.7 | 32.6 |
+| open and close | 23 | 31 |
+
+One-off statements win because the cut keeps them compiled; the built-in driver compiles each
+time.
 
 ## Unions
 
