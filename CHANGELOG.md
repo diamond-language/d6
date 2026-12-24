@@ -9,6 +9,9 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- The new `sqlite3`, `postgresql` and `mysql` cuts 1.0.0 get a program ready for d6 3.0, which
+  will move the database drivers out of the language and into these cuts. On 2.x they use the
+  built-in drivers, so nothing else changes and they are optional.
 - The new `stealth` cut 0.1.0 puts a "coming soon" page in front of an app that isn't released
   yet. A beta key lets someone in: one shared key from the environment, or one per person with
   a number of uses and an end date. An optional button collects invite requests for you to

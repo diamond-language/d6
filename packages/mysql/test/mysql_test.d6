@@ -1,0 +1,14 @@
+# A program that loads the cut uses the driver built into d6. Nothing listens on port 1, so
+# this needs no server; packages/arel/test_mysql_dialect.sh tests the driver with one.
+require_cut "mysql"
+
+def query(db: MySQL) -> Array = db.query("SELECT 1 AS one")
+
+raised = false
+begin
+  query(MySQL.open("127.0.0.1", "none", "", "none", 1))
+rescue error: MySQLError
+  raised = true
+end
+raise "opening a connection to nothing didn't raise MySQLError" if !raised
+puts("mysql: cut test passed")

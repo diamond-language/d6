@@ -1,0 +1,21 @@
+# A program that loads the cut uses the driver built into d6.
+require_cut "sqlite3"
+
+def count(db: SQLite3) -> Int = db.query("SELECT count(*) AS n FROM people")[0]["n"]
+
+db = SQLite3.open(":memory:")
+db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT UNIQUE)")
+insert = db.prepare("INSERT INTO people (name) VALUES (?)")
+insert.execute(["Ada"])
+insert.close()
+raise "wrong count" if count(db) != 1
+
+message = nil
+begin
+  db.execute("INSERT INTO people (name) VALUES (?)", ["Ada"])
+rescue error: SQLite3Error
+  message = error.message()
+end
+raise "wrong error: #{message}" if message != "UNIQUE constraint failed: people.name"
+db.close()
+puts("sqlite3: cut test passed")

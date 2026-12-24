@@ -781,6 +781,18 @@ test-presence-package: $(TARGET)
 test-minitest-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/minitest/test.sh
 
+.PHONY: test-sqlite3-package
+test-sqlite3-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/sqlite3/test.sh
+
+.PHONY: test-postgresql-package
+test-postgresql-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/postgresql/test.sh
+
+.PHONY: test-mysql-package
+test-mysql-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mysql/test.sh
+
 test-csv-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/csv/test.sh
 
@@ -1418,6 +1430,9 @@ test-integration:
 	$(MAKE) test-minitest-package
 	$(MAKE) test-stealth-package
 	$(MAKE) test-presence-package
+	$(MAKE) test-sqlite3-package
+	$(MAKE) test-postgresql-package
+	$(MAKE) test-mysql-package
 	$(MAKE) test-csv-package
 	$(MAKE) test-toml-package
 	$(MAKE) test-html-package
