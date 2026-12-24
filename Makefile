@@ -770,6 +770,10 @@ test-heimdall-package: $(TARGET)
 test-logger-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/logger/test.sh
 
+.PHONY: test-stealth-package
+test-stealth-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/stealth/test.sh
+
 .PHONY: test-presence-package
 test-presence-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/presence/test.sh
@@ -872,6 +876,7 @@ test-database-dialects:
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mjolnir/test_dialects.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/live/test_dialects.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/calls/test_dialects.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/stealth/test_dialects.sh
 
 test-pheint-application: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash applications/pheint.dia/test.sh
@@ -1411,6 +1416,7 @@ test-integration:
 	$(MAKE) test-task-board
 	$(MAKE) test-logger-package
 	$(MAKE) test-minitest-package
+	$(MAKE) test-stealth-package
 	$(MAKE) test-presence-package
 	$(MAKE) test-csv-package
 	$(MAKE) test-toml-package

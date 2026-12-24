@@ -1,0 +1,22 @@
+require_cut "gremlin"
+require_cut "rack"
+require_cut "stealth"
+
+# A two-worker server on STEALTH_PORT with its database in STEALTH_DB, for test.sh.
+class Site
+  def self.page(request, context) = [200, {"Content-Type": "text/plain"}, "the app"]
+
+  def self.chain()
+    guests = Stealth::GuestList.new(Mjolnir::Repo.new(Mjolnir.open_sqlite(ENV["STEALTH_DB"])))
+    gate = Stealth::Gate.new("Lantern", ENV["STEALTH_SECRET"], tagline: "A reading club for people who never finish books.",
+      guests: guests, invites: true, secure: false, open: ["/health"])
+    rack_compose([gate.call], Site.page)
+  end
+
+  def self.handle(request, context) = rack_run_chain(RackChain.get(Site.chain), 0, request, context)
+end
+
+db = Mjolnir.open_sqlite(ENV["STEALTH_DB"])
+Mjolnir::Migrations.run(db, [["001_stealth", Stealth::GuestList.tables()]])
+db.close()
+gremlin_serve(ENV["STEALTH_PORT"].to_i(), Site.handle, threads: 2)

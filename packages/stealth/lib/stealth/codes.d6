@@ -1,0 +1,60 @@
+## Keeps an unreleased app behind a "coming soon" page. `Stealth::Gate` is the middleware,
+## and `Stealth::GuestList` stores the beta keys and the people who asked for an invite.
+module Stealth
+  ## Beta keys as text. People type them, so case, spaces and dashes don't matter.
+  module Codes
+    # No 0, O, 1, I or L, which look alike.
+    ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+    GROUPS = 4
+    GROUP_LENGTH = 4
+    # Shorter keys can be guessed.
+    LEAST_LENGTH = 8
+
+    ## A new random key: 16 characters, about 79 bits.
+    ##
+    ## ```ruby
+    ## require_cut "stealth"
+    ##
+    ## Stealth::Codes.generate().length()   # => 19
+    ## ```
+    def self.generate() -> String
+      groups = []
+      GROUPS.times() do
+        letters = []
+        GROUP_LENGTH.times() do letters.push(Stealth::Codes.letter()) end
+        groups.push(letters.join(""))
+      end
+      groups.join("-")
+    end
+
+    # Bytes past the last whole multiple of the alphabet are thrown away, so every letter is
+    # as likely as the others.
+    def self.letter() -> String
+      limit = 256 - 256 % ALPHABET.length()
+      byte = 256
+      while byte >= limit
+        byte = SecureRandom.bytes(1).ord()
+      end
+      ALPHABET.slice(byte % ALPHABET.length(), 1)
+    end
+
+    ## The key as it's compared: upper case, letters and digits only.
+    ##
+    ## ```ruby
+    ## require_cut "stealth"
+    ##
+    ## Stealth::Codes.normalize(" friends-of ada ")   # => "FRIENDSOFADA"
+    ## ```
+    def self.normalize(code: String) -> String = code.upcase().gsub(Regexp.new("[^A-Z0-9]"), "")
+
+    ## What's stored and compared instead of the key itself.
+    def self.digest(code: String) -> String = Digest.sha256("stealth:" + Stealth::Codes.normalize(code))
+
+    # Raises for a key short enough to guess.
+    def self.check!(code: String)
+      if Stealth::Codes.normalize(code).length() < LEAST_LENGTH
+        raise ArgumentError.new("a beta key needs at least #{LEAST_LENGTH} letters and digits")
+      end
+    end
+  end
+end

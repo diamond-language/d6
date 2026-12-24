@@ -9,6 +9,11 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- The new `stealth` cut 0.1.0 puts a "coming soon" page in front of an app that isn't released
+  yet. A beta key lets someone in: one shared key from the environment, or one per person with
+  a number of uses and an end date. An optional button collects invite requests for you to
+  approve, and revoking a key puts out whoever used it. nginx can ask it before serving a
+  frontend's files. It works on SQLite, PostgreSQL, MySQL and MariaDB.
 - calls 0.2.1 ships the browser half of a call too: `lib/calls/browser/` is a TypeScript
   `CallClient` for your web app to copy. It joins, reconnects, sends the microphone, camera
   and screen, and works with or without a media server.

@@ -1,0 +1,154 @@
+# Rows come back as plain Hashes.
+def stealth_row(row) = row
+
+module Stealth
+  ## The beta keys and the waitlist, in your app's database (SQLite, PostgreSQL, MySQL or
+  ## MariaDB). Keys are stored as digests, so a leaked database doesn't leak them, and
+  ## nobody can look one up again: `mint` and `approve` return it once.
+  ##
+  ## ```ruby
+  ## require_cut "stealth"
+  ##
+  ## db = Mjolnir.open_sqlite(":memory:")
+  ## Mjolnir::Migrations.run(db, [["001_stealth", Stealth::GuestList.tables()]])
+  ## guests = Stealth::GuestList.new(Mjolnir::Repo.new(db))
+  ##
+  ## guests.ask("ada@example.com")                 # => true
+  ## guests.waiting().map() do |row| row["email"] end   # => ["ada@example.com"]
+  ## key = guests.approve("ada@example.com")
+  ## guests.redeem(key) != nil                     # => true
+  ## guests.waiting().length()                     # => 0
+  ## ```
+  class GuestList
+    ## The tables, as the steps of a migration.
+    def self.tables() -> Array = [
+      Mjolnir::Table.new("stealth_keys")
+        .column("digest", :string, size: 64, null: false, primary_key: true)
+        .column("hint", :string, size: 4, null: false)
+        .column("note", :string, size: 254)
+        .column("max_uses", :int)
+        .column("used", :int, null: false, default: 0)
+        .column("created_at", :int, null: false)
+        .column("expires_at", :int)
+        .column("revoked_at", :int)
+        .index(["note"]),
+      Mjolnir::Table.new("stealth_invites")
+        .column("email", :string, size: 254, null: false, primary_key: true)
+        .column("asked_at", :int, null: false)
+        .column("invited_at", :int)
+    ]
+
+    def initialize(repo)
+      @repo = repo
+      @keys = Mjolnir::Schema.new("stealth_keys", {"digest": :string, "hint": :string, "note": :string, "max_uses": :int,
+        "used": :int, "created_at": :int, "expires_at": :int, "revoked_at": :int}, stealth_row, "digest")
+      @invites = Mjolnir::Schema.new("stealth_invites", {"email": :string, "asked_at": :int, "invited_at": :int}, stealth_row, "email")
+    end
+
+    ## An email address trimmed and in lower case, or nil if it can't be one.
+    ##
+    ## ```ruby
+    ## require_cut "stealth"
+    ##
+    ## Stealth::GuestList.email(" Ada@Example.com ")   # => "ada@example.com"
+    ## Stealth::GuestList.email("ada")                 # => nil
+    ## ```
+    def self.email(text) -> String | Nil
+      return nil if text == nil
+      address = text.strip().downcase()
+      return nil if address.length() > 254
+      Regexp.new("^[^@[:space:][:cntrl:]<>\",;]+@[^@[:space:][:cntrl:]<>\",;]+[.][^@.[:space:][:cntrl:]<>\",;]+$").match?(address) ? address : nil
+    end
+
+    ## Puts an address on the waitlist. Returns false if it was there already, and raises
+    ## `ArgumentError` for text that isn't an address.
+    def ask(email: String) -> Bool
+      address = self.address!(email)
+      values = {"email": address, "asked_at": Time.now().to_i()}
+      @repo.unwrap(@repo.insert_or_ignore(Mjolnir::Changeset.cast(@invites, nil, values, values.keys()), ["email"])) != nil
+    end
+
+    ## The people who asked and haven't been approved, first come first.
+    def waiting() -> Array = @repo.all(@invites.query().where({"invited_at": nil}).order_by(@invites.column("asked_at").asc()))
+
+    ## Makes a key for one address, takes it off the waitlist and returns the key, for you to
+    ## send. The address doesn't have to have asked. Approving again replaces the earlier key.
+    ##
+    ## The key works `uses` times, so the same person can come in on a phone and a laptop.
+    def approve(email: String, uses: Int | Nil = 5, days: Int | Nil = nil) -> String
+      address = self.address!(email)
+      self.ask(address)
+      self.revoke(address)
+      code = self.mint(address, uses, days)
+      @repo.update_all(@invites.query().where({"email": address}), {"invited_at": Time.now().to_i()})
+      code
+    end
+
+    ## Makes a key and returns it. `note` says who or what it's for. `uses` is how many times it
+    ## can be entered (nil for no limit), and it can't be entered after `days`. `code` picks
+    ## the text yourself, such as one to print on a slide.
+    ##
+    ## ```ruby
+    ## require_cut "stealth"
+    ##
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_stealth", Stealth::GuestList.tables()]])
+    ## guests = Stealth::GuestList.new(Mjolnir::Repo.new(db))
+    ## guests.mint("meetup", 100, 7, "MEETUP-2027")   # => "MEETUP-2027"
+    ## guests.redeem("meetup 2027") != nil           # => true
+    ## ```
+    def mint(note: String = "", uses: Int | Nil = 5, days: Int | Nil = nil, code: String | Nil = nil) -> String
+      if uses != nil && uses < 1 then raise ArgumentError.new("uses must be at least 1, or nil for no limit") end
+      if days != nil && days < 1 then raise ArgumentError.new("days must be at least 1, or nil for no end") end
+      if note.length() > 254 then raise ArgumentError.new("the note is longer than 254 bytes") end
+      text = code == nil ? Stealth::Codes.generate() : code
+      Stealth::Codes.check!(text)
+      now = Time.now().to_i()
+      values = {"digest": Stealth::Codes.digest(text), "hint": Stealth::Codes.normalize(text).slice(0, 4), "note": note,
+        "max_uses": uses, "used": 0, "created_at": now, "expires_at": days == nil ? nil : now + days * 86400}
+      added = @repo.unwrap(@repo.insert_or_ignore(Mjolnir::Changeset.cast(@keys, nil, values, values.keys()), ["digest"]))
+      if added == nil then raise ArgumentError.new("that key exists already") end
+      text
+    end
+
+    ## Uses a key once. Returns its digest, or nil if it's unknown, used up, expired or revoked.
+    def redeem(code: String) -> String | Nil
+      digest = Stealth::Codes.digest(code)
+      key = @repo.get(@keys, digest)
+      return nil unless self.live?(key)
+      ends = key["expires_at"]
+      return nil if ends != nil && ends <= Time.now().to_i()
+      query = @keys.query().where({"digest": digest, "revoked_at": nil})
+      # The limit is part of the UPDATE, so two people can't share a key's last use.
+      query = query.where(@keys.column("used").lt(key["max_uses"])) if key["max_uses"] != nil
+      changed = @repo.update_all(query, {"used": Arel.expression(@keys.column("used").add(1))})
+      changed == 1 ? digest : nil
+    end
+
+    ## Whether someone who came in with this key may stay. Being used up or expired only stops
+    ## a key from being entered again; revoking it also puts out the people already in.
+    def admits?(digest: String) -> Bool = self.live?(@repo.get(@keys, digest))
+
+    def live?(key) -> Bool = key != nil && key["revoked_at"] == nil
+
+    ## Revokes a key, or every key made for an email address or other note. Everyone who came in
+    ## with it is back outside at their next request. Returns how many keys that was.
+    def revoke(key_or_note: String) -> Int
+      now = Time.now().to_i()
+      count = @repo.update_all(@keys.query().where({"digest": Stealth::Codes.digest(key_or_note), "revoked_at": nil}), {"revoked_at": now})
+      return count if count > 0 || key_or_note.strip() == ""
+      note = Stealth::GuestList.email(key_or_note) || key_or_note
+      @repo.update_all(@keys.query().where({"note": note, "revoked_at": nil}), {"revoked_at": now})
+    end
+
+    ## Every key that hasn't been revoked, newest first, as Hashes with `hint` (its first four
+    ## characters), `note`, `used`, `max_uses`, `created_at` and `expires_at`.
+    def keys() -> Array = @repo.all(@keys.query().where({"revoked_at": nil}).order_by(@keys.column("created_at").desc()))
+
+    def address!(email: String) -> String
+      address = Stealth::GuestList.email(email)
+      if address == nil then raise ArgumentError.new("not an email address: #{email}") end
+      address
+    end
+  end
+end

@@ -1,0 +1,117 @@
+module Stealth
+  ## The operator's side, as a command line for your app to ship: see who's waiting, approve
+  ## them, and make and revoke keys.
+  class Commands
+    USAGE = "usage: waiting
+       approve EMAIL... [--uses N|unlimited] [--days N]
+       key [NOTE] [--code CODE] [--uses N|unlimited] [--days N]
+       keys
+       revoke KEY|EMAIL|NOTE"
+
+    ## Runs one command and returns `[exit status, text to print]`. With `url`, the address of
+    ## the gate's page, approved people get a link that fills in their key.
+    ##
+    ## ```ruby
+    ## require_cut "stealth"
+    ##
+    ## db = Mjolnir.open_sqlite(":memory:")
+    ## Mjolnir::Migrations.run(db, [["001_stealth", Stealth::GuestList.tables()]])
+    ## guests = Stealth::GuestList.new(Mjolnir::Repo.new(db))
+    ## guests.ask("ada@example.com")
+    ## Stealth::Commands.run(guests, ["waiting"])[1].end_with?("ada@example.com")   # => true
+    ## Stealth::Commands.run(guests, ["revoke", "nobody"])   # => [1, "no such key"]
+    ## ```
+    def self.run(guests: GuestList, args: Array, url: String | Nil = nil) -> Array
+      begin
+        [words, options] = Stealth::Commands.read(args)
+        command = words[0]
+        rest = words.drop(1)
+        case command
+        when "waiting" then [0, Stealth::Commands.waiting(guests)]
+        when "keys" then [0, Stealth::Commands.keys(guests)]
+        when "approve" then Stealth::Commands.approve(guests, rest, options, url)
+        when "key" then Stealth::Commands.key(guests, rest, options, url)
+        when "revoke" then Stealth::Commands.revoke(guests, rest)
+        else [64, USAGE]
+        end
+      rescue problem: ArgumentError
+        [64, problem.message()]
+      end
+    end
+
+    def self.read(args: Array) -> Array
+      words = []
+      options = {}
+      at = 0
+      while at < args.length()
+        word = args[at]
+        if word.start_with?("--")
+          unless ["--uses", "--days", "--code"].include?(word) && at + 1 < args.length()
+            raise ArgumentError.new(USAGE)
+          end
+          options[word] = args[at + 1]
+          at += 1
+        else
+          words.push(word)
+        end
+        at += 1
+      end
+      [words, options]
+    end
+
+    def self.number(options: Hash, name: String, default)
+      text = options[name]
+      return default if text == nil
+      return nil if name == "--uses" && text == "unlimited"
+      raise ArgumentError.new("#{name} needs a number") unless Regexp.new("^[0-9]{1,9}$").match?(text)
+      text.to_i()
+    end
+
+    def self.date(seconds) -> String = Time.at(seconds).strftime("%Y-%m-%d")
+
+    def self.waiting(guests: GuestList) -> String
+      rows = guests.waiting()
+      return "nobody is waiting" if rows.empty?()
+      rows.map() do |row| "#{Stealth::Commands.date(row["asked_at"])}  #{row["email"]}" end.join("\n")
+    end
+
+    def self.keys(guests: GuestList) -> String
+      rows = guests.keys()
+      return "no keys" if rows.empty?()
+      lines = rows.map() do |row|
+        most = row["max_uses"] == nil ? "unlimited" : "#{row["max_uses"]}"
+        ends = row["expires_at"] == nil ? "" : "  until #{Stealth::Commands.date(row["expires_at"])}"
+        "#{row["hint"]}…  used #{row["used"]} of #{most}#{ends}  #{row["note"] || ""}".rstrip()
+      end
+      lines.join("\n")
+    end
+
+    def self.shown(code: String, url: String | Nil) -> String
+      url == nil ? code : "#{code}  #{url}?key=#{URI.encode_component(code)}"
+    end
+
+    def self.approve(guests: GuestList, emails: Array, options: Hash, url: String | Nil) -> Array
+      raise ArgumentError.new(USAGE) if emails.empty?() || options.has_key?("--code")
+      uses = Stealth::Commands.number(options, "--uses", 5)
+      days = Stealth::Commands.number(options, "--days", nil)
+      # Every address is checked before the first key is made.
+      emails.each() do |email| guests.address!(email) end
+      lines = emails.map() do |email| "#{email}  #{Stealth::Commands.shown(guests.approve(email, uses, days), url)}" end
+      [0, lines.join("\n")]
+    end
+
+    def self.key(guests: GuestList, words: Array, options: Hash, url: String | Nil) -> Array
+      uses = Stealth::Commands.number(options, "--uses", 5)
+      days = Stealth::Commands.number(options, "--days", nil)
+      code = guests.mint(words.join(" "), uses, days, options["--code"])
+      [0, Stealth::Commands.shown(code, url)]
+    end
+
+    def self.revoke(guests: GuestList, words: Array) -> Array
+      raise ArgumentError.new(USAGE) if words.empty?()
+      count = guests.revoke(words.join(" "))
+      return [1, "no such key"] if count == 0
+      [0, count == 1 ? "revoked 1 key" : "revoked #{count} keys"]
+    end
+  end
+end

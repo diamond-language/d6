@@ -428,6 +428,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `redis` | Redis client using RESP2 and RESP3 |
 | `registry` | Cut registry storage primitives |
 | `resend` | Email through the Resend HTTPS API, as a heimdall mailer or a sendmail command |
+| `stealth` | A coming-soon page in front of an unreleased app, with beta keys and invite requests |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |
 | `websocket` | WebSocket handshake and framing with [custom client transports](networking.md#http-and-websocket-client-transports) |
