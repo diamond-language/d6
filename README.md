@@ -20,7 +20,7 @@ in your project. The [window guide](packages/window/README.md) walks through
 calling d6 from a page.
 
 For direct calls to C libraries, the experimental [ffi cut](packages/ffi/README.md)
-works in every d6 except the static tarball and the browser build.
+works in every d6. The static tarball and the browser build can reach only the SQLite inside them.
 
 ```ruby
 class Counter

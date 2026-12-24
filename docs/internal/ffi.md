@@ -1,7 +1,7 @@
 # FFI (experimental)
 
 Calls from d6 into C libraries with no C to write: the `ffi` cut on top of one opcode.
-From d6 3.0 every build has it except static and `MINIMAL` ones; 2.x needs `make FFI=1`. This note
+From d6 3.0 every build has it except `MINIMAL` ones; 2.x needs `make FFI=1`. This note
 records how it is built and what is still open.
 
 ## Shape
@@ -29,10 +29,28 @@ records how it is built and what is still open.
   into d6's heap that the GC could free behind it.
 - **Sandbox.** Every kind is denied under `--sandbox` unless `DIAMOND_SANDBOX_ALLOW` names
   `ffi`.
-- **On by default (3.0).** The Makefile adds `-DDIAMOND_FFI` and libffi's flags unless `NO_FFI`,
-  `MINIMAL` or `STATIC` is set; without them `ffi_helper` raises a `RuntimeError` saying so. The
+- **On by default (3.0).** The Makefile adds `-DDIAMOND_FFI` and libffi's flags unless `NO_FFI`
+  or `MINIMAL` is set; without them `ffi_helper` raises a `RuntimeError` saying so. The
   fuzzers are built without it, since a program that may read any address would crash by design.
   CI jobs are listed under Platforms below.
+
+## Builds that can't load libraries
+
+A static musl d6 has no working dlopen, and WebAssembly has neither dlopen nor libffi. Both have
+SQLite linked in, so `FFI_BUILTIN` (implied by `STATIC`, and set by `tools/build_portable_inside.sh`
+and `wasm/build.sh`) swaps libffi and dlopen for `src/ffi_builtin.h`: a table of the functions the
+`sqlite3` cut uses, each with its exact C signature.
+
+- Opening any `libsqlite3.*` finds the table. Any other library, and the program itself, raises.
+- `prepare` accepts only a function of the table declared with its own signature, so a wrong
+  declaration raises here instead of crashing. Callbacks raise.
+- WebAssembly traps when a function is called as a type it isn't, so `sqlite3_close_v2` and
+  `sqlite3_finalize`, which `FFI::Pointer.owned` calls as returning nothing, have wrappers.
+- A cut that needs another SQLite function needs a line in the table, and a new shape if no
+  function has its signature yet.
+
+`make test-ffi-builtin` checks it with ordinary glibc, `make test-wasm` in the module, and
+`tools/test_portable_distros.sh` in the release tarball.
 
 ## Cost
 
@@ -167,7 +185,5 @@ to a d6 callback by C.
    Apple silicon (`test-ffi-macos` in `ffi-macos.yml`, Homebrew libffi: on pull requests that
    touch FFI, weekly and by hand, since macOS runners are scarce). The WebAssembly and static musl
    builds have no working dlopen, so they would keep it off; FreeBSD is untried.
-4. **Static builds** have no working dlopen. They need a built-in table of the symbols a cut may
-   ask for (step 3 of [database-cuts.md](database-cuts.md)).
-5. **Safety story.** FFI turns any bug into a crash. Whether cuts on the registry may use it,
+4. **Safety story.** FFI turns any bug into a crash. Whether cuts on the registry may use it,
    and how a program shows that it does, is a policy question, not a technical one.

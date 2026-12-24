@@ -96,10 +96,11 @@ come only in minor releases, marked **Breaking** here.
 - The new `presence` cut 0.1.0 combines SQLite session heartbeats into one status per user in a game or room.
 
 ### Changed
+
 - d6 can call C libraries in ordinary builds, through the experimental `ffi` cut. It used to need
   `make FFI=1`. Building d6 now needs libffi's headers (`libffi-devel`, or `libffi-dev` on Debian and
-  Ubuntu); `make NO_FFI=1` does without. The static tarball still leaves it out.
-
+  Ubuntu); `make NO_FFI=1` does without. The static
+  tarball and the browser build can't load libraries, so there FFI reaches only the SQLite inside d6.
 - The release tarballs (`d6-VERSION-linux-x86_64.tar.gz` and `-aarch64`, which `mise use
   github:diamond-language/d6` installs) are now the static musl build. They run on any Linux of
   their architecture, old or new, glibc or musl, with no shared libraries to install: the old

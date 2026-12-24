@@ -52,8 +52,8 @@ CPPFLAGS_EXTRA :=
 #   NO_TLS       OpenSSL's TLS: TLSSocket and TLSServer raise
 #   NO_CRYPTO    OpenSSL's libcrypto: Digest, HMAC, SecureRandom and Base64 use portable
 #                code (src/portable_crypto.c); Cipher (AES-GCM) is unavailable
-#   NO_FFI       libffi and dlopen: every call into a C library (the `ffi` cut) raises. Static
-#                builds have no working dlopen, so they leave it out too. FFI=1 forces it on.
+#   NO_FFI       libffi and dlopen: every call into a C library (the `ffi` cut) raises. FFI=1
+#                forces it on
 MINIMAL ?=
 NO_MYSQL ?= $(MINIMAL)
 NO_POSTGRES ?= $(MINIMAL)
@@ -61,7 +61,7 @@ NO_SQLITE ?= $(MINIMAL)
 NO_ZLIB ?= $(MINIMAL)
 NO_TLS ?= $(MINIMAL)
 NO_CRYPTO ?= $(MINIMAL)
-NO_FFI ?= $(if $(MINIMAL)$(STATIC),1)
+NO_FFI ?= $(MINIMAL)
 OPTIONAL_DEFINES := $(if $(NO_MYSQL),-DDIAMOND_NO_MYSQL) $(if $(NO_POSTGRES),-DDIAMOND_NO_POSTGRES) \
 	$(if $(NO_SQLITE),-DDIAMOND_NO_SQLITE) $(if $(NO_ZLIB),-DDIAMOND_NO_ZLIB) \
 	$(if $(NO_TLS),-DDIAMOND_NO_TLS) $(if $(NO_CRYPTO),-DDIAMOND_NO_CRYPTO)
@@ -76,10 +76,15 @@ endif
 OPTIONAL_DEFINES += $(if $(TZ_FEATURE),-DDIAMOND_TZ)
 # Calls to C libraries (src/vm_ffi.c, the `ffi` cut) go through dlopen and libffi. A cross build
 # (SYSROOT) takes neither path from pkg-config, which describes this machine.
+# FFI_BUILTIN=1 (STATIC=1 implies it) is for a d6 that cannot load libraries: FFI finds the SQLite
+# linked into it and nothing else, and needs no libffi (src/ffi_builtin.h).
 FFI ?= $(if $(NO_FFI),,1)
 FFI_FEATURE := $(if $(filter 1,$(FFI)),1)
-OPTIONAL_DEFINES += $(if $(FFI_FEATURE),-DDIAMOND_FFI $(if $(SYSROOT),,$(shell pkg-config --cflags libffi 2>/dev/null)))
-FFI_LIBS := $(if $(FFI_FEATURE),$(or $(if $(SYSROOT),,$(shell pkg-config --libs libffi 2>/dev/null)),-lffi))
+FFI_BUILTIN ?= $(STATIC)
+FFI_LIBFFI := $(if $(FFI_BUILTIN),,$(FFI_FEATURE))
+OPTIONAL_DEFINES += $(if $(FFI_FEATURE),-DDIAMOND_FFI) $(if $(FFI_BUILTIN),-DDIAMOND_FFI_BUILTIN) \
+	$(if $(FFI_LIBFFI),$(if $(SYSROOT),,$(shell pkg-config --cflags libffi 2>/dev/null)))
+FFI_LIBS := $(if $(FFI_LIBFFI),$(or $(if $(SYSROOT),,$(shell pkg-config --libs libffi 2>/dev/null)),-lffi))
 # libssl needs libcrypto, and libcrypto alone serves the digest/cipher calls.
 OPTIONAL_LIBS := $(if $(NO_SQLITE),,-lsqlite3) $(if $(NO_POSTGRES),,-lpq) \
 	$(if $(NO_MYSQL),,-lmariadb)
@@ -266,7 +271,7 @@ REPL_COMPLETION_SOURCES := lsp/completion.c lsp/compile_buffer.c lsp/analysis_ca
 REPL_COMPLETION_OBJECTS := $(REPL_COMPLETION_SOURCES:lsp/%.c=$(BUILD_DIR)/lsp-%.o)
 DEPS := $(OBJECTS:.o=.d) $(REPL_COMPLETION_OBJECTS:.o=.d)
 
-.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new test-rsa-encrypt facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-calls-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap window test-window-package test-window-desktop test-ffi-package test-sqlite3-package test-ffi-gtk aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
+.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new test-rsa-encrypt facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-calls-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap window test-window-package test-window-desktop test-ffi-package test-sqlite3-package test-ffi-builtin test-ffi-gtk aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
 
 all: debug
 
@@ -820,6 +825,11 @@ test-window-package: $(TARGET)
 test-ffi-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/ffi/test.sh
 
+# FFI for builds that cannot load libraries (src/ffi_builtin.h), made here with ordinary glibc.
+test-ffi-builtin: debug
+	$(MAKE) BUILD_DIR=$(BUILD_DIR)/ffi-builtin FFI_BUILTIN=1 debug
+	bash tests/ffi_builtin.sh $(BUILD_DIR)/ffi-builtin/d6
+
 # The sqlite3 cut, which runs the built-in driver's own test cases.
 test-sqlite3-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/sqlite3/test.sh
@@ -1164,7 +1174,7 @@ aot-kit-cross:
 	$(MAKE) -C $(CROSS_WORK)/reginold CC='$(CROSS_CC) $(CROSS_FLAGS)' libreginold.a
 	$(MAKE) -o $(PRELUDE_BIN) aot-kit CC='$(CROSS_CC)' TARGET_TRIPLE='$(TARGET_TRIPLE)' \
 	    NO_MYSQL='$(NO_MYSQL)' NO_POSTGRES='$(NO_POSTGRES)' NO_SQLITE='$(NO_SQLITE)' \
-	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' NO_FFI='$(NO_FFI)' FFI='$(FFI_FEATURE)' \
+	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' NO_FFI='$(NO_FFI)' FFI='$(FFI_FEATURE)' FFI_BUILTIN='$(FFI_BUILTIN)' \
 	    TZ='$(TZ_FEATURE)' CPPFLAGS='$(CROSS_CPPFLAGS)' \
 	    $(if $(STATIC),LDFLAGS_EXTRA='-static $(addprefix -L,$(STATIC_LIB_DIRS))' LDLIBS_EXTRA='$(STATIC_LDLIBS)') \
 	    AOT_CFLAGS='$(CFLAGS_COMMON) -O2 -g0 $(CROSS_FLAGS)' \
@@ -1400,6 +1410,7 @@ test-integration:
 	$(MAKE) test-incremental-compile
 	$(MAKE) test-compiled-prelude
 	$(MAKE) test-time-zones
+	$(MAKE) test-ffi-builtin
 	$(MAKE) test-aot-cache
 	$(MAKE) test-aot-kit
 	$(MAKE) test-cross-build

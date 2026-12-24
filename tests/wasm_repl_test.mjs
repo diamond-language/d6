@@ -127,6 +127,8 @@ async function mountCut(name) {
 }
 await mountCut('mjolnir');
 await mountCut('arel');
+await mountCut('ffi');
+await mountCut('sqlite3');
 repl.addFile('/helper.d6', 'def helper() = 41\n');
 repl.addFile('/broken.d6', 'def broken(\n');
 expect('require a page file', ['require "./helper"', 'helper() + 1'], equals('42'));
@@ -150,6 +152,19 @@ expect('File.read sees page files', 'File.read("/helper.d6")', equals('def helpe
   ];
   expect('Mjolnir through require_cut', mjolnir, equals('[Ada]'));
 }
+
+// The sqlite3 cut reaches the same SQLite through FFI's built-in table (src/ffi_builtin.h).
+expect('the sqlite3 cut', [
+  'require_cut "sqlite3"',
+  'db = SQLite3.open(":memory:")',
+  'db.execute("CREATE TABLE t (n INTEGER, r REAL, s TEXT, z TEXT)")',
+  'db.execute("INSERT INTO t VALUES (?, ?, ?, ?)", [9007199254740993, 1.5, "é", nil])',
+  'row = db.query("SELECT * FROM t WHERE n > :n", {"n": 1})[0]',
+  'db.close()',
+  'row',
+], equals('{n: 9007199254740993, r: 1.5, s: é, z: nil}'));
+expect('no other library loads', ['require_cut "ffi"', 'FFI::Library.new("libm.so.6")'],
+  errorContaining('only SQLite is built in'));
 
 expect('heredoc across lines', ['x = <<~TEXT', '  hi #{1 + 1}', '    there', 'TEXT', 'x'],
   equals('hi 2\n  there\n'));

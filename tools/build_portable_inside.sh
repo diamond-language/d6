@@ -24,7 +24,7 @@ set -- CC=gcc \
     CPPFLAGS_EXTRA="-I/opt/xcrypt/include -I/opt/mariadb/include/mariadb" \
     LDFLAGS_EXTRA="-static $static_libs" \
     LDLIBS_EXTRA="-lpgcommon_shlib -lpgport_shlib -lucontext" \
-    NO_FFI=1 \
+    FFI_BUILTIN=1 \
     CFLAGS_DEBUG="-O2 -DNDEBUG $march -static $static_libs"
 # A release tarball reports exactly its version, never a git revision (tools/version_suffix.sh).
 export D6_VERSION_SUFFIX=

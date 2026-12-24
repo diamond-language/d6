@@ -5,7 +5,7 @@
       "code_sha256": "eb58772f44e96d05bcc44e11fd3bdbfb54ad07ab205884a0178ca42bfadeadc2",
       "dependencies": {},
       "name": "ffi",
-      "sha256": "5731ecc2ad725ffb3a26924ddb7df777c1cebe6a2d37dc646919270de43edc04",
+      "sha256": "08c32aaf32c93a722061b86c6be985c55126779147d90b8fbf74710cd208524d",
       "size": 47104,
       "version": "0.1.2"
     },

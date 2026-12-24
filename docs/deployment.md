@@ -300,8 +300,8 @@ architecture needs a linker for it, such as `-fuse-ld=lld` in `CROSS_FLAGS_EXTRA
   only as a shared library): add `NO_MYSQL=1`, and `MySQL.open` raises `MySQLError` ("MySQL
   support is not compiled into this build").
 - **Leaving out other libraries:** `NO_POSTGRES`, `NO_SQLITE`, `NO_ZLIB`, `NO_TLS` and
-  `NO_CRYPTO` do the same for theirs, `NO_FFI` leaves out calls into C libraries (static kits always
-  do), and `MINIMAL=1` sets all seven. They work for ordinary
+  `NO_CRYPTO` do the same for theirs, `NO_FFI` leaves out calls into C libraries (a static kit has them
+  for the SQLite inside it only), and `MINIMAL=1` sets all seven. They work for ordinary
   builds too.
 - **TLS** reads the host's CA certificates (`/etc/ssl`), so a minimal image still needs a
   certificate bundle for outbound HTTPS.

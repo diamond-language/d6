@@ -19,9 +19,13 @@
 
 #ifdef DIAMOND_FFI
 
-#include <dlfcn.h>
 #include <errno.h>
+#ifdef DIAMOND_FFI_BUILTIN
+#include "ffi_builtin.h"
+#else
+#include <dlfcn.h>
 #include <ffi.h>
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <time.h>
@@ -387,6 +391,14 @@ static DiamondVmStatus ffi_open(DiamondVm *vm,DiamondValue path,DiamondValue *ou
         if(!value_is_string(path))return ffi_type_error(vm,"FFI library path","a String or nil",path);
         name=((const DiamondString *)path.as.object)->chars;
     }
+#ifdef DIAMOND_FFI_BUILTIN
+    void *handle=ffi_builtin_open(name);
+    if(handle==nullptr) {
+        snprintf(vm->error,sizeof vm->error,
+            "cannot open library: this build of d6 cannot load one; only SQLite is built in");
+        return DIAMOND_VM_PROGRAM_ERROR;
+    }
+#else
     void *handle=dlopen(name,RTLD_NOW|RTLD_LOCAL);
     if(handle==nullptr) {
         const char *reason=dlerror();
@@ -394,6 +406,7 @@ static DiamondVmStatus ffi_open(DiamondVm *vm,DiamondValue path,DiamondValue *ou
             reason!=nullptr?reason:"unknown error");
         return DIAMOND_VM_PROGRAM_ERROR;
     }
+#endif
     *out=DIAMOND_INT((int64_t)(uintptr_t)handle);
     return DIAMOND_VM_OK;
 }
@@ -405,8 +418,12 @@ static DiamondVmStatus ffi_symbol(DiamondVm *vm,DiamondValue library,DiamondValu
     if(status!=DIAMOND_VM_OK)return status;
     if(!value_is_string(name))return ffi_type_error(vm,"FFI symbol name","a String",name);
     const DiamondString *symbol=(const DiamondString *)name.as.object;
+#ifdef DIAMOND_FFI_BUILTIN
+    void *address=ffi_builtin_symbol(symbol->chars);
+#else
     (void)dlerror();
     void *address=dlsym(handle,symbol->chars);
+#endif
     if(address==nullptr) {
         snprintf(vm->error,sizeof vm->error,"no symbol '%.*s' in the library",
             (int)(symbol->length>80?80:symbol->length),symbol->chars);
@@ -480,6 +497,16 @@ static DiamondVmStatus ffi_prepare(DiamondVm *vm,DiamondValue address_value,Diam
         function->types[function->argc]=type;
         function->argc++;
     }
+#ifdef DIAMOND_FFI_BUILTIN
+    if(fixed!=SIZE_MAX||!ffi_builtin_accepts(address,return_type,function->argc,function->types)) {
+        ffi_function_free(function);
+        snprintf(vm->error,sizeof vm->error,
+            "this build of d6 cannot call that function: it knows only the ones the sqlite3 cut uses, as it declares them");
+        return DIAMOND_VM_PROGRAM_ERROR;
+    }
+    const ffi_status prepared=ffi_prep_cif(&function->cif,FFI_DEFAULT_ABI,(unsigned)function->argc,
+        return_type,function->types);
+#else
     ffi_status prepared=FFI_OK;
     if(fixed==SIZE_MAX)
         prepared=ffi_prep_cif(&function->cif,FFI_DEFAULT_ABI,(unsigned)function->argc,
@@ -487,6 +514,7 @@ static DiamondVmStatus ffi_prepare(DiamondVm *vm,DiamondValue address_value,Diam
     else
         prepared=ffi_prep_cif_var(&function->cif,FFI_DEFAULT_ABI,(unsigned)fixed,
             (unsigned)function->argc,return_type,function->types);
+#endif
     if(prepared!=FFI_OK) {
         ffi_function_free(function);
         snprintf(vm->error,sizeof vm->error,"libffi cannot call that signature (status %d)",
@@ -769,6 +797,11 @@ static void ffi_callback_free(FfiCallback *callback) {
  * is the address of its bytes. */
 static DiamondVmStatus ffi_callback_new(DiamondVm *vm,DiamondValue function,DiamondValue signature,
         bool queued,DiamondValue *out) {
+#ifdef DIAMOND_FFI_BUILTIN
+    (void)queued;
+    snprintf(vm->error,sizeof vm->error,"this build of d6 cannot make FFI callbacks");
+    return DIAMOND_VM_PROGRAM_ERROR;
+#endif
     if(function.kind!=DIAMOND_VALUE_OBJECT||function.as.object->kind!=DIAMOND_OBJECT_CLOSURE)
         return ffi_type_error(vm,"FFI callback","a function or block",function);
     if(!value_is_array(signature))
@@ -1321,7 +1354,9 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
         case DIAMOND_FFI_CLOSE: {
             void *handle=nullptr;
             status=ffi_address(vm,"FFI library",first,false,&handle);
+#ifndef DIAMOND_FFI_BUILTIN
             if(status==DIAMOND_VM_OK)dlclose(handle);
+#endif
             return status;
         }
         case DIAMOND_FFI_PREPARE: return ffi_prepare(vm,first,second,out);
@@ -1433,7 +1468,7 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
     (void)chunk;(void)depth;(void)selector;(void)first;(void)second;
     *out=DIAMOND_NIL;
     snprintf(vm->error,sizeof vm->error,
-        "FFI is not compiled into this build of d6 (static and minimal builds leave it out)");
+        "FFI is not compiled into this build of d6 (it was built with NO_FFI or MINIMAL)");
     return DIAMOND_VM_PROGRAM_ERROR;
 }
 

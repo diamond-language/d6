@@ -71,6 +71,7 @@ for image in $images; do
     esac
     if "$engine" run --rm -v "$unpacked":/opt/somewhere-else:ro,Z \
         -v "$PWD/packaging/portable_smoke.d6":/smoke.d6:ro,Z \
+        -v "$PWD/packages/ffi":/packages/ffi:ro,z -v "$PWD/packages/sqlite3":/packages/sqlite3:ro,z \
         -v "$PWD/packaging/tarball_smoke.sh":/packaging/tarball_smoke.sh:ro,Z \
         -v "$PWD/packaging/portable_tools_smoke.sh":/packaging/portable_tools_smoke.sh:ro,Z \
         -e PORTABLE_SMOKE_OFFLINE="${PORTABLE_SMOKE_OFFLINE:-}" \

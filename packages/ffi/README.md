@@ -2,8 +2,8 @@
 
 Call functions in C libraries from d6, without writing or compiling any C.
 
-**Experimental.** Its API may change in any release. d6 3.0 can use it in every build
-but the static tarball and the browser one, where each call raises a `RuntimeError`.
+**Experimental.** Its API may change in any release. d6 3.0 has it in every build, though
+the static tarball and the browser one can reach only the SQLite inside them.
 On d6 2.x, build d6 and facet from source with `make FFI=1 release facet`. For local
 development use `tools/install_local_cuts.sh your-project` in a d6 checkout. A
 wrong signature or a bad pointer crashes the process instead of raising, as

@@ -51,6 +51,8 @@ continuation lines, the portable crypto's known answers, page files through `req
   `wasm/build.sh`) and compiles it with `SQLITE_OS_OTHER`, no WAL, no extension loading, one thread;
   `wasm/sqlite_vfs.c` supplies the time and randomness an in-memory database needs. It adds about
   160 KB gzipped.
+- **FFI reaches that SQLite and nothing else**, so the `sqlite3` cut works here too. Any other library
+  raises. See [ffi.md](ffi.md#builds-that-cant-load-libraries).
 - **PostgreSQL, MySQL, zlib, TLS and OpenSSL** are compiled out (`NO_POSTGRES`, `NO_MYSQL`,
   `NO_ZLIB`, `NO_TLS`, `NO_CRYPTO`): `PostgreSQL.open`, `MySQL.open`, `Gzip.compress`,
   `TLSServer.listen` and `Cipher.encrypt` raise an ordinary error ("... is not compiled into this
