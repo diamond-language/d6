@@ -418,3 +418,33 @@ include startup. Neither is a time series of the managed heap.
 
 This workload gives no clear reason to change the default thresholds. A larger
 live heap or a different allocation pattern could give a different result.
+
+### One worker cleaning up
+
+The measurement was repeated from 2026-12-22 07:00 UTC inclusive to 2026-12-23
+07:00 UTC exclusive, on the same d6 2.5.2 package and default thresholds. The app
+had one change: a single worker claims each hourly upload sweep, where all four
+used to run it at the same second.
+
+| Collection | Count | Per minute | p50 | p95 | p99 | Max | Over 10 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Major | 82,560 | 57.33 | 1.050 | 1.576 | 2.221 | 16.771 | 6 |
+| Minor | 1,205 | 0.84 | 0.879 | 1.488 | 3.349 | 4.226 | 0 |
+| All | 83,765 | 58.17 | 1.048 | 1.575 | 2.234 | 16.771 | 6 |
+
+Pauses over 10 ms fell from 64 to 6, and none of the 6 overlapped a sweep. Most of
+the long pauses in the first sample (43 of 64) came as four workers swept at once, not
+from the thresholds. Pauses summed to 89.21 worker-seconds, close to the first day.
+
+All 24 sweeps ran once an hour without a failure, with a median of 57.9 ms and a
+maximum of 151.1 ms. No request overlapped one, so this sample cannot show what a
+sweep costs a request. Of 1,530 requests, 3 took over 50 ms (maximum 96.9 ms) and
+none failed. The first day had 7 of 2,032 (maximum 307.5 ms), but its traffic was
+different, so the two are not a latency comparison.
+
+The service cgroup peaked at 111.9 MiB in the 23.6 hours up to a restart at
+06:07 UTC on 2026-12-23, when the host installed library updates. The 4,373 collections after the
+restart include a startup. Without them the p99 is 2.249 ms, with the same 6 pauses
+over 10 ms.
+
+The default thresholds stay as they are.
