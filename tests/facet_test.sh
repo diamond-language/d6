@@ -1093,7 +1093,7 @@ printf '{"name": "checkcut", "version": "1.2.0", "summary": "A checked cut", "li
 # sits, `dd conv=notrunc` writes over exactly those bytes and nothing else.
 blank_match() { # FILE ERE: overwrite the first match with spaces, keeping the archive length
     local file="$1" pattern="$2" match offset text
-    match="$(LC_ALL=C grep -boa -E -- "$pattern" "$file" | head -n 1)"
+    match="$(LC_ALL=C grep -boa -E -- "$pattern" "$file" | sed -n 1p)"
     [[ -n "$match" ]] || { echo "blank_match: no match for $pattern" >&2; exit 1; }
     offset="${match%%:*}"
     text="${match#*:}"
@@ -1102,7 +1102,7 @@ blank_match() { # FILE ERE: overwrite the first match with spaces, keeping the a
 }
 overwrite_payload() { # FILE OLD NEW: replace OLD's bytes with NEW, space padded to OLD's length
     local file="$1" old="$2" new="$3" match offset size padded
-    match="$(LC_ALL=C grep -boa -F -- "$old" "$file" | head -n 1)"
+    match="$(LC_ALL=C grep -boa -F -- "$old" "$file" | sed -n 1p)"
     [[ -n "$match" ]] || { echo "overwrite_payload: '$old' not found" >&2; exit 1; }
     offset="${match%%:*}"
     size="$(LC_ALL=C; echo ${#old})"
@@ -1347,7 +1347,9 @@ printf 'MIT\n' > dev_cut/LICENSE
 printf 'def dev_cut_value() = 1\n' > dev_cut/lib/dev_cut.d6
 cp dev_project/Cutfile.dev dev_cut/Cutfile.dev
 "$facet" pack dev_cut dev_cut.tar >/dev/null
-if tar -tf dev_cut.tar | grep -q Cutfile.dev; then echo "facet pack included Cutfile.dev" >&2; exit 1; fi
+# These read all of tar's output: `grep -q` stops early, and under pipefail the SIGPIPE
+# that tar can then get fails the test.
+if tar -tf dev_cut.tar | grep Cutfile.dev >/dev/null; then echo "facet pack included Cutfile.dev" >&2; exit 1; fi
 
 # --- the former names: diamond.cut, diamond.dev.cut and facet.lock ---
 
@@ -1394,7 +1396,7 @@ printf 'MIT\n' > former_cut/LICENSE
 printf 'def former_cut_value() = 1\n' > former_cut/lib/former_cut.d6
 "$facet" check former_cut >/dev/null
 "$facet" pack former_cut former_cut.tar >/dev/null
-tar -tf former_cut.tar | grep -qx 'diamond.cut'
+tar -tf former_cut.tar | grep -x 'diamond.cut' >/dev/null
 "$facet" verify former_cut.tar >/dev/null
 cp former_cut/diamond.cut former_cut/Cutfile
 if "$facet" check former_cut >/dev/null 2>"$error_file"; then
