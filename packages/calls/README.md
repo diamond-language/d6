@@ -125,7 +125,51 @@ reason, the hub also removes that browser from LiveKit. LiveKit renews the token
 connected browsers, so set `token_revocation: {enabled: true}` in its configuration to stop
 a removed one from coming back with a renewed token.
 
-Outside the socket:
+## The browser
+
+`lib/calls/browser/` holds the other half in TypeScript: `CallClient` joins, reconnects, sends the
+microphone, camera and screen, mutes, tells who is speaking and keeps a phone awake. It
+speaks the protocol below, both browser to browser and through a media server. It draws nothing
+and needs no framework.
+
+Copy it into your web app, and copy it again whenever you update the cut:
+
+```sh
+cp -r backend/cuts/calls/lib/calls/browser/. frontend/src/calls/
+```
+
+A check in CI keeps the copy honest: `diff -r backend/cuts/calls/lib/calls/browser frontend/src/calls`.
+The web app needs `livekit-client` (2.x) from npm. The code loads it only when a call uses a
+media server.
+
+Make one client for the page. In React:
+
+```ts
+import { useSyncExternalStore } from "react";
+import { CallClient } from "./calls/client";
+
+export const calls = new CallClient({ path: "/calls", appName: "Notes", storage: "notes.calls" });
+export const useCalls = () => useSyncExternalStore(calls.subscribe, calls.getSnapshot);
+```
+
+From a click, `calls.join(token, { id: "project:1", name: "Launch" })`, then `calls.leave()`. The
+state holds `status`, `room`, `error`, your own `muted`, `deafened`, `camera`, `screen` and
+`speaking`, and a `peers` list whose `audio`, `camera` and `screenShare` streams go into your
+`<audio>` and `<video>` elements. The other methods are `toggleMute`, `toggleDeafen`,
+`toggleCamera`, `toggleScreen`, `toggleSilenced(userId)`, `toggleShareSound(userId)`,
+`setShareMode`, `level(id)` and `dismissError`.
+
+More options:
+
+- `screenSound:` also offers the sound of a shared tab, window or computer. Off by default.
+- `shareMode:` is `"detail"` (sharp text, the default) or `"motion"` (smooth games and video)
+  until the user picks one.
+- `endedMessage:` is shown when the server ends a call without a reason.
+
+A browser gives out the microphone and camera only on HTTPS or localhost.
+
+## Outside the socket
+
 
 - `Calls::Rooms.participants(db, rooms)` returns who is in each room, for a sidebar.
 - `Calls::Rooms.active(db, rooms)` lists the rooms with someone in them.

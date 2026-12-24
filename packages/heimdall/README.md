@@ -145,6 +145,18 @@ end
 The numbers are the limiter's `request_ip`, `request_principal`, `write_ip`
 and `write_principal` policies.
 
+## Housekeeping
+
+Expired sessions and tokens stop working by themselves, but their rows stay. Call a
+`Heimdall::Housekeeping` from every worker's tick; one worker an hour deletes them:
+
+```ruby
+housekeeping = Heimdall::Housekeeping.new([realm])
+housekeeping.run()   # the counts it deleted, or nil when it isn't this worker's turn
+```
+
+An app with its own cleanup thread calls `housekeeping.sweep()` there instead.
+
 ## Flows
 
 | Realm method | Does |
