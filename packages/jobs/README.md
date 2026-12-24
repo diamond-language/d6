@@ -22,6 +22,7 @@ poll index) when they are missing, so call it at startup or from a migration:
 
 ```ruby
 require_cut "jobs"
+require_cut "sqlite3"
 
 db = SQLite3.open("app.db")
 Jobs.create_tables(db)

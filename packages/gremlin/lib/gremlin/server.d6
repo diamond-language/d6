@@ -656,6 +656,7 @@ end
 ##
 ## ```ruby
 ## require_cut "gremlin"
+## require_cut "sqlite3"
 ##
 ## class Notes
 ##   def self.db(context)

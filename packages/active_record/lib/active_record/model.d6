@@ -33,6 +33,7 @@ module ActiveRecord
   ##
   ## ```ruby
   ## require_cut "active_record"
+  ## require_cut "sqlite3"
   ##
   ## class Author < ActiveRecord::Model
   ##   attr_accessor name: String, country

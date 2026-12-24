@@ -7,6 +7,7 @@ require_cut "multipart"
 require_cut "network_safety"
 require_cut "logger"
 require_cut "log_viewer"
+require_cut "sqlite3"
 
 struct Bookmark(id: Int, url: String, title: String, tags: String)
 end

@@ -1,4 +1,5 @@
-require "./lib/presence"
+require_cut "sqlite3"
+require_cut "presence"
 db = SQLite3.open(":memory:")
 Presence.statements().each() do |sql| db.execute(sql) end
 p = Presence.new(db, ["PLAY", "MENU"])

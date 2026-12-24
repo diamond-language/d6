@@ -76,18 +76,28 @@ output="$(bash demo_auth/test.sh 2>&1)" || fail "--auth: generated tests failed:
 ok
 
 # --- -d/--database adds a connection; SQLite's answers without a server ---
+# The driver is a cut that the project itself lists and loads.
+names_driver() {
+    grep -q "\"$2\": {.*\"version\": \"^1\.0\.0\"}" "$1/Cutfile" || fail "$1: no $2 in the Cutfile"
+    grep -qx "require_cut \"$2\"" "$1"/lib/*.d6 || fail "$1: the code does not load $2"
+}
 "$facet" new web demo_db -d sqlite3 >/dev/null || fail "facet new web -d sqlite3"
 bash "$root/tools/install_local_cuts.sh" demo_db >/dev/null
 output="$(bash demo_db/test.sh 2>&1)" || fail "-d sqlite3: generated tests failed: $output"
 [[ "$output" == *"test/database_test.d6"* && "$output" != *skipped:* && -f demo_db/demo_db.db ]] ||
     fail "-d sqlite3: the database test did not run: $output"
+names_driver demo_db sqlite3
+names_driver demo_auth sqlite3
 "$facet" check demo_db/cuts/database_config >/dev/null || fail "-d sqlite3: no database_config"
 for adapter in postgresql mysql mariadb; do
     "$facet" new cli "demo_$adapter" "--database=$adapter" >/dev/null || fail "--database=$adapter"
     grep -q '{{' -r "demo_$adapter" && fail "--database=$adapter: unsubstituted placeholder"
     grep -q "\"adapter\": \"$adapter\"" "demo_$adapter/config/database.json" || fail "$adapter: config"
+    driver="$adapter"
+    if [[ "$adapter" == mariadb ]]; then driver=mysql; fi
+    names_driver "demo_$adapter" "$driver"
     mkdir "demo_$adapter/cuts"
-    cp -r demo_db/cuts/minitest demo_db/cuts/database_config "demo_$adapter/cuts/"
+    cp -r demo_db/cuts/{minitest,database_config,sqlite3,postgresql,mysql,ffi} "demo_$adapter/cuts/"
     output="$(env -u DATABASE_PASSWORD bash "demo_$adapter/test.sh" 2>&1)" ||
         fail "$adapter: generated tests failed: $output"
     [[ "$output" == *"set DATABASE_PASSWORD"* ]] || fail "$adapter: not skipped: $output"
@@ -284,10 +294,10 @@ for name in $(grep -oE '^(class|module|struct) [A-Z][A-Za-z0-9]*' "$root/tools/n
     check_reserved graphql "$name"
 done
 # --auth adds heimdall and what it needs, and classes of its own.
-for dep in heimdall mjolnir arel; do
+for dep in heimdall mjolnir arel sqlite3 ffi; do
     refuses 64 "already uses" new graphql "$dep"
     for transitive in $(client deps "$root/packages/$dep/Cutfile"); do
-        [[ " $graphql_deps heimdall mjolnir arel " == *" $transitive "* ]] ||
+        [[ " $graphql_deps heimdall mjolnir arel sqlite3 ffi " == *" $transitive "* ]] ||
             fail "graphql --auth dependency $dep needs $transitive, which is not reserved"
     done
     for name in $(grep -rhoE '^(class|module|struct) [A-Z][A-Za-z0-9]*' "$root/packages/$dep/lib" | awk '{print $2}' | sort -u); do
@@ -310,9 +320,9 @@ while read -r name wanted; do
 done < <(sed -nE 's/^ *"([a-z_0-9]+)": \{"registry": "[^"]*", "version": "\^([0-9.]+)"\}.*/\1 \2/p' \
     "$root/tools/new_templates/web/Cutfile" "$root/tools/new_templates/graphql/Cutfile" \
     "$root/tools/new_templates/graphql_auth/Cutfile" "$root/tools/new_templates/common/Cutfile.dev" \
-    "$work/demo_postgresql/Cutfile")
+    "$work"/demo_{db,postgresql,mysql}/Cutfile)
 [[ "$(cat "$root/tools/new_templates/web/Cutfile" "$root/tools/new_templates/graphql/Cutfile" \
-    "$root/tools/new_templates/graphql_auth/Cutfile" "$root/tools/new_templates/common/Cutfile.dev" | grep -c '"version": "^')" == 11 ]] ||
+    "$root/tools/new_templates/graphql_auth/Cutfile" "$root/tools/new_templates/common/Cutfile.dev" | grep -c '"version": "^')" == 12 ]] ||
     fail "template dependency lines did not parse"
 ok
 

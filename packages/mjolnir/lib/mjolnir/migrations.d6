@@ -131,9 +131,12 @@ module Mjolnir
     ## `:sqlite`, `:postgres` or `:mysql` (MariaDB too), from the connection's class. Raises
     ## `ArgumentError` for any other connection.
     def self.dialect(db) -> Symbol
-      if db is SQLite3 then return :sqlite end
-      if db is PostgreSQL then return :postgres end
-      if db is MySQL then return :mysql end
+      # By name, so that a program loads only the drivers it uses.
+      case db.class().to_s()
+      when "SQLite3" then return :sqlite
+      when "PostgreSQL" then return :postgres
+      when "MySQL" then return :mysql
+      end
       raise ArgumentError.new("Mjolnir migrations need a SQLite3, PostgreSQL or MySQL connection")
     end
 

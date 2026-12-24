@@ -1,4 +1,5 @@
 require_cut "arel"
+require_cut "sqlite3"
 
 require "./mjolnir/errors"
 require "./mjolnir/result"

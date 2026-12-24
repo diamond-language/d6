@@ -2,6 +2,8 @@
 # SQLite schema plus every model configured, matching the shape
 # README.md's own "Required tables" section documents (trimmed to just
 # the tables this package's models actually use).
+require_cut "sqlite3"
+
 def setup_test_db()
   db = SQLite3.open(":memory:")
   db.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, username TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER, role TEXT NOT NULL)")

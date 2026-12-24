@@ -1,7 +1,7 @@
 # examples/notes
 
-A command-line notebook kept in one SQLite file, using the `SQLite3`
-builtin directly: no ORM, just SQL, bind parameters, and a few of SQLite's
+A command-line notebook kept in one SQLite file, using the `sqlite3`
+cut directly: no ORM, just SQL, bind parameters, and a few of SQLite's
 own features.
 
 ```text
@@ -20,6 +20,8 @@ $ d6 notes.d6 list home
 ```
 
 ## Usage
+
+Install the cut once, with `bash ../../tools/install_local_cuts.sh .`.
 
 ```text
 notes [--db FILE] COMMAND [ARGS...]

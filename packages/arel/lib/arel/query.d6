@@ -467,6 +467,7 @@ module Arel
     ##
     ## ```ruby
     ## require_cut "arel"
+    ## require_cut "sqlite3"
     ##
     ## db = SQLite3.open(":memory:")
     ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")
@@ -484,6 +485,7 @@ module Arel
     ##
     ## ```ruby
     ## require_cut "arel"
+    ## require_cut "sqlite3"
     ##
     ## db = SQLite3.open(":memory:")
     ## db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT DEFAULT 'member', login_count INTEGER DEFAULT 0)")

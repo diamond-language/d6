@@ -3,6 +3,7 @@
 #   diamond smoke_test.d6 PROGRAM...    (PROGRAM is `diamond service.d6` or a built binary)
 #
 # The server is started as PROGRAM PORT DATABASE_PATH.
+require_cut "sqlite3"
 require "../../tests/harness"
 
 command = ARGV

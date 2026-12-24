@@ -21,6 +21,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_profiles(db)
     ##   db.execute("CREATE TABLE profiles (id INTEGER PRIMARY KEY, author_id INTEGER, bio TEXT)")
@@ -50,6 +51,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_profiles(db)
     ##   db.execute("CREATE TABLE profiles (id INTEGER PRIMARY KEY, author_id INTEGER, bio TEXT)")

@@ -30,6 +30,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_tags(db)
     ##   db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT)")
@@ -78,6 +79,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_tags(db)
     ##   db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT)")

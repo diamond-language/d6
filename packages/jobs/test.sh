@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Requires the diamond binary on PATH, or DIAMOND_BIN pointing at one
-# (e.g. DIAMOND_BIN=../../build/d6 bash test.sh, or `make
-# test-jobs-package` from the repo root, which sets this up already).
-diamond="${DIAMOND_BIN:-diamond}"
-cd "$(dirname "$0")"
+# Requires d6 on PATH, or DIAMOND_BIN pointing at one.
+diamond="$(realpath "$(command -v "${DIAMOND_BIN:-d6}")")"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+project="$(mktemp -d)"
+trap 'rm -rf "$project"' EXIT
+"$root/tools/install_local_cuts.sh" "$project" >/dev/null
+cd "$project"
 
 count=0
 
 run_case() {
     local script="$1"
-    "$diamond" -e "require \"$(pwd)/lib/jobs\"
+    "$diamond" -e "require_cut \"jobs\"
+require_cut \"sqlite3\"
 db = SQLite3.open(\":memory:\")
 Jobs.create_tables(db)
 Jobs.create_tables(db)

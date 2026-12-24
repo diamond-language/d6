@@ -10,6 +10,7 @@
 # same native class and the same env var names test_mariadb_dialect.d6
 # already uses, since MySQL.open was never MariaDB-specific to begin with
 # (see docs/io.md); see test_mysql_dialect.sh for how they're set.
+require_cut "mysql"
 require "../../lib/minitest"
 require "./lib/arel"
 

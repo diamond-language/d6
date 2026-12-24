@@ -89,6 +89,7 @@ end
 ##
 ## ```ruby
 ## require_cut "minitest"
+## require_cut "sqlite3"
 ##
 ## class Cart
 ##   def self.total(items) = items.map() do |item| item["price"] * item["quantity"] end.sum()
@@ -445,6 +446,7 @@ class Minitest
   ##
   ## ```ruby
   ## require_cut "minitest"
+  ## require_cut "postgresql"
   ##
   ## class PostgresTest
   ##   def self.test_connects()
@@ -523,6 +525,7 @@ class Minitest
   ##
   ## ```ruby
   ## require_cut "minitest"
+  ## require_cut "sqlite3"
   ##
   ## class DbTest
   ##   def self.open() = @@db = SQLite3.open("test.db")

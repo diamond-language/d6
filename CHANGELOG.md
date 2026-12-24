@@ -10,8 +10,8 @@ come only in minor releases, marked **Breaking** here.
 ### Added
 
 - `facet new <kind> <path> -d <adapter>` (or `--database`) makes a project that connects to
-  `sqlite3`, `postgresql`, `mysql` or `mariadb`, with its settings in `config/database.json`
-  and a test for the connection.
+  `sqlite3`, `postgresql`, `mysql` or `mariadb`, with the adapter's cut, its settings in
+  `config/database.json` and a test for the connection. `graphql --auth` projects list the `sqlite3` cut too.
 - `UNIXSocket.connect(path)` and `UNIXServer.listen(path)` connect programs on one machine through
   a socket file, and behave like the TCP calls.
 - `PBKDF2.sha256(password, salt, iterations, length = 32)` derives a key from a password.
@@ -27,6 +27,8 @@ come only in minor releases, marked **Breaking** here.
   that switch to TLS partway through a connection.
 - ffi 0.1.2 (experimental): `FFI::Rows` reads a whole result set from a SQLite-style C library
   in one call, and `FFI::Pointer.owned` ties something C made to the function that releases it.
+- arel 0.35.14, calls 0.2.2, database_config 0.2.7, live 0.2.1 and mjolnir 0.7.6 no longer need the built-in
+  database drivers. `database_config` brings the three database cuts with it, and mjolnir brings `sqlite3`.
 - The new `sqlite3`, `postgresql` and `mysql` cuts 1.0.0 get a program ready for d6 3.0, which
   will move the database drivers out of the language and into these cuts. On 2.x they use the
   built-in drivers, so nothing else changes and they are optional.

@@ -3428,8 +3428,10 @@ class Parser
         index = index + 1
       end
       if reopened == nil
-        self.fail("class is already defined")
-        return 0
+        # A built-in class: give it an entry of its own that the body adds to.
+        @classes.push([name, existing[1], existing[2], [], [], false])
+        existing = @classes[-1]
+        reopened = @classes.length() - 1
       end
     end
     if self.find_interface(name) != nil

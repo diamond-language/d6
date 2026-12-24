@@ -1,3 +1,4 @@
+require_cut "sqlite3"
 require "./lib/store"
 
 def board_project_line(project: BoardProject) -> String = "##{project.id()} #{project.name()}"

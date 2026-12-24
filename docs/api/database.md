@@ -12,6 +12,8 @@ number of values raises `ArgumentError`. [Databases](../databases.md) has the
 full type mappings.
 
 ```ruby
+require_cut "sqlite3"
+
 db = SQLite3.open(":memory:")
 db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")
 db.execute("INSERT INTO people (name, age) VALUES (?, ?)", ["Ada", 36])   # => 1
@@ -75,6 +77,8 @@ usual decoding. [Reuse examples](../databases.md#reusable-postgresql-and-mysql-s
 Releases the statement. Closing again does nothing.
 
 ```ruby
+require_cut "sqlite3"
+
 db = SQLite3.open(":memory:")
 db.execute("CREATE TABLE t (n INTEGER)")
 insert = db.prepare("INSERT INTO t (n) VALUES (?)")
@@ -91,6 +95,8 @@ Errors raise `PostgreSQLError`.
 
 <!-- doc-check: skip -->
 ```ruby
+require_cut "postgresql"
+
 db = PostgreSQL.open("postgresql://app:secret@localhost/app")
 rows = db.query("INSERT INTO people (name) VALUES (?) RETURNING id", ["Ada"])
 rows[0]["id"]
@@ -130,6 +136,8 @@ Works with MySQL and MariaDB. Errors raise `MySQLError`.
 
 <!-- doc-check: skip -->
 ```ruby
+require_cut "mysql"
+
 db = MySQL.open("localhost", "app", "secret", "app", 3306)
 db.execute("UPDATE people SET age = age + 1 WHERE id = ?", [1])
 ```

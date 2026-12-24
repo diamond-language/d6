@@ -172,13 +172,16 @@ module Calls
 
     def table(name: String) -> String = "#{@prefix}_#{name}"
 
+    # The connection's class by name, so that a program loads only the driver it uses.
+    def driver() -> String = @db.class().to_s()
+
     # d6 prepares every statement, and MySQL and MariaDB refuse to prepare BEGIN, so a
     # transaction there runs with autocommit off. SQLite's BEGIN IMMEDIATE takes the write
     # lock at once.
     def open_transaction()
-      if @db is SQLite3
+      if driver() == "SQLite3"
         @db.execute("BEGIN IMMEDIATE")
-      elsif @db is MySQL
+      elsif driver() == "MySQL"
         @db.execute("SET autocommit = 0")
       else
         @db.execute("BEGIN")
@@ -187,7 +190,7 @@ module Calls
 
     def close_transaction(finish: String)
       @db.execute(finish)
-      if @db is MySQL then @db.execute("SET autocommit = 1") end
+      if driver() == "MySQL" then @db.execute("SET autocommit = 1") end
     end
 
     # Adds the participant row, replacing any other connection this user has in a call.
@@ -199,7 +202,7 @@ module Calls
       replaced = nil
       open_transaction()
       begin
-        unless @db is SQLite3
+        unless driver() == "SQLite3"
           @db.query("SELECT id FROM #{table("admission")} WHERE id = 1 FOR UPDATE")
         end
         Rooms.sweep(@db, @prefix)

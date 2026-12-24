@@ -457,8 +457,8 @@ static const char *const GRAPHQL_RESERVED[] = {
     "RackChain", "RackHeaders", "RateLimit", "SecurityHeaders", "StaticFiles", "HeadAsGet",
     "HttpRequestError", "HttpSession", "Logger", "RequestLogging", "Router",
     "GraphQL", "Note", "NoteStore", "QueryResolvers", "MutationResolvers",
-    /* --auth adds heimdall, mjolnir and arel, and these classes of its own. */
-    "heimdall", "mjolnir", "arel", "Heimdall", "Mjolnir", "Arel",
+    /* --auth adds heimdall, mjolnir, arel and the SQLite driver, and these classes of its own. */
+    "heimdall", "mjolnir", "arel", "sqlite3", "ffi", "Heimdall", "Mjolnir", "Arel",
     "AppState", "SessionResolvers", "UserResolvers", nullptr,
 };
 
@@ -513,21 +513,25 @@ static const NewFile DATABASE_FILES[] = {
 static const struct {
     const char *flag;
     const char *adapter; /* database_config's name for it */
+    const char *driver;  /* the cut with its driver */
     const char *name;
     const char *port;    /* null for SQLite, which has no server */
 } DATABASES[] = {
-    {"sqlite3", "sqlite3", "SQLite", nullptr},
-    {"sqlite", "sqlite3", "SQLite", nullptr},
-    {"postgresql", "postgresql", "PostgreSQL", "5432"},
-    {"postgres", "postgresql", "PostgreSQL", "5432"},
-    {"mysql", "mysql", "MySQL", "3306"},
-    {"mariadb", "mariadb", "MariaDB", "3306"},
+    {"sqlite3", "sqlite3", "sqlite3", "SQLite", nullptr},
+    {"sqlite", "sqlite3", "sqlite3", "SQLite", nullptr},
+    {"postgresql", "postgresql", "postgresql", "PostgreSQL", "5432"},
+    {"postgres", "postgresql", "postgresql", "PostgreSQL", "5432"},
+    {"mysql", "mysql", "mysql", "MySQL", "3306"},
+    {"mariadb", "mariadb", "mysql", "MariaDB", "3306"},
 };
 static constexpr size_t DATABASE_COUNT = sizeof DATABASES / sizeof DATABASES[0];
-#define DATABASE_CUT \
-    "\"database_config\": {\"registry\": \"https://cuts.rolld6.codes\", \"version\": \"^0.2.6\"}"
+/* The Cutfile lines of a project with a database; %s is its driver. */
+#define DATABASE_CUTS \
+    "\"database_config\": {\"registry\": \"https://cuts.rolld6.codes\", \"version\": \"^0.2.6\"},\n" \
+    "    \"%s\": {\"registry\": \"https://cuts.rolld6.codes\", \"version\": \"^1.0.0\"}"
 static const char *const DATABASE_RESERVED[] = {
-    "database", "database_config", "Database", "DatabaseConfig", nullptr,
+    "database", "database_config", "sqlite3", "postgresql", "mysql", "ffi",
+    "Database", "DatabaseConfig", nullptr,
 };
 
 static bool in_list(const char *const *list, const char *name) {
@@ -578,10 +582,11 @@ typedef struct NewValues {
     char maintainer[96];
     char contact[224];
     /* Empty without -d. */
-    const char *cuts;
-    const char *more_cuts;
+    char cuts[512];
+    char more_cuts[512];
     const char *database_ignore;
     const char *adapter;
+    const char *driver;
     const char *port;
     const char *database_name;
     const char *database_note;
@@ -598,6 +603,7 @@ static const char *placeholder_value(const NewValues *values, const char *key,
         {"maintainer", values->maintainer}, {"contact", values->contact},
         {"cuts", values->cuts}, {"more_cuts", values->more_cuts},
         {"database_ignore", values->database_ignore}, {"adapter", values->adapter},
+        {"driver", values->driver},
         {"port", values->port}, {"database_name", values->database_name},
         {"database_note", values->database_note}, {"database_readme", values->database_readme},
     };
@@ -782,9 +788,11 @@ int cmd_new(int argc, char **argv) {
 
     if (with_database) {
         const bool server = DATABASES[database].port != nullptr;
-        values.cuts = ",\n  \"dependencies\": {\n    " DATABASE_CUT "\n  }";
-        values.more_cuts = ",\n    " DATABASE_CUT;
         values.adapter = DATABASES[database].adapter;
+        values.driver = DATABASES[database].driver;
+        (void)snprintf(values.cuts, sizeof values.cuts,
+                       ",\n  \"dependencies\": {\n    " DATABASE_CUTS "\n  }", values.driver);
+        (void)snprintf(values.more_cuts, sizeof values.more_cuts, ",\n    " DATABASE_CUTS, values.driver);
         values.port = server ? DATABASES[database].port : "";
         values.database_name = DATABASES[database].name;
         values.database_ignore = server ? "" : "# The SQLite database and its working files.\n*.db\n*.db-shm\n*.db-wal\n";

@@ -1,6 +1,8 @@
 # The notebook's SQLite database: schema migrations, notes and their tags,
 # full-text search, and an all-or-nothing import.
 
+require_cut "sqlite3"
+
 # A note as read back from the database, with its tags already collected.
 struct Note(id: Int, title: String, body: String, created: String, tags: Array[String])
 end

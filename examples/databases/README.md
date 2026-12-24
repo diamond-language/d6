@@ -10,6 +10,7 @@ From the repository root, copy and edit either `postgresql.json` or `mysql.json`
 from this directory, then run:
 
 ```sh
+bash tools/install_local_cuts.sh .
 DIAMOND_DATABASE_EXAMPLE_CONFIG=/absolute/path/to/config.json \
   build/d6 examples/databases/databases.d6
 ```
@@ -18,8 +19,7 @@ Use an existing test database and a user allowed to create temporary tables.
 Only a connection-local temporary table is created; closing the connection
 removes it. No persistent tables are created or changed.
 
-For PostgreSQL the sample uses libpq connection information: use a password
-file or `PGPASSWORD` if authentication requires it. For MySQL, export
+For PostgreSQL, set `PGPASSWORD` if authentication requires it. For MySQL, export
 `DIAMOND_EXAMPLE_DB_PASSWORD` (an empty value is allowed). Keep credentials out
 of committed files. See [database configuration](../../packages/database_config/README.md)
 for configuration fields and [native drivers](../../docs/databases.md) for APIs.

@@ -1239,7 +1239,7 @@ fi
 grep -q "invalid archive ending" "$error_file"
 rm -f "$error_file"
 
-# Dependency-free bundled cuts must remain packageable and load from their
+# Bundled cuts, each after its dependencies, must remain packageable and load from their
 # installed artifact layout, without access to the source checkout.
 mkdir -p packaged_project/cuts
 for name in arel http logger; do
@@ -1255,7 +1255,7 @@ require_cut "http"
 require_cut "logger"
 Arel.table("people").name()' >/dev/null)
 
-for name in active_karma cookies database_config dials div graphql jobs \
+for name in ffi sqlite3 postgresql mysql active_karma cookies database_config dials div graphql jobs \
             log_viewer multipart rack redis websocket; do
     "$facet" check "$source_root/packages/$name" >/dev/null
     "$facet" pack "$source_root/packages/$name" "$name.tar" >/dev/null

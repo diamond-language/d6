@@ -4,6 +4,7 @@
 # (see ActiveRecord::Validators.uniqueness) can exclude a record's own
 # row from itself; every validator, hand-rolled or from Validators.*,
 # must accept the second parameter even if it ignores it.
+require_cut "sqlite3"
 require "../../packages/active_record/lib/active_record"
 require "../../lib/minitest"
 

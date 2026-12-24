@@ -2,6 +2,7 @@
 # small amount of seed data -- an end-to-end smoke test for the
 # SQLite3 driver, run once before app.d6 serves the data.
 
+require_cut "sqlite3"
 require "./lib/config/environment"
 
 db = SQLite3.open(AppEnvironment.database_path())

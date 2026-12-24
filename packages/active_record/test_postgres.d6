@@ -4,6 +4,7 @@
 # container, the same pattern packages/arel/test_postgres_dialect.d6/.sh
 # already established. Deliberately outside tests/cases/, which is
 # self-contained (in-memory SQLite) throughout.
+require_cut "postgresql"
 require "./lib/active_record"
 require "../../lib/minitest"
 

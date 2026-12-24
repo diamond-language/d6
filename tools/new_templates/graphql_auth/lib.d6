@@ -5,6 +5,7 @@
 require_cut "graphql"
 require_cut "rack"
 require_cut "heimdall"
+require_cut "sqlite3"
 
 def plain_row(row) = row
 

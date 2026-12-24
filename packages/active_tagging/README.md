@@ -17,6 +17,7 @@ facet install
 
 ```ruby
 require_cut "active_tagging"
+require_cut "sqlite3"
 
 db = SQLite3.open(":memory:")
 db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)")

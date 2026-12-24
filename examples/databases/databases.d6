@@ -1,5 +1,5 @@
 # Configure either PostgreSQL or MySQL with a DatabaseConfig JSON file.
-require "../../packages/database_config/lib/database_config"
+require_cut "database_config"
 
 # Exercises one live connection: a parameterized insert in a committed
 # transaction, then an update in a transaction that is rolled back.

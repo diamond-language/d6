@@ -43,6 +43,8 @@ fetch the release that brings the driver.
 ## SQLite3
 
 ```ruby
+require_cut "sqlite3"
+
 db = SQLite3.open("data.db")
 db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")
 db.execute("INSERT INTO people (name, age) VALUES (?, ?)", ["Ada", 30])
@@ -151,6 +153,8 @@ positional `?` parameters you would pass to the connection's `execute` or `query
 
 <!-- doc-check: skip -->
 ```ruby
+require_cut "postgresql"
+
 db = PostgreSQL.open(ENV["DATABASE_URL"])
 insert = db.prepare("INSERT INTO people (name, age) VALUES (?, ?)")
 insert.execute(["Ada", 30])
@@ -198,6 +202,8 @@ See the [Database API reference](api/database.md#statement).
 <!-- doc-check: skip -->
 
 ```ruby
+require_cut "postgresql"
+
 db = PostgreSQL.open("host=localhost dbname=myapp user=myuser password=secret")
 db.execute("CREATE TABLE people (id SERIAL PRIMARY KEY, name TEXT, age INT)")
 db.execute("INSERT INTO people (name, age) VALUES (?, ?)", ["Ada", 30])
@@ -271,6 +277,8 @@ visitor uses this driver and its statement cache.
 <!-- doc-check: skip -->
 
 ```ruby
+require_cut "mysql"
+
 db = MySQL.open("localhost", "myuser", "secret", "myapp", 3306)
 db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY AUTO_INCREMENT, name TEXT, age INT)")
 db.execute("INSERT INTO people (name, age) VALUES (?, ?)", ["Ada", 30])

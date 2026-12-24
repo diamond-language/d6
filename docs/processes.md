@@ -52,7 +52,7 @@ result.exit_code()         # => 3
 ```
 
 One constructor, one native result type (`DIAMOND_OBJECT_PROCESS_RESULT`),
-compiling to a dedicated opcode the same way `Time.at`/`SQLite3.open` do:
+compiling to a dedicated opcode the same way `Time.at`/`TCPSocket.connect` do:
 
 - `Process.run(argv)` — `argv` is an `Array` of `String`s, the command
   followed by its arguments (`argv[0]` is resolved against `PATH`, same

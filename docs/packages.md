@@ -298,13 +298,15 @@ The project gains:
 
 - `config/database.json`, the connection settings. A server's password comes from the
   `DATABASE_PASSWORD` environment variable.
-- `lib/database.d6`, whose `Database.open()` returns the connection. `DATABASE_CONFIG` names
+- The adapter's cut (`sqlite3`, `postgresql` or `mysql`) and
+  [`database_config`](../packages/database_config/README.md) in its `Cutfile`.
+- `lib/database.d6`, which loads both. Its `Database.open()` returns the connection. `DATABASE_CONFIG` names
   another settings file.
 - `test/database_test.d6`, which checks that the database answers. For a server it is skipped
   while `DATABASE_PASSWORD` is unset.
-- [`database_config`](../packages/database_config/README.md) in its `Cutfile`.
 
-`graphql --auth` projects already keep their accounts in SQLite, so they take no other adapter.
+`graphql --auth` projects keep their accounts in SQLite and list its cut, so they take no other
+adapter.
 
 Every kind shares one layout:
 

@@ -11,6 +11,7 @@ module Live
   ##
   ## ```ruby
   ## require_cut "live"
+  ## require_cut "sqlite3"
   ##
   ## db = SQLite3.open(":memory:")
   ## Live::Revisions.statements().each() do |sql| db.execute(sql) end
@@ -39,7 +40,8 @@ module Live
     def self.bump(db, scope: String, table: String = "live_revisions")
       Revisions.check_table!(table)
       insert = "INSERT INTO #{table} (scope, revision) VALUES (?, 1) "
-      if db is MySQL
+      # By name, so that a program loads only the driver it uses.
+      if db.class().to_s() == "MySQL"
         db.execute(insert + "ON DUPLICATE KEY UPDATE revision = revision + 1", [scope])
       else
         db.execute(insert + "ON CONFLICT (scope) DO UPDATE SET revision = #{table}.revision + 1", [scope])

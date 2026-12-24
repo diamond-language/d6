@@ -1,5 +1,6 @@
 # Recreates and seeds the project board database. Destructive: it drops
 # every table first, in whichever environment's file it points at.
+require_cut "sqlite3"
 require "./lib/config/environment"
 db = SQLite3.open(AppEnvironment.database_path())
 

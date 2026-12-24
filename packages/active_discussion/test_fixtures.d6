@@ -1,4 +1,6 @@
 # Shared fixture for test.sh's own inline test cases.
+require_cut "sqlite3"
+
 def setup_test_db()
   db = SQLite3.open(":memory:")
   db.execute([

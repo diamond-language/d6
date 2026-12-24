@@ -184,6 +184,7 @@ module Registry
     ##
     ## ```ruby
     ## require_cut "registry"
+    ## require_cut "sqlite3"
     ##
     ## db = SQLite3.open(":memory:")
     ## Registry::Schema.apply(db)

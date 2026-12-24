@@ -196,14 +196,3 @@ record it there. Then set that repository's commit in
 `applications/registry/external-cuts.json`, so the docs site and `make test-docs` read
 the published version. `tools/fetch_external_cuts.sh` checks out each listed repository
 at its commit under `build/external-cuts`.
-## Cuts requiring FFI
-
-Keep these cuts in a separate inventory, because facet in the 2.x release packages rejects
-their build requirements. Run these checks from the repository root with
-a fresh destination for the seed. The second command checks published cuts.
-
-```sh
-make debug facet      # on a 2.x branch, add FFI=1
-build/d6 tools/prepare_registry_seed.d6 /tmp/ffi-seed --selection applications/registry/ffi-cuts.json --facet "$PWD/build/facet" --expect docs/registry-ffi-inventory.json
-FACET_BIN="$PWD/build/facet" DIAMOND_BIN="$PWD/build/d6" build/d6 tools/verify_registry_launch.d6 https://cuts.rolld6.codes --inventory docs/registry-ffi-inventory.json
-```

@@ -13,6 +13,8 @@ require "mysql/session"
 
 ## An open connection.
 class MySQL
+  OPTIONS = ["tls", "ca_file", "ca_path", "cert", "key", "connect_timeout_ms", "read_timeout_ms"]
+
   ## Connects and logs in. `"localhost"` means the server's Unix socket if it has one, and a
   ## `host` that starts with `/` is the path of a socket.
   ##
@@ -31,8 +33,6 @@ class MySQL
     port = 3306 if port == 0
     MySQL.new(MySQLSession.new(host, user, password, database, port, options))
   end
-
-  OPTIONS = ["tls", "ca_file", "ca_path", "cert", "key", "connect_timeout_ms", "read_timeout_ms"]
 
   def initialize(session: MySQLSession)
     @session = session
