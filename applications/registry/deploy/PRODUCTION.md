@@ -1286,3 +1286,15 @@ On 2026-12-24 UTC we published `stealth` 0.1.0 from d6 main `13790e5d` (#830), i
 verification (`~/diamond-registry-backups/cutbackup-2026-12-24-062159-pre-stealth`). We shredded the local file and
 revoked credential 113 (30 minutes, publishing only this cut) immediately after publication.
 `tools/verify_registry_launch.d6` verified all 36 public cuts, including a locked reinstall.
+
+On 2026-12-24 UTC we published the first releases of `sqlite3`, `postgresql` and `mysql`, 1.0.0, from d6 main `67692301`
+(#833). They are for d6 2.x only (`>=2.0.0 <3.0.0`) and use its built-in drivers. The archive SHA-256s were:
+
+- `sqlite3` `6321ad1a640fce45afc52d2143a793cee85ae5ddb9b6fc085cc9fa43913fa9bc`
+- `postgresql` `297502305d316b32421023b6afb98b1d24eb4cebd9b3ef9e859df4cbedbc6018`
+- `mysql` `a6050dc2c39f75923b43448bf226492099002e42191384368c771290760b444c`
+
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-24-230750-pre-sqlite3-postgresql-mysql`). We shredded the local file and
+revoked credential 114 (30 minutes, publishing only those three cuts) immediately after publication.
+`tools/verify_registry_launch.d6` verified all 39 public cuts, including a locked reinstall.
