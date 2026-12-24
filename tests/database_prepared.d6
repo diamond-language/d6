@@ -93,6 +93,36 @@ begin
   raise "used statement after closing its connection"
 rescue error: PostgreSQLError | MySQLError
 end
+# Columns added or renamed after a statement was prepared show up in its next result.
+altered = connect(postgres)
+altered.execute("CREATE TEMPORARY TABLE growing (id INTEGER)")
+altered.execute("INSERT INTO growing (id) VALUES (1)")
+unless postgres
+  all = altered.prepare("SELECT * FROM growing")
+  raise "wrong columns" unless all.query() == [{"id": 1}]
+  altered.execute("ALTER TABLE growing ADD COLUMN note TEXT")
+  raise "missed a new column" unless all.query() == [{"id": 1, "note": nil}]
+  altered.execute("ALTER TABLE growing CHANGE note remark TEXT")
+  raise "missed a renamed column" unless all.query() == [{"id": 1, "remark": nil}]
+  altered.execute("ALTER TABLE growing DROP COLUMN remark")
+  raise "missed a dropped column" unless all.query() == [{"id": 1}]
+  all.close()
+
+  # A procedure that fails after its first result has failed, however it was called.
+  failing = altered.prepare("CALL d6_failing()")
+  [nil, failing].each() do |prepared|
+    message = begin
+      prepared == nil ? altered.query("CALL d6_failing()") : prepared.query()
+      "nothing was raised"
+    rescue error: MySQLError
+      error.message()
+    end
+    raise "hid a procedure's error: #{message}" unless message.include?("Unknown column 'nope'")
+    raise "connection stuck after a failure" unless altered.query("SELECT 1 AS n") == [{"n": 1}]
+  end
+end
+altered.close()
+
 owned = prepare_without_connection(postgres)
 raise "statement lost its connection" unless owned.query() == [{"n": 7}]
 owned.close()

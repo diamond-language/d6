@@ -1385,6 +1385,10 @@ static DiamondVmStatus mysql_exec_helper(DiamondVm *vm,DiamondMysqlHandle *handl
         size_t param_count,MYSQL_STMT **out_stmt) {
     if(!mysql_blocking_begin(vm,handle))return DIAMOND_VM_INTERRUPTED;
     mysql_close_retired(handle);
+    /* The client library keeps the columns it saw at prepare time, and fails, leaving the rows
+     * unread, once the table has gained or lost one. With no columns on record it takes the ones
+     * that come with each result. */
+    if(prepared!=nullptr)prepared->field_count=0;
     MYSQL_STMT *stmt=prepared==nullptr?
         mysql_prepare_native(vm,handle,sql_chars,sql_length):prepared;
     const DiamondVmStatus status=stmt==nullptr?DIAMOND_VM_MYSQL_ERROR:
@@ -1420,11 +1424,11 @@ static DiamondVmStatus mysql_prepare(DiamondVm *vm,DiamondMysqlHandle *handle,
     return DIAMOND_VM_OK;
 }
 
-/* Releasing all results leaves a reusable statement and its connection
- * ready for the next command, including after a multi-result CALL. */
+/* Reads what is left of the results, so that an error after the first one is reported. That also
+ * leaves a reusable statement and its connection ready for the next command. */
 static DiamondVmStatus mysql_finish_execution(DiamondVm *vm,DiamondMysqlHandle *handle,
         MYSQL_STMT *stmt,bool reusable,DiamondVmStatus status) {
-    if(!reusable) {
+    if(!reusable&&(status!=DIAMOND_VM_OK||!mysql_stmt_more_results(stmt))) {
         mysql_stmt_close(stmt);
         return status;
     }
@@ -1439,8 +1443,10 @@ static DiamondVmStatus mysql_finish_execution(DiamondVm *vm,DiamondMysqlHandle *
         return status;
     }
     if(mysql_stmt_field_count(stmt)==0&&!mysql_stmt_more_results(stmt))return status;
-    if(!mysql_blocking_begin(vm,handle))
+    if(!mysql_blocking_begin(vm,handle)) {
+        if(!reusable)mysql_stmt_close(stmt);
         return DIAMOND_VM_INTERRUPTED;
+    }
     int next=0;
     for(;;) {
         if(mysql_stmt_field_count(stmt)!=0&&mysql_stmt_free_result(stmt)!=0) {
@@ -1452,9 +1458,11 @@ static DiamondVmStatus mysql_finish_execution(DiamondVm *vm,DiamondMysqlHandle *
         if(next!=0)break;
     }
     mysql_blocking_end(vm);
-    if(next>0&&status==DIAMOND_VM_OK) {
+    const bool failed=next>0&&status==DIAMOND_VM_OK;
+    if(failed)snprintf(vm->error,sizeof vm->error,"%s",mysql_stmt_error(stmt));
+    if(!reusable)mysql_stmt_close(stmt);
+    if(failed) {
         if(vm_interrupt_requested(vm))return DIAMOND_VM_INTERRUPTED;
-        snprintf(vm->error,sizeof vm->error,"%s",mysql_stmt_error(stmt));
         return DIAMOND_VM_MYSQL_ERROR;
     }
     return status;
