@@ -3,18 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 d6="${DIAMOND_BIN:-d6}"
 
-# On a desktop, the test windows would take keyboard focus from whoever is using
-# it, and keys typed there would reach the tests. Outside CI (which uses xvfb-run)
-# they go to a private Broadway display instead, when GTK's broadwayd is installed.
-# Set GDK_BACKEND to choose a display yourself.
-if [[ -z ${CI:-} && -z ${GDK_BACKEND:-} ]] && command -v gtk4-broadwayd >/dev/null; then
-  display=$(( 40 + RANDOM % 50 ))
-  gtk4-broadwayd ":$display" >/dev/null 2>&1 &
-  broadway=$!
-  trap 'kill "$broadway" 2>/dev/null' EXIT
-  sleep 1
-  export GDK_BACKEND=broadway BROADWAY_DISPLAY=":$display"
-fi
+# Never on the screen of whoever is using this machine.
+if [[ -z ${OFF_DESKTOP:-} ]]; then OFF_DESKTOP=1 exec tools/off_desktop.sh bash packages/gtk4/test.sh; fi
 
 # Runs a program and compares its output, showing the output when it differs.
 expect() {

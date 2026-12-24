@@ -819,10 +819,10 @@ test-window-package: $(TARGET)
 test-ffi-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/ffi/test.sh
 
-# Opens a GTK 4 window written in d6 and clicks it through callbacks; needs a display
-# (CI uses xvfb-run) and GTK 4.
+# Opens a GTK 4 window written in d6 and clicks it through callbacks. CI uses xvfb-run;
+# elsewhere tools/off_desktop.sh keeps it off the screen.
 test-ffi-gtk: $(TARGET)
-	cd packages/ffi && $(CURDIR)/$(BUILD_DIR)/d6 example/gtk_counter.d6 --clicks 3 | grep -qx "clicked 3 times; exit status 0"
+	cd packages/ffi && $(CURDIR)/tools/off_desktop.sh $(CURDIR)/$(BUILD_DIR)/d6 example/gtk_counter.d6 --clicks 3 | grep -qx "clicked 3 times; exit status 0"
 
 test-log-viewer-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/log_viewer/test.sh
@@ -979,7 +979,7 @@ window: $(BUILD_DIR)/d6-window
 
 # Opens a real window: needs a display (CI uses xvfb-run) and the helper.
 test-window-desktop: $(TARGET) $(BUILD_DIR)/d6-window
-	D6_WINDOW=$(CURDIR)/$(BUILD_DIR)/d6-window $(BUILD_DIR)/d6 packages/window/test/desktop_test.d6
+	D6_WINDOW=$(CURDIR)/$(BUILD_DIR)/d6-window tools/off_desktop.sh $(BUILD_DIR)/d6 packages/window/test/desktop_test.d6
 
 $(BUILD_DIR)/debug_frame_test: tests/debug_frame_test.c $(API_DBG_OBJECTS) $(REGINOLD_LIB) | $(PRELUDE_BIN)
 	@mkdir -p $(BUILD_DIR)
