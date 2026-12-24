@@ -90,6 +90,10 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- A prepared MySQL or MariaDB statement keeps working after its table gains, loses or renames a
+  column. It used to fail and leave the connection unusable.
+- A MySQL or MariaDB procedure that fails after its first result raises `MySQLError` from a
+  one-off `query` or `execute` too. The error used to be dropped.
 - terminal 0.3.1: `Terminal::Keys` reads the function keys, `"f1"` to `"f12"`, alone and with
   modifiers. They used to be dropped, or on the Linux console typed as letters.
 - gremlin 0.5.17: a response on a connection that closes after it says `Connection: close`.
