@@ -1,0 +1,71 @@
+directory = Dir.mktmpdir()
+path = "#{directory}/app.sock"
+
+def client(path)
+  conn = UNIXSocket.connect(path, {"connect_timeout_ms" => 2000, "read_timeout_ms" => 2000})
+  conn.write("hello\n")
+  reply = conn.gets()
+  conn.close()
+  reply
+end
+
+server = UNIXServer.listen(path)
+worker = Thread.new(client, path)
+conn = server.accept()
+puts(conn.gets())
+p(conn.peer_address())
+conn.write("hi back\n")
+conn.close()
+puts(worker.join())
+
+# There is no port to ask for.
+begin
+  server.port()
+rescue error: IOError
+  puts(error.message())
+end
+
+# The file outlives its listener, and blocks the next one until it is deleted.
+server.close()
+begin
+  UNIXServer.listen(path)
+rescue error: IOError
+  puts(error.message().end_with?("Address already in use"))
+end
+begin
+  UNIXSocket.connect(path)
+rescue error: IOError
+  puts(error.message().end_with?("Connection refused"))
+end
+File.delete(path)
+begin
+  UNIXSocket.connect(path)
+rescue error: IOError
+  puts(error.message().end_with?("No such file or directory"))
+end
+
+# A non-blocking listener accepts a Socket, or nil when nobody is waiting.
+listener = UNIXServer.listen_nonblocking(path)
+p(listener.accept())
+waiting = UNIXSocket.connect(path)
+accepted = listener.accept()
+puts(accepted.write("ping"))
+puts(waiting.read(4))
+accepted.close()
+waiting.close()
+listener.close()
+
+begin
+  UNIXSocket.connect(42)
+rescue error: TypeError
+  puts(error.message())
+end
+["", "a" + 0.chr() + "b", "x" * 200].each() do |bad|
+  begin
+    UNIXSocket.connect(bad)
+  rescue error: ArgumentError
+    puts(error.message().slice(0, 33))
+  end
+end
+Dir.delete_tree(directory)
+puts("unix socket ok")

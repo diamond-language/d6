@@ -543,6 +543,8 @@ DIAMOND_INTERNAL bool gc_write_barrier(DiamondVm *vm, DiamondObject *owner);
 DIAMOND_INTERNAL DiamondVmStatus dns_resolve_helper(DiamondVm *vm,const DiamondChunk *chunk, size_t depth,DiamondValue host_value,DiamondValue channels,DiamondValue deadline, DiamondValue *out);
 DIAMOND_INTERNAL DiamondVmStatus socket_finish_connect_helper(DiamondVm *vm,DiamondSocketHandle *handle);
 DIAMOND_INTERNAL DiamondVmStatus tcp_connect_helper(DiamondVm *vm,const DiamondString *host, int64_t port,int64_t connect_timeout_ms,int64_t recv_buffer_bytes,int64_t send_buffer_bytes,int *out_fd);
+DIAMOND_INTERNAL DiamondVmStatus unix_connect_helper(DiamondVm *vm,const DiamondString *path,int64_t connect_timeout_ms,int64_t recv_buffer_bytes,int64_t send_buffer_bytes,int *out_fd);
+DIAMOND_INTERNAL DiamondVmStatus unix_listen_helper(DiamondVm *vm,const DiamondString *path,bool nonblocking,DiamondListenerHandle **out_handle);
 DIAMOND_INTERNAL DiamondVmStatus tcp_connect_nonblocking_helper(DiamondVm *vm, const DiamondString *address,int64_t port,DiamondSocketHandle **out_handle);
 DIAMOND_INTERNAL DiamondVmStatus tcp_listen_helper(DiamondVm *vm,const char *host,int64_t port, bool nonblocking,bool reuse_port,int64_t backlog,DiamondListenerHandle **out_handle);
 DIAMOND_INTERNAL void tls_abort_handshake(DiamondTlsSocketHandle *handle);
@@ -1422,6 +1424,13 @@ DIAMOND_INTERNAL DiamondVmStatus sha256_hex_helper(DiamondVm *vm,DiamondValue ke
 DIAMOND_INTERNAL DiamondVmStatus sha1_hex_helper(DiamondVm *vm,DiamondValue key_value,
         DiamondValue data_value,bool keyed,DiamondValue *out_result);
 
+DIAMOND_INTERNAL DiamondVmStatus pbkdf2_sha256_helper(DiamondVm *vm,DiamondValue password_value,
+        DiamondValue salt_value,DiamondValue iterations_value,DiamondValue length_value,
+        DiamondValue *out_result);
+
+DIAMOND_INTERNAL DiamondVmStatus rsa_encrypt_helper(DiamondVm *vm,DiamondValue key_value,
+        DiamondValue data_value,DiamondValue *out_result);
+
 DIAMOND_INTERNAL DiamondVmStatus hmac_verify_helper(DiamondVm *vm,DiamondValue data_value,
         DiamondValue key_value,DiamondValue signature_value,DiamondValue *out_result);
 
@@ -2175,6 +2184,12 @@ DIAMOND_INTERNAL void budget_unregister(DiamondVm *vm);
 DIAMOND_INTERNAL DiamondVmStatus outlined_tls_connect(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         uint8_t instruction,size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_mysql_open(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus outlined_unix_socket(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus outlined_pbkdf2(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus outlined_rsa_encrypt(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_semver(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);

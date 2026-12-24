@@ -786,6 +786,9 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
         [DIAMOND_OP_CHECK_SELF_RETURN] = &&op_CHECK_SELF_RETURN,
         [DIAMOND_OP_SEMVER] = &&op_SEMVER,
         [DIAMOND_OP_FFI] = &&op_FFI,
+        [DIAMOND_OP_UNIX_SOCKET] = &&op_UNIX_SOCKET,
+        [DIAMOND_OP_PBKDF2] = &&op_PBKDF2,
+        [DIAMOND_OP_RSA_ENCRYPT] = &&op_RSA_ENCRYPT,
         [DIAMOND_OP_NOT_EQUAL_INT_K] = &&op_NOT_EQUAL_INT_K,
         [DIAMOND_OP_EQUAL_INT_K] = &&op_EQUAL_INT_K,
         [DIAMOND_OP_GREATER_EQUAL_INT_K] = &&op_GREATER_EQUAL_INT_K,
@@ -2688,6 +2691,21 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
             }
             case DIAMOND_OP_SEMVER: op_SEMVER: {
                 ip_slot=ip;const DiamondVmStatus helper_status=outlined_semver(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_UNIX_SOCKET: op_UNIX_SOCKET: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_unix_socket(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_PBKDF2: op_PBKDF2: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_pbkdf2(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_RSA_ENCRYPT: op_RSA_ENCRYPT: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_rsa_encrypt(vm,chunk,registers,&ip_slot);ip=ip_slot;
                 VM_PROPAGATE(helper_status);
                 break;
             }

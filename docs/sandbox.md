@@ -29,6 +29,7 @@ anything:
 - `ProgramBuilder#expand_source` (it resolves `require` by reading files and returns the text)
 - `Process.hostname`
 - `TCPSocket.connect`, `TCPServer.listen`/`listen_nonblocking`
+- `UNIXSocket.connect`, `UNIXServer.listen`/`listen_nonblocking`
 - `UDPSocket.bind`/`.open`
 - `TLSSocket.connect`, `TLSServer.listen`
 - `SQLite3.open`, `PostgreSQL.open`, `MySQL.open`
@@ -62,6 +63,7 @@ Six categories, comma-separated when combining more than one:
 
 - `filesystem` -- `File.open`/`.publish`/`.sync`/`.delete`/`.directory?`/`.expand_path`, every `Dir` function
 - `network` -- `TCPSocket.connect`, `TCPServer.listen`/`listen_nonblocking`,
+  `UNIXSocket.connect`, `UNIXServer.listen`/`listen_nonblocking`,
   `UDPSocket.bind`/`.open`, `TLSSocket.connect`, `TLSServer.listen`
 - `database` -- `SQLite3.open`, `PostgreSQL.open`, `MySQL.open` (kept separate from
   `filesystem`/`network` even though SQLite3 technically opens a file and Postgres/MySQL

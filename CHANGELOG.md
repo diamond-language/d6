@@ -12,6 +12,9 @@ come only in minor releases, marked **Breaking** here.
 - `facet new <kind> <path> -d <adapter>` (or `--database`) makes a project that connects to
   `sqlite3`, `postgresql`, `mysql` or `mariadb`, with its settings in `config/database.json`
   and a test for the connection.
+- `UNIXSocket.connect(path)` and `UNIXServer.listen(path)` connect programs on one machine through
+  a socket file, and behave like the TCP calls.
+- `PBKDF2.sha256(password, salt, iterations, length = 32)` derives a key from a password.
 - The experimental `sqlite3` cut 0.1.0 is SQLite through FFI, with the built-in driver's API.
   It is the first step of moving the database drivers out of the core in 3.0.
 - ffi 0.1.2 (experimental): `FFI::Rows` reads a whole result set from a SQLite-style C library

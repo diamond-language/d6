@@ -1,0 +1,1 @@
+puts(PBKDF2.sha256("password", "salt"))

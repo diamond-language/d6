@@ -1335,6 +1335,19 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
                 (unsigned)chunk->code[offset+7]);
             offset+=8;break;
         }
+        case DIAMOND_OP_UNIX_SOCKET: {
+            static const char *const unix_names[]={"connect","listen","listen_nonblocking"};
+            if(!require_bytes(stream,chunk,offset,8)){valid=false;offset=chunk->code_count;break;}
+            const uint8_t selector=chunk->code[offset+7];
+            out_printf(stream,"%-18s r%u, r%u, r%u, %s\n","UNIX_SOCKET",
+                checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
+                checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
+                checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),
+                selector<=DIAMOND_UNIX_SOCKET_LISTEN_NONBLOCK?unix_names[selector]:"<invalid selector>");
+            offset+=8;break;
+        }
+        case DIAMOND_OP_RSA_ENCRYPT:
+            offset=three_registers(stream,chunk,"RSA_ENCRYPT",offset,&valid);break;
         case DIAMOND_OP_FFI: {
             static const char *const ffi_names[]={"open","symbol","close","prepare","call",
                 "alloc","free","read","write","bytes","put_bytes","layout","errno","callback","callback_free","callback_queued","dispatch","memory","memory_address","platform",
@@ -1393,6 +1406,8 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
             offset=four_registers(stream,chunk,"TLS_START_HANDSHAKE",offset, &valid);break;
         case DIAMOND_OP_TLS_CONNECT:
             offset=four_registers(stream,chunk,"TLS_CONNECT",offset, &valid);break;
+        case DIAMOND_OP_PBKDF2:
+            offset=five_registers(stream,chunk,"PBKDF2",offset, &valid);break;
         case DIAMOND_OP_TLS_LISTEN:
             offset=five_registers(stream,chunk,"TLS_LISTEN",offset, &valid);break;
         case DIAMOND_OP_CHR:

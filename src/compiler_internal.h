@@ -951,6 +951,10 @@ DIAMOND_INTERNAL uint16_t emit_prelude_function_call(Compiler *compiler,const ch
     const uint16_t *args,size_t argc);
 DIAMOND_INTERNAL uint16_t parse_program_builder_new_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_tcp_connect_call(Compiler *compiler);
+DIAMOND_INTERNAL uint16_t parse_unix_connect_call(Compiler *compiler);
+DIAMOND_INTERNAL uint16_t parse_unix_listen_call(Compiler *compiler);
+DIAMOND_INTERNAL uint16_t parse_pbkdf2_call(Compiler *compiler);
+DIAMOND_INTERNAL uint16_t parse_rsa_encrypt_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_tcp_listen_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_tls_connect_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_tls_listen_call(Compiler *compiler);

@@ -4537,6 +4537,81 @@ DiamondVmStatus outlined_udp_bind(DiamondVm *vm,const DiamondChunk *chunk,Diamon
 
 }
 
+/* The File a blocking connect hands back: its timeouts applied, reading and writing through one
+ * stream. Closes `fd` when it fails. */
+static DiamondVmStatus connected_file(DiamondVm *vm,int fd,const DiamondSocketConnectOptions *options,
+        DiamondValue *out) {
+    const DiamondVmStatus status=apply_socket_timeouts_helper(vm,fd,
+        options->read_timeout_ms,options->write_timeout_ms);
+    if(status!=DIAMOND_VM_OK) {close(fd);return status;}
+    FILE *stream=fdopen(fd,"r+");
+    if(stream==nullptr) {close(fd);return DIAMOND_VM_OUT_OF_MEMORY;}
+    DiamondFileHandle *handle=allocate_connected_file_handle(vm,stream);
+    if(handle==nullptr) {fclose(stream);return DIAMOND_VM_OUT_OF_MEMORY;}
+    *out=DIAMOND_OBJECT(handle);
+    return DIAMOND_VM_OK;
+}
+
+/* DIAMOND_OP_UNIX_SOCKET: UNIXSocket.connect(path, options = nil), UNIXServer.listen(path) and
+ * UNIXServer.listen_nonblocking(path). */
+__attribute__((noinline))
+DiamondVmStatus outlined_unix_socket(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,path_register=0,options_register=0;uint8_t selector=0;
+    READ_SHORT(dest);READ_SHORT(path_register);READ_SHORT(options_register);READ_BYTE(selector);
+    const bool connects=selector==DIAMOND_UNIX_SOCKET_CONNECT;
+    const char *what=connects?"UNIXSocket.connect":"UNIXServer.listen";
+    VM_SANDBOX_GUARD(what, "network");
+    if(registers[path_register].kind!=DIAMOND_VALUE_OBJECT||
+       registers[path_register].as.object->kind!=DIAMOND_OBJECT_STRING) {
+        snprintf(vm->error,sizeof vm->error,"%s path must be a String",what);
+        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
+    }
+    const DiamondString *path=(const DiamondString *)registers[path_register].as.object;
+    if(!connects) {
+        DiamondListenerHandle *listener=nullptr;
+        const DiamondVmStatus listen_status=unix_listen_helper(vm,path,
+            selector==DIAMOND_UNIX_SOCKET_LISTEN_NONBLOCK,&listener);
+        VM_PROPAGATE(listen_status);
+        registers[dest]=DIAMOND_OBJECT(listener);
+        HELPER_DONE;
+    }
+    DiamondSocketConnectOptions options;
+    const DiamondVmStatus options_status=parse_socket_connect_options_helper(
+        vm,registers[options_register],false,&options);
+    VM_PROPAGATE(options_status);
+    int fd=-1;
+    const DiamondVmStatus connect_status=unix_connect_helper(vm,path,options.connect_timeout_ms,
+        options.recv_buffer_bytes,options.send_buffer_bytes,&fd);
+    VM_PROPAGATE(connect_status);
+    const DiamondVmStatus file_status=connected_file(vm,fd,&options,&registers[dest]);
+    VM_PROPAGATE(file_status);HELPER_DONE;
+}
+
+/* DIAMOND_OP_PBKDF2: PBKDF2.sha256(password, salt, iterations, length = 32). */
+__attribute__((noinline))
+DiamondVmStatus outlined_pbkdf2(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,password=0,salt=0,iterations=0,length=0;
+    READ_SHORT(dest);READ_SHORT(password);READ_SHORT(salt);READ_SHORT(iterations);READ_SHORT(length);
+    const DiamondVmStatus status=pbkdf2_sha256_helper(vm,registers[password],registers[salt],
+        registers[iterations],registers[length],&registers[dest]);
+    VM_PROPAGATE(status);HELPER_DONE;
+}
+
+/* DIAMOND_OP_RSA_ENCRYPT: `__diamond_rsa_encrypt(public_key, data)`. */
+__attribute__((noinline))
+DiamondVmStatus outlined_rsa_encrypt(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,key=0,data=0;
+    READ_SHORT(dest);READ_SHORT(key);READ_SHORT(data);
+    const DiamondVmStatus status=rsa_encrypt_helper(vm,registers[key],registers[data],&registers[dest]);
+    VM_PROPAGATE(status);HELPER_DONE;
+}
+
 /* DIAMOND_OP_TCP_CONNECT, moved out of run_chunk's switch so compiled code runs the same body
  * (diamond_jit_outlined). The case body is unchanged apart from its macros. */
 __attribute__((noinline))
@@ -4564,21 +4639,8 @@ DiamondVmStatus outlined_tcp_connect(DiamondVm *vm,const DiamondChunk *chunk,Dia
         registers[port_reg].as.integer,options.connect_timeout_ms,
         options.recv_buffer_bytes,options.send_buffer_bytes,&connected_fd);
     VM_PROPAGATE(connect_status);
-    const DiamondVmStatus timeout_status=apply_socket_timeouts_helper(vm,
-        connected_fd,options.read_timeout_ms,options.write_timeout_ms);
-    if(timeout_status!=DIAMOND_VM_OK) {close(connected_fd);VM_RETURN(timeout_status);}
-    FILE *stream=fdopen(connected_fd,"r+");
-    if(stream==nullptr) {
-        close(connected_fd);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    DiamondFileHandle *handle=allocate_connected_file_handle(vm,stream);
-    if(handle==nullptr) {
-        fclose(stream);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_OBJECT,
-        .as.object=(DiamondObject *)handle};
+    const DiamondVmStatus file_status=connected_file(vm,connected_fd,&options,&registers[dest]);
+    VM_PROPAGATE(file_status);
     HELPER_DONE;
 
 }

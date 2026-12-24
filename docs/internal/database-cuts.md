@@ -15,7 +15,7 @@
 1. **Make FFI ready for default builds.** Add libffi to packages and CI, and teach the self-hosted compiler about FFI. `Supervisor#stop` already interrupts a SQLite query in the cut.
 2. **Batch FFI calls. Done.** `FFI::Rows` runs a whole statement in one call.
 3. **Cover builds that can't load libraries.** The static tarball and the browser build keep SQLite linked in, and FFI finds it through a built-in symbol table.
-4. **Fill the socket gaps.** Add Unix sockets, a native PBKDF2 for fast logins, and the RSA and ed25519 pieces some MySQL and MariaDB logins need.
+4. **Fill the socket gaps (done, except ed25519).** `UNIXSocket`, `UNIXServer`, `PBKDF2.sha256` and the RSA step of MySQL's logins are in. MariaDB's optional ed25519 login is still to do.
 5. **Write the three cuts (`sqlite3` done).** Run the existing driver tests against old and new side by side, plus live PostgreSQL, MySQL and MariaDB.
 6. **Prepare users in 2.x.** Publish 1.x cuts that simply use the built-in drivers, and warn when a program opens a database without one. The same source then runs on 2.x and 3.0.
 7. **Move our own code.** Update `database_config`, mjolnir, active_record, the registry, the apps, examples and docs.

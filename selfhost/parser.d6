@@ -11018,6 +11018,9 @@ class Parser
     return self.parse_print_call(3) if name == "warn" && self.find_function(name) == nil
     return self.parse_diamond_print_call() if name == "__diamond_print" && self.find_function(name) == nil
     return self.parse_diamond_terminal_call() if name == "__diamond_terminal" && self.find_function(name) == nil
+    if name == "__diamond_rsa_encrypt" && self.find_function(name) == nil
+      return self.parse_shaped_builtin_arguments(name, [name, 206, 2, 0, 0, Type::STRING, nil])
+    end
     return self.parse_diamond_struct_equals_call() if name == "__diamond_struct_equals" && self.find_function(name) == nil
     return self.parse_builtin_scalar_call(name) if self.is_builtin_scalar_target(name)
     return self.parse_math_unary_call(math_unary_id(name)) if self.is_math_unary_target(name)
@@ -12803,6 +12806,9 @@ class Parser
     "TLSServer" => [["listen", 82, 3, 1, 0, nil, nil]],
     "DNS" => [["resolve", 176, 3, 0, 0, nil, nil]],
     "UDPSocket" => [["open", 79, 0, 0, 0, nil, nil]],
+    "UNIXSocket" => [["connect", 204, 1, 1, 0, nil, 0]],
+    "UNIXServer" => [["listen", 204, 1, 0, 1, nil, 1], ["listen_nonblocking", 204, 1, 0, 1, nil, 2]],
+    "PBKDF2" => [["sha256", 205, 3, 1, 0, Type::STRING, nil]],
     "Signal" => [["trap", 80, 2, 0, 0, nil, nil]],
     "Cipher" => [["encrypt", 121, 2, 0, 0, Type::STRING, nil], ["decrypt", 122, 2, 0, 0, nil, nil]],
     "Gzip" => [["compress", 123, 1, 0, 0, Type::STRING, 0], ["decompress", 124, 2, 0, 0, Type::STRING, nil]],
@@ -12837,6 +12843,11 @@ class Parser
     end
     call = "#{namespace}.#{method}"
     self.advance_token()
+    self.parse_shaped_builtin_arguments(call, entry)
+  end
+
+  # The arguments and the instruction of one shaped_builtins entry, at its `(`.
+  def parse_shaped_builtin_arguments(call, entry)
     if @current.kind() != :left_paren
       self.fail("expected '(' after '#{call}'")
       return 0

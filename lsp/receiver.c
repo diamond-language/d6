@@ -1925,6 +1925,7 @@ static const struct {const char *space,*name,*result;} BUILTIN_STATICS[]={
     {"IO","poll",""},
     {"IO","tty?",""},
     {"MySQL","open","MySQL"},
+    {"PBKDF2","sha256",""},
     {"PostgreSQL","open","PostgreSQL"},
     {"Process","executable",""},
     {"Process","hostname",""},
@@ -1964,6 +1965,9 @@ static const struct {const char *space,*name,*result;} BUILTIN_STATICS[]={
     {"TLSSocket","start_handshake","TLSSocket"},
     {"UDPSocket","bind","UDPSocket"},
     {"UDPSocket","open","UDPSocket"},
+    {"UNIXServer","listen_nonblocking","Listener"},
+    {"UNIXServer","listen","Listener"},
+    {"UNIXSocket","connect","File"},
     {"Zlib","deflate",""},
     {"Zlib","inflate",""},
 };

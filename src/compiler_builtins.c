@@ -6,6 +6,7 @@
 #include "embed.h"
 #include "jit.h"
 
+#include <stdarg.h>
 #include <assert.h>
 #include <errno.h>
 #include <limits.h>
@@ -3302,6 +3303,128 @@ uint16_t parse_crypto_call(Compiler *compiler,bool keyed) {
     }
     advance_token(compiler);
     return parse_digest_call(compiler,keyed,is_sha1);
+}
+
+__attribute__((format(printf,3,4)))
+static void failf(Compiler *compiler,DiamondSpan span,const char *format,...) {
+    char message[160];
+    va_list arguments;
+    va_start(arguments,format);
+    vsnprintf(message,sizeof message,format,arguments);
+    va_end(arguments);
+    fail(compiler,span,message);
+}
+
+/* `(a, b, c)` after a builtin's name: `required` positional arguments, then up to `optional` more,
+ * the ones left out loaded as nil. Leaves the registers in `out`; false once it has failed. */
+static bool parse_builtin_arguments(Compiler *compiler,const char *name,size_t required,
+        size_t optional,uint16_t *out) {
+    if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
+        failf(compiler,compiler->current.span,"expected '(' after '%s'",name);
+        return false;
+    }
+    advance_token(compiler);skip_newlines(compiler);
+    size_t count=0;
+    while(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN&&!compiler->failed) {
+        if(count==required+optional) {
+            failf(compiler,compiler->current.span,"too many %s arguments",name);
+            return false;
+        }
+        out[count++]=parse_expression(compiler);
+        skip_newlines(compiler);
+        if(compiler->current.kind!=DIAMOND_TOKEN_COMMA)break;
+        advance_token(compiler);skip_newlines(compiler);
+    }
+    if(compiler->failed)return false;
+    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
+        failf(compiler,compiler->current.span,"expected ')' after %s arguments",name);
+        return false;
+    }
+    if(count<required) {
+        failf(compiler,compiler->current.span,"%s expects %zu argument%s",name,required,required==1?"":"s");
+        return false;
+    }
+    advance_token(compiler);
+    for(;count<required+optional;count++) {
+        out[count]=allocate_register(compiler);
+        emit_instruction(compiler,DIAMOND_OP_NIL,out[count],0,0,1);
+    }
+    return true;
+}
+
+static uint16_t emit_unix_socket(Compiler *compiler,const uint16_t arguments[static 2],
+        DiamondUnixSocketFunction selector) {
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_UNIX_SOCKET);
+    emit_register(compiler,dest);
+    emit_register(compiler,arguments[0]);emit_register(compiler,arguments[1]);
+    emit_byte(compiler,(uint8_t)selector);
+    return dest;
+}
+
+/* `UNIXSocket.connect(path, options = nil)`. */
+uint16_t parse_unix_connect_call(Compiler *compiler) {
+    advance_token(compiler); /* consume '.' */
+    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
+       !name_equals(compiler,"connect",compiler->current.span,false)) {
+        fail(compiler,compiler->current.span,"expected 'connect' after 'UNIXSocket'");
+        return 0;
+    }
+    advance_token(compiler);
+    uint16_t arguments[2];
+    if(!parse_builtin_arguments(compiler,"UNIXSocket.connect",1,1,arguments))return 0;
+    return emit_unix_socket(compiler,arguments,DIAMOND_UNIX_SOCKET_CONNECT);
+}
+
+/* `UNIXServer.listen(path)` and `UNIXServer.listen_nonblocking(path)`. */
+uint16_t parse_unix_listen_call(Compiler *compiler) {
+    advance_token(compiler); /* consume '.' */
+    const bool is_identifier=compiler->current.kind==DIAMOND_TOKEN_IDENTIFIER;
+    const bool nonblocking=is_identifier&&
+        name_equals(compiler,"listen_nonblocking",compiler->current.span,false);
+    if(!nonblocking&&!(is_identifier&&name_equals(compiler,"listen",compiler->current.span,false))) {
+        fail(compiler,compiler->current.span,"expected 'listen' or 'listen_nonblocking' after 'UNIXServer'");
+        return 0;
+    }
+    advance_token(compiler);
+    uint16_t arguments[2];
+    if(!parse_builtin_arguments(compiler,nonblocking?"UNIXServer.listen_nonblocking":"UNIXServer.listen",
+           1,0,arguments))return 0;
+    arguments[1]=allocate_register(compiler);
+    emit_instruction(compiler,DIAMOND_OP_NIL,arguments[1],0,0,1);
+    return emit_unix_socket(compiler,arguments,
+        nonblocking?DIAMOND_UNIX_SOCKET_LISTEN_NONBLOCK:DIAMOND_UNIX_SOCKET_LISTEN);
+}
+
+/* `PBKDF2.sha256(password, salt, iterations, length = 32)`. */
+uint16_t parse_pbkdf2_call(Compiler *compiler) {
+    advance_token(compiler); /* consume '.' */
+    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
+       !name_equals(compiler,"sha256",compiler->current.span,false)) {
+        fail(compiler,compiler->current.span,"expected 'sha256' after 'PBKDF2'");
+        return 0;
+    }
+    advance_token(compiler);
+    uint16_t arguments[4];
+    if(!parse_builtin_arguments(compiler,"PBKDF2.sha256",3,1,arguments))return 0;
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_PBKDF2);
+    emit_register(compiler,dest);
+    for(size_t index=0;index<4;index++)emit_register(compiler,arguments[index]);
+    compiler->known_types[dest]=DIAMOND_TYPE_STRING;
+    return dest;
+}
+
+/* `__diamond_rsa_encrypt(public_key, data)`, for the `mysql` cut. */
+uint16_t parse_rsa_encrypt_call(Compiler *compiler) {
+    uint16_t arguments[2];
+    if(!parse_builtin_arguments(compiler,"__diamond_rsa_encrypt",2,0,arguments))return 0;
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_RSA_ENCRYPT);
+    emit_register(compiler,dest);
+    emit_register(compiler,arguments[0]);emit_register(compiler,arguments[1]);
+    compiler->known_types[dest]=DIAMOND_TYPE_STRING;
+    return dest;
 }
 
 /* `SemVer.valid?(text)`, `SemVer.compare(a, b)` and `SemVer.satisfies?(version, range)`. */

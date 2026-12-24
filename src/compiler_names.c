@@ -87,6 +87,8 @@ builtin_namespace_calls[]={
     {"Supervisor",parse_supervisor_new_call},{"Array",parse_array_new_call},
     {"Hash",parse_hash_new_call},
     {"TCPSocket",parse_tcp_connect_call},{"TCPServer",parse_tcp_listen_call},
+    {"UNIXSocket",parse_unix_connect_call},{"UNIXServer",parse_unix_listen_call},
+    {"PBKDF2",parse_pbkdf2_call},
     {"DNS",parse_dns_resolve_call},{"IO",parse_io_poll_call},
     {"UDPSocket",parse_udp_socket_call},{"Signal",parse_signal_trap_call},
     {"TLSSocket",parse_tls_connect_call},{"TLSServer",parse_tls_listen_call},
@@ -145,6 +147,10 @@ static bool parse_builtin_function_call(Compiler *compiler, DiamondSpan name,
     }
     if(name_equals(compiler,"__diamond_terminal",name,false)) {
         *result=parse_diamond_terminal_call(compiler);
+        return true;
+    }
+    if(name_equals(compiler,"__diamond_rsa_encrypt",name,false)) {
+        *result=parse_rsa_encrypt_call(compiler);
         return true;
     }
     if(name_equals(compiler,"__diamond_ffi",name,false)) {

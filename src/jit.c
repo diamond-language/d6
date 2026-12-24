@@ -2779,6 +2779,7 @@ static bool builtin_operand_layout(DiamondOpCode opcode, bool *writes_dest, uint
         case DIAMOND_OP_CASE_HASH_HAS: case DIAMOND_OP_CASE_MATCH: case DIAMOND_OP_CIPHER_DECRYPT:
         case DIAMOND_OP_CIPHER_ENCRYPT: case DIAMOND_OP_COMPARE: case DIAMOND_OP_FILE_OPEN:
         case DIAMOND_OP_GET_IVAR_NAME: case DIAMOND_OP_GZIP_DECOMPRESS: case DIAMOND_OP_HASH_REST:
+        case DIAMOND_OP_RSA_ENCRYPT:
         case DIAMOND_OP_HMAC_SHA1: case DIAMOND_OP_HMAC_SHA256: case DIAMOND_OP_JSON_STRINGIFY_OPTIONS:
         case DIAMOND_OP_PROCESS_RUN_OPTIONS: case DIAMOND_OP_PROCESS_SPAWN_OPTIONS:
         case DIAMOND_OP_REGEXP_NEW: case DIAMOND_OP_SHIFT_LEFT: case DIAMOND_OP_SHIFT_RIGHT:
@@ -2787,14 +2788,15 @@ static bool builtin_operand_layout(DiamondOpCode opcode, bool *writes_dest, uint
         case DIAMOND_OP_TCP_LISTEN: case DIAMOND_OP_TCP_LISTEN_NONBLOCK:
             *shorts = 2; return true;
         case DIAMOND_OP_THREAD_NEW:     /* dest, callable, base, argc */
-        case DIAMOND_OP_SEMVER: case DIAMOND_OP_FILE_PATH: case DIAMOND_OP_FFI: /* dest, two operands, selector */
+        case DIAMOND_OP_SEMVER: case DIAMOND_OP_FILE_PATH: case DIAMOND_OP_FFI:
+        case DIAMOND_OP_UNIX_SOCKET: /* dest, two operands, selector */
             *shorts = 2; *bytes = 1; return true;
         case DIAMOND_OP_DNS_RESOLVE: case DIAMOND_OP_HMAC_VERIFY: case DIAMOND_OP_TCP_CONNECT:
         case DIAMOND_OP_TENSOR_RANDOM: case DIAMOND_OP_CHANNEL_SELECT_SEND:
         case DIAMOND_OP_DEFINE_METHOD: case DIAMOND_OP_REDEFINE_METHOD:
         case DIAMOND_OP_TLS_CONNECT: case DIAMOND_OP_TLS_START_HANDSHAKE: case DIAMOND_OP_IO_POLL:
             *shorts = 3; return true;
-        case DIAMOND_OP_TLS_LISTEN:
+        case DIAMOND_OP_TLS_LISTEN: case DIAMOND_OP_PBKDF2:
             *shorts = 4; return true;
         case DIAMOND_OP_COMPILE_METHOD:
         case DIAMOND_OP_MYSQL_OPEN:

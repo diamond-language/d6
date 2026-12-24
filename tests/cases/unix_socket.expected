@@ -1,0 +1,16 @@
+hello
+nil
+hi back
+a Unix socket has no port
+true
+true
+true
+nil
+4
+ping
+UNIXSocket.connect path must be a String
+a Unix socket path must be a non-
+a Unix socket path must be a non-
+Unix socket path is too long (200
+unix socket ok
+nil

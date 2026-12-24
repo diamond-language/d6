@@ -706,6 +706,14 @@ typedef enum DiamondOpCode : uint8_t {
      * builtin emits it, and the `ffi` cut wraps that. Experimental: builds made
      * without `make FFI=1` raise. */
     DIAMOND_OP_FFI,
+    /* dest, path, options, selector: UNIXSocket.connect and UNIXServer.listen, a
+     * DiamondUnixSocketFunction selector. */
+    DIAMOND_OP_UNIX_SOCKET,
+    DIAMOND_OP_PBKDF2,      /* dest, password, salt, iterations, length (or nil) */
+    /* dest, public key (PEM), data: RSA-OAEP with SHA-1, which MySQL's password exchange
+     * over an unencrypted connection uses. Only the private `__diamond_rsa_encrypt(key, data)`
+     * emits it, for the `mysql` cut. */
+    DIAMOND_OP_RSA_ENCRYPT,
     DIAMOND_OP_COUNT,
 } DiamondOpCode;
 
@@ -736,6 +744,13 @@ typedef enum {
     DIAMOND_FFI_OWN,        /* address, release function -> handle that releases it */
     DIAMOND_FFI_KIND_COUNT,
 } DiamondFfiFunction;
+
+/* Selector for DIAMOND_OP_UNIX_SOCKET. */
+typedef enum {
+    DIAMOND_UNIX_SOCKET_CONNECT,
+    DIAMOND_UNIX_SOCKET_LISTEN,
+    DIAMOND_UNIX_SOCKET_LISTEN_NONBLOCK,
+} DiamondUnixSocketFunction;
 
 /* Selector for DIAMOND_OP_SEMVER. */
 typedef enum {

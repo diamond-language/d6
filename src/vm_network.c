@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#ifndef __wasi__
+#include <sys/un.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -575,6 +578,103 @@ DiamondVmStatus dns_resolve_helper(DiamondVm *vm,const DiamondChunk *chunk,
     }
     resolver_release(job);
     return status;
+}
+
+/* Fills `address` from a socket path. False, with vm->error set, for a path that is empty, holds a
+ * NUL or is too long for the system (108 bytes on Linux, 104 on the BSDs and macOS). */
+#ifndef __wasi__
+static bool unix_address(DiamondVm *vm,const DiamondString *path,struct sockaddr_un *address) {
+    *address=(struct sockaddr_un){.sun_family=AF_UNIX};
+    if(path->length==0||memchr(path->chars,'\0',path->length)!=nullptr) {
+        snprintf(vm->error,sizeof vm->error,"a Unix socket path must be a non-empty String without NUL bytes");
+        return false;
+    }
+    if(path->length>=sizeof address->sun_path) {
+        snprintf(vm->error,sizeof vm->error,"Unix socket path is too long (%zu bytes, the limit is %zu)",
+            path->length,sizeof address->sun_path-1);
+        return false;
+    }
+    memcpy(address->sun_path,path->chars,path->length);
+    return true;
+}
+#endif
+
+/* UNIXSocket.connect. A Unix connect never waits for a peer to answer, only for room in the
+ * listener's queue: Linux reports a full queue on a non-blocking socket as EAGAIN, with nothing to
+ * poll for, so that case retries every few milliseconds until the timeout or a stop request. */
+DiamondVmStatus unix_connect_helper(DiamondVm *vm,const DiamondString *path,
+        int64_t connect_timeout_ms,int64_t recv_buffer_bytes,int64_t send_buffer_bytes,int *out_fd) {
+#ifdef __wasi__
+    (void)path;(void)connect_timeout_ms;(void)recv_buffer_bytes;(void)send_buffer_bytes;(void)out_fd;
+    snprintf(vm->error,sizeof vm->error,"Unix sockets are not available in this build");
+    return DIAMOND_VM_IO_ERROR;
+#else
+    enum { UNIX_CONNECT_RETRY_MS=5 };
+    struct sockaddr_un address;
+    if(!unix_address(vm,path,&address))return DIAMOND_VM_ARITY_ERROR;
+    int fd=diamond_socket(AF_UNIX,SOCK_STREAM,0);
+    if(fd<0)goto failed;
+    if(recv_buffer_bytes>0) {
+        const int size=recv_buffer_bytes>INT_MAX?INT_MAX:(int)recv_buffer_bytes;
+        (void)setsockopt(fd,SOL_SOCKET,SO_RCVBUF,&size,sizeof size);
+    }
+    if(send_buffer_bytes>0) {
+        const int size=send_buffer_bytes>INT_MAX?INT_MAX:(int)send_buffer_bytes;
+        (void)setsockopt(fd,SOL_SOCKET,SO_SNDBUF,&size,sizeof size);
+    }
+    const bool bounded=connect_timeout_ms>=0||vm->interrupt_flag!=nullptr;
+    const int flags=fcntl(fd,F_GETFL,0);
+    if(flags<0||(bounded&&fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0))goto failed;
+    int64_t waited_ms=0;
+    while(connect(fd,(const struct sockaddr *)&address,sizeof address)!=0) {
+        if(errno==EINTR)continue;
+        if(errno!=EAGAIN)goto failed;
+        if(connect_timeout_ms>=0&&waited_ms>=connect_timeout_ms) {errno=ETIMEDOUT;goto failed;}
+        DiamondVmStatus wait_status=DIAMOND_VM_OK;
+        (void)poll_interruptible(vm,nullptr,0,UNIX_CONNECT_RETRY_MS,&wait_status);
+        if(wait_status!=DIAMOND_VM_OK) {close(fd);return wait_status;}
+        waited_ms+=UNIX_CONNECT_RETRY_MS;
+    }
+    if(bounded&&fcntl(fd,F_SETFL,flags)<0)goto failed;
+    *out_fd=fd;
+    return DIAMOND_VM_OK;
+failed:;
+    const int saved_errno=errno;
+    if(fd>=0)close(fd);
+    snprintf(vm->error,sizeof vm->error,"cannot connect to '%.*s': %s",
+        (int)path->length,path->chars,strerror(saved_errno));
+    return DIAMOND_VM_IO_ERROR;
+#endif
+}
+
+/* UNIXServer.listen and listen_nonblocking. The socket file stays behind when the listener closes,
+ * as in C: a server removes it itself, and a leftover one makes the next listen fail. */
+DiamondVmStatus unix_listen_helper(DiamondVm *vm,const DiamondString *path,bool nonblocking,
+        DiamondListenerHandle **out_handle) {
+#ifdef __wasi__
+    (void)path;(void)nonblocking;(void)out_handle;
+    snprintf(vm->error,sizeof vm->error,"Unix sockets are not available in this build");
+    return DIAMOND_VM_IO_ERROR;
+#else
+    struct sockaddr_un address;
+    if(!unix_address(vm,path,&address))return DIAMOND_VM_ARITY_ERROR;
+    const int fd=diamond_socket(AF_UNIX,SOCK_STREAM,0);
+    const int flags=fd<0?-1:fcntl(fd,F_GETFL,0);
+    if(fd<0||flags<0||
+       bind(fd,(const struct sockaddr *)&address,sizeof address)!=0||
+       listen(fd,SOMAXCONN)!=0||
+       (nonblocking&&fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0)) {
+        const int saved_errno=errno;
+        if(fd>=0)close(fd);
+        snprintf(vm->error,sizeof vm->error,"cannot listen on '%.*s': %s",
+            (int)path->length,path->chars,strerror(saved_errno));
+        return DIAMOND_VM_IO_ERROR;
+    }
+    DiamondListenerHandle *handle=allocate_listener_handle(vm,fd,nonblocking);
+    if(handle==nullptr) {close(fd);return DIAMOND_VM_OUT_OF_MEMORY;}
+    *out_handle=handle;
+    return DIAMOND_VM_OK;
+#endif
 }
 
 /* Numeric addresses keep name resolution entirely outside this nonblocking
@@ -1474,6 +1574,10 @@ static DiamondVmStatus bound_port(DiamondVm *vm,int fd,const char *what,DiamondV
     if(getsockname(fd,(struct sockaddr *)&address,&address_length)!=0) {
         snprintf(vm->error,sizeof vm->error,"cannot read the %s's port: %s",what,
             strerror(errno));
+        return DIAMOND_VM_IO_ERROR;
+    }
+    if(address.ss_family==AF_UNIX) {
+        snprintf(vm->error,sizeof vm->error,"a Unix socket has no port");
         return DIAMOND_VM_IO_ERROR;
     }
     const int port=address.ss_family==AF_INET6

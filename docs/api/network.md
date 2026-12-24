@@ -2,7 +2,7 @@
 
 [API reference](index.md) · Previous: [Supervisor](supervisor.md) · Next: [Databases](database.md)
 
-TCP, TLS and UDP sockets, plus DNS lookups. Everything here needs the
+TCP, Unix, TLS and UDP sockets, plus DNS lookups. Everything here needs the
 `network` sandbox capability. [Networking and signals](../networking.md)
 covers timeouts, cancellation and the TLS options in more depth.
 
@@ -65,6 +65,41 @@ binds one address instead of every interface, `backlog:` sets the queue
 length and `reuse_port: true` sets `SO_REUSEPORT`.
 
 ### `TCPServer.listen_nonblocking(port, host:, backlog:, reuse_port:) -> Listener`
+
+The same, but `accept` returns a `Socket`, or `nil` when no client is waiting.
+
+## UNIXSocket and UNIXServer
+
+Connections between programs on one machine, through a socket file instead of a
+port. PostgreSQL, MySQL and nginx can all use one. They return the same values
+as the TCP calls, so everything below about a [Listener](#listener) or a socket
+applies; `port` raises `IOError` and `peer_address` is `nil`.
+
+### `UNIXSocket.connect(path, options = nil) -> File`
+
+Connects to the socket at `path`. Raises `IOError` when nothing is listening
+there, and `ArgumentError` when `path` is longer than the system allows (107
+bytes on Linux). `options` is the Hash `TCPSocket.connect` takes.
+
+### `UNIXServer.listen(path) -> Listener`
+
+Creates the socket file and listens on it. The file stays when the listener
+closes, and `listen` raises `IOError` while it exists, so delete it first. Its
+directory's permissions decide who can connect.
+
+```ruby
+directory = Dir.mktmpdir()
+path = "#{directory}/app.sock"
+server = UNIXServer.listen(path)
+client = UNIXSocket.connect(path)
+client.write("hello\n")
+conn = server.accept()
+conn.gets()              # => "hello"
+[client, conn, server].each() do |open| open.close() end
+Dir.delete_tree(directory)
+```
+
+### `UNIXServer.listen_nonblocking(path) -> Listener`
 
 The same, but `accept` returns a `Socket`, or `nil` when no client is waiting.
 
