@@ -1740,6 +1740,48 @@ bool readpartial_limit(DiamondVm *vm,DiamondValue value,const char *type,size_t 
     return true;
 }
 
+/* readpartial on a connected socket that only readpartial has read. Nothing sits in its stream, so
+ * one system call does what file_read_partial below needs several for. */
+static DiamondVmStatus socket_read_partial(DiamondVm *vm,int descriptor,size_t limit,DiamondValue *result) {
+    char *buffer=malloc(limit);
+    if(buffer==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    DiamondVmStatus status=DIAMOND_VM_OK;
+    ssize_t got=-1;
+    for(;;) {
+        if(vm->interrupt_flag!=nullptr) {
+            /* A supervised thread waits in poll, which a stop request interrupts. */
+            struct timeval timeout={};socklen_t length=sizeof timeout;
+            int timeout_ms=-1;
+            if(getsockopt(descriptor,SOL_SOCKET,SO_RCVTIMEO,&timeout,&length)==0&&
+               (timeout.tv_sec>0||timeout.tv_usec>0))
+                timeout_ms=(int)(timeout.tv_sec*1000+(timeout.tv_usec+999)/1000);
+            struct pollfd interest={.fd=descriptor,.events=POLLIN};
+            const int ready=poll_interruptible(vm,&interest,1,timeout_ms,&status);
+            if(status!=DIAMOND_VM_OK)break;
+            if(ready<0&&errno==EINTR)continue;
+            if(ready==0) {
+                snprintf(vm->error,sizeof vm->error,"read error: %s",diamond_io_error_text(EAGAIN));
+                status=DIAMOND_VM_IO_ERROR;break;
+            }
+        }
+        got=read(descriptor,buffer,limit);
+        if(got>=0)break;
+        if(errno==EINTR&&!vm_interrupt_requested(vm))continue;
+        snprintf(vm->error,sizeof vm->error,"read error: %s",diamond_io_error_text(errno));
+        status=DIAMOND_VM_IO_ERROR;break;
+    }
+    if(status==DIAMOND_VM_OK) {
+        *result=DIAMOND_NIL;
+        if(got>0) {
+            DiamondString *string=allocate_string(vm,buffer,(size_t)got);
+            if(string==nullptr)status=DIAMOND_VM_OUT_OF_MEMORY;
+            else *result=DIAMOND_OBJECT(string);
+        }
+    }
+    free(buffer);
+    return status;
+}
+
 /* File#readpartial(limit): what has arrived, up to `limit` bytes, waiting only when nothing has;
  * nil at the end. stdio can't say how much it holds, so the descriptor is non-blocking for the
  * call: fread then returns its buffered bytes and whatever the kernel has, and no more. */
@@ -1922,10 +1964,13 @@ DiamondVmStatus file_invoke_helper(DiamondVm *vm,
             return DIAMOND_VM_IO_ERROR;
         }
     }
+    if(read_method||gets_method)target_file->read_ahead=true;
     if(readpartial_method) {
         if(argc!=1)return DIAMOND_VM_ARITY_ERROR;
         size_t limit=0;
         if(!readpartial_limit(vm,registers[base],"File",&limit))return DIAMOND_VM_TYPE_ERROR;
+        if(target_file->write_stream!=nullptr&&!target_file->read_ahead)
+            return socket_read_partial(vm,fileno(target_file->stream),limit,&registers[dest]);
         return file_read_partial(vm,target_file->stream,limit,&registers[dest]);
     }
     if(read_method) {

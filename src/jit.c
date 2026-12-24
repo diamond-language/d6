@@ -2796,7 +2796,7 @@ static bool builtin_operand_layout(DiamondOpCode opcode, bool *writes_dest, uint
         case DIAMOND_OP_DEFINE_METHOD: case DIAMOND_OP_REDEFINE_METHOD:
         case DIAMOND_OP_TLS_CONNECT: case DIAMOND_OP_TLS_START_HANDSHAKE: case DIAMOND_OP_IO_POLL:
             *shorts = 3; return true;
-        case DIAMOND_OP_TLS_LISTEN: case DIAMOND_OP_PBKDF2: case DIAMOND_OP_DATABASE_ROWS:
+        case DIAMOND_OP_TLS_LISTEN: case DIAMOND_OP_PBKDF2: case DIAMOND_OP_POSTGRES_ROWS: case DIAMOND_OP_MYSQL_ROWS:
             *shorts = 4; return true;
         case DIAMOND_OP_COMPILE_METHOD:
         case DIAMOND_OP_MYSQL_OPEN:

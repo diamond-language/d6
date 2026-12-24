@@ -19,6 +19,8 @@ come only in minor releases, marked **Breaking** here.
   It is the first step of moving the database drivers out of the core in 3.0.
 - The experimental `postgresql` cut 0.1.0 is a PostgreSQL driver written in d6, with the built-in
   driver's API and no libpq. It connects over TCP, TLS or a Unix socket.
+- The experimental `mysql` cut 0.1.0 does the same for MySQL and MariaDB. It can also encrypt the
+  connection, which the built-in driver can't.
 - `readpartial(limit)` on a File or a TLSSocket returns the bytes that have arrived, without
   waiting for more. `STDIN` already had it.
 - `TLSSocket.start_handshake` also takes the File that `TCPSocket.connect` returns, for protocols

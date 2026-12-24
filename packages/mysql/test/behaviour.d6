@@ -1,0 +1,129 @@
+# What a program sees of a MySQL driver. test_live.sh runs this through the built-in driver and
+# through the cut, on MySQL and on MariaDB, and the output must be the same.
+def attempt(label, &block)
+  begin
+    puts("#{label}: #{yield().inspect()}")
+  rescue error: StandardError
+    puts("#{label}: #{error.class()}: #{error.message()}")
+  end
+end
+
+def exercise(db)
+  attempt("character sets") do
+    db.query("SELECT @@character_set_client AS a, @@character_set_results AS b, @@collation_connection AS c")
+  end
+  attempt("create") do
+    db.execute("CREATE TEMPORARY TABLE people (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(50) UNIQUE, age INT)")
+  end
+  attempt("id before") do db.last_insert_row_id() end
+  attempt("insert") do db.execute("INSERT INTO people (name, age) VALUES (?, ?), (?, ?)", ["Ada", 30, "Zoë 🎲", nil]) end
+  attempt("id") do db.last_insert_row_id() end
+  attempt("select") do db.query("SELECT * FROM people ORDER BY id") end
+  attempt("id after select") do db.last_insert_row_id() end
+  attempt("update") do db.execute("UPDATE people SET age = 30") end
+  attempt("id after update") do db.last_insert_row_id() end
+  attempt("select through execute") do db.execute("SELECT * FROM people") end
+  attempt("insert through query") do db.query("INSERT INTO people (name) VALUES ('Lin')") end
+  attempt("no rows") do db.query("SELECT * FROM people WHERE false") end
+  attempt("show") do db.query("SHOW TABLES LIKE 'nothing%'") end
+
+  attempt("types") do
+    db.execute("CREATE TEMPORARY TABLE types (id INT PRIMARY KEY AUTO_INCREMENT, t TINYINT, tu TINYINT UNSIGNED,
+      s SMALLINT, m MEDIUMINT, mu MEDIUMINT UNSIGNED, i INT, iu INT UNSIGNED, b BIGINT, bu BIGINT UNSIGNED,
+      z INT(6) ZEROFILL, f FLOAT, f2 FLOAT(9,2), d DOUBLE, d2 DOUBLE(10,3), n DECIMAL(40,5), bits BIT(10), y YEAR,
+      dt DATETIME, dt3 DATETIME(3), ti TIME, ti2 TIME(2), da DATE, ts TIMESTAMP(6) NULL, st SET('a','b'),
+      e ENUM('x','y'), j JSON, bl BLOB, c CHAR(5), bin BINARY(3), tx TEXT)")
+  end
+  attempt("low") do
+    db.execute("INSERT INTO types VALUES (1, -128, 0, -32768, -8388608, 0, -2147483648, 0, -9223372036854775808, 0, 42,
+      -3.14159265, 1234567.89, -2.5e-300, 2.5, -12345678901234567890.12345, b'1010101010', 1901, '1000-01-01 00:00:00',
+      '2026-12-24 01:02:03.4', '-838:59:59', '-00:00:00.5', '1000-01-01', '2026-12-24 10:00:00.000001', '', 'x', '{}',
+      x'00ff00', 'a', 'b', '')")
+  end
+  attempt("high") do
+    db.execute("INSERT INTO types VALUES (2, 127, 255, 32767, 8388607, 16777215, 2147483647, 4294967295,
+      9223372036854775807, 9223372036854775807, 1234567, 16777216, 0.5, 1.7976931348623157e308, 9999999.999, 0.1,
+      b'11', 2155, '9999-12-31 23:59:59', '2026-12-24', '838:59:59', '100:00:00', '9999-12-31', '2026-12-24 10:00:00',
+      'a,b', 'y', '[1, \"é\"]', '', 'ééééé', 'abc', 'long')")
+  end
+  attempt("nulls") do db.execute("INSERT INTO types (id) VALUES (3)") end
+  attempt("read types") do db.query("SELECT * FROM types ORDER BY id") end
+  attempt("zero dates") do
+    db.execute("SET SESSION sql_mode = ''")
+    db.execute("INSERT INTO types (id, dt, dt3, ti, ti2, da, f, d) VALUES (4, 0, 0, 0, 0, 0, 1e-20, 1e15)")
+    db.query("SELECT dt, dt3, ti, ti2, da, f, d FROM types WHERE id = 4")
+  end
+  attempt("computed") do
+    db.query("SELECT 1.1e0 AS a, CAST(1.1 AS FLOAT) AS b, 1/3 AS c, NOW() IS NOT NULL AS d, NULL AS e, TIMEDIFF('10:00:00', '12:30:00') AS f,
+      CAST('2026-12-24 01:02:03.45' AS DATETIME(2)) AS g, 'é' AS h, x'ff' AS i, true AS j, 4000000000 AS k")
+  end
+  attempt("parameters") do
+    db.query("SELECT ? AS a, ? AS b, ? AS c, ? AS d, ? AS e, ? AS f, ? AS g, ? AS h, ? AS i, ? AS j",
+      [9223372036854775807, -9223372036854775808, 0.1, true, false, "it's \\ \"quoted\"\n", nil, 1.0e-300, "", 4294967296])
+  end
+  attempt("limit") do db.query("SELECT id FROM types ORDER BY id LIMIT ? OFFSET ?", [2, 1]) end
+  attempt("same name twice") do db.query("SELECT 1 AS a, 2 AS a") end
+  [250, 251, 65535, 65536, 300000].each() do |size|
+    attempt("value of #{size}") do
+      text = "x" * size
+      db.query("SELECT ? AS a", [text])[0]["a"] == text
+    end
+  end
+  attempt("many rows") do
+    db.execute("CREATE TEMPORARY TABLE many (i INT, t VARCHAR(30))")
+    marks = (1..5000).to_a().map() do |n| "(#{n}, 'row #{n}')" end
+    db.execute("INSERT INTO many VALUES #{marks.join(", ")}")
+    rows = db.query("SELECT * FROM many ORDER BY i")
+    [rows.length(), rows[0], rows[4999]]
+  end
+  attempt("wide row") do
+    columns = (1..1000).to_a().map() do |n| "#{n} AS c#{n}" end
+    db.query("SELECT #{columns.join(", ")}")[0]["c1000"]
+  end
+  attempt("many parameters") do
+    marks = (1..2000).to_a().map() do |n| "?" end
+    db.query("SELECT #{marks.join(" + ")} AS total", (1..2000).to_a())
+  end
+
+  attempt("syntax error") do db.query("SELECT * FROM people WHERE name = = 'é'") end
+  attempt("unknown column") do db.query("SELECT nope FROM people") end
+  attempt("unknown table") do db.query("SELECT 1 FROM nowhere") end
+  attempt("duplicate") do db.execute("INSERT INTO people (name) VALUES (?)", ["Ada"]) end
+  attempt("two statements") do db.query("SELECT 1; SELECT 2") end
+  attempt("nothing") do db.query("") end
+  attempt("too few") do db.query("SELECT ?, ?", [1]) end
+  attempt("too many") do db.query("SELECT 1", [1]) end
+  attempt("not an array") do db.query("SELECT 1", {"a": 1}) end
+  attempt("bad parameter") do db.query("SELECT ?", [[1]]) end
+  attempt("too big an integer") do db.query("SELECT ?", [2 ** 70]) end
+  attempt("an error among the rows") do
+    db.query("SELECT i, IF(i < 3000, 1, (SELECT 1 UNION SELECT 2)) AS n FROM many")
+  end
+  attempt("still working") do db.query("SELECT 1 AS one") end
+
+  attempt("several results") do [db.query("CALL d6_several()"), db.execute("CALL d6_several()"), db.query("SELECT 7 AS n")] end
+
+  attempt("transaction") do
+    db.execute("START TRANSACTION")
+    db.execute("DELETE FROM many")
+    db.execute("ROLLBACK")
+    db.query("SELECT count(*) AS n FROM many")
+  end
+
+  find = db.prepare("SELECT name, age FROM people WHERE id = ?")
+  attempt("prepared") do [find.query([1]), find.query([3]), find.query([99]), find.execute([1])] end
+  attempt("prepared, other type") do find.query(["1"]) end
+  attempt("prepared, wrong count") do find.query() end
+  attempt("prepared, not an array") do find.query({"id": 1}) end
+  attempt("prepared error") do db.prepare("SELECT nope") end
+  attempt("prepared again") do find.query([1]) end
+  attempt("printed") do [db.to_s().start_with?("#<"), db.inspect() == db.to_s()] end
+  find.close()
+  attempt("closing twice") do find.close() end
+  attempt("closed statement") do find.query([1]) end
+  other = db.prepare("SELECT 1 AS n")
+  attempt("close") do [db.close(), db.close()] end
+  attempt("closed connection") do db.query("SELECT 1") end
+  attempt("id of a closed connection") do db.last_insert_row_id() end
+  attempt("statement of a closed connection") do other.query() end
+end

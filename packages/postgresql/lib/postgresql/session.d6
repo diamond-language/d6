@@ -359,7 +359,8 @@ class PostgreSQLSession
     at = 2
     body.unpack1("n").times() do
       stop = at
-      stop = stop + 1 while body.getbyte(stop) != 0
+      stop = stop + 1 while stop < body.bytesize() && body.getbyte(stop) != 0
+      raise IOError.new("malformed message from the server") if stop + 19 > body.bytesize()
       names.push(body.byteslice(at, stop - at))
       # The table's id and the column's number in it come before the type.
       kind = KINDS[body.byteslice(stop + 7, 4).unpack1("N")]

@@ -11018,6 +11018,9 @@ class Parser
     return self.parse_print_call(3) if name == "warn" && self.find_function(name) == nil
     return self.parse_diamond_print_call() if name == "__diamond_print" && self.find_function(name) == nil
     return self.parse_diamond_terminal_call() if name == "__diamond_terminal" && self.find_function(name) == nil
+    if name == "__diamond_mysql_rows" && self.find_function(name) == nil
+      return self.parse_shaped_builtin_arguments(name, [name, 209, 4, 0, 0, Type::INT, nil])
+    end
     if name == "__diamond_postgres_rows" && self.find_function(name) == nil
       return self.parse_shaped_builtin_arguments(name, [name, 207, 4, 0, 0, Type::INT, nil])
     end

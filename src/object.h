@@ -442,6 +442,8 @@ typedef struct DiamondFileHandle {
      * input on one stream, and glibc's fread of a whole buffer's worth skips
      * its own, leaving a request unsent while the reply is awaited. */
     bool write_pending;
+    /* Read by read or gets, so the stream may hold bytes that readpartial must return first. */
+    bool read_ahead;
 } DiamondFileHandle;
 
 typedef struct DiamondListenerHandle {

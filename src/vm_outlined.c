@@ -4644,14 +4644,15 @@ DiamondVmStatus outlined_rsa_encrypt(DiamondVm *vm,const DiamondChunk *chunk,Dia
     VM_PROPAGATE(status);HELPER_DONE;
 }
 
-/* DIAMOND_OP_DATABASE_ROWS: `__diamond_postgres_rows(buffer, offset, columns, rows)`. */
+/* DIAMOND_OP_POSTGRES_ROWS and DIAMOND_OP_MYSQL_ROWS: `__diamond_postgres_rows(buffer, offset,
+ * columns, rows)` and `__diamond_mysql_rows`. */
 __attribute__((noinline))
-DiamondVmStatus outlined_database_rows(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+DiamondVmStatus outlined_database_rows(DiamondVm *vm,bool mysql,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref) {
     size_t ip=*ip_ref;
     uint16_t dest=0,buffer=0,offset=0,columns=0,rows=0;
     READ_SHORT(dest);READ_SHORT(buffer);READ_SHORT(offset);READ_SHORT(columns);READ_SHORT(rows);
-    const DiamondVmStatus status=database_rows_helper(vm,registers[buffer],registers[offset],
+    const DiamondVmStatus status=database_rows_helper(vm,mysql,registers[buffer],registers[offset],
         registers[columns],registers[rows],&registers[dest]);
     VM_PROPAGATE(status);HELPER_DONE;
 }

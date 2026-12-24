@@ -438,6 +438,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `mjolnir` | Stateless data mapper on Arel: schemas, immutable queries, changesets, a Repo, and migrations |
 | `multipart` | Parse multipart form data and file uploads |
 | `mustache` | Mustache templates rendered at run time |
+| `mysql` | MySQL and MariaDB over a socket, without a client library and with the built-in driver's API (experimental) |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |
 | `postgresql` | PostgreSQL over a socket, without libpq and with the built-in driver's API (experimental) |
 | `presence` | Combine session heartbeats into online status with SQLite |

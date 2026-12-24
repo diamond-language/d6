@@ -784,6 +784,10 @@ test-presence-package: $(TARGET)
 test-minitest-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/minitest/test.sh
 
+.PHONY: test-mysql-package
+test-mysql-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mysql/test.sh
+
 .PHONY: test-postgresql-package
 test-postgresql-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/postgresql/test.sh
@@ -885,6 +889,7 @@ test-database-dialects:
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/arel/test_postgres_dialect.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/active_record/test_postgres.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/postgresql/test_live.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mysql/test_live.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mjolnir/test_dialects.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/live/test_dialects.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/calls/test_dialects.sh
@@ -1430,6 +1435,7 @@ test-integration:
 	$(MAKE) test-logger-package
 	$(MAKE) test-minitest-package
 	$(MAKE) test-stealth-package
+	$(MAKE) test-mysql-package
 	$(MAKE) test-postgresql-package
 	$(MAKE) test-presence-package
 	$(MAKE) test-csv-package

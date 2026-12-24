@@ -1408,8 +1408,10 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
             offset=four_registers(stream,chunk,"TLS_START_HANDSHAKE",offset, &valid);break;
         case DIAMOND_OP_TLS_CONNECT:
             offset=four_registers(stream,chunk,"TLS_CONNECT",offset, &valid);break;
-        case DIAMOND_OP_DATABASE_ROWS:
-            offset=five_registers(stream,chunk,"DATABASE_ROWS",offset, &valid);break;
+        case DIAMOND_OP_POSTGRES_ROWS:
+            offset=five_registers(stream,chunk,"POSTGRES_ROWS",offset, &valid);break;
+        case DIAMOND_OP_MYSQL_ROWS:
+            offset=five_registers(stream,chunk,"MYSQL_ROWS",offset, &valid);break;
         case DIAMOND_OP_PBKDF2:
             offset=five_registers(stream,chunk,"PBKDF2",offset, &valid);break;
         case DIAMOND_OP_TLS_LISTEN:

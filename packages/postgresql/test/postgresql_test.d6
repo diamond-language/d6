@@ -189,6 +189,9 @@ class PostgreSQLTest
     Minitest.assert_equal(
       "malformed message from the server / PostgreSQL connection is closed",
       PostgreSQLTest.serve(["C" + [2].pack("N")], 1))
+    Minitest.assert_equal(
+      "malformed message from the server / PostgreSQL connection is closed",
+      PostgreSQLTest.serve([message("T", [1].pack("n") + "name")], 1))
   end
 end
 

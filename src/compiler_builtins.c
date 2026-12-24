@@ -3427,12 +3427,14 @@ uint16_t parse_rsa_encrypt_call(Compiler *compiler) {
     return dest;
 }
 
-/* `__diamond_postgres_rows(buffer, offset, columns, rows)`, for the `postgresql` cut. */
-uint16_t parse_postgres_rows_call(Compiler *compiler) {
+/* `__diamond_postgres_rows(buffer, offset, columns, rows)` and `__diamond_mysql_rows`, for the
+ * database cuts. */
+uint16_t parse_database_rows_call(Compiler *compiler,bool mysql) {
     uint16_t arguments[4];
-    if(!parse_builtin_arguments(compiler,"__diamond_postgres_rows",4,0,arguments))return 0;
+    if(!parse_builtin_arguments(compiler,
+           mysql?"__diamond_mysql_rows":"__diamond_postgres_rows",4,0,arguments))return 0;
     const uint16_t dest=allocate_register(compiler);
-    emit_opcode(compiler,DIAMOND_OP_DATABASE_ROWS);
+    emit_opcode(compiler,mysql?DIAMOND_OP_MYSQL_ROWS:DIAMOND_OP_POSTGRES_ROWS);
     emit_register(compiler,dest);
     for(size_t index=0;index<4;index++)emit_register(compiler,arguments[index]);
     compiler->known_types[dest]=DIAMOND_TYPE_INT;

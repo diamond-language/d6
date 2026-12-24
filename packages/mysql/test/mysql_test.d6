@@ -1,0 +1,238 @@
+# The parts of the cut that need no server: logins, requests and reading replies. test_live.sh
+# covers the rest.
+require_cut "minitest"
+require_cut "mysql"
+
+NUL = [0].pack("C")
+
+def packet(body, sequence = 0) -> String = [body.bytesize() | (sequence << 24)].pack("V") + body
+
+def sized(text) -> String = [text.bytesize()].pack("C") + text
+
+def column(name, type, flags = 0, decimals = 0) -> String
+  packet(sized("def") + sized("") * 3 + sized(name) + sized("") + "\x0c" + [45, 100, type, flags, decimals, 0].pack("vVCvCv"))
+end
+
+# MySQL's binary rows, for [names, kinds] of a BIGINT, a DOUBLE and a VARCHAR.
+COLUMNS = [["n", "f", "t"], [8, 5, 253]]
+END_OF_ROWS = packet([254, 0, 0].pack("Cvv"))
+
+def row(number, float, text) -> String
+  packet(NUL * 2 + [number].pack("q<") + [float].pack("E") + sized(text))
+end
+
+def greeting() -> String
+  packet([10].pack("C") + "8.0-pretend" + NUL + [7].pack("V") + "12345678" + NUL + [65535, 45, 2, 65535, 21].pack("vCvvC") +
+    NUL * 10 + "123456789012" + NUL + "mysql_native_password" + NUL)
+end
+
+# Runs the same query twice, in a thread of its own, and returns what came of it as text.
+def ask_twice(path)
+  db = MySQL.open(path, "u", "p", "", 0)
+  answers = []
+  2.times() do
+    begin
+      answers.push(db.query("SELECT n FROM t").inspect())
+    rescue error: MySQLError
+      answers.push(error.message())
+    end
+  end
+  db.close()
+  answers.join(" / ")
+rescue error: MySQLError
+  "refused: #{error.message()}"
+end
+
+class MySQLTest
+  def self.test_scrambles()
+    challenge = "12345678901234567890"
+    once = Digest.sha1("secret")
+    answer = MySQLLogin.native("secret", challenge)
+    Minitest.assert_equal(20, answer.bytesize())
+    # The server undoes it: the answer over SHA1(challenge + stored) gives SHA1(password).
+    stored = [Digest.sha1([once].pack("H*"))].pack("H*")
+    undone = MySQLLogin.xor(answer, [Digest.sha1(challenge + stored)].pack("H*"))
+    Minitest.assert_equal(once, undone.unpack1("H*"))
+    answer = MySQLLogin.caching_sha2("secret", challenge)
+    stored = [Digest.sha256([Digest.sha256("secret")].pack("H*"))].pack("H*")
+    undone = MySQLLogin.xor(answer, [Digest.sha256(stored + challenge)].pack("H*"))
+    Minitest.assert_equal(Digest.sha256("secret"), undone.unpack1("H*"))
+  end
+
+  def self.test_passwords_stay_private()
+    Minitest.assert_equal("", MySQLLogin.answer("mysql_native_password", "", "x", false))
+    Minitest.assert_equal("", MySQLLogin.answer("caching_sha2_password", "", "x", false))
+    Minitest.assert_equal("\x01", MySQLLogin.answer("sha256_password", "secret", "x", false))
+    Minitest.assert_equal("secret" + NUL, MySQLLogin.answer("sha256_password", "secret", "x", true))
+    Minitest.assert_equal("secret" + NUL, MySQLLogin.answer("mysql_clear_password", "secret", "x", true))
+    Minitest.assert_raises[MySQLError]() do MySQLLogin.answer("mysql_clear_password", "secret", "x", false) end
+    Minitest.assert_raises[MySQLError]() do MySQLLogin.answer("client_ed25519", "secret", "x", true) end
+  end
+
+  def self.test_numbers()
+    [0, 1, 250].each() do |value| Minitest.assert_equal([value, 1], MySQLSession.counted([value].pack("C"), 0)) end
+    Minitest.assert_equal([65535, 3], MySQLSession.counted("\xfc\xff\xff", 0))
+    Minitest.assert_equal([65536, 4], MySQLSession.counted("\xfd\x00\x00\x01", 0))
+    Minitest.assert_equal([16777216, 9], MySQLSession.counted([254, 16777216].pack("CQ<"), 0))
+    ["", "\xfc\x01", "\xfe\x01\x02"].each() do |bad|
+      Minitest.assert_raises[IOError]() do MySQLSession.counted(bad, 0) end
+    end
+    [0, 1, 250, 251, 65535, 65536].each() do |size|
+      text = MySQLSession.sized("x" * size)
+      counted = MySQLSession.counted(text, 0)
+      Minitest.assert_equal([size, text.bytesize()], [counted[0], counted[1] + size])
+    end
+    [0, 1023, 1024, 4294967295, 4294967296, -1, -9223372036854775808].each() do |value|
+      Minitest.assert_equal(value, MySQLSession.wide_number(value).unpack1("q<"))
+    end
+  end
+
+  def self.test_rows()
+    buffer = row(-42, 1.5, "é") + packet(NUL + [4 | 8 | 16].pack("C")) + END_OF_ROWS
+    rows = []
+    stopped = __diamond_mysql_rows(buffer, 0, COLUMNS, rows)
+    Minitest.assert_equal([{"n": -42, "f": 1.5, "t": "é"}, {"n": nil, "f": nil, "t": nil}], rows)
+    Minitest.assert_equal(buffer.bytesize() - END_OF_ROWS.bytesize(), stopped)
+    # A reply can stop anywhere: only whole rows are read, and reading goes on from there.
+    (0..buffer.bytesize()).each() do |size|
+      partial = []
+      from = __diamond_mysql_rows(buffer.byteslice(0, size), 0, COLUMNS, partial)
+      Minitest.assert_equal(stopped, __diamond_mysql_rows(buffer, from, COLUMNS, partial))
+      Minitest.assert_equal(rows, partial)
+    end
+  end
+
+  def self.test_types()
+    values = [[1 | 256, "\xff", 255], [1, "\xff", -1], [2, "\xfe\xff", -2], [9 | 256, "\xff\xff\xff\x00", 16777215],
+      [3, "\x00\x00\x00\x80", -2147483648], [8 | 256, "\xff" * 8, 18446744073709551615], [13, "\xea\x07", 2026],
+      [4 | (31 << 16), [1.1].pack("e"), 1.1], [4 | (2 << 16), [12345.67].pack("e"), 12345.67], [246, sized("-0.50"), -0.5],
+      [10, "\x00", "0000-00-00"], [10, "\x04\xea\x07\x0c\x18", "2026-12-24"],
+      [12, "\x04\xea\x07\x0c\x18", "2026-12-24 00:00:00"],
+      [12 | (3 << 16), "\x0b\xea\x07\x0c\x18\x01\x02\x03" + [450000].pack("V"), "2026-12-24 01:02:03.450"],
+      [11, "\x00", "00:00:00"], [11, "\x08\x01\x01\x00\x00\x00\x02\x03\x04", "-26:03:04"], [252, sized("\x00\xff"), "\x00\xff"]]
+    values.each() do |value|
+      rows = []
+      __diamond_mysql_rows(packet(NUL * 2 + value[1]), 0, [["v"], [value[0]]], rows)
+      Minitest.assert_equal([{"v": value[2]}], rows)
+    end
+  end
+
+  def self.test_damaged_rows()
+    [packet(NUL), packet(NUL * 2 + "short"), packet(NUL * 18 + "\xfb"), packet(NUL * 18 + "\x05four"),
+     packet(NUL * 18 + "\xfe" + "\xff" * 8)].each() do |bad|
+      Minitest.assert_raises[IOError]() do __diamond_mysql_rows(bad, 0, COLUMNS, []) end
+    end
+    Minitest.assert_raises[IOError]() do
+      __diamond_mysql_rows(packet(NUL * 2 + "\x0d" + "x" * 13), 0, [["d"], [12]], [])
+    end
+    good = row(1, 2.0, "text")
+    [[nil, 0, COLUMNS, []], [good, -1, COLUMNS, []], [good, 1000, COLUMNS, []], [good, 0, [["a"], [0, 1]], []],
+     [good, 0, 1, []], [good, 0, -1, nil], [nil, 0, 1, nil], [good, 1000, 1, nil]].each() do |bad|
+      Minitest.assert_raises[TypeError]() do __diamond_mysql_rows(bad[0], bad[1], bad[2], bad[3]) end
+    end
+    # Every byte changed in turn: a reply is read, refused or left for later, never past its end.
+    kinds = [["n", "f", "t", "d"], [8, 5, 253, 12]]
+    bytes = (packet(NUL * 2 + [1, 2].pack("q<q<") + sized("text") + "\x07\xea\x07\x0c\x18\x01\x02\x03") * 2).bytes()
+    bytes.length().times() do |at|
+      [0, 1, 127, 128, 251, 255].each() do |value|
+        changed = bytes.dup()
+        changed[at] = value
+        begin
+          Minitest.assert(__diamond_mysql_rows(changed.pack("C*"), 0, kinds, []) <= bytes.length())
+        rescue error: IOError
+        end
+      end
+    end
+  end
+
+  def self.test_finding_packets()
+    buffer = packet("one") + packet("") + packet("three")
+    Minitest.assert_equal([0, 7, 11, 20, -1], (0..4).to_a().map() do |count| __diamond_mysql_rows(buffer, 0, count, nil) end)
+    Minitest.assert_equal(-1, __diamond_mysql_rows(buffer.byteslice(0, 6), 0, 1, nil))
+    # A packet of the greatest length goes on in the next.
+    long = "\xff\xff\xff\x00" + "x" * 16777215
+    Minitest.assert_equal(-1, __diamond_mysql_rows(long, 0, 1, nil))
+    Minitest.assert_equal(long.bytesize() + 4, __diamond_mysql_rows(long + packet("", 1), 0, 1, nil))
+  end
+
+  # Plays a server that lets anyone in, then answers with `replies` in turn: each is an Array of
+  # pieces, written one at a time.
+  def self.serve(replies, welcome = nil) -> String
+    directory = Dir.mktmpdir()
+    path = "#{directory}/mysqld.sock"
+    listener = UNIXServer.listen(path)
+    begin
+      client = Thread.new(ask_twice, path)
+      conn = listener.accept()
+      if welcome != nil
+        conn.write(welcome)
+      else
+        conn.write(greeting())
+        conn.readpartial(65536)
+        conn.write(packet(NUL * 3 + "\x02\x00\x00\x00", 2))
+        replies.each() do |pieces|
+          conn.readpartial(65536)
+          pieces.each() do |piece|
+            conn.write(piece)
+            sleep(0.001)
+          end
+        end
+      end
+      conn.close()
+      client.join()
+    ensure
+      listener.close()
+      Dir.delete_tree(directory)
+    end
+  end
+
+  def self.in_pieces(reply, size) -> Array
+    pieces = []
+    at = 0
+    while at < reply.bytesize()
+      pieces.push(reply.byteslice(at, size))
+      at = at + size
+    end
+    pieces
+  end
+
+  def self.test_a_reply_in_pieces()
+    prepared = packet([0, 1, 1, 0, 0, 0].pack("CVvvCv")) + column("n", 8) + END_OF_ROWS
+    result = packet("\x01") + column("n", 8) + END_OF_ROWS + packet(NUL * 2 + [1].pack("q<")) + packet(NUL * 2 + [22].pack("q<")) + END_OF_ROWS
+    exchange = [MySQLTest.in_pieces(prepared, 5), MySQLTest.in_pieces(result, 5)]
+    rows = [{"n": 1}, {"n": 22}].inspect()
+    Minitest.assert_equal("#{rows} / #{rows}", MySQLTest.serve(exchange + exchange))
+  end
+
+  def self.test_a_server_that_goes_away()
+    lost = "Lost connection to server during query / MySQL connection is closed"
+    Minitest.assert_equal(lost, MySQLTest.serve([[packet("\x00").byteslice(0, 3)]]))
+    Minitest.assert_equal("malformed packet from the server / MySQL connection is closed", MySQLTest.serve([[packet("\x00\x01")]]))
+  end
+
+  def self.test_a_server_that_refuses()
+    Minitest.assert_equal("refused: Too many connections", MySQLTest.serve([], packet("\xff\x10\x04Too many connections")))
+    Minitest.assert_equal("refused: unsupported protocol version 9", MySQLTest.serve([], packet("\x09old")))
+    Minitest.assert(MySQLTest.serve([], packet("\x0a8.0")).start_with?("refused: "))
+  end
+
+  def self.test_options()
+    Minitest.assert_raises[ArgumentError]() do MySQL.open("h", "u", "p", "d", 1, {"ssl" => true}) end
+    Minitest.assert_raises[ArgumentError]() do MySQL.open("h", "u\x00", "p", "d", 1) end
+    Minitest.assert_raises[TypeError]() do MySQL.open("h", "u", "p", "d", 65536) end
+  end
+end
+
+suite = Minitest.new()
+suite.test("scrambles", MySQLTest.test_scrambles)
+suite.test("passwords stay private", MySQLTest.test_passwords_stay_private)
+suite.test("numbers", MySQLTest.test_numbers)
+suite.test("rows", MySQLTest.test_rows)
+suite.test("types", MySQLTest.test_types)
+suite.test("damaged rows", MySQLTest.test_damaged_rows)
+suite.test("finding packets", MySQLTest.test_finding_packets)
+suite.test("a reply in pieces", MySQLTest.test_a_reply_in_pieces)
+suite.test("a server that goes away", MySQLTest.test_a_server_that_goes_away)
+suite.test("a server that refuses", MySQLTest.test_a_server_that_refuses)
+suite.test("options", MySQLTest.test_options)
+exit(suite.run() ? 0 : 1)

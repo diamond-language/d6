@@ -716,10 +716,12 @@ typedef enum DiamondOpCode : uint8_t {
     DIAMOND_OP_RSA_ENCRYPT,
     /* dest, buffer, offset, [names, kinds], rows: decodes a PostgreSQL reply's rows (src/vm_wire.c),
      * for the `postgresql` cut's private `__diamond_postgres_rows`. */
-    DIAMOND_OP_DATABASE_ROWS,
+    DIAMOND_OP_POSTGRES_ROWS,
     /* dest, handle, number: a list of prepared statements to release (src/vm_wire.c), for the
      * database cuts' private `__diamond_statement_release`. */
     DIAMOND_OP_STATEMENT_RELEASE,
+    /* As POSTGRES_ROWS, for MySQL's binary rows and the `mysql` cut's `__diamond_mysql_rows`. */
+    DIAMOND_OP_MYSQL_ROWS,
     DIAMOND_OP_COUNT,
 } DiamondOpCode;
 

@@ -1,0 +1,50 @@
+# The ways to prove a password to MySQL and MariaDB. Each takes the random bytes the server sent.
+class MySQLLogin
+  NUL = [0].pack("C")
+
+  # What to answer the server's first challenge with, for the login method (`plugin`) it names.
+  # `private_line` is true when nobody else can read the connection: over TLS or a Unix socket.
+  def self.answer(plugin: String, password: String, challenge: String, private_line: Bool) -> String
+    if plugin == "mysql_native_password"
+      return password == "" ? "" : MySQLLogin.native(password, challenge)
+    elsif plugin == "caching_sha2_password"
+      return password == "" ? "" : MySQLLogin.caching_sha2(password, challenge)
+    elsif plugin == "sha256_password"
+      return NUL if password == ""
+      # A lone 1 asks for the server's public key.
+      return private_line ? password + NUL : [1].pack("C")
+    elsif plugin == "mysql_clear_password"
+      return password + NUL if private_line
+      raise MySQLError.new("the server wants the password in the clear: connect with \"tls\" => true")
+    end
+    raise MySQLError.new("authentication plugin '#{plugin}' is not supported")
+  end
+
+  def self.native(password, challenge) -> String
+    once = [Digest.sha1(password)].pack("H*")
+    twice = [Digest.sha1(once)].pack("H*")
+    MySQLLogin.xor(once, [Digest.sha1(challenge + twice)].pack("H*"))
+  end
+
+  def self.caching_sha2(password, challenge) -> String
+    once = [Digest.sha256(password)].pack("H*")
+    twice = [Digest.sha256(once)].pack("H*")
+    MySQLLogin.xor(once, [Digest.sha256(twice + challenge)].pack("H*"))
+  end
+
+  # The password for a connection others can read, locked with the server's public key.
+  def self.sealed(password, challenge, key) -> String
+    __diamond_rsa_encrypt(key, MySQLLogin.xor(password + NUL, challenge))
+  end
+
+  # `data` with `mask` over it, repeated as often as it takes.
+  def self.xor(data, mask) -> String
+    others = mask.bytes()
+    index = -1
+    mixed = data.bytes().map() do |byte|
+      index = index + 1
+      byte ^ others[index % others.length()]
+    end
+    mixed.pack("C*")
+  end
+end

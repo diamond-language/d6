@@ -1,0 +1,1 @@
+{"name": "mysql", "version": "0.1.0", "summary": "MySQL and MariaDB databases, over a socket and without a client library (experimental)", "license": "MIT", "d6": ">=2.6.0", "experimental": true, "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}], "dependencies": {}}

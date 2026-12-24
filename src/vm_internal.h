@@ -2190,9 +2190,9 @@ DIAMOND_INTERNAL DiamondVmStatus outlined_unix_socket(DiamondVm *vm,const Diamon
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_pbkdf2(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
-DIAMOND_INTERNAL DiamondVmStatus database_rows_helper(DiamondVm *vm,DiamondValue buffer_value,DiamondValue offset_value,
+DIAMOND_INTERNAL DiamondVmStatus database_rows_helper(DiamondVm *vm,bool mysql,DiamondValue buffer_value,DiamondValue offset_value,
         DiamondValue columns_value,DiamondValue rows_value,DiamondValue *result);
-DIAMOND_INTERNAL DiamondVmStatus outlined_database_rows(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+DIAMOND_INTERNAL DiamondVmStatus outlined_database_rows(DiamondVm *vm,bool mysql,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus statement_release_helper(DiamondVm *vm,DiamondValue handle_value,DiamondValue number,
         DiamondValue *result);
