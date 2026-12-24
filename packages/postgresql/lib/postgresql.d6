@@ -1,0 +1,9 @@
+## PostgreSQL databases.
+##
+##     require_cut "postgresql"
+##
+##     db = PostgreSQL.open("postgresql://app:secret@localhost/app")
+##     db.query("SELECT 1 AS one")   # => [{"one": 1}]
+##
+## This release is for d6 2.x, where `PostgreSQL` and `PostgreSQLError` are built in, so it
+## defines nothing. In d6 3.0 the cut brings the driver itself.

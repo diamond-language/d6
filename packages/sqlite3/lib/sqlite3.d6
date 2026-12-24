@@ -1,0 +1,9 @@
+## SQLite databases.
+##
+##     require_cut "sqlite3"
+##
+##     db = SQLite3.open("data.db")
+##     db.query("SELECT 1 AS one")   # => [{"one": 1}]
+##
+## This release is for d6 2.x, where `SQLite3` and `SQLite3Error` are built in, so it
+## defines nothing. In d6 3.0 the cut brings the driver itself.

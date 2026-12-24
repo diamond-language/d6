@@ -1,0 +1,14 @@
+# A program that loads the cut uses the driver built into d6. Nothing listens on port 1, so
+# this needs no server; packages/arel/test_postgres_dialect.sh tests the driver with one.
+require_cut "postgresql"
+
+def query(db: PostgreSQL) -> Array = db.query("SELECT 1 AS one")
+
+raised = false
+begin
+  query(PostgreSQL.open("host=127.0.0.1 port=1 dbname=none user=none"))
+rescue error: PostgreSQLError
+  raised = true
+end
+raise "opening a connection to nothing didn't raise PostgreSQLError" if !raised
+puts("postgresql: cut test passed")

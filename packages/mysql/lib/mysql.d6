@@ -1,0 +1,9 @@
+## MySQL and MariaDB databases.
+##
+##     require_cut "mysql"
+##
+##     db = MySQL.open("127.0.0.1", "app", "secret", "app", 3306)
+##     db.query("SELECT 1 AS one")   # => [{"one": 1}]
+##
+## This release is for d6 2.x, where `MySQL` and `MySQLError` are built in, so it
+## defines nothing. In d6 3.0 the cut brings the driver itself.
