@@ -1273,3 +1273,10 @@ The pre-publication snapshot passed restore verification
 (`~/diamond-registry-backups/cutbackup-2026-12-24-031241-pre-calls-heimdall`). We shredded the local file and revoked
 credential 111 (30 minutes, publishing only those two cuts) immediately after publication.
 `tools/verify_registry_launch.d6` verified all 35 public cuts, including a locked reinstall.
+
+On 2026-12-24 UTC we published `terminal_program` 0.3.5 from diamond-language/legbracelet main `d9fdb04` (legbracelet#41:
+pictures in the text of a view, JPEG and GIF). The archive SHA-256 is
+`68e23743ea1d95c009be60635c0c395aa090f33f92970b1cb88358a3c614c365`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-24-050845-pre-terminal_program`). We shredded the local file
+and revoked credential 112 (30 minutes, publishing only this cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 9, including a locked reinstall.
