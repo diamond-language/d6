@@ -234,6 +234,14 @@ DiamondVmStatus udp_socket_helper(DiamondVm *vm,bool bind_socket,
 static DiamondVmStatus resolve_interruptible(DiamondVm *vm,const char *host,
     const char *service,int64_t port,struct addrinfo **results,int *gai_error);
 
+/* `write` sends its text at once, so don't let the kernel hold a small one back until the other
+ * side acknowledges the last (Nagle's algorithm): a reply written in two parts would wait 40 ms
+ * or more. A Unix socket has no such option, and the failure is harmless. */
+static void socket_send_at_once(int descriptor) {
+    const int no_delay=1;
+    (void)setsockopt(descriptor,IPPROTO_TCP,TCP_NODELAY,&no_delay,sizeof no_delay);
+}
+
 /* Shared getaddrinfo/socket/connect dance behind TCPSocket.connect and
  * TLSSocket.connect -- both need a connected fd before doing anything
  * TLS-specific, so this is exactly the code TCP_CONNECT's own handler
@@ -328,10 +336,7 @@ DiamondVmStatus tcp_connect_helper(DiamondVm *vm,const DiamondString *host,
                  (int)host->length,host->chars,port_text,strerror(last_errno));
         return DIAMOND_VM_IO_ERROR;
     }
-    /* write sends its text at once, so don't let the kernel hold a small one back for the
-     * acknowledgement of the last (Nagle's algorithm). */
-    const int no_delay=1;
-    (void)setsockopt(connected_fd,IPPROTO_TCP,TCP_NODELAY,&no_delay,sizeof no_delay);
+    socket_send_at_once(connected_fd);
     *out_fd=connected_fd;
     return DIAMOND_VM_OK;
 }
@@ -713,6 +718,7 @@ DiamondVmStatus tcp_connect_nonblocking_helper(DiamondVm *vm,
         goto close_failed;
     const int result=connect(fd,address_info->ai_addr,address_info->ai_addrlen);
     if(result<0&&errno!=EINPROGRESS&&errno!=EINTR)goto close_failed;
+    socket_send_at_once(fd);
     freeaddrinfo(address_info);
     DiamondSocketHandle *handle=allocate_socket_handle(vm,fd);
     if(handle==nullptr) {close(fd);return DIAMOND_VM_OUT_OF_MEMORY;}
@@ -1668,6 +1674,7 @@ DiamondVmStatus listener_invoke_helper(DiamondVm *vm,
         snprintf(vm->error,sizeof vm->error,"accept failed: %s",strerror(errno));
         return DIAMOND_VM_IO_ERROR;
     }
+    socket_send_at_once(client_fd);
     if(listener->nonblocking) {
         /* Unlike some other platforms, Linux's accept() never
          * inherits O_NONBLOCK from the listening socket -- the
