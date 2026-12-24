@@ -1262,3 +1262,14 @@ On 2026-12-23 UTC we published `calls` 0.2.0 from d6 main `dba5a39c` (#827). The
 verification (`~/diamond-registry-backups/cutbackup-2026-12-23-070251-pre-calls`). We shredded the local file and
 revoked credential 110 (30 minutes, publishing only that cut) immediately after publication.
 `tools/verify_registry_launch.d6` verified all 35 public cuts, including a locked reinstall.
+
+On 2026-12-24 UTC we published `calls` 0.2.1 and `heimdall` 0.2.2 from d6 main `43543cd2` (#828). The archive SHA-256s
+were:
+
+- `calls` `4b2b3ecef0856d370268d610ad013f95700e1240a19816bbf98bfa83911335ba`
+- `heimdall` `eddff308711cd49a484712fbc6b7dbe59916a97038f1dac536018faabad5c6a6`
+
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-24-031241-pre-calls-heimdall`). We shredded the local file and revoked
+credential 111 (30 minutes, publishing only those two cuts) immediately after publication.
+`tools/verify_registry_launch.d6` verified all 35 public cuts, including a locked reinstall.
