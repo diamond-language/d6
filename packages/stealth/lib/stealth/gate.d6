@@ -1,0 +1,256 @@
+module Stealth
+  ## Middleware that shows a "coming soon" page to everyone without a beta key. Entering a key
+  ## sets a signed cookie, and the app works as usual from then on.
+  ##
+  ## Put it before anything that shouldn't run for outsiders. In a threaded gremlin server,
+  ## make it in the chain builder, so each worker has its own.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "stealth"
+  ##
+  ## class Site
+  ##   def self.page(request, context) = [200, {"Content-Type": "text/plain"}, "the app"]
+  ## end
+  ##
+  ## gate = Stealth::Gate.new("Lantern", "a secret of 32 characters or more", keys: ["friends-of-ada"])
+  ## chain = rack_compose([gate.call], Site.page)
+  ##
+  ## visit = {"method": "GET", "path": "/", "headers": {"accept": "text/html"}, "body": ""}
+  ## rack_run_chain(chain, 0, visit, {})[2].include?("Coming soon")   # => true
+  ##
+  ## enter = {"method": "POST", "path": "/stealth/key", "headers": {}, "body": "key=Friends+of+Ada&to=/"}
+  ## [status, headers, body] = rack_run_chain(chain, 0, enter, {})
+  ## status                # => 303
+  ## headers["Location"]   # => "/"
+  ##
+  ## cookie = headers["Set-Cookie"].split(";")[0]
+  ## visit = {"method": "GET", "path": "/", "headers": {"accept": "text/html", "cookie": cookie}, "body": ""}
+  ## rack_run_chain(chain, 0, visit, {})[2]   # => "the app"
+  ## ```
+  class Gate
+    COOKIE = "stealth"
+    # Per visitor and worker.
+    KEY_TRIES = 10
+    KEY_SECONDS = 900
+    ASK_TRIES = 5
+    ASK_SECONDS = 3600
+
+    ## - `name`: your app's name, in large letters.
+    ## - `secret`: signs the cookie; at least 32 characters. Changing it puts everyone out.
+    ## - `tagline`: a sentence under the name.
+    ## - `keys`: fixed beta keys, such as `[ENV["BETA_KEY"]]`. They need no database, work any number of
+    ##   times, and removing one puts out the people who used it.
+    ## - `guests`: a `Stealth::GuestList`, for keys you make and revoke while the app runs.
+    ## - `invites`: true adds the "Request an invite" button. It needs `guests`.
+    ## - `accent`: the color of the button and the light on the name, as `"#rrggbb"`.
+    ## - `path`: where the gate's own pages are.
+    ## - `open`: paths anyone can reach, such as `["/health", "/webhooks/"]`. One that ends in
+    ##   `/` covers everything under it.
+    ## - `days`: how long a browser stays let in.
+    ## - `secure`: false lets the cookie work over plain HTTP.
+    ## - `client`: a function from a request to the visitor's address, for limiting attempts. See
+    ##   `Stealth::Gate.client`, the default.
+    ## - `page`: a function that returns your own HTML for the page. See the README.
+    def initialize(name: String, secret: String, tagline: String | Nil = nil, keys: Array = [], guests: GuestList | Nil = nil,
+                   invites: Bool = false, accent: String = "#ffd98a", path: String = "/stealth", open: Array = [],
+                   days: Int = 90, secure: Bool = true, client: Callable[1] | Nil = nil, page: Callable[1] | Nil = nil)
+      raise ArgumentError.new("stealth needs a secret of at least 32 characters") if secret.length() < 32
+      raise ArgumentError.new("stealth needs keys: or guests:, or nobody could get in") if keys.empty?() && guests == nil
+      raise ArgumentError.new("invites: true needs guests:, to save who asked") if invites && guests == nil
+      raise ArgumentError.new("accent is a color like #ffd98a") unless Regexp.new("^#[0-9a-fA-F]{6}$").match?(accent)
+      raise ArgumentError.new("path is like /stealth") unless Regexp.new("^(/[A-Za-z0-9_-]+)+$").match?(path)
+      raise ArgumentError.new("days must be at least 1") if days < 1
+      keys.each() do |key|
+        raise ArgumentError.new("a beta key is missing: is its environment variable set?") if key == nil
+        Stealth::Codes.check!(key)
+      end
+      @name = name
+      # Its own signing key, so an app can pass a secret it also signs other cookies with.
+      @secret = HMAC.sha256(secret, "stealth cookie")
+      @tagline = tagline
+      @keys = keys.map() do |key| Stealth::Codes.digest(key) end
+      @guests = guests
+      @invites = invites
+      @accent = accent
+      @path = path
+      @open = open
+      @seconds = days * 86400
+      @secure = secure
+      @client = client == nil ? Stealth::Gate.client : client
+      @page = page
+      @key_tries = Stealth::Throttle.new(KEY_TRIES, KEY_SECONDS)
+      @asks = Stealth::Throttle.new(ASK_TRIES, ASK_SECONDS)
+    end
+
+    ## The middleware: pass `gate.call` to `rack_compose`.
+    ##
+    ## Without a key, a browser asking for a page gets the "coming soon" page and everything else
+    ## gets `401`. The gate answers its own paths itself: `/stealth`, `/stealth/key`,
+    ## `/stealth/invite`, and `/stealth/check`, which is `204` with a key and `401` without,
+    ## for a proxy to ask.
+    def call(request, context, forward)
+      path = request["path"].split("?")[0] || "/"
+      if path == @path || path.start_with?(@path + "/")
+        return self.own(request, path)
+      end
+      if self.open?(path) || self.admitted?(request)
+        return forward(request, context)
+      end
+      self.refuse(request)
+    end
+
+    ## Whether this request carries the cookie of a key that still counts.
+    def admitted?(request) -> Bool
+      value = cookie_parse(request["headers"]["cookie"] || "")[COOKIE]
+      return false if value == nil
+      signed = SignedCookies.verify(value, @secret)
+      return false if signed == nil
+      parts = signed.split(":")
+      return false if parts.length() != 2 || parts[1].to_i() <= Time.now().to_i()
+      return true if @keys.include?(parts[0])
+      @guests != nil && @guests.admits?(parts[0])
+    end
+
+    ## The visitor's address: the socket's, or behind a proxy on the same machine, the
+    ## `X-Real-IP` or last `X-Forwarded-For` address the proxy sent. nil when there's none, and
+    ## then attempts aren't limited.
+    ##
+    ## ```ruby
+    ## require_cut "stealth"
+    ##
+    ## Stealth::Gate.client({"headers": {"x-real-ip": "198.51.100.4"}, "peer_address": "203.0.113.9"})   # => "203.0.113.9"
+    ## Stealth::Gate.client({"headers": {"x-real-ip": "198.51.100.4"}, "peer_address": "127.0.0.1"})     # => "198.51.100.4"
+    ## ```
+    def self.client(request)
+      peer = request["peer_address"]
+      return nil if peer == nil
+      return peer unless peer.start_with?("127.") || peer == "::1"
+      headers = request["headers"]
+      return headers["x-real-ip"].strip() if headers["x-real-ip"] != nil
+      forwarded = headers["x-forwarded-for"]
+      return nil if forwarded == nil
+      last = forwarded.split(",").last()
+      last == nil ? nil : last.strip()
+    end
+
+    # An encoded or dotted path could mean another one to the app, so it's never open.
+    def open?(path: String) -> Bool
+      return false if path.include?("..") || path.include?("%") || path.include?("\\") || path.include?("//")
+      @open.any?() do |allowed|
+        allowed.end_with?("/") ? path.start_with?(allowed) : path == allowed
+      end
+    end
+
+    def reads?(request) -> Bool = request["method"] == "GET" || request["method"] == "HEAD"
+
+    def refuse(request)
+      if self.reads?(request) && (request["headers"]["accept"] || "").include?("text/html")
+        return self.show(200, {"to": Stealth::Gate.local(request["path"])})
+      end
+      self.plain(401, "This app isn't open yet.")
+    end
+
+    def own(request, path: String)
+      action = path.slice(@path.length(), path.length())
+      if self.reads?(request)
+        return self.front(request) if action == ""
+        return self.admitted?(request) ? [204, {"Cache-Control": "no-store"}, ""] : self.plain(401, "no beta key") if action == "/check"
+        return self.plain(404, "not found")
+      end
+      known = action == "/key" || (action == "/invite" && @invites)
+      return self.plain(404, "not found") unless known
+      return self.plain(405, "method not allowed", {"Allow": "POST"}) if request["method"] != "POST"
+      return self.plain(403, "sent from another site") if request["headers"]["sec-fetch-site"] == "cross-site"
+      fields = Stealth::Gate.fields(request["body"])
+      action == "/key" ? self.enter(request, fields) : self.ask(request, fields)
+    end
+
+    def front(request)
+      question = request["path"].index_of("?")
+      query = question == nil ? "" : request["path"].slice(question + 1, request["path"].length())
+      fields = Stealth::Gate.fields(query)
+      to = Stealth::Gate.local(fields["to"])
+      return self.go(to) if self.admitted?(request)
+      # Only filled in, never used: mail scanners and link previews open links too.
+      self.show(200, {"key": fields["key"] || "", "asked": fields["asked"] == "1", "to": to})
+    end
+
+    def enter(request, fields: Hash)
+      code = fields["key"] || ""
+      view = {"key": code, "to": Stealth::Gate.local(fields["to"]), "error_in": :key}
+      # Someone already in doesn't use up their key by entering it again.
+      return self.go(view["to"]) if self.admitted?(request)
+      unless @key_tries.allow?(@client(request))
+        view["error"] = "Too many tries. Wait 15 minutes, then try again."
+        return self.show(429, view)
+      end
+      digest = self.redeem(code)
+      if digest == nil
+        view["error"] = "That key doesn't work. Check it for typos, or it may have been used up."
+        return self.show(422, view)
+      end
+      signed = SignedCookies.sign("#{digest}:#{Time.now().to_i() + @seconds}", @secret)
+      cookie = cookie_serialize(COOKIE, signed, {"path": "/", "max_age": @seconds, "secure": @secure})
+      self.go(view["to"], {"Set-Cookie": cookie})
+    end
+
+    def redeem(code: String) -> String | Nil
+      return nil if code.length() > 100
+      digest = Stealth::Codes.digest(code)
+      return digest if @keys.include?(digest)
+      @guests == nil ? nil : @guests.redeem(code)
+    end
+
+    def ask(request, fields: Hash)
+      typed = fields["email"] || ""
+      view = {"email": typed, "to": "/", "error_in": :invite}
+      email = Stealth::GuestList.email(typed)
+      if email == nil
+        view["error"] = "That doesn't look like an email address."
+        return self.show(422, view)
+      end
+      unless @asks.allow?(@client(request))
+        view["error"] = "Too many requests from here. Try again in an hour."
+        return self.show(429, view)
+      end
+      # The answer is the same for an address that's there already, which would tell on others.
+      @guests.ask(email)
+      self.go(@path + "?asked=1")
+    end
+
+    # A form's fields. Text that isn't one has none.
+    def self.fields(text) -> Hash
+      begin
+        URI.decode_form(text || "")
+      rescue problem: StandardError
+        {}
+      end
+    end
+
+    # `to` if it's a path on this site, else "/". "//host" and "/\host" are other sites.
+    def self.local(to) -> String
+      return "/" if to == nil || to.length() > 2000
+      Regexp.new("^/([^/\\\\[:cntrl:]][^\\\\[:cntrl:]]*)?$").match?(to) ? to : "/"
+    end
+
+    def go(to: String, extra: Hash = {}) = [303, {"Location": to, "Cache-Control": "no-store"}.merge(extra), ""]
+
+    def plain(status: Int, text: String, extra: Hash = {})
+      [status, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"}.merge(extra), text]
+    end
+
+    def show(status: Int, details: Hash)
+      view = {"name": @name, "tagline": @tagline, "invites": @invites, "asked": false, "key": "", "email": "", "to": "/",
+        "error": nil, "error_in": nil, "key_action": @path + "/key", "invite_action": @path + "/invite"}.merge(details)
+      # The page's address can hold a key, so it isn't passed on to other sites.
+      headers = {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex", "Vary": "Cookie"}
+      return [status, headers, @page(view)] if @page != nil
+      nonce = SecureRandom.hex(16)
+      headers["Content-Security-Policy"] = "default-src 'none'; style-src 'nonce-#{nonce}'; img-src 'self'; " +
+        "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+      [status, headers, Stealth::Page.html(view, @accent, nonce)]
+    end
+  end
+end

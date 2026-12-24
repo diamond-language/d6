@@ -1,0 +1,1 @@
+{"name": "stealth", "version": "0.1.0", "summary": "A coming-soon page in front of an unreleased app: beta keys let people in, and visitors can ask for an invite", "license": "MIT", "d6": ">=2.5.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}], "dependencies": {"cookies": "^0.2.11", "mjolnir": "^0.7.5"}}

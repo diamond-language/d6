@@ -326,6 +326,18 @@
       "version": "0.1.3"
     },
     {
+      "archive": "stealth.tar",
+      "code_sha256": "3c14382f2b9a230b9de0e57d856fb2a5e0e36eed5011be8da75c898bb4baa36b",
+      "dependencies": {
+        "cookies": "^0.2.11",
+        "mjolnir": "^0.7.5"
+      },
+      "name": "stealth",
+      "sha256": "68f884145687151d996a64e5984cda79eadd7bc4c0d2b3a279a8452d8f792e7d",
+      "size": 52736,
+      "version": "0.1.0"
+    },
+    {
       "archive": "terminal.tar",
       "code_sha256": "383d4fcc1f1ba3a2c3264944764228cbf29692be5e32c02a79c4acd3bf48d160",
       "dependencies": {},

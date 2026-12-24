@@ -1,0 +1,6 @@
+require_cut "stealth"
+
+guests = Stealth::GuestList.new(Mjolnir::Repo.new(Mjolnir.open_sqlite(ENV["STEALTH_DB"])))
+[status, text] = Stealth::Commands.run(guests, ARGV)
+puts(text)
+exit(status)

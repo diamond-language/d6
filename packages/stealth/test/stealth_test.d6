@@ -1,0 +1,318 @@
+require_cut "minitest"
+require_cut "rack"
+require_cut "stealth"
+
+SECRET = "an example secret of 32 characters or more"
+PHONE = "203.0.113.9"
+
+class Site
+  def self.page(request, context) = [200, {"Content-Type": "text/plain"}, "the app #{request["path"]}"]
+end
+
+# STEALTH_DIALECT picks a live server that test_dialects.sh started.
+def open_db()
+  dialect = ENV["STEALTH_DIALECT"] || "sqlite"
+  return Mjolnir.open_sqlite(":memory:") if dialect == "sqlite"
+  return PostgreSQL.open(ENV["DIAMOND_PG_TEST_CONNINFO"]) if dialect == "postgres"
+  MySQL.open(ENV["DIAMOND_MYSQL_TEST_HOST"], ENV["DIAMOND_MYSQL_TEST_USER"], ENV["DIAMOND_MYSQL_TEST_PASSWORD"],
+    ENV["DIAMOND_MYSQL_TEST_DATABASE"], ENV["DIAMOND_MYSQL_TEST_PORT"].to_i())
+end
+
+def visitor(dialect)
+  case dialect
+  when "postgres" then Arel::PostgreSQLVisitor.new()
+  when "mysql" then Arel::MySQLVisitor.new()
+  when "mariadb" then Arel::MariaDBVisitor.new()
+  else nil
+  end
+end
+
+DB = open_db()
+
+def new_guests()
+  ["stealth_keys", "stealth_invites", "schema_migrations"].each() do |table| DB.execute("DROP TABLE IF EXISTS #{table}") end
+  Stealth::GuestList.tables().each() do |table| table.create(DB) end
+  Stealth::GuestList.new(Mjolnir::Repo.new(DB, visitor(ENV["STEALTH_DIALECT"])))
+end
+
+def send_to(gate, method: String, path: String, headers: Hash = {}, body: String = "", peer = PHONE)
+  request = {"method": method, "path": path, "headers": headers, "body": body, "peer_address": peer}
+  rack_run_chain(rack_compose([gate.call], Site.page), 0, request, {})
+end
+
+def browse(gate, path: String, cookie = nil)
+  headers = {"accept": "text/html,*/*"}
+  headers["cookie"] = cookie if cookie != nil
+  send_to(gate, "GET", path, headers)
+end
+
+def enter(gate, key: String, to: String = "/", peer = PHONE)
+  send_to(gate, "POST", "/stealth/key", {}, URI.encode_form({"key": key, "to": to}), peer)
+end
+
+def ask(gate, email: String, peer = PHONE)
+  send_to(gate, "POST", "/stealth/invite", {}, URI.encode_form({"email": email}), peer)
+end
+
+def cookie_of(response) = response[1]["Set-Cookie"].split(";")[0]
+
+def refused(message: String, &work)
+  begin
+    work()
+    Minitest.assert(false, "nothing was raised: #{message}")
+  rescue problem: ArgumentError
+    Minitest.assert(problem.message().include?(message), problem.message())
+  end
+end
+
+def run_tests()
+  def test_fixed_keys_let_people_in()
+    gate = Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"])
+    page = browse(gate, "/library?shelf=2")
+    Minitest.assert_equal(200, page[0])
+    Minitest.assert(page[2].include?("Coming soon"))
+    Minitest.assert(page[2].include?("name=\"to\" value=\"/library?shelf=2\""))
+    Minitest.refute(page[2].include?("Request an invite"))
+    Minitest.assert_equal(422, enter(gate, "friends-of-bob")[0])
+
+    inside = enter(gate, " Friends of Ada", "/library?shelf=2")
+    Minitest.assert_equal(303, inside[0])
+    Minitest.assert_equal("/library?shelf=2", inside[1]["Location"])
+    Minitest.assert(inside[1]["Set-Cookie"].include?("Secure"))
+    Minitest.assert(inside[1]["Set-Cookie"].include?("HttpOnly"))
+    cookie = cookie_of(inside)
+    Minitest.assert_equal("the app /library", browse(gate, "/library", cookie)[2])
+    # The gate's page sends people who are in on to the app.
+    Minitest.assert_equal(303, browse(gate, "/stealth", cookie)[0])
+  end
+
+  def test_taking_a_key_out()
+    cookie = cookie_of(enter(Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"]), "friends-of-ada"))
+    kept = Stealth::Gate.new("Lantern", SECRET, keys: ["another-key", "friends-of-ada"])
+    removed = Stealth::Gate.new("Lantern", SECRET, keys: ["another-key"])
+    resigned = Stealth::Gate.new("Lantern", SECRET + "!", keys: ["friends-of-ada"])
+    Minitest.assert(browse(kept, "/", cookie)[2].start_with?("the app"))
+    Minitest.refute(browse(removed, "/", cookie)[2].start_with?("the app"))
+    Minitest.refute(browse(resigned, "/", cookie)[2].start_with?("the app"))
+  end
+
+  def test_made_up_cookies_do_not_work()
+    gate = Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"])
+    digest = Stealth::Codes.digest("friends-of-ada")
+    later = Time.now().to_i() + 1000
+    # Signed by the app itself with the same secret, unsigned, expired and damaged ones.
+    signing = HMAC.sha256(SECRET, "stealth cookie")
+    good = SignedCookies.sign("#{digest}:#{later}", signing)
+    Minitest.assert(browse(gate, "/", "stealth=#{good}")[2].start_with?("the app"))
+    [SignedCookies.sign("#{digest}:#{later}", SECRET), "#{digest}:#{later}", SignedCookies.sign("#{digest}:#{later - 2000}", signing),
+      SignedCookies.sign(digest, signing), good + "0", "", "."].each() do |value|
+      Minitest.refute(browse(gate, "/", "stealth=#{value}")[2].start_with?("the app"), value)
+    end
+  end
+
+  def test_only_pages_for_browsers_get_the_page()
+    gate = Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"], open: ["/health", "/webhooks/"])
+    Minitest.assert_equal(401, send_to(gate, "GET", "/app.js", {"accept": "*/*"})[0])
+    Minitest.assert_equal(401, send_to(gate, "POST", "/graphql", {"accept": "text/html"}, "{}")[0])
+    ["/health", "/health?full=1", "/webhooks/pay"].each() do |path|
+      Minitest.assert(send_to(gate, "GET", path)[2].start_with?("the app"), path)
+    end
+    ["/healthy", "/webhooks", "/webhooks/../admin", "/webhooks/%2e%2e/admin", "/webhooks//admin", "/webhooks/\\admin"].each() do |path|
+      Minitest.assert_equal(401, send_to(gate, "GET", path)[0], path)
+    end
+  end
+
+  def test_the_check_for_a_proxy()
+    gate = Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"], path: "/beta")
+    Minitest.assert_equal(401, browse(gate, "/beta/check")[0])
+    entered = send_to(gate, "POST", "/beta/key", {}, "key=friends-of-ada")
+    Minitest.assert_equal(204, browse(gate, "/beta/check", cookie_of(entered))[0])
+    Minitest.assert_equal(404, browse(gate, "/beta/other")[0])
+    Minitest.assert_equal(405, send_to(gate, "PUT", "/beta/key")[0])
+  end
+
+  def test_only_paths_on_this_site_are_gone_to()
+    ["//evil.example", "/\\evil.example", "https://evil.example", "evil", "", "/a\r\nSet-Cookie: x=1", "/a\\b", "/\t/evil.example"].each() do |to|
+      Minitest.assert_equal("/", Stealth::Gate.local(to), to)
+    end
+    ["/", "/a", "/a/b?c=d&e=//f"].each() do |to| Minitest.assert_equal(to, Stealth::Gate.local(to)) end
+    Minitest.assert_equal("/", Stealth::Gate.local(nil))
+    gate = Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"])
+    Minitest.assert_equal("/", enter(gate, "friends-of-ada", "//evil.example")[1]["Location"])
+  end
+
+  def test_a_link_fills_in_the_key_without_using_it()
+    guests = new_guests()
+    gate = Stealth::Gate.new("Lantern", SECRET, guests: guests)
+    code = guests.mint("", 1)
+    3.times() do
+      page = browse(gate, "/stealth?key=#{code}")
+      Minitest.assert(page[2].include?("value=\"#{code}\""))
+      Minitest.assert(page[2].include?("<details name=\"way\" open>"))
+      Minitest.assert_equal("no-referrer", page[1]["Referrer-Policy"])
+    end
+    Minitest.assert_equal(303, enter(gate, code)[0])
+    Minitest.assert_equal(422, enter(gate, code)[0])
+  end
+
+  def test_text_is_escaped()
+    gate = Stealth::Gate.new("<b>L&L</b>", SECRET, tagline: "\"quoted\"", keys: ["friends-of-ada"])
+    html = browse(gate, "/stealth?key=%22%3E%3Cscript%3E")[2]
+    Minitest.assert(html.include?("&lt;b&gt;L&amp;L&lt;/b&gt;"))
+    Minitest.assert(html.include?("value=\"&quot;&gt;&lt;script&gt;\""))
+    Minitest.refute(html.include?("<script"))
+    nonce = html.split("nonce=\"")[1].split("\"")[0]
+    Minitest.assert(browse(gate, "/")[1]["Content-Security-Policy"].include?("default-src 'none'"))
+    Minitest.refute(browse(gate, "/")[2].include?(nonce))
+  end
+
+  def test_made_keys_run_out_expire_and_are_revoked()
+    guests = new_guests()
+    gate = Stealth::Gate.new("Lantern", SECRET, guests: guests)
+    code = guests.mint("two people", 2)
+    first = cookie_of(enter(gate, code))
+    # Entering it again from a browser that's in doesn't count.
+    again = send_to(gate, "POST", "/stealth/key", {"cookie": first}, URI.encode_form({"key": code}))
+    Minitest.assert_equal(303, again[0])
+    second = cookie_of(enter(gate, code.downcase().gsub("-", " ")))
+    Minitest.assert_equal(422, enter(gate, code)[0])
+    Minitest.assert_equal(2, guests.keys()[0]["used"])
+    # Used up, it still counts for the people already in, until it's revoked.
+    Minitest.assert(browse(gate, "/", first)[2].start_with?("the app"))
+    Minitest.assert_equal(1, guests.revoke(code))
+    Minitest.refute(browse(gate, "/", first)[2].start_with?("the app"))
+    Minitest.refute(browse(gate, "/", second)[2].start_with?("the app"))
+    Minitest.assert_equal([], guests.keys())
+    Minitest.assert_equal(0, guests.revoke(code))
+
+    ended = guests.mint("ended", nil, 1)
+    DB.execute("UPDATE stealth_keys SET expires_at = 1 WHERE note = 'ended'")
+    Minitest.assert_nil(guests.redeem(ended))
+    open = guests.mint("open", nil, nil, "MEETUP-2027")
+    20.times() do Minitest.refute(guests.redeem("meetup 2027") == nil) end
+    refused("exists already") do guests.mint("open", nil, nil, "meetup2027") end
+    refused("at least 8") do guests.mint("open", nil, nil, "short-1") end
+  end
+
+  def test_the_waitlist()
+    guests = new_guests()
+    gate = Stealth::Gate.new("Lantern", SECRET, guests: guests, invites: true)
+    Minitest.assert(browse(gate, "/")[2].include?("Request an invite"))
+    ["Ada@Example.com", "ada@example.com", "bob@example.com"].each() do |email|
+      Minitest.assert_equal("/stealth?asked=1", ask(gate, email)[1]["Location"])
+    end
+    Minitest.assert(browse(gate, "/stealth?asked=1")[2].include?("You're on the list"))
+    Minitest.assert_equal(2, guests.waiting().length())
+    wrong = ask(gate, "\"<ada\"")
+    Minitest.assert_equal(422, wrong[0])
+    Minitest.assert(wrong[2].include?("value=\"&quot;&lt;ada&quot;\""))
+
+    code = guests.approve("ADA@example.com")
+    Minitest.assert_equal(["bob@example.com"], guests.waiting().map() do |row| row["email"] end)
+    cookie = cookie_of(enter(gate, code))
+    # Approving again replaces the key.
+    newer = guests.approve("ada@example.com")
+    Minitest.assert_equal(422, enter(gate, code)[0])
+    Minitest.refute(browse(gate, "/", cookie)[2].start_with?("the app"))
+    Minitest.assert_equal(303, enter(gate, newer)[0])
+    guests.approve("carol@example.com")
+    Minitest.assert_equal(1, guests.waiting().length())
+    Minitest.assert_equal(1, guests.revoke("Carol@Example.com"))
+  end
+
+  def test_no_invites_unless_asked_for()
+    gate = Stealth::Gate.new("Lantern", SECRET, guests: new_guests())
+    Minitest.refute(browse(gate, "/")[2].include?("Request an invite"))
+    Minitest.assert_equal(404, ask(gate, "ada@example.com")[0])
+  end
+
+  def test_tries_are_limited_per_visitor()
+    guests = new_guests()
+    gate = Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"], guests: guests, invites: true)
+    10.times() do Minitest.assert_equal(422, enter(gate, "wrong-key-1")[0]) end
+    Minitest.assert_equal(429, enter(gate, "friends-of-ada")[0])
+    Minitest.assert_equal(303, enter(gate, "friends-of-ada", "/", "203.0.113.10")[0])
+    5.times() do |i| Minitest.assert_equal(303, ask(gate, "ada#{i}@example.com")[0]) end
+    Minitest.assert_equal(429, ask(gate, "ada6@example.com")[0])
+    Minitest.assert_equal(5, guests.waiting().length())
+    throttle = Stealth::Throttle.new(1, 60)
+    Minitest.assert(throttle.allow?("a", 100))
+    Minitest.refute(throttle.allow?("a", 159))
+    Minitest.assert(throttle.allow?("a", 160))
+  end
+
+  def test_other_sites_cannot_send_the_forms()
+    gate = Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"])
+    response = send_to(gate, "POST", "/stealth/key", {"sec-fetch-site": "cross-site"}, "key=friends-of-ada")
+    Minitest.assert_equal(403, response[0])
+    Minitest.assert_equal(422, send_to(gate, "POST", "/stealth/key", {}, "%zz=%&key")[0])
+  end
+
+  def test_your_own_page()
+    def mine(view) = "#{view["name"]} #{view["key_action"]} #{view["invites"]} #{view["error"] == nil}"
+    gate = Stealth::Gate.new("Lantern", SECRET, keys: ["friends-of-ada"], page: mine)
+    response = browse(gate, "/")
+    Minitest.assert_equal("Lantern /stealth/key false true", response[2])
+    Minitest.assert_nil(response[1]["Content-Security-Policy"])
+  end
+
+  def test_settings_that_cannot_work()
+    refused("32 characters") do Stealth::Gate.new("L", "short", keys: ["friends-of-ada"]) end
+    refused("nobody could get in") do Stealth::Gate.new("L", SECRET) end
+    refused("environment variable") do Stealth::Gate.new("L", SECRET, keys: [nil]) end
+    refused("at least 8") do Stealth::Gate.new("L", SECRET, keys: ["beta"]) end
+    refused("needs guests") do Stealth::Gate.new("L", SECRET, keys: ["friends-of-ada"], invites: true) end
+    refused("color") do Stealth::Gate.new("L", SECRET, keys: ["friends-of-ada"], accent: "red;}") end
+    refused("path is like") do Stealth::Gate.new("L", SECRET, keys: ["friends-of-ada"], path: "/") end
+  end
+
+  def test_button_text_can_be_read()
+    Minitest.assert_equal("#000", Stealth::Page.ink_on("#ffd98a"))
+    Minitest.assert_equal("#fff", Stealth::Page.ink_on("#2b3a8c"))
+  end
+
+  def test_the_commands()
+    guests = new_guests()
+    def run(guests, words) = Stealth::Commands.run(guests, words.split(" "), "https://lantern.example/stealth")
+    Minitest.assert_equal([0, "nobody is waiting"], run(guests, "waiting"))
+    guests.ask("ada@example.com")
+    Minitest.assert(run(guests, "waiting")[1].end_with?("  ada@example.com"))
+    [status, text] = run(guests, "approve ada@example.com bob@example.com --uses 1 --days 30")
+    Minitest.assert_equal(0, status)
+    code = text.split("\n")[0].split("  ")[1]
+    Minitest.assert(text.split("\n")[0].end_with?("https://lantern.example/stealth?key=#{code}"))
+    Minitest.refute(guests.redeem(code) == nil)
+    Minitest.assert(run(guests, "keys")[1].include?("used 1 of 1  until "))
+    Minitest.assert_equal([0, "FRIENDS-2027  https://lantern.example/stealth?key=FRIENDS-2027"], run(guests, "key the meetup --code FRIENDS-2027 --uses unlimited"))
+    Minitest.assert(run(guests, "keys")[1].include?("used 0 of unlimited  the meetup"))
+    Minitest.assert_equal([0, "revoked 1 key"], run(guests, "revoke the meetup"))
+    Minitest.assert_equal([1, "no such key"], run(guests, "revoke the meetup"))
+    # One bad address, and no keys are made.
+    before = guests.keys().length()
+    Minitest.assert_equal(64, run(guests, "approve carol@example.com carol")[0])
+    Minitest.assert_equal(before, guests.keys().length())
+    ["", "approve", "key --uses many", "key --uses", "key --nope 1", "revoke"].each() do |words| Minitest.assert_equal(64, run(guests, words)[0], words) end
+  end
+
+  suite = Minitest.new()
+  suite.test("fixed keys let people in", test_fixed_keys_let_people_in)
+  suite.test("taking a key out", test_taking_a_key_out)
+  suite.test("made up cookies do not work", test_made_up_cookies_do_not_work)
+  suite.test("only pages for browsers get the page", test_only_pages_for_browsers_get_the_page)
+  suite.test("the check for a proxy", test_the_check_for_a_proxy)
+  suite.test("only paths on this site are gone to", test_only_paths_on_this_site_are_gone_to)
+  suite.test("a link fills in the key without using it", test_a_link_fills_in_the_key_without_using_it)
+  suite.test("text is escaped", test_text_is_escaped)
+  suite.test("made keys run out expire and are revoked", test_made_keys_run_out_expire_and_are_revoked)
+  suite.test("the waitlist", test_the_waitlist)
+  suite.test("no invites unless asked for", test_no_invites_unless_asked_for)
+  suite.test("tries are limited per visitor", test_tries_are_limited_per_visitor)
+  suite.test("other sites cannot send the forms", test_other_sites_cannot_send_the_forms)
+  suite.test("your own page", test_your_own_page)
+  suite.test("settings that cannot work", test_settings_that_cannot_work)
+  suite.test("button text can be read", test_button_text_can_be_read)
+  suite.test("the commands", test_the_commands)
+  exit(suite.run() ? 0 : 1)
+end
+
+run_tests()
