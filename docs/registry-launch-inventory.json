@@ -51,15 +51,15 @@
     },
     {
       "archive": "calls.tar",
-      "code_sha256": "ec9f976171af60c2de4893d1a544b6ab788b5cea2f4a621bc0c4a1fb6d97d010",
+      "code_sha256": "02bef0e16329c1f67dfb2c18c3c60225ee2f0942c698b57776f9fafea2ba7dc5",
       "dependencies": {
         "http": "^0.2.14",
         "websocket": "^0.2.8"
       },
       "name": "calls",
-      "sha256": "d7a88b86b5e6f4b39a06444999cb1b4016e6c0410dbd6994a2c4c5ec9e12de47",
-      "size": 43520,
-      "version": "0.2.0"
+      "sha256": "4b2b3ecef0856d370268d610ad013f95700e1240a19816bbf98bfa83911335ba",
+      "size": 89600,
+      "version": "0.2.1"
     },
     {
       "archive": "cancellation.tar",
@@ -181,15 +181,15 @@
     },
     {
       "archive": "heimdall.tar",
-      "code_sha256": "7875664f6990fb385829ba1e9b00aaa6605dad9f9325fa2220a22721fec2bd11",
+      "code_sha256": "ddbd5cc59a33d8cd5f3777ba4f548f5833c7a3a2ff5de3d72c7e71e7f1ae2086",
       "dependencies": {
         "graphql": ">=0.4.0 <0.5.0",
         "mjolnir": ">=0.4.4 <0.8.0"
       },
       "name": "heimdall",
-      "sha256": "edd3f3ea06486f29d41a76b56e637c8e030b228b477b358fe9367f942eaaff51",
-      "size": 107008,
-      "version": "0.2.1"
+      "sha256": "eddff308711cd49a484712fbc6b7dbe59916a97038f1dac536018faabad5c6a6",
+      "size": 111104,
+      "version": "0.2.2"
     },
     {
       "archive": "html.tar",

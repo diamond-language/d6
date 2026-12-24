@@ -9,6 +9,12 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
+- calls 0.2.1 ships the browser half of a call too: `lib/calls/browser/` is a TypeScript
+  `CallClient` for your web app to copy. It joins, reconnects, sends the microphone, camera
+  and screen, and works with or without a media server.
+- heimdall 0.2.2: `Heimdall::Housekeeping.new([realm]).run()`, called from every worker's
+  tick, has one worker an hour delete expired sessions, expired reset and verification tokens
+  and old rate-limit windows.
 - calls 0.2.0: `Calls::Hub.new(media: Calls::LiveKit.new(url, key, secret))` carries a call's
   audio and video through a [LiveKit](https://livekit.io) media server. Each browser sends once
   instead of once per person, so calls can be bigger and shared screens sharper. The hub still

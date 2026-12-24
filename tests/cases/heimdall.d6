@@ -335,6 +335,33 @@ def run_tests()
     Minitest.assert_equal("player:7", Heimdall.principal_key(signed_in["principal"]))
   end
 
+  suite.test("housekeeping clears what expired, once per interval across workers") do
+    world = fresh_world()
+    realm = world["players"]
+    db = world["db"]
+    first = Heimdall::Housekeeping.new([realm], 86400)
+    second = Heimdall::Housekeeping.new([realm], 86400)
+    now = Heimdall.now()
+    old = "INSERT INTO rate_limits (bucket, window_start, count) VALUES (?, ?, 1)"
+    db.execute(old, ["ancient", 1])
+    db.execute(old, ["recent", now])
+    token = "INSERT INTO account_tokens (kind, account_id, purpose, token_digest, expires_at, created_at) VALUES ('player', 1, 'reset', ?, ?, 1)"
+    db.execute(token, ["gone", now - 1])
+    db.execute(token, ["kept", now + 600])
+    Minitest.assert_equal({"sessions": 0, "account_tokens": 1, "rate_limits": 1}, first.run())
+    Minitest.assert_equal("kept", db.query("SELECT token_digest FROM account_tokens")[0]["token_digest"])
+    Minitest.assert_equal(1, db.query("SELECT COUNT(*) AS n FROM rate_limits WHERE bucket = 'recent'")[0]["n"])
+
+    db.execute(token, ["later", now - 1])
+    Minitest.assert_nil(first.run())
+    Minitest.assert_nil(second.run())
+    Minitest.assert_equal(1, second.sweep()["account_tokens"])
+    [[[], 60], [[realm], 0], [[realm], 86401]].each() do |bad|
+      def build() = Heimdall::Housekeeping.new(bad[0], bad[1])
+      Minitest.assert_raises[ArgumentError](build)
+    end
+  end
+
   suite.run!()
 end
 

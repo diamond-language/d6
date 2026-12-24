@@ -1,0 +1,66 @@
+module Heimdall
+  ## Clears out what has expired for a set of realms: sessions, reset and verify tokens, and
+  ## old rate-limit windows. Expired rows already do nothing, so this only keeps the tables
+  ## small.
+  ##
+  ## Call `run` from every worker's tick. One worker does the work once per interval, and the
+  ## others find it done:
+  ##
+  ## ```ruby
+  ## require_cut "heimdall"
+  ##
+  ## db = Mjolnir.open_sqlite(":memory:")
+  ## Mjolnir::Migrations.run(db, [
+  ##   ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)"]],
+  ##   ["002_heimdall", Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"})]
+  ## ])
+  ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+  ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+  ## realm = Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+  ##   Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store))
+  ## housekeeping = Heimdall::Housekeeping.new([realm])
+  ## housekeeping.run()   # => {"sessions": 0, "account_tokens": 0, "rate_limits": 0}
+  ## housekeeping.run()   # => nil
+  ## ```
+  class Housekeeping
+    ## `realms` are the app's realms, and `seconds` is how often to clean up: from 1 second
+    ## to a day (86400), an hour by default.
+    def initialize(realms: Array, seconds: Int = 3600)
+      if realms.length() == 0 then raise ArgumentError.new("Heimdall::Housekeeping needs at least one realm") end
+      if seconds < 1 || seconds > 86400
+        raise ArgumentError.new("Heimdall::Housekeeping runs every 1 to 86400 seconds")
+      end
+      @realms = realms
+      @seconds = seconds
+      @seen = nil
+    end
+
+    ## Cleans up if this interval's turn is still free, and returns what `sweep` returns;
+    ## `nil` when another worker, or an earlier call, took it. The turn is a row in the
+    ## `rate_limits` table, taken before the work: a sweep that raises waits for the next
+    ## interval. After the first call in an interval, the rest don't touch the database.
+    ##
+    ## To clean up the app's own tables on the same schedule, do it when the result isn't `nil`.
+    def run()
+      now = Heimdall.now()
+      turn = now - now % @seconds
+      if turn == @seen then return nil end
+      @seen = turn
+      if @realms[0].limiter().hit("heimdall:housekeeping", @seconds) != 1 then return nil end
+      self.sweep()
+    end
+
+    ## Cleans up now, whoever else has, and returns how many rows went:
+    ## `{"sessions", "account_tokens", "rate_limits"}`. For an app that already has one
+    ## cleanup thread or job.
+    def sweep() -> Hash
+      counts = {"sessions": 0, "account_tokens": 0, "rate_limits": 0}
+      @realms.each() do |realm|
+        counts["sessions"] += realm.sessions().sweep()
+        counts["account_tokens"] += realm.tokens().sweep()
+        counts["rate_limits"] += realm.limiter().sweep()
+      end
+      counts
+    end
+  end
+end
