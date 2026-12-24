@@ -277,6 +277,15 @@
       "version": "0.2.7"
     },
     {
+      "archive": "postgresql.tar",
+      "code_sha256": "dd313771c8f7c23c4b414ad589952ce6a0c78b0f203db853d129c411bb5fd803",
+      "dependencies": {},
+      "name": "postgresql",
+      "sha256": "990e8382edcb2c5ea96c880a3f913840c69c6cd609ec5d4e5d83dc11595dc7b7",
+      "size": 44032,
+      "version": "0.1.0"
+    },
+    {
       "archive": "presence.tar",
       "code_sha256": "bb0a770cfb465274093d2f1342a72024ed4adbae72713e7dc08a8d75b677de1c",
       "dependencies": {},

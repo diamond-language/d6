@@ -789,6 +789,8 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
         [DIAMOND_OP_UNIX_SOCKET] = &&op_UNIX_SOCKET,
         [DIAMOND_OP_PBKDF2] = &&op_PBKDF2,
         [DIAMOND_OP_RSA_ENCRYPT] = &&op_RSA_ENCRYPT,
+        [DIAMOND_OP_DATABASE_ROWS] = &&op_DATABASE_ROWS,
+        [DIAMOND_OP_STATEMENT_RELEASE] = &&op_STATEMENT_RELEASE,
         [DIAMOND_OP_NOT_EQUAL_INT_K] = &&op_NOT_EQUAL_INT_K,
         [DIAMOND_OP_EQUAL_INT_K] = &&op_EQUAL_INT_K,
         [DIAMOND_OP_GREATER_EQUAL_INT_K] = &&op_GREATER_EQUAL_INT_K,
@@ -2691,6 +2693,16 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
             }
             case DIAMOND_OP_SEMVER: op_SEMVER: {
                 ip_slot=ip;const DiamondVmStatus helper_status=outlined_semver(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_DATABASE_ROWS: op_DATABASE_ROWS: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_database_rows(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_STATEMENT_RELEASE: op_STATEMENT_RELEASE: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_statement_release(vm,chunk,registers,&ip_slot);ip=ip_slot;
                 VM_PROPAGATE(helper_status);
                 break;
             }

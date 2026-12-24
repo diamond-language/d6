@@ -1,0 +1,441 @@
+# One open connection, speaking version 3.0 of PostgreSQL's protocol. PostgreSQL and
+# PostgreSQLStatement share it.
+class PostgreSQLSession
+  # The size of one read, enough for most whole results.
+  CHUNK = 65536
+  PROTOCOL = 196608
+  SSL_REQUEST = 80877103
+  # An empty list of formats, which makes every value travel as text, and the Execute and Sync
+  # that end every request, for all rows at once.
+  TEXT_FORMAT = [0].pack("n")
+  RUN = "E" + [9].pack("N") + [0, 0].pack("CN") + "S" + [4].pack("N")
+  NUL = [0].pack("C")
+  DESCRIBE_PORTAL = "D" + [6].pack("N") + "P" + NUL
+  NULL_VALUE = [-1].pack("N")
+  NO_COLUMNS = [[], []]
+  # How many different result shapes to remember.
+  CACHED_SHAPES = 256
+  SHORT_LENGTHS = 1024
+  @@lengths = {}
+  LARGEST = 9223372036854775807
+  SMALLEST = -9223372036854775808
+  # How __diamond_postgres_rows reads each type: 1 Int, 2 Float, 3 Bool. Others stay text.
+  KINDS = {20: 1, 21: 1, 23: 1, 700: 2, 701: 2, 1700: 2, 16: 3}
+
+  def self.open(settings: PostgreSQLSettings) -> PostgreSQLSession
+    failures = []
+    settings.servers().each() do |server|
+      begin
+        return PostgreSQLSession.new(settings, server[0], server[1])
+      rescue error: IOError | PostgreSQLError
+        failures.push(error.message())
+      end
+    end
+    raise PostgreSQLError.new(failures.join("\n"))
+  end
+
+  def initialize(settings: PostgreSQLSettings, host: String, port: Int)
+    @socket = nil
+    @buffer = ""
+    @at = 0
+    # True from sending a request until its ReadyForQuery: a connection left there, by an error
+    # on the socket, has an unknown reply on its way and can't be used again.
+    @busy = true
+    @closed = false
+    @shapes = {}
+    # Statements closed or dropped by the program, to release along with the next request.
+    @releases = __diamond_statement_release(nil, nil)
+    @names = 0
+    begin
+      @socket = self.connect(settings, host, port)
+      self.log_in(settings)
+    rescue error: IOError | PostgreSQLError
+      self.drop()
+      raise PostgreSQLError.new("connection to server at \"#{host}\", port #{port} failed: #{error.message()}")
+    end
+  end
+
+  # --- connecting ---
+
+  def connect(settings, host, port)
+    options = settings.connect_options()
+    return UNIXSocket.connect("#{host}/.s.PGSQL.#{port}", options) if host.start_with?("/")
+    socket = TCPSocket.connect(host, port, options)
+    mode = settings.ssl_mode()
+    return socket if mode == "disable" || mode == "allow"
+    socket.write([8, SSL_REQUEST].pack("NN"))
+    if socket.read(1) == "S"
+      begin
+        return self.start_tls(socket, settings.certificate_name(host), settings.tls_options())
+      rescue error: IOError
+        raise error if mode != "prefer"
+      end
+      # `prefer` asks for TLS only when it works, so it goes on in the clear.
+      return TCPSocket.connect(host, port, options)
+    end
+    return socket if mode == "prefer"
+    socket.close()
+    raise PostgreSQLError.new("server does not support SSL, but SSL was required")
+  end
+
+  def start_tls(socket, name, options)
+    connection = TLSSocket.start_handshake(socket, name, options)
+    while true
+      direction = connection.finish_handshake()
+      return connection if direction == nil
+      IO.poll(direction == "read" ? [connection] : [], direction == "write" ? [connection] : [], 1000)
+    end
+  end
+
+  def log_in(settings)
+    body = [PROTOCOL].pack("N")
+    settings.startup_parameters().each() do |name, value| body = body + name + NUL + value + NUL end
+    body = body + NUL
+    @socket.write(PostgreSQLSession.length_prefix(body.bytesize() + 4) + body)
+    scram = nil
+    while true
+      message = self.next_message()
+      type = message[0]
+      body = message[1]
+      if type == "E"
+        raise PostgreSQLError.new(self.describe_error(body, nil))
+      elsif type == "R"
+        request = body.unpack1("N")
+        data = body.byteslice(4, body.bytesize())
+        if request == 3
+          self.send("p", settings.password() + NUL)
+        elsif request == 5
+          self.send("p", PostgreSQLMd5.answer(settings.user(), self.password(settings), data) + NUL)
+        elsif request == 10
+          if !data.split(NUL).include?("SCRAM-SHA-256")
+            raise PostgreSQLError.new("none of the server's SASL authentication mechanisms are supported")
+          end
+          scram = PostgreSQLScram.new(self.password(settings))
+          first = scram.first()
+          self.send("p", "SCRAM-SHA-256" + NUL + [first.bytesize()].pack("N") + first)
+        elsif request == 11 && scram != nil
+          self.send("p", scram.answer(data))
+        elsif request == 12 && scram != nil
+          scram.check(data)
+        elsif request != 0
+          raise PostgreSQLError.new("authentication method #{request} is not supported")
+        end
+      elsif type == "Z"
+        @busy = false
+        return nil
+      end
+    end
+  end
+
+  def password(settings) -> String
+    raise PostgreSQLError.new("fe_sendauth: no password supplied") if settings.password() == ""
+    settings.password()
+  end
+
+  # --- requests ---
+
+  # Runs one statement by its text. Returns [rows, how many rows it affected].
+  def run(sql: String, params) -> Array
+    self.check_ready()
+    counted = PostgreSQLSession.number_placeholders(sql)
+    self.check_count(counted[1], params)
+    statement = counted[0]
+    parse = "P" + PostgreSQLSession.length_prefix(statement.bytesize() + 8) + NUL + statement + NUL + TEXT_FORMAT
+    self.exchange(parse + self.bind("", params) + DESCRIBE_PORTAL + RUN, NO_COLUMNS, statement)
+  end
+
+  # Prepares a statement. Returns [its name, parameter count, columns, release handle]: the server
+  # keeps the statement until the handle is closed or collected.
+  def prepare(sql: String) -> Array
+    self.check_ready()
+    counted = PostgreSQLSession.number_placeholders(sql)
+    @names = @names + 1
+    number = @names
+    name = "d6_statement_#{number}"
+    statement = counted[0]
+    parse = "P" + PostgreSQLSession.length_prefix(name.bytesize() + statement.bytesize() + 8) + name + NUL + statement + NUL + TEXT_FORMAT
+    describe = "D" + PostgreSQLSession.length_prefix(name.bytesize() + 6) + "S" + name + NUL
+    result = self.exchange(parse + describe + "S" + [4].pack("N"), NO_COLUMNS, statement)
+    [name, counted[1], result[2], __diamond_statement_release(@releases, number)]
+  end
+
+  def run_prepared(name: String, count: Int, columns: Array, params) -> Array
+    self.check_ready()
+    self.check_count(count, params)
+    self.exchange(self.bind(name, params) + RUN, columns, nil)
+  end
+
+  def closed?() -> Bool = @closed
+
+  def close()
+    if !@closed && !@busy
+      begin
+        self.send("X", "")
+      rescue error: IOError
+        # The server went first.
+      end
+    end
+    self.drop()
+  end
+
+  def drop()
+    @closed = true
+    @socket.close() if @socket != nil
+    @socket = nil
+    @buffer = ""
+  end
+
+  def check_ready()
+    raise PostgreSQLError.new("PostgreSQL connection is closed") if @closed
+    if @busy
+      self.drop()
+      raise PostgreSQLError.new("PostgreSQL connection is closed: an earlier query was cut short")
+    end
+  end
+
+  def check_count(expected, params)
+    given = params == nil ? 0 : params.length()
+    if given != expected
+      raise ArgumentError.new("PostgreSQL statement expects #{expected} bound parameter(s), got #{given}")
+    end
+  end
+
+  # A Bind message, up to the values' end.
+  def bind(name, params) -> String
+    values = ""
+    count = 0
+    if params != nil
+      count = params.length()
+      raise PostgreSQLError.new("PostgreSQL takes at most 65535 parameters, got #{count}") if count > 65535
+      index = 0
+      while index < count
+        value = params[index]
+        if value == nil
+          values = values + NULL_VALUE
+        else
+          text = value is String ? value : self.text(value, index)
+          values = values + PostgreSQLSession.length_prefix(text.bytesize()) + text
+        end
+        index = index + 1
+      end
+    end
+    # The portal has no name, and no formats are given: see TEXT_FORMAT.
+    # The two 16-bit counts read like one 32-bit number, as the first is 0.
+    body = NUL + name + NUL + PostgreSQLSession.length_prefix(count) + values
+    "B" + PostgreSQLSession.length_prefix(body.bytesize() + 6) + body + TEXT_FORMAT
+  end
+
+  def text(value, index) -> String
+    return value.to_s() if value is Int && value >= SMALLEST && value <= LARGEST
+    return value.to_s() if value is Float || value is Bool
+    raise TypeError.new("unsupported PostgreSQL parameter type at position #{index + 1}")
+  end
+
+  # Sends one request and reads its reply to the end. Returns [rows, affected, columns].
+  def exchange(request, columns, sql) -> Array
+    released = __diamond_statement_release(@releases, nil)
+    request = self.close_messages(released) + request if released.length() > 0
+    rows = []
+    affected = 0
+    failure = nil
+    @busy = true
+    begin
+      @socket.write(request)
+      while true
+        @at = __diamond_postgres_rows(@buffer, @at, columns, rows)
+        # A row that is only partly here is decoded once the rest of it is.
+        missing = self.missing()
+        if missing > 0
+          self.fill(missing)
+          next
+        end
+        message = self.next_message()
+        type = message[0]
+        if type == "Z"
+          @busy = false
+          break
+        elsif type == "C"
+          affected = self.affected(message[1])
+        elsif type == "T"
+          columns = self.columns(message[1])
+        elsif type == "E"
+          failure = self.describe_error(message[1], sql) if failure == nil
+        elsif type == "I"
+          failure = "empty query" if failure == nil
+        elsif type == "G"
+          # COPY FROM STDIN waits for data. Refuse it, and sync again, since it ate the first.
+          self.send("f", "not supported" + NUL)
+          self.send("S", "")
+          failure = "COPY FROM STDIN and COPY TO STDOUT are not supported"
+        elsif type == "H"
+          failure = "COPY FROM STDIN and COPY TO STDOUT are not supported"
+        end
+      end
+    rescue error: IOError
+      self.drop()
+      raise PostgreSQLError.new(failure == nil ? error.message() : failure)
+    end
+    raise PostgreSQLError.new(failure) if failure != nil
+    [rows, affected, columns]
+  end
+
+  def close_messages(numbers) -> String
+    messages = numbers.map() do |number|
+      name = "d6_statement_#{number}"
+      "C" + PostgreSQLSession.length_prefix(name.bytesize() + 6) + "S" + name + NUL
+    end
+    messages.join("")
+  end
+
+  # --- messages ---
+
+  def send(type, body)
+    @socket.write(type + PostgreSQLSession.length_prefix(body.bytesize() + 4) + body)
+  end
+
+  # The next whole message, as [type, body].
+  def next_message() -> Array
+    missing = self.missing()
+    while missing > 0
+      self.fill(missing)
+      missing = self.missing()
+    end
+    size = self.length_at(@at + 1)
+    type = @buffer.byteslice(@at, 1)
+    body = @buffer.byteslice(@at + 5, size - 4)
+    @at = @at + size + 1
+    [type, body]
+  end
+
+  # How many bytes of the next message aren't here yet, as far as can be told: 0 when it is whole.
+  def missing() -> Int
+    available = @buffer.bytesize() - @at
+    return 5 - available if available < 5
+    size = self.length_at(@at + 1)
+    raise IOError.new("malformed message from the server") if size < 4
+    available > size ? 0 : size + 1 - available
+  end
+
+  # `size` as 32 bits, most significant first. Short ones, nearly all of them, are made once:
+  # pack is several times slower than a lookup.
+  def self.length_prefix(size: Int) -> String
+    return [size].pack("N") if size >= SHORT_LENGTHS
+    known = @@lengths[size]
+    return known if known != nil
+    prefix = [size].pack("N")
+    @@lengths[size] = prefix
+    prefix
+  end
+
+  # The same number, read back from the buffer.
+  def length_at(at) -> Int
+    buffer = @buffer
+    (buffer.getbyte(at) << 24) | (buffer.getbyte(at + 1) << 16) | (buffer.getbyte(at + 2) << 8) | buffer.getbyte(at + 3)
+  end
+
+  # Reads until at least `missing` more bytes are here. One long value takes many reads, which
+  # are joined once.
+  def fill(missing)
+    kept = @buffer.byteslice(@at, @buffer.bytesize() - @at)
+    parts = [kept]
+    while missing > 0
+      part = @socket.readpartial(CHUNK)
+      if part == nil
+        raise IOError.new("server closed the connection unexpectedly")
+      end
+      missing = missing - part.bytesize()
+      parts.push(part)
+    end
+    @buffer = parts.join("")
+    @at = 0
+  end
+
+  # [names, kinds] from a RowDescription. The same few shapes come back over and over.
+  def columns(body) -> Array
+    known = @shapes[body]
+    return known if known != nil
+    names = []
+    kinds = []
+    at = 2
+    body.unpack1("n").times() do
+      stop = at
+      stop = stop + 1 while body.getbyte(stop) != 0
+      names.push(body.byteslice(at, stop - at))
+      # The table's id and the column's number in it come before the type.
+      kind = KINDS[body.byteslice(stop + 7, 4).unpack1("N")]
+      kinds.push(kind == nil ? 0 : kind)
+      at = stop + 19
+    end
+    @shapes = {} if @shapes.length() >= CACHED_SHAPES
+    @shapes[body] = [names, kinds]
+    [names, kinds]
+  end
+
+  # The count at the end of a CommandComplete tag such as "INSERT 0 3"; 0 when it has none.
+  def affected(body) -> Int = body.byteslice(0, body.bytesize() - 1).split(" ").last().to_i()
+
+  # An ErrorResponse as libpq words it. `sql` is the statement as the server saw it, to show
+  # where in it the error is.
+  def describe_error(body, sql) -> String
+    fields = {}
+    body.split(NUL).each() do |field|
+      fields[field.byteslice(0, 1)] = field.byteslice(1, field.bytesize()) if field.bytesize() > 1
+    end
+    text = "#{fields["S"]}:  #{fields["M"]}\n"
+    position = fields["P"]
+    text = text + self.point_at(sql, position.to_i()) if position != nil && sql != nil
+    text = text + "DETAIL:  #{fields["D"]}\n" if fields["D"] != nil
+    text = text + "HINT:  #{fields["H"]}\n" if fields["H"] != nil
+    text = text + "CONTEXT:  #{fields["W"]}\n" if fields["W"] != nil
+    text
+  end
+
+  # The line of `sql` an error is in, with a caret under the place. `position` counts
+  # characters from 1.
+  def point_at(sql, position) -> String
+    before = sql.slice(0, position - 1)
+    lines = before.split("\n", -1)
+    line = sql.split("\n", -1)[lines.length() - 1]
+    column = lines.last().length()
+    # A long line is cut to 60 characters around the error, at least 10 of them after it.
+    stop = line.length()
+    if stop > 60
+      stop = column + 10 > 60 ? column + 10 : 60
+      stop = line.length() if stop > line.length()
+    end
+    start = stop > 60 ? stop - 60 : 0
+    shown = line.slice(start, stop - start)
+    lead = "LINE #{lines.length()}: "
+    lead = lead + "..." if start > 0
+    rest = stop < line.length() ? "..." : ""
+    "#{lead}#{shown}#{rest}\n#{" " * (lead.length() + column - start)}^\n"
+  end
+
+  # PostgreSQL numbers its placeholders: turns each `?` outside a '...' literal into $1, $2 and
+  # so on. Returns [the SQL, how many there were].
+  def self.number_placeholders(sql: String) -> Array
+    raise PostgreSQLError.new("SQL can't contain a NUL byte") if sql.include?(NUL)
+    return [sql, 0] if !sql.include?("?")
+    count = 0
+    # Splitting on quotes leaves literals at the odd places; a doubled quote is an empty part
+    # between two literals, which changes nothing.
+    index = -1
+    parts = sql.split("'", -1).map() do |part|
+      index = index + 1
+      if index % 2 == 0 && part.include?("?")
+        pieces = part.split("?", -1)
+        numbered = pieces[0]
+        place = 1
+        while place < pieces.length()
+          count = count + 1
+          numbered = "#{numbered}$#{count}#{pieces[place]}"
+          place = place + 1
+        end
+        numbered
+      else
+        part
+      end
+    end
+    [parts.join("'"), count]
+  end
+end

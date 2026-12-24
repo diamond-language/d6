@@ -1,0 +1,100 @@
+## PostgreSQL databases, over a TCP, TLS or Unix socket and without libpq.
+##
+##     require_cut "postgresql"
+##
+##     db = PostgreSQL.open("postgresql://app:secret@localhost/app")
+##     db.execute("INSERT INTO people (name, age) VALUES (?, ?)", ["Ada", 30])
+##     db.query("SELECT * FROM people WHERE age >= ?", [18])
+##
+## It has the API of the driver built into d6 2.x, whose names it replaces.
+require "postgresql/error"
+require "postgresql/settings"
+require "postgresql/login"
+require "postgresql/session"
+
+## An open connection.
+class PostgreSQL
+  ## Connects with a libpq connection string, `"host=... dbname=... user=..."` or a
+  ## `postgresql://` URI. What it leaves out comes from the `PG*` environment variables.
+  def self.open(conninfo: String) -> PostgreSQL
+    PostgreSQL.new(PostgreSQLSession.open(PostgreSQLSettings.new(conninfo)))
+  end
+
+  def initialize(session: PostgreSQLSession)
+    @session = session
+  end
+
+  ## Runs one statement and returns how many rows it affected.
+  def execute(sql: String, params = nil) -> Int
+    PostgreSQL.check_params("PostgreSQL#execute", params)
+    @session.run(sql, params)[1]
+  end
+
+  ## Runs one statement and returns its rows as an Array of Hashes, column name
+  ## to value.
+  def query(sql: String, params = nil) -> Array
+    PostgreSQL.check_params("PostgreSQL#query", params)
+    @session.run(sql, params)[0]
+  end
+
+  ## Prepares `sql` on this connection, for repeated use.
+  def prepare(sql: String) -> PostgreSQLStatement = PostgreSQLStatement.new(@session, @session.prepare(sql))
+
+  ## The most recent value any sequence gave this connection. Prefer
+  ## `INSERT ... RETURNING id`.
+  def last_insert_row_id() -> Int = @session.run("SELECT lastval()", nil)[0][0]["lastval"]
+
+  ## Closes the connection and its prepared statements; closing it again does
+  ## nothing.
+  def close()
+    @session.close()
+    nil
+  end
+
+  def to_s() -> String = "#<PostgreSQL>"
+  def inspect() -> String = "#<PostgreSQL>"
+
+  def self.check_params(method, params)
+    if params != nil && !(params is Array)
+      raise TypeError.new("#{method}'s params argument must be an Array")
+    end
+  end
+end
+
+## A prepared statement, from `PostgreSQL#prepare`.
+class PostgreSQLStatement
+  def initialize(session: PostgreSQLSession, prepared: Array)
+    @session = session
+    @name = prepared[0]
+    @count = prepared[1]
+    @columns = prepared[2]
+    @release = prepared[3]
+    @closed = false
+  end
+
+  ## Runs the statement and returns how many rows it affected.
+  def execute(params = nil) -> Int = self.run("execute", params)[1]
+
+  ## Runs the statement and returns its rows as an Array of Hashes.
+  def query(params = nil) -> Array = self.run("query", params)[0]
+
+  ## Releases the statement; closing it again does nothing. One that is never closed is
+  ## released once nothing uses it. Either way the server hears of it with the
+  ## connection's next request.
+  def close()
+    if !@closed
+      @closed = true
+      __diamond_statement_release(@release, nil)
+    end
+    nil
+  end
+
+  def to_s() -> String = "#<PostgreSQL::Statement>"
+  def inspect() -> String = "#<PostgreSQL::Statement>"
+
+  def run(method, params) -> Array
+    raise PostgreSQLError.new("PostgreSQL::Statement is closed") if @closed || @session.closed?()
+    PostgreSQL.check_params("Statement##{method}", params)
+    @session.run_prepared(@name, @count, @columns, params)
+  end
+end

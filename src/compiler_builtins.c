@@ -3427,6 +3427,30 @@ uint16_t parse_rsa_encrypt_call(Compiler *compiler) {
     return dest;
 }
 
+/* `__diamond_postgres_rows(buffer, offset, columns, rows)`, for the `postgresql` cut. */
+uint16_t parse_postgres_rows_call(Compiler *compiler) {
+    uint16_t arguments[4];
+    if(!parse_builtin_arguments(compiler,"__diamond_postgres_rows",4,0,arguments))return 0;
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_DATABASE_ROWS);
+    emit_register(compiler,dest);
+    for(size_t index=0;index<4;index++)emit_register(compiler,arguments[index]);
+    compiler->known_types[dest]=DIAMOND_TYPE_INT;
+    return dest;
+}
+
+/* `__diamond_statement_release(handle, number)`, for the database cuts. */
+uint16_t parse_statement_release_call(Compiler *compiler) {
+    uint16_t arguments[2];
+    if(!parse_builtin_arguments(compiler,"__diamond_statement_release",2,0,arguments))return 0;
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_STATEMENT_RELEASE);
+    emit_register(compiler,dest);
+    emit_register(compiler,arguments[0]);
+    emit_register(compiler,arguments[1]);
+    return dest;
+}
+
 /* `SemVer.valid?(text)`, `SemVer.compare(a, b)` and `SemVer.satisfies?(version, range)`. */
 uint16_t parse_semver_call(Compiler *compiler) {
     advance_token(compiler); /* consume '.' */

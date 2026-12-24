@@ -149,6 +149,14 @@ static bool parse_builtin_function_call(Compiler *compiler, DiamondSpan name,
         *result=parse_diamond_terminal_call(compiler);
         return true;
     }
+    if(name_equals(compiler,"__diamond_postgres_rows",name,false)) {
+        *result=parse_postgres_rows_call(compiler);
+        return true;
+    }
+    if(name_equals(compiler,"__diamond_statement_release",name,false)) {
+        *result=parse_statement_release_call(compiler);
+        return true;
+    }
     if(name_equals(compiler,"__diamond_rsa_encrypt",name,false)) {
         *result=parse_rsa_encrypt_call(compiler);
         return true;

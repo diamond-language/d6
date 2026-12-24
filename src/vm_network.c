@@ -9,6 +9,7 @@
 #include <math.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -327,6 +328,10 @@ DiamondVmStatus tcp_connect_helper(DiamondVm *vm,const DiamondString *host,
                  (int)host->length,host->chars,port_text,strerror(last_errno));
         return DIAMOND_VM_IO_ERROR;
     }
+    /* write sends its text at once, so don't let the kernel hold a small one back for the
+     * acknowledgement of the last (Nagle's algorithm). */
+    const int no_delay=1;
+    (void)setsockopt(connected_fd,IPPROTO_TCP,TCP_NODELAY,&no_delay,sizeof no_delay);
     *out_fd=connected_fd;
     return DIAMOND_VM_OK;
 }
@@ -2083,6 +2088,28 @@ static DiamondVmStatus tls_read_method(DiamondVm *vm,DiamondTlsSocketHandle *tls
     registers[dest]=DIAMOND_OBJECT(string);return DIAMOND_VM_OK;
 }
 
+/* TLSSocket#readpartial(limit): one SSL_read, so at most a record; nil at the end. */
+static DiamondVmStatus tls_readpartial_method(DiamondVm *vm,DiamondTlsSocketHandle *tls_handle,
+        DiamondValue *registers,uint16_t base,uint8_t argc,uint16_t dest) {
+    if(argc!=1)return DIAMOND_VM_ARITY_ERROR;
+    size_t limit=0;
+    if(!readpartial_limit(vm,registers[base],"TLSSocket",&limit))return DIAMOND_VM_TYPE_ERROR;
+    char *buffer=malloc(limit);
+    if(buffer==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    size_t got=0;bool eof=false;
+    DiamondVmStatus status=tls_read_chunk(vm,tls_handle->ssl,buffer,limit,&got,&eof);
+    if(status==DIAMOND_VM_OK) {
+        registers[dest]=DIAMOND_NIL;
+        if(!eof&&got>0) {
+            DiamondString *string=allocate_string(vm,buffer,got);
+            if(string==nullptr)status=DIAMOND_VM_OUT_OF_MEMORY;
+            else registers[dest]=DIAMOND_OBJECT(string);
+        }
+    }
+    free(buffer);
+    return status;
+}
+
 /* TLSSocket#gets: one line, or nil at EOF. */
 static DiamondVmStatus tls_gets_method(DiamondVm *vm,DiamondTlsSocketHandle *tls_handle,
         DiamondValue *registers,uint8_t argc,uint16_t dest) {
@@ -2245,6 +2272,8 @@ DiamondVmStatus tls_socket_invoke_helper(DiamondVm *vm,
         (DiamondTlsSocketHandle *)registers[recv].as.object;
     const bool read_method=method_name->length==4&&
         memcmp(method_name->chars,"read",4)==0;
+    const bool readpartial_method=method_name->length==11&&
+        memcmp(method_name->chars,"readpartial",11)==0;
     const bool gets_method=method_name->length==4&&
         memcmp(method_name->chars,"gets",4)==0;
     const bool write_method=method_name->length==5&&
@@ -2269,7 +2298,7 @@ DiamondVmStatus tls_socket_invoke_helper(DiamondVm *vm,
         memcmp(method_name->chars,"peer_fingerprint",16)==0;
     const bool peer_address_method=method_name->length==12&&
         memcmp(method_name->chars,"peer_address",12)==0;
-    if(!read_method&&!gets_method&&!write_method&&!close_method&&!abort_method&&
+    if(!read_method&&!readpartial_method&&!gets_method&&!write_method&&!close_method&&!abort_method&&
        !alpn_protocol_method&&!session_method&&!session_reused_method&&
        !peer_subject_method&&!peer_fingerprint_method&&!finish_handshake_method&&
        !server_name_method&&!peer_address_method) {
@@ -2353,9 +2382,11 @@ DiamondVmStatus tls_socket_invoke_helper(DiamondVm *vm,
     }
     if(peer_subject_method||peer_fingerprint_method)
         return tls_peer_certificate_method(vm,tls_handle,registers,argc,dest,peer_subject_method);
-    if(tls_handle->nonblocking&&(read_method||write_method||gets_method))
+    if(tls_handle->nonblocking&&(read_method||readpartial_method||write_method||gets_method))
         return tls_nonblocking_io(vm,chunk,depth,tls_handle,registers,base,argc,dest,
-            read_method,write_method);
+            read_method||readpartial_method,write_method);
+    if(readpartial_method)
+        return tls_readpartial_method(vm,tls_handle,registers,base,argc,dest);
     if(read_method)
         return tls_read_method(vm,tls_handle,registers,base,argc,dest);
     if(gets_method)

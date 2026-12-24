@@ -17,6 +17,12 @@ come only in minor releases, marked **Breaking** here.
 - `PBKDF2.sha256(password, salt, iterations, length = 32)` derives a key from a password.
 - The experimental `sqlite3` cut 0.1.0 is SQLite through FFI, with the built-in driver's API.
   It is the first step of moving the database drivers out of the core in 3.0.
+- The experimental `postgresql` cut 0.1.0 is a PostgreSQL driver written in d6, with the built-in
+  driver's API and no libpq. It connects over TCP, TLS or a Unix socket.
+- `readpartial(limit)` on a File or a TLSSocket returns the bytes that have arrived, without
+  waiting for more. `STDIN` already had it.
+- `TLSSocket.start_handshake` also takes the File that `TCPSocket.connect` returns, for protocols
+  that switch to TLS partway through a connection.
 - ffi 0.1.2 (experimental): `FFI::Rows` reads a whole result set from a SQLite-style C library
   in one call, and `FFI::Pointer.owned` ties something C made to the function that releases it.
 - The new `stealth` cut 0.1.0 puts a "coming soon" page in front of an app that isn't released

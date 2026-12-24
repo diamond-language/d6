@@ -178,6 +178,23 @@ Starts TLS on a connected non-blocking `Socket`, which it takes over. Call
 writes like a blocking File, unless the options have `"nonblocking" => true`:
 see [Nonblocking TLS](#nonblocking-tls).
 
+`socket` can also be the File from `TCPSocket.connect` or a listener's
+`accept`, for a protocol that turns to TLS partway through. The File is closed
+and the TLSSocket has the connection. Anything the File had already read ahead
+is dropped, so read no further than the last message sent in the clear.
+
+<!-- doc-check: skip -->
+```ruby
+plain = TCPSocket.connect("mail.example.com", 587)
+# ... say hello, then ask to switch ...
+plain.write("STARTTLS\r\n")
+plain.gets()
+conn = TLSSocket.start_handshake(plain, "mail.example.com")
+while (direction = conn.finish_handshake()) != nil
+  IO.poll(direction == "read" ? [conn] : [], direction == "write" ? [conn] : [], 1000)
+end
+```
+
 ### `TLSServer.listen(port, cert_path, key_path, options = nil) -> Listener`
 
 Listens like `TCPServer.listen` with a PEM certificate chain and key. Its
@@ -254,6 +271,11 @@ in hex, or `nil` when the peer sent no certificate.
 ### `server_name() -> String | Nil`
 
 The host name the client asked for.
+
+### `readpartial(limit) -> String | Nil`
+
+What has arrived, up to `limit` bytes, or `nil` at the end, as
+[on a File](file.md). It returns at most one TLS record, 16,384 bytes.
 
 ### `finish_handshake() -> String | Nil`
 

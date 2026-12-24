@@ -1348,6 +1348,8 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
         }
         case DIAMOND_OP_RSA_ENCRYPT:
             offset=three_registers(stream,chunk,"RSA_ENCRYPT",offset,&valid);break;
+        case DIAMOND_OP_STATEMENT_RELEASE:
+            offset=three_registers(stream,chunk,"STATEMENT_RELEASE",offset,&valid);break;
         case DIAMOND_OP_FFI: {
             static const char *const ffi_names[]={"open","symbol","close","prepare","call",
                 "alloc","free","read","write","bytes","put_bytes","layout","errno","callback","callback_free","callback_queued","dispatch","memory","memory_address","platform",
@@ -1406,6 +1408,8 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
             offset=four_registers(stream,chunk,"TLS_START_HANDSHAKE",offset, &valid);break;
         case DIAMOND_OP_TLS_CONNECT:
             offset=four_registers(stream,chunk,"TLS_CONNECT",offset, &valid);break;
+        case DIAMOND_OP_DATABASE_ROWS:
+            offset=five_registers(stream,chunk,"DATABASE_ROWS",offset, &valid);break;
         case DIAMOND_OP_PBKDF2:
             offset=five_registers(stream,chunk,"PBKDF2",offset, &valid);break;
         case DIAMOND_OP_TLS_LISTEN:

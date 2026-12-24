@@ -66,6 +66,13 @@ The next line without its line ending, or `nil` at the end.
 file another program appends to (a log) can be read as it grows. A pipe or a
 socket's end is final.
 
+### `readpartial(limit) -> String | Nil`
+
+What has arrived, up to `limit` bytes, or `nil` at the end. It waits only while
+nothing is there, so it suits a pipe or connection whose messages have no fixed
+length; `read(n)` waits for all `n`. One call returns at most 65,536 bytes. A
+connection's read timeout applies, and raises `IOError`.
+
 ### `pos() -> Int`
 
 The byte offset the next read or write starts from.

@@ -2475,6 +2475,10 @@ rm -f "$tls_stress_server_out" "$tls_stress_client_out"
 [[ "$(SSL_CERT_FILE="$tls_dir/cert.pem" DIAMOND_STRESS_GC=1 timeout 300 "$diamond" \
     tests/tls_nonblocking_test.d6 "$tls_dir/cert.pem" "$tls_dir/key.pem")" == "tls nonblocking ok" ]]
 
+# TLS begun on a connection that is already open, and readpartial over it.
+[[ "$(timeout 60 "$diamond" tests/tls_upgrade_test.d6 "$tls_dir/cert.pem" "$tls_dir/key.pem")" == "tls upgrade ok" ]]
+[[ "$(DIAMOND_STRESS_GC=1 timeout 300 "$diamond" tests/tls_upgrade_test.d6 "$tls_dir/cert.pem" "$tls_dir/key.pem")" == "tls upgrade ok" ]]
+
 # Untrusted certificate: no $SSL_CERT_FILE override, so this self-signed
 # cert isn't trusted by anything -- TLSSocket.connect must refuse the
 # connection rather than silently accepting it (there is no verify=false

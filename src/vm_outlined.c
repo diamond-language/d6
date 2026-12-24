@@ -244,6 +244,22 @@ static DiamondVmStatus tls_client_context_helper(DiamondVm *vm,const DiamondSock
     return DIAMOND_VM_OK;
 }
 
+/* The descriptor of a connected File, now non-blocking and out of its hands: the File is closed.
+ * Bytes it had read ahead are dropped, so nothing sent in the clear passes for TLS. -1, with errno
+ * set, leaves the File as it was. */
+static int take_connected_file(DiamondFileHandle *file) {
+    const int descriptor=fcntl(fileno(file->stream),F_DUPFD_CLOEXEC,0);
+    if(descriptor<0)return -1;
+    const int flags=fcntl(descriptor,F_GETFL,0);
+    if(flags<0||fcntl(descriptor,F_SETFL,flags|O_NONBLOCK)<0) {
+        const int saved_errno=errno;
+        close(descriptor);errno=saved_errno;return -1;
+    }
+    fclose(file->write_stream);file->write_stream=nullptr;
+    fclose(file->stream);file->stream=nullptr;
+    return descriptor;
+}
+
 /* DIAMOND_OP_TLS_CONNECT, moved out of run_chunk's switch (see HELPER_DONE below): the case body is
  * unchanged apart from its macros, so it keeps the operand decoding, sandbox check and error
  * returns it had. The caller applies VM_PROPAGATE to the status. */
@@ -256,15 +272,23 @@ DiamondVmStatus outlined_tls_connect(DiamondVm *vm,const DiamondChunk *chunk,Dia
     READ_SHORT(dest);READ_SHORT(host_reg);READ_SHORT(port_reg);
     READ_SHORT(options_reg);
     VM_SANDBOX_GUARD("TLSSocket.connect", "network");
+    /* What start_handshake takes over: a non-blocking Socket, or the File a blocking connect or
+     * accept returned (a protocol that upgrades to TLS mid-connection starts with one). */
     DiamondSocketHandle *tcp=nullptr;
+    DiamondFileHandle *file=nullptr;
     if(start_handshake) {
-        if(registers[host_reg].kind!=DIAMOND_VALUE_OBJECT||
-           registers[host_reg].as.object->kind!=DIAMOND_OBJECT_SOCKET) {
+        const DiamondObject *given=registers[host_reg].kind==DIAMOND_VALUE_OBJECT?
+            registers[host_reg].as.object:nullptr;
+        if(given!=nullptr&&given->kind==DIAMOND_OBJECT_SOCKET)
+            tcp=(DiamondSocketHandle *)registers[host_reg].as.object;
+        else if(given!=nullptr&&given->kind==DIAMOND_OBJECT_FILE&&
+                ((const DiamondFileHandle *)given)->write_stream!=nullptr)
+            file=(DiamondFileHandle *)registers[host_reg].as.object;
+        else {
             snprintf(vm->error,sizeof vm->error,"start_handshake expects a connected Socket");
             VM_RETURN(DIAMOND_VM_TYPE_ERROR);
         }
-        tcp=(DiamondSocketHandle *)registers[host_reg].as.object;
-        if(tcp->fd<0||tcp->connecting) {
+        if(tcp!=nullptr&&(tcp->fd<0||tcp->connecting)) {
             snprintf(vm->error,sizeof vm->error,"start_handshake requires a completed TCP connection");
             VM_RETURN(DIAMOND_VM_IO_ERROR);
         }
@@ -313,7 +337,15 @@ DiamondVmStatus outlined_tls_connect(DiamondVm *vm,const DiamondChunk *chunk,Dia
         VM_RETURN(DIAMOND_VM_TYPE_ERROR);
     }
     if(start_handshake) {
-        connected_fd=tcp->fd;tcp->fd=-1; /* ownership moves exactly once */
+        /* Ownership moves exactly once. */
+        if(tcp!=nullptr) {connected_fd=tcp->fd;tcp->fd=-1;}
+        else {
+            connected_fd=take_connected_file(file);
+            if(connected_fd<0) {
+                snprintf(vm->error,sizeof vm->error,"start_handshake: %s",strerror(errno));
+                VM_RETURN(DIAMOND_VM_IO_ERROR);
+            }
+        }
     } else {
         const DiamondVmStatus connect_status=tcp_connect_helper(vm,host,
             registers[port_reg].as.integer,options.connect_timeout_ms,
@@ -4609,6 +4641,30 @@ DiamondVmStatus outlined_rsa_encrypt(DiamondVm *vm,const DiamondChunk *chunk,Dia
     uint16_t dest=0,key=0,data=0;
     READ_SHORT(dest);READ_SHORT(key);READ_SHORT(data);
     const DiamondVmStatus status=rsa_encrypt_helper(vm,registers[key],registers[data],&registers[dest]);
+    VM_PROPAGATE(status);HELPER_DONE;
+}
+
+/* DIAMOND_OP_DATABASE_ROWS: `__diamond_postgres_rows(buffer, offset, columns, rows)`. */
+__attribute__((noinline))
+DiamondVmStatus outlined_database_rows(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,buffer=0,offset=0,columns=0,rows=0;
+    READ_SHORT(dest);READ_SHORT(buffer);READ_SHORT(offset);READ_SHORT(columns);READ_SHORT(rows);
+    const DiamondVmStatus status=database_rows_helper(vm,registers[buffer],registers[offset],
+        registers[columns],registers[rows],&registers[dest]);
+    VM_PROPAGATE(status);HELPER_DONE;
+}
+
+/* DIAMOND_OP_STATEMENT_RELEASE: `__diamond_statement_release(handle, number)`. */
+__attribute__((noinline))
+DiamondVmStatus outlined_statement_release(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,handle=0,number=0;
+    READ_SHORT(dest);READ_SHORT(handle);READ_SHORT(number);
+    const DiamondVmStatus status=statement_release_helper(vm,registers[handle],registers[number],
+        &registers[dest]);
     VM_PROPAGATE(status);HELPER_DONE;
 }
 

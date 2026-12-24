@@ -439,6 +439,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `multipart` | Parse multipart form data and file uploads |
 | `mustache` | Mustache templates rendered at run time |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |
+| `postgresql` | PostgreSQL over a socket, without libpq and with the built-in driver's API (experimental) |
 | `presence` | Combine session heartbeats into online status with SQLite |
 | `rack` | Compose HTTP request middleware |
 | `redis` | Redis client using RESP2 and RESP3 |

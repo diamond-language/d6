@@ -80,6 +80,8 @@ typedef enum DiamondObjectKind : uint8_t {
     DIAMOND_OBJECT_SUPERVISOR,
     /* C memory an FFI::Pointer owns (src/vm_ffi.c): freed when the handle is swept. */
     DIAMOND_OBJECT_FFI_MEMORY,
+    /* A database connection's release list, or one statement's place on it (src/vm_wire.c). */
+    DIAMOND_OBJECT_STATEMENT_RELEASE,
 } DiamondObjectKind;
 
 typedef struct DiamondObject {
@@ -585,6 +587,50 @@ typedef struct DiamondTensor {
     size_t cols;
     double data[];
 } DiamondTensor;
+
+/* Prepared statements live on the database server until it is told otherwise, and only their
+ * connection may tell it. The cuts that speak a database's protocol give each statement one of
+ * these, carrying the statement's number. Collecting it, or closing the statement, puts the number
+ * on the list its connection sends with its next request.
+ *
+ * The connection's handle and its statements' share one DiamondReleases, freed with the last. */
+typedef struct DiamondReleaseNode {
+    struct DiamondReleaseNode *next;
+    int64_t number;
+} DiamondReleaseNode;
+
+typedef struct DiamondReleases {
+    DiamondReleaseNode *pending;
+    size_t references;
+} DiamondReleases;
+
+typedef struct DiamondStatementRelease {
+    DiamondObject object;
+    DiamondReleases *releases;
+    /* Null for the connection's handle, and once a statement's number is on the list. */
+    DiamondReleaseNode *node;
+    bool connection;
+} DiamondStatementRelease;
+
+static inline void statement_release_now(DiamondStatementRelease *handle) {
+    if(handle->node==nullptr)return;
+    handle->node->next=handle->releases->pending;
+    handle->releases->pending=handle->node;
+    handle->node=nullptr;
+}
+
+/* Called as a handle is swept: allocates nothing, so it can't fail. */
+static inline void statement_release_drop(DiamondStatementRelease *handle) {
+    statement_release_now(handle);
+    DiamondReleases *releases=handle->releases;
+    if(--releases->references>0)return;
+    while(releases->pending!=nullptr) {
+        DiamondReleaseNode *node=releases->pending;
+        releases->pending=node->next;
+        free(node);
+    }
+    free(releases);
+}
 
 /* Memory from FFI.alloc that the GC frees: the FFI::Pointer holding this handle keeps it
  * alive. `memory` is null once freed early; `size` stays for bytes_allocated. With `release`,

@@ -1,0 +1,74 @@
+# File#readpartial returns what has arrived without waiting for more.
+def talker(port)
+  conn = TCPSocket.connect("127.0.0.1", port)
+  conn.write("one\ntwo")
+  # Holds the rest back until the first part has been read.
+  conn.gets()
+  conn.write("x" * 70000)
+  conn.close()
+end
+
+server = TCPServer.listen(0, host: "127.0.0.1")
+worker = Thread.new(talker, server.port())
+conn = server.accept()
+# Reading a line may read ahead; readpartial hands over what that left.
+puts(conn.gets())
+puts(conn.readpartial(1))
+puts(conn.readpartial(100))
+conn.write("go on\n")
+
+sizes = 0
+largest = 0
+while (part = conn.readpartial(1000000)) != nil
+  sizes = sizes + part.bytesize()
+  largest = part.bytesize() if part.bytesize() > largest
+end
+puts(sizes)
+puts(largest <= 65536)
+p(conn.readpartial(10))
+worker.join()
+conn.close()
+
+# A read timeout applies, and the connection still works after it.
+client = TCPSocket.connect("127.0.0.1", server.port(), {"read_timeout_ms" => 50})
+conn = server.accept()
+begin
+  client.readpartial(10)
+rescue error: IOError
+  puts("timed out: #{error.message()}")
+end
+conn.write("late")
+puts(client.readpartial(10))
+conn.write("blocking again\n")
+puts(client.gets())
+[client, conn, server].each() do |open| open.close() end
+
+directory = Dir.mktmpdir()
+path = "#{directory}/data"
+File.write(path, "0123456789")
+file = File.open(path, "r")
+puts(file.readpartial(4))
+puts(file.readpartial(100))
+p(file.readpartial(100))
+[0, -1, "4", nil].each() do |limit|
+  begin
+    file.readpartial(limit)
+  rescue error: TypeError
+    puts(error.message())
+  end
+end
+file.close()
+Dir.delete_tree(directory)
+
+# Stopping a supervised thread interrupts the wait.
+def waiter()
+  server = TCPServer.listen(0, host: "127.0.0.1")
+  client = TCPSocket.connect("127.0.0.1", server.port())
+  client.readpartial(10)
+end
+
+supervisor = Supervisor.new()
+supervisor.add_child(waiter)
+sleep(0.05)
+puts(supervisor.stop(2000))
+puts(supervisor.alive?(0))

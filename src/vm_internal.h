@@ -1049,6 +1049,7 @@ DIAMOND_INTERNAL void vm_blocking_call_interrupt(DiamondVm *vm);
 DIAMOND_INTERNAL void thread_interrupt(DiamondThread *thread);
 /* poll(2) for IO.poll: same results as poll, but a VM with an interrupt flag
  * sleeps in slices and returns DIAMOND_VM_INTERRUPTED through *status. */
+DIAMOND_INTERNAL bool readpartial_limit(DiamondVm *vm,DiamondValue value,const char *type,size_t *out);
 DIAMOND_INTERNAL int poll_interruptible(DiamondVm *vm,struct pollfd *fds,nfds_t count,
     int timeout_ms,DiamondVmStatus *status);
 /* IO.poll's wait: poll_interruptible, but while the VM traps a signal it also returns -1/EINTR once
@@ -2188,6 +2189,14 @@ DIAMOND_INTERNAL DiamondVmStatus outlined_mysql_open(DiamondVm *vm,const Diamond
 DIAMOND_INTERNAL DiamondVmStatus outlined_unix_socket(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_pbkdf2(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus database_rows_helper(DiamondVm *vm,DiamondValue buffer_value,DiamondValue offset_value,
+        DiamondValue columns_value,DiamondValue rows_value,DiamondValue *result);
+DIAMOND_INTERNAL DiamondVmStatus outlined_database_rows(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus statement_release_helper(DiamondVm *vm,DiamondValue handle_value,DiamondValue number,
+        DiamondValue *result);
+DIAMOND_INTERNAL DiamondVmStatus outlined_statement_release(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_rsa_encrypt(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);

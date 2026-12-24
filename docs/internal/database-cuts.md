@@ -16,7 +16,7 @@
 2. **Batch FFI calls. Done.** `FFI::Rows` runs a whole statement in one call.
 3. **Cover builds that can't load libraries.** The static tarball and the browser build keep SQLite linked in, and FFI finds it through a built-in symbol table.
 4. **Fill the socket gaps (done, except ed25519).** `UNIXSocket`, `UNIXServer`, `PBKDF2.sha256` and the RSA step of MySQL's logins are in. MariaDB's optional ed25519 login is still to do.
-5. **Write the three cuts (`sqlite3` done).** Run the existing driver tests against old and new side by side, plus live PostgreSQL, MySQL and MariaDB.
+5. **Write the three cuts (`sqlite3` and `postgresql` done, `mysql` next).** Run the existing driver tests against old and new side by side, plus live PostgreSQL, MySQL and MariaDB.
 6. **Prepare users in 2.x.** Publish 1.x cuts that simply use the built-in drivers, and warn when a program opens a database without one. The same source then runs on 2.x and 3.0.
 7. **Move our own code.** Update `database_config`, mjolnir, active_record, the registry, the apps, examples and docs.
 8. **Remove the core drivers** last: their opcodes, object types, compiler and language server entries, and the `libpq` and MariaDB dependencies.
@@ -24,6 +24,7 @@
 ## Limits before step 8
 - SQLite point reads at most 2x today's time; PostgreSQL and MySQL within 25% on the database benchmark.
 - SQLite meets its limit: a prepared point read takes 1.27x today's time on a file and 1.36x in memory. One-off queries, ranges and full scans are faster than today.
+- PostgreSQL meets its limit: small queries take 1.08x to 1.13x today's time over TCP and 1.13x to 1.20x over a Unix socket. 5,000 rows take half the time.
 
 ## Risks
 - Summit and Skindicate run on SQLite, so they move only after a soak on a copy of their data.
@@ -33,4 +34,5 @@
 ## Questions for you
 - **Is losing Kerberos, `.pgpass` and service files acceptable?** I'd say yes, and list it as a breaking change.
 - **Should FFI be on in every 3.0 build?** I'd say yes, still blocked by `--sandbox`. Otherwise SQLite needs a special build.
+- **May `sslmode=require` check the server's certificate?** libpq's doesn't, so a server with a self-signed one needs `sslrootcert` after the move. I'd say yes, since d6 checks certificates everywhere else. As a result, `prefer` (the default) uses no TLS with such a server.
 - **Settled:** `facet new <kind> <path> -d <adapter>` picks a database, and nothing is added without it. The `sqlite3` cut joins those projects in step 6.

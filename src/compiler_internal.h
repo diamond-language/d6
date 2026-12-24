@@ -955,6 +955,8 @@ DIAMOND_INTERNAL uint16_t parse_unix_connect_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_unix_listen_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_pbkdf2_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_rsa_encrypt_call(Compiler *compiler);
+DIAMOND_INTERNAL uint16_t parse_postgres_rows_call(Compiler *compiler);
+DIAMOND_INTERNAL uint16_t parse_statement_release_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_tcp_listen_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_tls_connect_call(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t parse_tls_listen_call(Compiler *compiler);
