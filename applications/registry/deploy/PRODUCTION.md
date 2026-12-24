@@ -1280,3 +1280,9 @@ pictures in the text of a view, JPEG and GIF). The archive SHA-256 is
 verification (`~/diamond-registry-backups/cutbackup-2026-12-24-050845-pre-terminal_program`). We shredded the local file
 and revoked credential 112 (30 minutes, publishing only this cut) immediately after publication.
 `tools/verify_registry_launch.d6` verified d6's 35 public cuts and legbracelet's 9, including a locked reinstall.
+
+On 2026-12-24 UTC we published `stealth` 0.1.0 from d6 main `13790e5d` (#830), its first release. The archive SHA-256 is
+`68f884145687151d996a64e5984cda79eadd7bc4c0d2b3a279a8452d8f792e7d`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-24-062159-pre-stealth`). We shredded the local file and
+revoked credential 113 (30 minutes, publishing only this cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified all 36 public cuts, including a locked reinstall.
