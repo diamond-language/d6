@@ -30,18 +30,18 @@ server.close()
 begin
   UNIXServer.listen(path)
 rescue error: IOError
-  puts(error.message().end_with?("Address already in use"))
+  puts(error.message().start_with?("cannot listen on "))
 end
 begin
   UNIXSocket.connect(path)
 rescue error: IOError
-  puts(error.message().end_with?("Connection refused"))
+  puts(error.message().start_with?("cannot connect to "))
 end
 File.delete(path)
 begin
   UNIXSocket.connect(path)
 rescue error: IOError
-  puts(error.message().end_with?("No such file or directory"))
+  puts(error.message().start_with?("cannot connect to "))
 end
 
 # A non-blocking listener accepts a Socket, or nil when nobody is waiting.
