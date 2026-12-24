@@ -24,6 +24,6 @@ echo "display: ${DISPLAY:-none}, wayland: ${WAYLAND_DISPLAY:-none}"
     echo '{"op":"html","html":"<p>hi</p><script>d6.call(\"x\")</script>"}'
     sleep 5
     echo '{"op":"close"}'
-} | G_MESSAGES_DEBUG=all timeout 20 "$helper" 2>&1 \
+} | G_MESSAGES_DEBUG=all "$(dirname "$0")/off_desktop.sh" timeout 20 "$helper" 2>&1 \
     | grep -v -E 'Vulkan: Loader Message|portal setting' | tail -60
 echo "helper exit status: ${PIPESTATUS[1]}"
