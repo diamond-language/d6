@@ -1,0 +1,34 @@
+# A finished thread gives its memory back without waiting for the main program to collect.
+def held() -> Int
+  Regexp.new("VmRSS:\\s+([0-9]+)").match(File.read("/proc/self/status"))[1].to_i() / 1024
+end
+
+# Fills about 50 MB and returns a little. 16 of them would hold 800 MB; a sanitizer build keeps
+# some freed memory for itself, so the limit below is well above what a normal build needs.
+def work(size: Int) -> Array
+  waste = Array.new(size, 1)
+  more = Array.new(size, 2)
+  [waste.length() + more.length(), "done"]
+end
+
+linux = File.exist?("/proc/self/status")
+SIZE = 1600000
+
+joined = []
+before = linux ? held() : 0
+16.times() do
+  thread = Thread.new(work, SIZE)
+  thread.join()
+  joined.push(thread)
+end
+puts(!linux || held() - before < 400)
+
+# Nobody joins these.
+before = linux ? held() : 0
+dropped = []
+16.times() do
+  thread = Thread.new(work, SIZE)
+  sleep(0.002) while thread.alive?()
+  dropped.push(thread)
+end
+puts(!linux || held() - before < 400)

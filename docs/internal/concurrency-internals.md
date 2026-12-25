@@ -50,8 +50,12 @@ an atomic finished flag for `alive?`; successful `pthread_join` supplies the
 happens-before edge for reading all other result fields.
 
 A thread handle owns its pthread, child VM, cloned program, and join mutex.
-Garbage collection block-joins an abandoned thread before freeing those
-resources. A process-wide atomic count enforces the 64-thread limit.
+The first `join` frees the child VM and program once the result is copied
+(`release_thread_heap`), and a child that ends with a megabyte or more collects its
+own heap first (`drop_finished_garbage`), since the parent's collector counts neither.
+Both skip a child with workers of its own, because freeing it would stop or wait for
+them. Otherwise garbage collection block-joins an abandoned thread before freeing
+those resources. A process-wide atomic count enforces the 64-thread limit.
 
 Fiber setup uses thread-local native state, allowing fibers to run inside
 multiple isolated d6 VMs concurrently.

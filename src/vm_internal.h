@@ -742,9 +742,9 @@ typedef struct DiamondThread {
      *     copies it back, same as an ordinary return value); (3) the
      *     child hit an internal VM failure that was never a clean Diamond-
      *     level raise (stack overflow, invalid bytecode, ...) -- only
-     *     `internal_failure` true, `result` unused, .join() reads
-     *     child_vm->error directly (still alive at that point) to build a
-     *     fresh ThreadError. */
+     *     `internal_failure` true, `result` unused, .join() moves
+     *     child_vm->error to `failure_message` and builds a fresh
+     *     ThreadError from it. */
     DiamondValue result;
     bool raised;
     bool internal_failure;
@@ -754,6 +754,10 @@ typedef struct DiamondThread {
      * points here when the parent had one. See thread_interrupt. */
     atomic_bool interrupt;
     bool joined;
+    /* Why an internally failed thread failed, kept from its first join on
+     * since that join frees the child VM (release_thread_heap). Null if
+     * there was no memory for it. */
+    char *failure_message;
     /* Set once this thread's slot in diamond_active_thread_count was given
      * back, which .join() does: the OS thread is gone by then, and the
      * object may wait long for a collection. See release_thread_slot. */
@@ -1176,6 +1180,8 @@ DIAMOND_INTERNAL DiamondThreadHandle *allocate_thread_handle(DiamondVm *vm,Diamo
 
 DIAMOND_INTERNAL void free_thread(DiamondThread *thread);
 DIAMOND_INTERNAL void release_thread_slot(DiamondThread *thread);
+DIAMOND_INTERNAL void release_thread_heap(DiamondThread *thread);
+DIAMOND_INTERNAL bool vm_has_workers(const DiamondVm *vm);
 DIAMOND_INTERNAL bool thread_slot_available(DiamondVm *vm);
 DIAMOND_INTERNAL void defer_thread_reap(DiamondVm *vm,DiamondThread *thread);
 DIAMOND_INTERNAL void reap_finished_workers(DiamondVm *vm);

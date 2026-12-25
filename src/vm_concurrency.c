@@ -257,6 +257,18 @@ DiamondProgram *clone_program_from_chunk(const DiamondChunk *chunk) {
     return clone;
 }
 
+/* Leaves only the result of a thread that ends with a big heap: until it is
+ * joined or its handle is collected, nothing else would free the rest. Its
+ * workers would be reaped by the collection, so a thread with any is left. */
+static void drop_finished_garbage(DiamondThread *thread) {
+    DiamondVm *vm=thread->child_vm;
+    if(vm->bytes_allocated<vm->minor_gc_threshold_bytes||vm_has_workers(vm))return;
+    const size_t mark=vm->gc_protected_count;
+    if(!gc_protect(vm,thread->result))return;
+    diamond_vm_collect(vm);
+    gc_unprotect(vm,mark);
+}
+
 /* pthread_create's entry point for a spawned Thread -- runs entirely
  * against `thread`'s own child_vm/child_program (see docs/threads.md),
  * never touching anything owned by the spawning thread, so this needs no
@@ -318,6 +330,7 @@ void *thread_entry_trampoline(void *argument) {
     } else {
         thread->result=run_result;
     }
+    drop_finished_garbage(thread);
     budget_release_finished(thread->child_vm);
     atomic_store(&thread->finished,true);
     atomic_fetch_sub(&diamond_running_thread_count,1);
@@ -779,6 +792,9 @@ DiamondVmStatus thread_invoke_helper(DiamondVm *vm,
             }
         }
         target_thread->joined=true;
+        if(target_thread->internal_failure&&target_thread->child_vm->error[0]!='\0')
+            target_thread->failure_message=strdup(target_thread->child_vm->error);
+        release_thread_heap(target_thread);
     }
     pthread_mutex_unlock(&target_thread->join_lock);
     if(target_thread->internal_failure) {
@@ -797,8 +813,8 @@ DiamondVmStatus thread_invoke_helper(DiamondVm *vm,
         vm->exception=DIAMOND_OBJECT(thread_error);
         vm->has_exception=true;
         const char *message=
-            target_thread->child_vm->error[0]!='\0'?
-                target_thread->child_vm->error:"thread failed";
+            target_thread->failure_message!=nullptr?
+                target_thread->failure_message:"thread failed";
         DiamondString *message_string=
             allocate_string(vm,message,strlen(message));
         if(message_string==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
