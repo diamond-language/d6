@@ -1,0 +1,37 @@
+# A thread's result and failure outlive its memory, which is freed once it ends.
+# Fills about 50 MB and returns a little.
+def work(size: Int) -> Array
+  waste = Array.new(size, 1)
+  more = Array.new(size, 2)
+  [waste.length() + more.length(), "done"]
+end
+
+def fail_after(size: Int)
+  waste = Array.new(size, 1)
+  raise ArgumentError.new("failed with #{waste.length()}")
+end
+
+SIZE = 1600000
+
+first = Thread.new(work, SIZE)
+# The result, and a failure, are still there on a later join.
+puts(first.join().inspect())
+puts(first.join().inspect())
+puts(first.alive?())
+failed = Thread.new(fail_after, SIZE)
+2.times() do
+  begin
+    failed.join()
+  rescue problem: ArgumentError
+    puts(problem.message())
+  end
+end
+
+# A thread that started one of its own.
+def outer(size: Int) -> Int
+  inner = Thread.new(work, size)
+  inner.join()[0] + 1
+end
+nested = Thread.new(outer, 1000)
+puts(nested.join())
+puts(nested.join())

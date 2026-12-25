@@ -5,6 +5,14 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Fixed
+
+- A finished thread frees its memory when it's joined, and drops everything but its result as it
+  ends. It used to keep its whole heap until the program next collected garbage, which could
+  take long, since that memory wasn't counted. Programs that do heavy work in threads use far less.
+
 ## 2.6.0
 
 Released 2026-12-25. See the [release notes](docs/release-2.6.0.md) and
