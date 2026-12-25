@@ -15,6 +15,9 @@ There are two kinds of TCP connection:
   `listen_nonblocking` listener, never waits. Wait for it with `IO.poll`
   (see [Process, Signal, streams and IO](process.md)).
 
+Each write leaves at once, however small (`TCP_NODELAY` is set). Build a message as one String
+when you can, since every write is a system call and usually a packet.
+
 ```ruby
 server = TCPServer.listen(0, host: "127.0.0.1")
 

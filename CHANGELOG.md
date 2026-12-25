@@ -99,6 +99,9 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- Small writes on a TCP connection leave at once. The second of two in a row used to wait 40 ms or
+  more, until the other side acknowledged the first (Nagle's algorithm). This covers connections a
+  program opens or accepts, nonblocking ones and TLS.
 - A prepared MySQL or MariaDB statement keeps working after its table gains, loses or renames a
   column. It used to fail and leave the connection unusable.
 - A MySQL or MariaDB procedure that fails after its first result raises `MySQLError` from a
