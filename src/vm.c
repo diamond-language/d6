@@ -1102,6 +1102,7 @@ static bool worker_handles_reap_ready(const DiamondObject *object) {
 static bool thread_reap_ready(const DiamondThread *thread) {
     if(!atomic_load(&thread->finished))return false;
     const DiamondVm *child=thread->child_vm;
+    if(child==nullptr)return true;
     for(DiamondSupervisor *pending=child->deferred_supervisors;pending!=nullptr;
         pending=pending->deferred_next)
         if(!supervisor_reap_ready(pending))return false;
@@ -1180,6 +1181,25 @@ void release_thread_slot(DiamondThread *thread) {
     atomic_fetch_sub(&diamond_active_thread_count,1);
 }
 
+bool vm_has_workers(const DiamondVm *vm) {
+    return vm->has_worker_handles||vm->deferred_threads!=nullptr||
+        vm->deferred_supervisors!=nullptr;
+}
+
+/* Frees a joined thread's heap and its copy of the program, once nothing
+ * needs them: the handle can wait long for a collection, and the joining
+ * VM's collector doesn't count this memory. A thread that started workers
+ * keeps its heap until then, since freeing it stops and waits for them. */
+void release_thread_heap(DiamondThread *thread) {
+    if(thread->child_vm==nullptr||vm_has_workers(thread->child_vm))return;
+    diamond_vm_free(thread->child_vm);
+    free(thread->child_vm);
+    thread->child_vm=nullptr;
+    diamond_program_free(thread->child_program);
+    free(thread->child_program);
+    thread->child_program=nullptr;
+}
+
 void free_thread(DiamondThread *thread) {
     if(thread==nullptr)return;
     const bool never_joined=!thread->joined;
@@ -1192,8 +1212,11 @@ void free_thread(DiamondThread *thread) {
         diamond_vm_free(thread->child_vm);
         free(thread->child_vm);
     }
-    diamond_program_free(thread->child_program);
-    free(thread->child_program);
+    if(thread->child_program!=nullptr) {
+        diamond_program_free(thread->child_program);
+        free(thread->child_program);
+    }
+    free(thread->failure_message);
     pthread_mutex_destroy(&thread->join_lock);
     release_thread_slot(thread);
     free(thread);

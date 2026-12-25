@@ -72,6 +72,10 @@ The process permits at most 64 live spawned threads. Exceeding the limit
 raises `ThreadError`. A thread stops counting when it's joined, or, if nobody
 joins it, once it has finished and nothing refers to it.
 
+A thread's memory is freed when it's joined. One that finishes unjoined keeps only its
+result until then, or until nothing refers to it. A thread that started threads or a
+supervisor of its own keeps its memory until nothing refers to it.
+
 ## Per-thread initialization
 
 A spawned thread has every definition (top-level methods, classes, modules), but never
