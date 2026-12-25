@@ -7,6 +7,7 @@
 # #to_attributes and the JSON module already in the prelude -- so this
 # suite is mostly about confirming the one-line wiring is correct, not
 # exercising new persistence machinery.
+require_cut "sqlite3"
 require "../../packages/active_record/lib/active_record"
 require "../../lib/minitest"
 

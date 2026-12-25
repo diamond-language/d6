@@ -18,3 +18,4 @@ this machine; use `HOST=0.0.0.0` to accept outside datagrams.
 - `lib/{{name}}.d6` holds the protocol (`{{Name}}.respond`) and the receive loop.
 - `test/{{name}}_test.d6` tests the protocol with minitest.
   `Cutfile.dev` lists it because only the tests need it.
+{{database_readme}}

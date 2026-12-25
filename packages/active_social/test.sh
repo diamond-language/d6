@@ -19,6 +19,7 @@ count=0
 run_case() {
     local script="$1"
     "$diamond" -e "require_cut \"active_social\"
+require_cut \"sqlite3\"
 db = SQLite3.open(\":memory:\")
 db.execute(\"CREATE TABLE follows (id INTEGER PRIMARY KEY, follower_id INTEGER NOT NULL, followed_id INTEGER NOT NULL, created_at INTEGER NOT NULL)\")
 ActiveSocial::Follow.configure(ActiveRecord::Repository.new(Arel.table(\"follows\"), build_follow, \"id\"))

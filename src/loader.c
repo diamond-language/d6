@@ -175,8 +175,11 @@ static bool record_segment(Loader *loader,const char *path,size_t line,
  * "path:line" that prefixes an error. */
 static bool append_segment(Loader *loader,const char *path,const char *text,
                            size_t length,size_t first_line,const char *where) {
+    /* An installed cut's code is marked for warn_missing_cut (src/compiler_builtins.c). */
+    const char *cuts=strncmp(path,"cuts/",5)==0?path:strstr(path,"/cuts/");
+    bool appended=cuts==nullptr||append(loader,"\n#cut",5);
     const size_t start=loader->length;
-    bool appended=append(loader,"\n#line 1\n",9);
+    appended=appended&&append(loader,"\n#line 1\n",9);
     for(size_t line=1;appended&&length>0&&line<first_line;line++)
         appended=append(loader,"\n",1);
     if(!appended||!append(loader,text,length)) {
@@ -570,6 +573,17 @@ static bool expand_source(Loader *loader,const char *path,const char *source,
                 const bool cut_manifest_valid=validate_cut_manifest(loader,base,requested,request_length,path,line);
                 free(sibling_base);
                 if(!cut_manifest_valid)return false;
+                /* A comment that says the program loads this database cut, for warn_missing_cut
+                 * (src/compiler_builtins.c). The cut itself has no code on d6 2.x. */
+                static const char *const databases[]={"sqlite3","postgresql","mysql"};
+                for(size_t index=0;index<sizeof databases/sizeof *databases;index++)
+                    if(strcmp(requested,databases[index])==0&&
+                       (!append(loader,"\n#require_cut ",14)||
+                        !append(loader,requested,request_length))) {
+                        (void)snprintf(loader->error,loader->error_capacity,
+                            "%s:%zu: expanded source is too large",path,line);
+                        return false;
+                    }
             } else {
                 const bool implicit_extension=request_length<3||
                     (strcmp(requested+request_length-3,".d6")!=0&&

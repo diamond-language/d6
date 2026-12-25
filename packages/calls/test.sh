@@ -20,6 +20,7 @@ cd "$test_project"
 # Rooms on their own.
 cat >"$test_project/rooms.d6" <<'D6EOF'
 require_cut "calls"
+require_cut "sqlite3"
 db = SQLite3.open(":memory:")
 Calls::Rooms.statements().each() do |sql| db.execute(sql) end
 Calls::Rooms.statements("voice").each() do |sql| db.execute(sql) end

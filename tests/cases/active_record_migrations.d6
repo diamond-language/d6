@@ -4,6 +4,7 @@
 # calls only ever resolve against a literal class name at compile time in
 # Diamond, so a class-shaped migration could never be invoked dynamically
 # from an Array the way Migrator needs (see migration.d6's own comment).
+require_cut "sqlite3"
 require "../../packages/active_record/lib/active_record"
 require "../../lib/minitest"
 

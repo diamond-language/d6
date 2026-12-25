@@ -22,3 +22,4 @@ reverse proxy.
 
 `facet install` writes `Cutfile.lock`; commit it so every checkout gets the same versions.
 `facet update` moves to the newest versions the constraints in `Cutfile` allow.
+{{database_readme}}

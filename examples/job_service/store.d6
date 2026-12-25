@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+
 # Opens (creating if needed) the SQLite file backing the queue. Called once
 # by the HTTP thread and once by the worker, so there are two connections
 # to one file.

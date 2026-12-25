@@ -1,3 +1,4 @@
+require_cut "sqlite3"
 require "../../packages/arel/lib/arel"
 
 # An extension's own query source satisfies the protocol with no declaration.
@@ -44,10 +45,10 @@ attempt(not_renderable_exists)
 def not_renderable_cte() = Arel::Cte.new("recent", 42).query()
 attempt(not_renderable_cte)
 
-# Statements: a native one, and the stand-in a connection without #prepare gets.
+# Statements: the driver's own, and the stand-in a connection without #prepare gets.
 db = SQLite3.open(":memory:")
 db.execute("CREATE TABLE items (id INTEGER PRIMARY KEY)")
-puts(Arel::PreparedStatements.for(db, "SELECT id FROM items") is Statement)
+puts(!(Arel::PreparedStatements.for(db, "SELECT id FROM items") is Arel::UncachedStatement))
 
 class ForwardingConnection
   def initialize(db)

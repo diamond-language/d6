@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 diamond="${DIAMOND_BIN:-../../build/d6}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+bash ../../tools/install_local_cuts.sh . > "$work/cuts.log"
 "$diamond" build databases.d6 -o "$work/databases" > "$work/build.log"
 printf '%s\n' '{"adapter":"mysql"}' > "$work/invalid.json"
 printf '%s\n' '{"adapter":"postgresql","connection":"invalid_connection_option=1"}' > "$work/bad-pg.json"

@@ -1,5 +1,6 @@
 # Repository#create returns the new row's id: read before an after_save hook
 # that inserts another row, and the given key when the attributes name one.
+require_cut "sqlite3"
 require "../../packages/active_record/lib/active_record"
 
 def log_insert(db, attributes, on)

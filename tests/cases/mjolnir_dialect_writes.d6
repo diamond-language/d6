@@ -2,6 +2,9 @@
 # written and then read back by key; the rest use RETURNING. Runs on in-memory SQLite by default -- both with RETURNING and, through a
 # visitor that reports no support for it, down the read-back path -- so the fallback is covered in every test run. packages/mjolnir/
 # test_dialects.sh runs the same assertions against live MariaDB, MySQL and PostgreSQL servers (DIAMOND_MJOLNIR_DIALECT picks one).
+require_cut "sqlite3"
+require_cut "postgresql"
+require_cut "mysql"
 require "../../packages/mjolnir/lib/mjolnir"
 require "../../lib/minitest"
 

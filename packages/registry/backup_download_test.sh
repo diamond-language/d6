@@ -16,6 +16,7 @@ blob='verified backup blob'
 digest="$(printf '%s' "$blob" | sha256sum | cut -d' ' -f1)"
 printf '%s' "$blob" > "$snapshot/blobs/$digest"
 "$diamond" -e "
+require_cut \"sqlite3\"
 db = SQLite3.open(\"$snapshot/registry.db\")
 db.execute(\"CREATE TABLE releases (sha256 TEXT, size INTEGER)\")
 db.execute(\"INSERT INTO releases VALUES (?, ?)\", [\"$digest\", ${#blob}])

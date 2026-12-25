@@ -2,6 +2,7 @@
 # change made through one worker must reach sockets held by the other.
 require_cut "gremlin"
 require_cut "live"
+require_cut "sqlite3"
 
 # Token "good" may watch any scope not starting with "secret", until the scope is revoked.
 class TestAccess

@@ -1,5 +1,6 @@
 require_cut "registry"
 require_cut "gremlin"
+require_cut "sqlite3"
 require "./catalog"
 
 root = ENV["REGISTRY_ROOT"]

@@ -5,7 +5,9 @@
       "code_sha256": "d89089d3eb7b84d36178af6b7872cc991e922cca2aaf52b1dc75a6f819d265c6",
       "dependencies": {},
       "name": "arel",
-      "sha256": "656382c19ce59921cd75b541dfca6a4173c0c547bd85aae2ddc4091f2f9675a8",
+      "published_sha256": "656382c19ce59921cd75b541dfca6a4173c0c547bd85aae2ddc4091f2f9675a8",
+      "published_size": 220160,
+      "sha256": "cd5e0feff1db927624300362a78bd9e9f3c4ddd79048b319848588c7ba95fbed",
       "size": 220160,
       "version": "0.35.13"
     },
@@ -57,7 +59,9 @@
         "websocket": "^0.2.8"
       },
       "name": "calls",
-      "sha256": "4b2b3ecef0856d370268d610ad013f95700e1240a19816bbf98bfa83911335ba",
+      "published_sha256": "4b2b3ecef0856d370268d610ad013f95700e1240a19816bbf98bfa83911335ba",
+      "published_size": 89600,
+      "sha256": "dec033f2516944e9d718fba028a67d700c8bb75206527200e1339ee512113a5a",
       "size": 89600,
       "version": "0.2.1"
     },
@@ -143,7 +147,9 @@
         "graphql": ">=0.3.0 <0.5.0"
       },
       "name": "graphsql",
-      "sha256": "b84d9e0c765a15a05763790deebf48d90799cc4fcdc0d1235d7d3ed56381f092",
+      "published_sha256": "b84d9e0c765a15a05763790deebf48d90799cc4fcdc0d1235d7d3ed56381f092",
+      "published_size": 35328,
+      "sha256": "44755fd3f55482f1c57b1e379f1169c963375fed3d87278f6065388622187210",
       "size": 35328,
       "version": "0.2.8"
     },
@@ -205,7 +211,9 @@
       "code_sha256": "6bedbe3e8ce772a4d1e204e27560ee77b8a94c7e4608fe907c1ea2bea76cdbdd",
       "dependencies": {},
       "name": "jobs",
-      "sha256": "1d682a28110134b5d00f4114de7bfb048475e9f797c2e0e1694bddf069e2ad6d",
+      "published_sha256": "1d682a28110134b5d00f4114de7bfb048475e9f797c2e0e1694bddf069e2ad6d",
+      "published_size": 32768,
+      "sha256": "d1ddc139033393dcd475a22f95638e963d6dedcecffb19e992aeb8fbecc7361e",
       "size": 32768,
       "version": "0.2.6"
     },
@@ -216,7 +224,9 @@
         "websocket": "^0.2.8"
       },
       "name": "live",
-      "sha256": "0397e78b42868b1116a16763d758b754c365bf246906ce17cb31b81f4683a3e7",
+      "published_sha256": "0397e78b42868b1116a16763d758b754c365bf246906ce17cb31b81f4683a3e7",
+      "published_size": 22016,
+      "sha256": "14332f21878678e18ca5c02adc5c7eed4ab4e86010869c0e5e6f8f4bbc4cf8e1",
       "size": 22016,
       "version": "0.2.0"
     },
@@ -299,7 +309,9 @@
       "code_sha256": "bb0a770cfb465274093d2f1342a72024ed4adbae72713e7dc08a8d75b677de1c",
       "dependencies": {},
       "name": "presence",
-      "sha256": "8db5a26b70661dde9cac6265bdb5fc8d6765d25627528108ac74b10b71c04b7b",
+      "published_sha256": "8db5a26b70661dde9cac6265bdb5fc8d6765d25627528108ac74b10b71c04b7b",
+      "published_size": 9216,
+      "sha256": "703069b9d9eb0008897ac31f61f0bc18624017363091cc2d7227061d69cbe739",
       "size": 9216,
       "version": "0.1.0"
     },

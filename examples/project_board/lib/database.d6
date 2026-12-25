@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+
 # Returns the callback the instrumented connection calls around every SQL
 # statement. It is a nested `def` that captures `logger` and `context`, and the
 # bare name on the last line hands it back as a value.

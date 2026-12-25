@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+
 # Per-worker SQLite connection, lazily opened and cached on `context` --
 # same one-instance-per-worker shape RackChain (packages/rack/lib/rack/rack_chain.d6)
 # uses for the middleware chain itself.

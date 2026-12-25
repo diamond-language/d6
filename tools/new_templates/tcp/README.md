@@ -19,3 +19,4 @@ this machine; use `HOST=0.0.0.0` to accept outside connections.
   uses `IO.poll` to serve every client from one thread.
 - `test/{{name}}_test.d6` tests the protocol with minitest.
   `Cutfile.dev` lists it because only the tests need it.
+{{database_readme}}

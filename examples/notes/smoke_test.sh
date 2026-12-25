@@ -10,6 +10,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export work
 
+bash ../../tools/install_local_cuts.sh . > "$work/cuts.log"
+
 "$diamond" build notes.d6 -o "$work/notes" > "$work/build.log"
 printf '#!/usr/bin/env bash\nexec "%s" "%s/notes.d6" "$@"\n' "$diamond" "$PWD" > "$work/interpreted"
 chmod +x "$work/interpreted"
@@ -23,6 +25,7 @@ done
 
 # A database from before full-text search existed: version 1, one note.
 "$diamond" -e '
+require_cut "sqlite3"
 db = SQLite3.open(ARGV[0])
 db.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL)")
 db.execute("CREATE TABLE tags (note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE, name TEXT NOT NULL, PRIMARY KEY (note_id, name))")
@@ -32,7 +35,8 @@ db.close()' "$work/old.db" > /dev/null
 # Drain producers completely: early-closing consumers can make a successful
 # command report a broken pipe while printing the rest of its output.
 "$work/notes" --db "$work/old.db" search existed | grep "Old" > /dev/null
-"$diamond" -e 'puts(SQLite3.open(ARGV[0]).query("PRAGMA user_version")[0]["user_version"])' "$work/old.db" | grep -x 2 > /dev/null
+"$diamond" -e 'require_cut "sqlite3"
+puts(SQLite3.open(ARGV[0]).query("PRAGMA user_version")[0]["user_version"])' "$work/old.db" | grep -x 2 > /dev/null
 
 # A return or break out of a transaction block rolls it back.
 "$diamond" testdata/transaction_exits.d6 | sed -n '1,4p' | tr '\n' ' ' | grep -qx 'left early broke out 0 1 '

@@ -26,6 +26,7 @@ database, two models, a schema, and a query:
 # app.d6
 require_cut "graphql"
 require_cut "graphsql"
+require_cut "sqlite3"
 
 class Book < ActiveRecord::Model
   attr_accessor author_id: Int, title: String

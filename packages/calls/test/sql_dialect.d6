@@ -4,6 +4,9 @@
 # statements run here without sockets: with no connections on this "worker", admit, relay and
 # update_state only touch the tables.
 require_cut "calls"
+require_cut "sqlite3"
+require_cut "postgresql"
+require_cut "mysql"
 
 class Everyone
   def authorize(token, room) = {"user_id": token, "name": token.capitalize()}

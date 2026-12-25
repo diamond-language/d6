@@ -5,6 +5,8 @@
 #
 # Exits 1 and names each bad blob. A proxy serving blobs directly doesn't hash
 # them, so this is what notices damage on disk before a client does.
+require_cut "sqlite3"
+
 root = ENV["REGISTRY_ROOT"]
 if root == nil then raise "REGISTRY_ROOT is required" end
 

@@ -1,6 +1,6 @@
-require "../lib/database_config"
+require_cut "database_config"
 
-config = DatabaseConfig.load("test/fixtures.json", "test")
+config = DatabaseConfig.load("fixtures.json", "test")
 if DatabaseConfig.adapter(config) != "sqlite3" then raise "wrong adapter" end
 
 db = DatabaseConfig.open(config)
@@ -11,14 +11,14 @@ if db.query("SELECT name FROM items WHERE id = ?", [1])[0]["name"] != "configure
 end
 db.close()
 
-pg = DatabaseConfig.load("test/fixtures.json", "postgres")
+pg = DatabaseConfig.load("fixtures.json", "postgres")
 connection = DatabaseConfig.postgresql_connection(pg)
 if !connection.include?("port=55432") then raise "PostgreSQL port missing" end
 if !connection.include?("dbname='diamond test'") then raise "PostgreSQL database missing" end
 
 missing = nil
 begin
-  DatabaseConfig.load("test/fixtures.json", "missing")
+  DatabaseConfig.load("fixtures.json", "missing")
 rescue error: ArgumentError
   missing = error.message()
 end

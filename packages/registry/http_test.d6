@@ -3,6 +3,7 @@
 #   diamond packages/registry/http_test.d6
 #
 # DIAMOND_BIN and FACET_BIN override the binaries under build/.
+require_cut "sqlite3"
 require "../../tests/harness"
 
 root = File.dirname(File.dirname(__dir__))

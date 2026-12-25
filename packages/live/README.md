@@ -32,6 +32,7 @@ transaction as the change:
 
 ```ruby
 require_cut "live"
+require_cut "sqlite3"
 
 db = SQLite3.open(":memory:")
 Live::Revisions.statements().each() do |sql| db.execute(sql) end
