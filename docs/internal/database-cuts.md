@@ -22,8 +22,12 @@
 8. **Remove the core drivers. Done on this branch.** Their opcodes, object types, compiler and language server entries, and the `libpq` and MariaDB dependencies are gone. SQLite's library is linked only into builds that can't load one; elsewhere the cut loads it when a program first opens a database, so the packages recommend it. Using one of the old names without its cut is a compile error that says which cut to add. The live tests compare the cuts with output recorded from d6 2.5.2's built-in drivers. The type name `Statement` went too: a prepared statement is the cut's own class, such as `SQLite3Statement`.
 
 ## Left for the 3.0 release
-- The website's browser REPL must add the `ffi` and `sqlite3` cuts to its page files, or `SQLite3` stops working there.
-- Hosts that run standalone backends need SQLite's library (`libsqlite3-0`).
+Nothing blocks it. These were checked on 2026-12-25:
+- **The website's browser REPL works with a 3.0 build.** `node tools/bundle_cuts.mjs` in the marketing repository now brings `ffi` along with `sqlite3`, and the site can't be published with stale cuts, because its tests fail.
+- **Our server has SQLite's library** (`libsqlite3-0`). Other hosts that run standalone backends need it too.
+- **The live-data trial passed on the finished 3.0** (see Risks).
+
+At the release: publish the 1.1.0 cuts and the cuts that need them, then move the apps.
 
 ## Limits set for step 8
 - SQLite point reads at most 2x today's time; PostgreSQL and MySQL within 25% on the database benchmark.
@@ -32,7 +36,7 @@
 - MySQL and MariaDB meet it too: small queries take 0.94x to 1.24x today's time and 5,000 rows 0.6x. Connecting takes about 0.1 ms longer (1.2x to 1.6x).
 
 ## Risks
-- Summit and Skindicate run on SQLite, so they were tried on copies of their live data (2026-12-24). One client got the same answers and left the same tables with either driver, about 3% slower with the cut. In ten minutes of concurrent clients (140,000 answers from the cut), memory stayed level with the built-in driver's. The databases survived ten `kill -9`s in the middle of writes. Repeat the trial with the finished 3.0 before deploying it.
+- Summit and Skindicate run on SQLite, so they were tried on copies of their live data (2026-12-24). One client got the same answers and left the same tables with either driver, about 3% slower with the cut. In ten minutes of concurrent clients (140,000 answers from the cut), memory stayed level with the built-in driver's. The databases survived ten `kill -9`s in the middle of writes. Repeated with the finished 3.0 on 2026-12-25 against 2.6.0: the same answers and tables again, 1% slower under load, level memory over ten minutes (144,000 answers from 3.0), and ten more `kill -9`s survived.
 - An FFI mistake crashes the process instead of raising. The SQLite cut needs sanitizer runs in CI.
 - Dropping `libpq` loses Kerberos login, `.pgpass` and service files unless we add them.
 
