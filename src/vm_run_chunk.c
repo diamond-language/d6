@@ -23,15 +23,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef DIAMOND_NO_SQLITE
-#include <sqlite3.h>
-#endif
-#ifndef DIAMOND_NO_POSTGRES
-#include <libpq-fe.h>
-#endif
-#ifndef DIAMOND_NO_MYSQL
-#include <mysql.h>
-#endif
 
 extern char **environ;
 
@@ -443,7 +434,7 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
  * literal (a Diamond-facing name, e.g. "File.open"), not a dynamic value.
  *
  * `category_` (docs/sandbox.md's own "Per-capability granularity" section)
- * is one of "filesystem"/"network"/"database"/"subprocess", also always a
+ * is one of "filesystem"/"network"/"subprocess"/"ffi", also always a
  * plain string literal -- sandbox_category_allowed (just above this
  * function) checks it against DIAMOND_SANDBOX_ALLOW, an opt-in allow-list
  * consulted only once DIAMOND_SANDBOX is already denying everything.
@@ -688,7 +679,6 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
         [DIAMOND_OP_THREAD_NEW] = &&op_THREAD_NEW,
         [DIAMOND_OP_GET_CVAR] = &&op_GET_CVAR,
         [DIAMOND_OP_SET_CVAR] = &&op_SET_CVAR,
-        [DIAMOND_OP_SQLITE3_OPEN] = &&op_SQLITE3_OPEN,
         [DIAMOND_OP_CHECK_DESTRUCTURE_COUNT] = &&op_CHECK_DESTRUCTURE_COUNT,
         [DIAMOND_OP_TIME_MONOTONIC] = &&op_TIME_MONOTONIC,
         [DIAMOND_OP_PROCESS_PID] = &&op_PROCESS_PID,
@@ -702,8 +692,6 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
         [DIAMOND_OP_ENV] = &&op_ENV,
         [DIAMOND_OP_MODULO] = &&op_MODULO,
         [DIAMOND_OP_COMPARE] = &&op_COMPARE,
-        [DIAMOND_OP_POSTGRES_OPEN] = &&op_POSTGRES_OPEN,
-        [DIAMOND_OP_MYSQL_OPEN] = &&op_MYSQL_OPEN,
         [DIAMOND_OP_DEFINE_METHOD] = &&op_DEFINE_METHOD,
         [DIAMOND_OP_LOAD_CLASS] = &&op_LOAD_CLASS,
         [DIAMOND_OP_INVOKE_SELF_METHOD] = &&op_INVOKE_SELF_METHOD,
@@ -786,6 +774,12 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
         [DIAMOND_OP_CHECK_SELF_RETURN] = &&op_CHECK_SELF_RETURN,
         [DIAMOND_OP_SEMVER] = &&op_SEMVER,
         [DIAMOND_OP_FFI] = &&op_FFI,
+        [DIAMOND_OP_UNIX_SOCKET] = &&op_UNIX_SOCKET,
+        [DIAMOND_OP_PBKDF2] = &&op_PBKDF2,
+        [DIAMOND_OP_RSA_ENCRYPT] = &&op_RSA_ENCRYPT,
+        [DIAMOND_OP_POSTGRES_ROWS] = &&op_POSTGRES_ROWS,
+        [DIAMOND_OP_STATEMENT_RELEASE] = &&op_STATEMENT_RELEASE,
+        [DIAMOND_OP_MYSQL_ROWS] = &&op_MYSQL_ROWS,
         [DIAMOND_OP_NOT_EQUAL_INT_K] = &&op_NOT_EQUAL_INT_K,
         [DIAMOND_OP_EQUAL_INT_K] = &&op_EQUAL_INT_K,
         [DIAMOND_OP_GREATER_EQUAL_INT_K] = &&op_GREATER_EQUAL_INT_K,
@@ -2121,10 +2115,8 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
              * *type* isn't something a bytecode-level walk can know
              * statically). Checked directly here now, the same way every
              * other opcode that assumes a specific object kind already
-             * does (NEW's class-index bound, SQLite3's handle-kind check,
-             * etc.) -- reuses the existing ArityError/DIAMOND_VM_ARITY_
-             * ERROR status (the same one the SQLite3 driver's own bound-
-             * parameter-count check reuses) rather than a new exception
+             * does (NEW's class-index bound, etc.) -- reuses the existing
+             * ArityError/DIAMOND_VM_ARITY_ERROR status rather than a new exception
              * class, for the same "wrong count of things" shape. */
             case DIAMOND_OP_CHECK_DESTRUCTURE_COUNT: op_CHECK_DESTRUCTURE_COUNT: {
                 ip_slot=ip;const DiamondVmStatus helper_status=outlined_check_destructure_count(vm,chunk,registers,depth,&ip_slot);ip=ip_slot;
@@ -2691,6 +2683,36 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
                 VM_PROPAGATE(helper_status);
                 break;
             }
+            case DIAMOND_OP_POSTGRES_ROWS: op_POSTGRES_ROWS: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_database_rows(vm,false,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_MYSQL_ROWS: op_MYSQL_ROWS: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_database_rows(vm,true,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_STATEMENT_RELEASE: op_STATEMENT_RELEASE: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_statement_release(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_UNIX_SOCKET: op_UNIX_SOCKET: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_unix_socket(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_PBKDF2: op_PBKDF2: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_pbkdf2(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
+            case DIAMOND_OP_RSA_ENCRYPT: op_RSA_ENCRYPT: {
+                ip_slot=ip;const DiamondVmStatus helper_status=outlined_rsa_encrypt(vm,chunk,registers,&ip_slot);ip=ip_slot;
+                VM_PROPAGATE(helper_status);
+                break;
+            }
             case DIAMOND_OP_FFI: op_FFI: {
                 ip_slot=ip;const DiamondVmStatus helper_status=outlined_ffi(vm,chunk,registers,depth,&ip_slot);ip=ip_slot;
                 VM_PROPAGATE(helper_status);
@@ -2703,21 +2725,6 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
             }
             case DIAMOND_OP_REGEXP_NEW: op_REGEXP_NEW: {
                 ip_slot=ip;const DiamondVmStatus helper_status=outlined_regexp_new(vm,chunk,registers,depth,&ip_slot);ip=ip_slot;
-                VM_PROPAGATE(helper_status);
-                break;
-            }
-            case DIAMOND_OP_SQLITE3_OPEN: op_SQLITE3_OPEN: {
-                ip_slot=ip;const DiamondVmStatus helper_status=outlined_sqlite3_open(vm,chunk,registers,depth,&ip_slot);ip=ip_slot;
-                VM_PROPAGATE(helper_status);
-                break;
-            }
-            case DIAMOND_OP_POSTGRES_OPEN: op_POSTGRES_OPEN: {
-                ip_slot=ip;const DiamondVmStatus helper_status=outlined_postgres_open(vm,chunk,registers,&ip_slot);ip=ip_slot;
-                VM_PROPAGATE(helper_status);
-                break;
-            }
-            case DIAMOND_OP_MYSQL_OPEN: op_MYSQL_OPEN: {
-                ip_slot=ip;const DiamondVmStatus helper_status=outlined_mysql_open(vm,chunk,registers,&ip_slot);ip=ip_slot;
                 VM_PROPAGATE(helper_status);
                 break;
             }

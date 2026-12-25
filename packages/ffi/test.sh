@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Requires a d6 built with FFI=1 on PATH, or DIAMOND_BIN pointing at one
-# (`make FFI=1 BUILD_DIR=build-ffi test-ffi-package` from the repo root).
+# Requires d6 on PATH, or DIAMOND_BIN pointing at one
+# (`make test-ffi-package` from the repo root).
 d6="${DIAMOND_BIN:-d6}"
 cd "$(dirname "$0")"
 

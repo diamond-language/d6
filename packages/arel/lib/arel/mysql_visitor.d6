@@ -6,8 +6,8 @@ module Arel
   # MariaDBVisitor's own tests already use (src/object.h, docs/io.md):
   # Diamond's "MariaDB" native support was never MariaDB-branded at the
   # native layer at all, it already speaks the real MySQL wire protocol via
-  # MariaDB Connector/C, so this dialect needed no new native code, only a
-  # new visitor.
+  # MariaDB Connector/C at the time, so this dialect needed only a new
+  # visitor.
   #
   # Structurally identical to MariaDBVisitor for everything actually shared
   # (backtick quoting, the 2^64-1 LIMIT sentinel for offset-without-limit,

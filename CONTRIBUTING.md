@@ -27,9 +27,9 @@ Required system dependencies:
 - GCC 14+ or Clang 19+ with C23 support;
 - GNU Make and bash (every build runs `tools/version_suffix.sh`), plus git;
 - OpenSSL development headers and libraries (optional: `NO_TLS` and `NO_CRYPTO`, below);
-- SQLite3, PostgreSQL (`libpq`), and MariaDB/MySQL client development
-  headers and libraries, each optional (below);
-- zlib (optional) and libcrypt (`crypt(3)`) development headers and libraries;
+- SQLite's runtime library for the `sqlite3` cut and its tests (d6 loads it when a program runs).
+  Its development headers are needed only for a build that links it in: `STATIC=1` or `FFI_BUILTIN=1`;
+- zlib and libffi (both optional) and libcrypt (`crypt(3)`) development headers and libraries;
 - POSIX threads and `ucontext`, provided by the target Linux environment;
 - On x86_64: a CPU supporting the `x86-64-v3` microarchitecture level
   (AVX2, BMI2, FMA -- roughly Intel Haswell/2013 or AMD Excavator/2015
@@ -40,41 +40,40 @@ Required system dependencies:
 
 ```sh
 # Fedora
-sudo dnf install git make gcc openssl-devel sqlite-devel libpq-devel \
-  mariadb-connector-c-devel libxcrypt-devel zlib-devel
+sudo dnf install git make gcc openssl-devel sqlite-libs \
+  libxcrypt-devel libffi-devel zlib-devel
 
 # Ubuntu and Debian (the same package names; CI builds on Ubuntu 26.04 and,
 # in the test-gcc14 job, Debian 13)
-sudo apt install git make gcc libssl-dev libsqlite3-dev libpq-dev libmariadb-dev \
-  libcrypt-dev zlib1g-dev
+sudo apt install git make gcc libssl-dev libsqlite3-0 \
+  libcrypt-dev libffi-dev zlib1g-dev
 
 # Alpine (musl; also needs libucontext for Fiber support -- see
 # docs/portability.md for what else differs on musl)
-apk add bash git make gcc musl-dev openssl-dev sqlite-dev libpq-dev mariadb-connector-c-dev \
-  zlib-dev libucontext libucontext-dev
+apk add bash git make gcc musl-dev openssl-dev sqlite-libs \
+  zlib-dev libffi-dev libucontext libucontext-dev
 make LDLIBS_EXTRA=-lucontext
 
 # FreeBSD (Clang is the base cc; GNU Make is gmake, not make)
-pkg install bash git gmake sqlite3 openssl postgresql16-client mariadb-connector-c
-gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' \
-  LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb'
+pkg install bash git gmake sqlite3 openssl libffi
+gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib
 
 # macOS (install Xcode command-line tools and Homebrew first; Clang 19+)
-brew install coreutils gnu-sed bash openssl@3 sqlite postgresql@16 mariadb-connector-c
+brew install coreutils gnu-sed bash openssl@3 libffi
 export PATH="$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix bash)/bin:$PATH"
 make CC=clang LDLIBS_CRYPT= \
-  CPPFLAGS_EXTRA="-I$(brew --prefix openssl@3)/include -I$(brew --prefix sqlite)/include -I$(brew --prefix postgresql@16)/include -I$(brew --prefix mariadb-connector-c)/include -I$(brew --prefix mariadb-connector-c)/include/mariadb" \
-  LDFLAGS_EXTRA="-L$(brew --prefix openssl@3)/lib -L$(brew --prefix sqlite)/lib -L$(brew --prefix postgresql@16)/lib -L$(brew --prefix mariadb-connector-c)/lib -L$(brew --prefix mariadb-connector-c)/lib/mariadb"
+  CPPFLAGS_EXTRA="-I$(brew --prefix openssl@3)/include -I$(brew --prefix libffi)/include" \
+  LDFLAGS_EXTRA="-L$(brew --prefix openssl@3)/lib -L$(brew --prefix libffi)/lib"
 ```
 
-SQLite, PostgreSQL, MySQL/MariaDB, zlib and OpenSSL are optional: `make NO_SQLITE=1`,
-`NO_POSTGRES=1`, `NO_MYSQL=1`, `NO_ZLIB=1`, `NO_TLS=1` and `NO_CRYPTO=1` build without that library and
-its header, and the feature raises an error naming it (`PostgreSQL support is not compiled into this
-build`). `NO_TLS` drops `TLSSocket` and `TLSServer`; `NO_CRYPTO` replaces OpenSSL's digests, HMAC,
-random bytes and Base64 with portable code and makes `Cipher` (AES-GCM) unavailable. `make MINIMAL=1`
-sets all six. Switching configuration needs `make clean` first, since object files do not track the
+zlib, OpenSSL and libffi are optional: `make NO_ZLIB=1`, `NO_TLS=1`, `NO_CRYPTO=1` and `NO_FFI=1`
+build without that library and its header, and the feature raises an error naming it (`Gzip is not
+compiled into this build`). `NO_TLS` drops `TLSSocket` and `TLSServer`; `NO_CRYPTO` replaces OpenSSL's digests, HMAC,
+random bytes and Base64 with portable code and makes `Cipher` (AES-GCM) unavailable; `NO_FFI` stops
+the `ffi` and `sqlite3` cuts from calling C libraries. `make MINIMAL=1`
+sets all four. Switching configuration needs `make clean` first, since object files do not track the
 flags. `make MINIMAL=1 test-minimal` checks that a minimal build still passes every case that does
-not use a dropped feature (CI's `test-minimal` job does this with no database, zlib or OpenSSL
+not use a dropped feature (CI's `test-minimal` job does this with no zlib, OpenSSL or libffi
 packages installed).
 
 Named IANA time zones (`Time#in_zone`, `Time.zoned`) are opt-in: `make TZ=1` compiles in a reader for

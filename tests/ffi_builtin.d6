@@ -1,0 +1,41 @@
+# What a d6 that can't load libraries (FFI_BUILTIN=1: the static and browser builds) says when it is
+# asked for more than the SQLite it has built in. tests/ffi_builtin.sh runs it.
+require_cut "ffi"
+
+def expect_refusal(what, wording, attempt)
+  message = begin
+    attempt()
+    "nothing was raised"
+  rescue error: RuntimeError
+    error.message()
+  end
+  return if message.include?(wording)
+  warn("#{what}: #{message}")
+  exit(1)
+end
+
+def sqlite() = FFI::Library.new("/usr/lib/libsqlite3.so.0")
+def load_other() = FFI::Library.new("libm.so.6")
+def load_program() = FFI::Library.new()
+def missing_symbol() = sqlite().function("sqlite3_exec", ["pointer"], returns: "int")
+def wrong_arguments() = sqlite().function("sqlite3_step", ["int"], returns: "int")
+def wrong_result() = sqlite().function("sqlite3_errmsg", ["pointer"], returns: "int")
+def variadic() = sqlite().function("sqlite3_step", ["pointer", "...", "int"], returns: "int")
+def any_address() = FFI::Function.new("made up", 4096, ["pointer"], "int")
+def callback() = FFI::Callback.new(["int"], returns: "int") do |n| n end
+
+expect_refusal("another library", "only SQLite is built in", load_other)
+expect_refusal("the program itself", "only SQLite is built in", load_program)
+expect_refusal("a function the cut doesn't use", "no symbol 'sqlite3_exec'", missing_symbol)
+expect_refusal("wrong arguments", "cannot call that function", wrong_arguments)
+expect_refusal("a wrong result", "cannot call that function", wrong_result)
+expect_refusal("a variadic call", "cannot call that function", variadic)
+expect_refusal("an address", "cannot call that function", any_address)
+expect_refusal("a callback", "cannot make FFI callbacks", callback)
+
+# Memory and struct layouts need no library.
+point = FFI::Layout.new([["tag", "uint8"], ["value", "double"], ["count", "int"]])
+raise "wrong layout: #{point.size()}" unless point.size() == 24 && point.offset("value") == 8
+pointer = FFI::Pointer.from_string("text")
+raise "wrong memory" unless pointer.string() == "text"
+puts("built-in FFI refusals passed")

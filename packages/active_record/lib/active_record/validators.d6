@@ -200,6 +200,7 @@ module ActiveRecord
     ## The check excludes the record being updated, so saving an unchanged email is fine. Back it with a unique index too: two requests at once can both pass the check.
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_users(db)
     ##   db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE)")

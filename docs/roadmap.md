@@ -19,9 +19,9 @@ for what each kind of release promises and the [changelog](../CHANGELOG.md) for 
 ### Desktop applications and C libraries
 
 [d6 2.5.0](release-2.5.0.md) shipped Linux webview windows, an optional
-`d6-lang-window` helper package, and experimental FFI in source builds.
+`d6-lang-window` helper package, and FFI, which d6 3.0 includes in every build.
 The webview bridge works with the standard runtime. Native widget bindings
-use FFI and need a separate build; the experimental `gtk4` cut is published.
+use FFI; the `gtk4` cut is published.
 
 - Evaluate application bundles and a macOS WebKit helper against real apps.
 
@@ -61,11 +61,9 @@ Current behavior: [deployment](deployment.md).
 
 - **Targets beyond 64-bit little-endian** -- a 32-bit or big-endian target needs a
   portable program image rather than the current struct dump.
-- **Static FreeBSD output** -- FreeBSD supports static executables, but its packages lack what a
-  static kit needs: `libsqlite3.a` (the port's STATIC option is off), `libpgcommon_shlib.a` for
-  `libpq.a`, and Connector/C's authentication plugins other than as shared objects. It needs
-  those three built from source in the FreeBSD VM, as the Alpine builder does for musl, and a
-  concrete need first. (glibc and macOS can't be static at all; see
+- **Static FreeBSD output** -- FreeBSD supports static executables, but its packages lack
+  `libsqlite3.a` (the port's STATIC option is off). It needs that built from source in the
+  FreeBSD VM and a concrete need first. (glibc and macOS can't be static at all; see
   [deployment](deployment.md#static-musl-binaries).)
 
 ### Sandbox mode

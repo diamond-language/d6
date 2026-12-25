@@ -119,6 +119,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_posts(db)
     ##   db.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
@@ -179,6 +180,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def make_notes(db)
     ##   db.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY)")
@@ -243,6 +245,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_events(db)
     ##   db.execute("CREATE TABLE events (id INTEGER PRIMARY KEY)")
@@ -276,6 +279,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_audits(db)
     ##   db.execute("CREATE TABLE audits (id INTEGER PRIMARY KEY)")

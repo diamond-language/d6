@@ -1,0 +1,86 @@
+create: 0
+lastval before: PostgreSQLError: ERROR:  lastval is not yet defined in this session
+
+insert: 2
+lastval: 2
+select: [{"id": 1, "name": "Ada", "age": 30}, {"id": 2, "name": "Zoë 🎲", "age": nil}]
+returning: [{"id": 3, "name": "Grace"}]
+update: 3
+select through execute: 3
+insert through query: []
+no rows: []
+numbers: PostgreSQLError: ERROR:  integer out of range
+
+other types: [{"a": true, "b": false, "c": "\\x00ff", "d": "2026-12-24", "e": "{1,2}", "f": "{\"k\": [1]}", "g": "x  ", "h": "v", "i": ""}]
+parameters: PostgreSQLError: ERROR:  value "9223372036854775807" is out of range for type integer
+CONTEXT:  unnamed portal parameter $1 = '...'
+
+question marks: [{"a": "it's ?", "b": "x", "c": "?"}]
+same name twice: [{"a": 2}]
+no columns: [{}, {}]
+long value: 200000
+many rows: [30000, {"i": 1, "t": "row 1"}, {"i": 30000, "t": "row 30000"}]
+wide row: 1000
+many parameters: [{"total": 2001000}]
+syntax error: PostgreSQLError: ERROR:  syntax error at or near "="
+LINE 3:   name = = 'é'
+                 ^
+
+unknown column: PostgreSQLError: ERROR:  column "nope" does not exist
+LINE 1: SELECT nope FROM people
+               ^
+HINT:  Perhaps you meant to reference the column "people.name".
+
+unknown table: PostgreSQLError: ERROR:  relation "nowhere" does not exist
+LINE 1: SELECT 1 FROM nowhere
+                      ^
+
+duplicate: PostgreSQLError: ERROR:  duplicate key value violates unique constraint "people_name_key"
+DETAIL:  Key (name)=(Ada) already exists.
+
+hint: PostgreSQLError: ERROR:  function upper(integer, integer) does not exist
+LINE 1: SELECT upper(1, 2)
+               ^
+HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
+
+context: PostgreSQLError: ERROR:  raised 7
+CONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE
+
+bad cast: PostgreSQLError: ERROR:  invalid input syntax for type integer: "seven"
+CONTEXT:  unnamed portal parameter $1 = '...'
+
+long line: PostgreSQLError: ERROR:  column "nope" does not exist
+LINE 1: ...bbbbbbbbbbbbbbbbbbbb, 3 AS ccccccccccccccccccccc, nope, 4 AS...
+                                                             ^
+
+two statements: PostgreSQLError: ERROR:  cannot insert multiple commands into a prepared statement
+
+too few: ArgumentError: PostgreSQL statement expects 2 bound parameter(s), got 1
+too many: ArgumentError: PostgreSQL statement expects 0 bound parameter(s), got 1
+not an array: TypeError: PostgreSQL#query's params argument must be an Array
+bad parameter: TypeError: unsupported PostgreSQL parameter type at position 1
+too big an integer: TypeError: unsupported PostgreSQL parameter type at position 1
+still working: [{"one": 1}]
+transaction: [{"age": 1}]
+failed transaction: PostgreSQLError: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+
+rollback: 0
+prepared: [[{"name": "Ada", "age": 1}], [{"name": "Grace", "age": 1}], [], 1]
+prepared, wrong count: ArgumentError: PostgreSQL statement expects 1 bound parameter(s), got 0
+prepared, not an array: TypeError: Statement#query's params argument must be an Array
+prepared error: PostgreSQLError: ERROR:  column "nope" does not exist
+LINE 1: SELECT nope
+               ^
+
+prepared bad value: PostgreSQLError: ERROR:  invalid input syntax for type integer: "x"
+CONTEXT:  unnamed portal parameter $1 = '...'
+
+prepared again: [{"name": "Ada", "age": 1}]
+schema change: PostgreSQLError: ERROR:  cached plan must not change result type
+
+printed: [true, true]
+closing twice: nil
+closed statement: PostgreSQLError: PostgreSQL::Statement is closed
+close: [nil, nil]
+closed connection: PostgreSQLError: PostgreSQL connection is closed
+statement of a closed connection: PostgreSQLError: PostgreSQL::Statement is closed

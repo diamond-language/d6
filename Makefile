@@ -16,51 +16,32 @@ export DIAMOND_NO_CACHE := 1
 CC := gcc
 REGINOLD_DIR := reginold
 REGINOLD_LIB := $(REGINOLD_DIR)/libreginold.a
-# -I/usr/include/mysql(/mysql): mariadb_config --cflags's own include path
-# for MariaDB Connector/C (libmysqlclient-API-compatible) on Fedora, where
-# libmariadb-devel installs mysql.h under /usr/include/mysql. Debian/Ubuntu's
-# libmariadb-dev instead installs it under /usr/include/mariadb (confirmed
-# against a real Ubuntu 26.04 container) -- hence the third -I below.
-# -I/usr/include/postgresql: libpq-fe.h's location is itself distro-
-# dependent, confirmed the hard way deploying to a real Ubuntu box after
-# every prior build/test of this project happened on Fedora -- Fedora's
-# libpq-devel installs it directly under /usr/include (so this extra -I
-# was previously believed unnecessary, per this comment's own prior
-# wording), but Debian/Ubuntu's libpq-dev installs it under
-# /usr/include/postgresql instead. Harmless to add unconditionally on
-# distros where it's not needed -- gcc/clang silently ignore a nonexistent
-# -I path -- so there's no reason to special-case any of these per platform.
 # -Ilsp: lsp/repl_completion.c includes lsp/completion.h/json.h directly for
 # Tab-completion (see REPL_COMPLETION_SOURCES below) -- global rather
 # than scoped to just that one file's own compile step, since no
 # src/*.h/lsp/*.h basename collision exists to make that a risk.
 # CPPFLAGS_EXTRA: empty by default, appended below -- same pattern as
 # LDLIBS_EXTRA's own comment further down. Its one real use today: macOS's
-# Homebrew keeps OpenSSL/libpq/MariaDB Connector keg-only (not symlinked
+# Homebrew keeps OpenSSL keg-only (not symlinked
 # into a default search path the way Fedora/Ubuntu's package managers
-# install headers), so those need their Homebrew prefixes passed in
-# explicitly rather than hardcoded here alongside the Linux-distro paths
-# below -- Homebrew's own prefix differs by CPU architecture (/opt/homebrew
+# install headers), so its Homebrew prefix is passed in explicitly -- Homebrew's own prefix differs by CPU architecture (/opt/homebrew
 # on Apple Silicon, /usr/local on Intel), so it can't be a fixed path either.
 CPPFLAGS_EXTRA :=
 # Optional native dependencies. Each NO_<FEATURE>=1 builds without that library: the
 # feature's entry point raises an error naming it, its -l flag is dropped, and its header
-# is not needed. MINIMAL=1 turns all of them on (the WebAssembly build, a static musl build
-# whose sysroot lacks a client library). See docs/internal/wasm.md and CONTRIBUTING.md.
-#   NO_MYSQL     MariaDB/MySQL client     NO_POSTGRES  libpq
-#   NO_SQLITE    SQLite                   NO_ZLIB      Gzip.compress / Gzip.decompress
+# is not needed. MINIMAL=1 turns all of them on (the WebAssembly build). See docs/internal/wasm.md and CONTRIBUTING.md.
+#   NO_ZLIB      Gzip.compress / Gzip.decompress
 #   NO_TLS       OpenSSL's TLS: TLSSocket and TLSServer raise
 #   NO_CRYPTO    OpenSSL's libcrypto: Digest, HMAC, SecureRandom and Base64 use portable
 #                code (src/portable_crypto.c); Cipher (AES-GCM) is unavailable
+#   NO_FFI       libffi and dlopen: every call into a C library (the `ffi` cut) raises. FFI=1
+#                forces it on
 MINIMAL ?=
-NO_MYSQL ?= $(MINIMAL)
-NO_POSTGRES ?= $(MINIMAL)
-NO_SQLITE ?= $(MINIMAL)
 NO_ZLIB ?= $(MINIMAL)
 NO_TLS ?= $(MINIMAL)
 NO_CRYPTO ?= $(MINIMAL)
-OPTIONAL_DEFINES := $(if $(NO_MYSQL),-DDIAMOND_NO_MYSQL) $(if $(NO_POSTGRES),-DDIAMOND_NO_POSTGRES) \
-	$(if $(NO_SQLITE),-DDIAMOND_NO_SQLITE) $(if $(NO_ZLIB),-DDIAMOND_NO_ZLIB) \
+NO_FFI ?= $(MINIMAL)
+OPTIONAL_DEFINES := $(if $(NO_ZLIB),-DDIAMOND_NO_ZLIB) \
 	$(if $(NO_TLS),-DDIAMOND_NO_TLS) $(if $(NO_CRYPTO),-DDIAMOND_NO_CRYPTO)
 # TZ=1 compiles in named IANA time zones (Time.zoned, Time#in_zone), read from the system's
 # zoneinfo files ($TZDIR, else /usr/share/zoneinfo) when a program asks for one. Without it those
@@ -71,18 +52,22 @@ ifeq ($(origin TZ),command line)
 unexport TZ
 endif
 OPTIONAL_DEFINES += $(if $(TZ_FEATURE),-DDIAMOND_TZ)
-# FFI=1 compiles in calls to C libraries (src/vm_ffi.c, the `ffi` cut) through dlopen and
-# libffi (libffi-devel / libffi-dev). Experimental: without it every FFI call raises.
+# Calls to C libraries (src/vm_ffi.c, the `ffi` cut) go through dlopen and libffi. A cross build
+# (SYSROOT) takes neither path from pkg-config, which describes this machine.
+# FFI_BUILTIN=1 (STATIC=1 implies it) is for a d6 that cannot load libraries: FFI finds the SQLite
+# linked into it and nothing else, and needs no libffi (src/ffi_builtin.h).
+FFI ?= $(if $(NO_FFI),,1)
 FFI_FEATURE := $(if $(filter 1,$(FFI)),1)
-OPTIONAL_DEFINES += $(if $(FFI_FEATURE),-DDIAMOND_FFI $(shell pkg-config --cflags libffi 2>/dev/null))
-FFI_LIBS := $(if $(FFI_FEATURE),$(or $(shell pkg-config --libs libffi 2>/dev/null),-lffi))
+FFI_BUILTIN ?= $(STATIC)
+FFI_LIBFFI := $(if $(FFI_BUILTIN),,$(FFI_FEATURE))
+OPTIONAL_DEFINES += $(if $(FFI_FEATURE),-DDIAMOND_FFI) $(if $(FFI_BUILTIN),-DDIAMOND_FFI_BUILTIN) \
+	$(if $(FFI_LIBFFI),$(if $(SYSROOT),,$(shell pkg-config --cflags libffi 2>/dev/null)))
+FFI_LIBS := $(if $(FFI_LIBFFI),$(or $(if $(SYSROOT),,$(shell pkg-config --libs libffi 2>/dev/null)),-lffi))
+# Only a d6 that can't load libraries links SQLite; elsewhere the `sqlite3` cut opens the system's.
+OPTIONAL_LIBS := $(if $(and $(FFI_FEATURE),$(FFI_BUILTIN)),-lsqlite3)
 # libssl needs libcrypto, and libcrypto alone serves the digest/cipher calls.
-OPTIONAL_LIBS := $(if $(NO_SQLITE),,-lsqlite3) $(if $(NO_POSTGRES),,-lpq) \
-	$(if $(NO_MYSQL),,-lmariadb)
 OPENSSL_LIBS := $(if $(NO_TLS),,-lssl) $(if $(and $(NO_TLS),$(NO_CRYPTO)),,-lcrypto)
-CPPFLAGS := -Isrc -Ilsp -I$(REGINOLD_DIR) -I/usr/include/mysql -I/usr/include/mysql/mysql \
-	-I/usr/include/mariadb -I/usr/include/postgresql $(CPPFLAGS_EXTRA) \
-	$(OPTIONAL_DEFINES)
+CPPFLAGS := -Isrc -Ilsp -I$(REGINOLD_DIR) $(CPPFLAGS_EXTRA) $(OPTIONAL_DEFINES)
 # -fPIE: explicit, not left to the compiler's own default. Fedora/Ubuntu's
 # gcc default to a consistent compile/link PIE pairing either way, so this
 # was invisible there, but Alpine's musl-targeting gcc defaults to `-pie`
@@ -213,9 +198,9 @@ LDLIBS_DL := -ldl
 LDLIBS_CRYPT := -lcrypt
 # LDFLAGS_EXTRA: same _EXTRA pattern as CPPFLAGS_EXTRA above, for the
 # matching -L search path macOS's keg-only Homebrew and FreeBSD's ports
-# OpenSSL/libpq/MariaDB Connector both need alongside CPPFLAGS_EXTRA's -I
+# OpenSSL needs alongside CPPFLAGS_EXTRA's -I
 # one (confirmed necessary on FreeBSD directly: linking failed with
-# "unable to find library -lsqlite3/-lpq/-lmariadb", all three ports-
+# "unable to find library -lssl", all three ports-
 # installed under /usr/local/lib, not a default linker search path).
 # Prepended into LDLIBS itself, not left as a separate $(LDFLAGS) most
 # recipes below don't even reference -- only the final `diamond` binary
@@ -262,7 +247,7 @@ REPL_COMPLETION_SOURCES := lsp/completion.c lsp/compile_buffer.c lsp/analysis_ca
 REPL_COMPLETION_OBJECTS := $(REPL_COMPLETION_SOURCES:lsp/%.c=$(BUILD_DIR)/lsp-%.o)
 DEPS := $(OBJECTS:.o=.d) $(REPL_COMPLETION_OBJECTS:.o=.d)
 
-.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-calls-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap window test-window-package test-window-desktop test-ffi-package test-ffi-gtk aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
+.PHONY: all debug sanitize tsan release test test-examples test-release test-sanitize test-tsan test-api test-semver test-inline-cache-slots test-incremental-compile test-compiled-prelude test-aot-cache test-fibers test-fiber-run test-fiber-context test-vm-context test-yield test-continuation test-multi-yield test-scheduler test-scheduler-run-all test-fiber-gc-roots test-fiber-guards test-nested-yield-guard test-stack-overflow test-all test-builds test-integration test-facet test-facet-new test-rsa-encrypt facet test-database-config-package test-http-package test-gremlin-package test-websocket-package test-live-package test-calls-package test-blobs-package test-deploy-package test-redis-package test-rack-package test-cookies-package test-multipart-package test-network-safety-package test-div-package test-dials-package test-graphql-package test-graphsql-package test-mjolnir-package test-heimdall-package test-logger-package test-minitest-package test-csv-package test-toml-package test-html-package test-markdown-package test-mustache-package test-terminal-package test-log-viewer-package test-active-karma-package test-active-auth-package test-active-social-package test-active-tagging-package test-active-discussion-package test-jobs-package test-registry-package test-registry-http test-deploy-registry test-monitor test-example-apps test-docs test-docsite test-sanitize-script test-registry-inventory test-setup-d6-action test-registry-nginx test-registry-seed test-database-dialects test-pheint-application test-lexer-diff test-parser-diff test-self-host test-self-host-smoke lsp test-lsp test-receiver dap test-dap window test-window-package test-window-desktop test-ffi-package test-sqlite3-package test-ffi-builtin test-ffi-gtk aot-build aot-kit aot-kit-cross install test-aot-kit test-cross-build test-minimal test-time-zones test-wasm test-repl test-repl-completion test-repl-line-view fuzz test-fuzz test-stress-threads test-stress-threads-tsan test-cache clean
 
 all: debug
 
@@ -699,6 +684,9 @@ facet: $(BUILD_DIR)/facet
 test-facet: $(BUILD_DIR)/facet
 	bash tests/facet_test.sh
 
+test-rsa-encrypt: $(TARGET)
+	bash tests/rsa_encrypt_test.sh
+
 test-facet-new: $(TARGET) $(BUILD_DIR)/facet
 	bash tests/facet_new_test.sh
 
@@ -781,17 +769,13 @@ test-presence-package: $(TARGET)
 test-minitest-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/minitest/test.sh
 
-.PHONY: test-sqlite3-package
-test-sqlite3-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/sqlite3/test.sh
+.PHONY: test-mysql-package
+test-mysql-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mysql/test.sh
 
 .PHONY: test-postgresql-package
 test-postgresql-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/postgresql/test.sh
-
-.PHONY: test-mysql-package
-test-mysql-package: $(TARGET)
-	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mysql/test.sh
 
 test-csv-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/csv/test.sh
@@ -814,10 +798,17 @@ test-terminal-package: $(TARGET)
 test-window-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/window/test.sh
 
-# Experimental FFI: needs a build made with FFI=1, so it is not part of test-all:
-#   make FFI=1 BUILD_DIR=build-ffi debug test-ffi-package
 test-ffi-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/ffi/test.sh
+
+# FFI for builds that cannot load libraries (src/ffi_builtin.h), made here with ordinary glibc.
+test-ffi-builtin: debug
+	$(MAKE) BUILD_DIR=$(BUILD_DIR)/ffi-builtin FFI_BUILTIN=1 debug
+	bash tests/ffi_builtin.sh $(BUILD_DIR)/ffi-builtin/d6
+
+# The sqlite3 cut's own cases and tests.
+test-sqlite3-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/sqlite3/test.sh
 
 # Opens a GTK 4 window written in d6 and clicks it through callbacks. CI uses xvfb-run;
 # elsewhere tools/off_desktop.sh keeps it off the screen.
@@ -885,6 +876,8 @@ test-database-dialects:
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/arel/test_mysql_dialect.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/arel/test_postgres_dialect.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/active_record/test_postgres.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/postgresql/test_live.sh
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mysql/test_live.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/mjolnir/test_dialects.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/live/test_dialects.sh
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/calls/test_dialects.sh
@@ -1107,8 +1100,8 @@ aot-kit: aot-runtime $(REGINOLD_LIB)
 
 # Cross kit for `diamond build --target=TRIPLE`. Needs a C23 compiler that
 # targets TRIPLE (clang 19+ with --target) and a sysroot holding the target's
-# C library, headers and the libraries this Makefile links (OpenSSL, SQLite3,
-# libpq, MariaDB, zlib, libcrypt). The sysroot path is recorded in the kit, so
+# C library, headers and the libraries this Makefile links (OpenSSL, zlib,
+# libcrypt, libffi, and SQLite for STATIC=1). The sysroot path is recorded in the kit, so
 # it has to exist wherever `diamond build --target` later links:
 #
 #   make aot-kit-cross TARGET_TRIPLE=aarch64-linux-gnu SYSROOT=/opt/sysroots/a64 \
@@ -1124,22 +1117,16 @@ CROSS_CC ?= clang
 CROSS_FLAGS_EXTRA ?=
 CROSS_FLAGS := --target=$(TARGET_TRIPLE) --sysroot=$(SYSROOT) $(CROSS_FLAGS_EXTRA)
 CROSS_WORK := $(BUILD_DIR)/cross-$(TARGET_TRIPLE)
-CROSS_CPPFLAGS := -Isrc -Ilsp -I$(REGINOLD_DIR) -isystem $(SYSROOT)/usr/include/mysql \
-	-isystem $(SYSROOT)/usr/include/mariadb -isystem $(SYSROOT)/usr/include/postgresql \
-	$(OPTIONAL_DEFINES)
+CROSS_CPPFLAGS := -Isrc -Ilsp -I$(REGINOLD_DIR) $(OPTIONAL_DEFINES)
 # STATIC=1 makes the kit link fully statically (use with a musl target):
-# -static first, then the archives libpq itself needs and libucontext, which
-# musl lacks (STATIC_LDLIBS names them for sysroots that call them differently).
+# -static first, then libucontext, which musl lacks (STATIC_LDLIBS names them for sysroots that call them differently).
 # STATIC_PREFIXES are searched first for headers and libraries, where they exist
-# in the sysroot: tools/musl_sysroot.sh puts a static MariaDB Connector/C (with
-# its authentication plugins) and libxcrypt (for BCrypt) there.
+# in the sysroot: tools/musl_sysroot.sh puts a static libxcrypt (for BCrypt) there.
 STATIC ?=
-STATIC_LDLIBS ?= -lpgcommon_shlib -lpgport_shlib -lucontext
-STATIC_PREFIXES ?= /opt/xcrypt /opt/mariadb
-STATIC_INCLUDE_DIRS := $(wildcard $(foreach prefix,$(STATIC_PREFIXES),\
-	$(SYSROOT)$(prefix)/include $(SYSROOT)$(prefix)/include/mariadb))
-STATIC_LIB_DIRS := $(wildcard $(foreach prefix,$(STATIC_PREFIXES),\
-	$(SYSROOT)$(prefix)/lib $(SYSROOT)$(prefix)/lib/mariadb))
+STATIC_LDLIBS ?= -lucontext
+STATIC_PREFIXES ?= /opt/xcrypt
+STATIC_INCLUDE_DIRS := $(wildcard $(foreach prefix,$(STATIC_PREFIXES),$(SYSROOT)$(prefix)/include))
+STATIC_LIB_DIRS := $(wildcard $(foreach prefix,$(STATIC_PREFIXES),$(SYSROOT)$(prefix)/lib))
 ifneq ($(STATIC),)
 CROSS_CPPFLAGS := $(addprefix -isystem ,$(STATIC_INCLUDE_DIRS)) $(CROSS_CPPFLAGS)
 endif
@@ -1149,15 +1136,15 @@ aot-kit-cross:
 	@test -n '$(TARGET_TRIPLE)' || { echo 'aot-kit-cross needs TARGET_TRIPLE=<triple> SYSROOT=<dir>' >&2; exit 1; }
 	@test -d '$(SYSROOT)' || { echo 'aot-kit-cross needs SYSROOT=<dir> to be a directory' >&2; exit 1; }
 	@case '$(TARGET_TRIPLE)' in *[!A-Za-z0-9_.-]*) echo 'invalid TARGET_TRIPLE' >&2; exit 1;; esac
-	$(MAKE) MINIMAL= NO_MYSQL= NO_POSTGRES= NO_SQLITE= NO_ZLIB= NO_TLS= NO_CRYPTO= $(PRELUDE_BIN)
+	$(MAKE) MINIMAL= NO_ZLIB= NO_TLS= NO_CRYPTO= NO_FFI= $(PRELUDE_BIN)
 	rm -rf $(CROSS_WORK)
 	mkdir -p $(CROSS_WORK)
 	cp -R $(REGINOLD_DIR) $(CROSS_WORK)/reginold
 	find $(CROSS_WORK)/reginold \( -name '*.o' -o -name '*.a' \) -delete
 	$(MAKE) -C $(CROSS_WORK)/reginold CC='$(CROSS_CC) $(CROSS_FLAGS)' libreginold.a
 	$(MAKE) -o $(PRELUDE_BIN) aot-kit CC='$(CROSS_CC)' TARGET_TRIPLE='$(TARGET_TRIPLE)' \
-	    NO_MYSQL='$(NO_MYSQL)' NO_POSTGRES='$(NO_POSTGRES)' NO_SQLITE='$(NO_SQLITE)' \
-	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' TZ='$(TZ_FEATURE)' CPPFLAGS='$(CROSS_CPPFLAGS)' \
+	    NO_ZLIB='$(NO_ZLIB)' NO_TLS='$(NO_TLS)' NO_CRYPTO='$(NO_CRYPTO)' NO_FFI='$(NO_FFI)' FFI='$(FFI_FEATURE)' FFI_BUILTIN='$(FFI_BUILTIN)' \
+	    TZ='$(TZ_FEATURE)' CPPFLAGS='$(CROSS_CPPFLAGS)' \
 	    $(if $(STATIC),LDFLAGS_EXTRA='-static $(addprefix -L,$(STATIC_LIB_DIRS))' LDLIBS_EXTRA='$(STATIC_LDLIBS)') \
 	    AOT_CFLAGS='$(CFLAGS_COMMON) -O2 -g0 $(CROSS_FLAGS)' \
 	    AOT_CACHE_ROOT='$(CROSS_WORK)/aot' \
@@ -1206,8 +1193,8 @@ test-aot-kit: debug
 test-cross-build: debug
 	bash tests/cross_build_test.sh
 
-# Run as `make clean && make MINIMAL=1 test-minimal`: builds without SQLite, PostgreSQL,
-# MySQL/MariaDB and zlib and checks that nothing else changed. A plain `make test-minimal`
+# Run as `make clean && make MINIMAL=1 test-minimal`: builds without FFI, zlib,
+# TLS and OpenSSL and checks that nothing else changed. A plain `make test-minimal`
 # runs the same script against a full build, where the error checks are expected to fail.
 test-minimal: debug
 	bash tests/minimal_cases.sh
@@ -1297,8 +1284,9 @@ test-cache: debug
 # -fsanitize=fuzzer does; only the link step pulls in libFuzzer's main.
 FUZZ_OBJ_DIR := $(BUILD_DIR)/fuzz
 FUZZ_OBJECTS := $(API_SOURCES:src/%.c=$(FUZZ_OBJ_DIR)/%.o)
-FUZZ_COMPILE_FLAGS := $(subst -fsanitize=fuzzer,-fsanitize=fuzzer-no-link,$(CFLAGS_FUZZ))
-FUZZ_LIBS := -lm $(REGINOLD_DIR)/libreginold.a -lsqlite3 -lpq -lmariadb -ldl -lpthread -lssl -lcrypto -lcrypt -lz
+# Without FFI: a program that may read any address it likes would crash by design.
+FUZZ_COMPILE_FLAGS := $(subst -fsanitize=fuzzer,-fsanitize=fuzzer-no-link,$(CFLAGS_FUZZ)) -UDIAMOND_FFI
+FUZZ_LIBS := -lm $(REGINOLD_DIR)/libreginold.a -ldl -lpthread -lssl -lcrypto -lcrypt -lz
 
 $(FUZZ_OBJ_DIR)/%.o: src/%.c
 	@mkdir -p $(@D)
@@ -1391,6 +1379,7 @@ test-integration:
 	$(MAKE) test-incremental-compile
 	$(MAKE) test-compiled-prelude
 	$(MAKE) test-time-zones
+	$(MAKE) test-ffi-builtin
 	$(MAKE) test-aot-cache
 	$(MAKE) test-aot-kit
 	$(MAKE) test-cross-build
@@ -1405,6 +1394,7 @@ test-integration:
 	$(MAKE) test-stack-overflow
 	$(MAKE) test-facet
 	$(MAKE) test-facet-new
+	$(MAKE) test-rsa-encrypt
 	$(MAKE) test-source-extensions
 	$(MAKE) test-database-config-package
 	$(MAKE) test-http-package
@@ -1429,10 +1419,9 @@ test-integration:
 	$(MAKE) test-logger-package
 	$(MAKE) test-minitest-package
 	$(MAKE) test-stealth-package
-	$(MAKE) test-presence-package
-	$(MAKE) test-sqlite3-package
-	$(MAKE) test-postgresql-package
 	$(MAKE) test-mysql-package
+	$(MAKE) test-postgresql-package
+	$(MAKE) test-presence-package
 	$(MAKE) test-csv-package
 	$(MAKE) test-toml-package
 	$(MAKE) test-html-package

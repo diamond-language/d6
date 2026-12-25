@@ -121,7 +121,7 @@ manifest at a dependency's repository root and, unchanged, after facet installs 
 | `version` | A String. The loader only checks its type, but facet requires a valid version (no leading `v`) to check, pack or publish a cut, the registry stores it as the release version, and `d6 build` records it in a binary's `--version`. |
 | `d6` | The d6 versions the cut works with, as a range: `">=1.4.0"`. |
 | `experimental` | `true` when the cut's API may change in any release. The registry marks it, and `facet` notes it on install. |
-| `requires` | d6 build features the cut needs, such as `["ffi"]` (a d6 built with `make FFI=1`). `facet` refuses to install it into a d6 without them. |
+| `requires` | d6 build features the cut needs, such as `["ffi"]` (every build but `MINIMAL=1` ones). `facet` refuses to install it into a d6 without them. |
 | `dependencies` | What `facet` fetches; see below. The loader ignores it. |
 
 A cut with no `Cutfile` loads as if manifests didn't exist.
@@ -424,7 +424,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `deploy` | Ship a web app to a Linux host from one `deploy.toml`: health-checked releases with rollback, backups, nginx and certbot |
 | `dials` | HTTP routing and controller responses (not published) |
 | `div` | Compile view templates into d6 source |
-| `ffi` | Call functions in C libraries (experimental: needs a d6 built with `make FFI=1`) |
+| `ffi` | Call functions in C libraries |
 | `graphql` | GraphQL schema, query execution, and a `POST /graphql` endpoint |
 | `graphsql` | GraphQL-aware SQL selection and association preloading |
 | `gremlin` | Concurrent fiber-based HTTP server with [keep-alive and timing events](networking.md#gremlin-http-and-timing) |
@@ -440,15 +440,15 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `mjolnir` | Stateless data mapper on Arel: schemas, immutable queries, changesets, a Repo, and migrations |
 | `multipart` | Parse multipart form data and file uploads |
 | `mustache` | Mustache templates rendered at run time |
-| `mysql` | MySQL and MariaDB for programs that will run on d6 2.x and 3.0; uses the [built-in driver](databases.md#the-database-cuts) |
+| `mysql` | MySQL and MariaDB over a socket, without a client library |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |
-| `postgresql` | PostgreSQL for programs that will run on d6 2.x and 3.0; uses the [built-in driver](databases.md#the-database-cuts) |
+| `postgresql` | PostgreSQL over a socket, without libpq |
 | `presence` | Combine session heartbeats into online status with SQLite |
 | `rack` | Compose HTTP request middleware |
 | `redis` | Redis client using RESP2 and RESP3 |
 | `registry` | Cut registry storage primitives |
 | `resend` | Email through the Resend HTTPS API, as a heimdall mailer or a sendmail command |
-| `sqlite3` | SQLite for programs that will run on d6 2.x and 3.0; uses the [built-in driver](databases.md#the-database-cuts) |
+| `sqlite3` | SQLite, through FFI and the system's library |
 | `stealth` | A coming-soon page in front of an unreleased app, with beta keys and invite requests |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |

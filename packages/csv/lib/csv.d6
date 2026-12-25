@@ -58,6 +58,7 @@ module CSV
   ##
   ## ```ruby
   ## require_cut "csv"
+  ## require_cut "sqlite3"
   ##
   ## def import_users(db, text)
   ##   errors = []
@@ -124,6 +125,7 @@ module CSV
   ##
   ## ```ruby
   ## require_cut "csv"
+  ## require_cut "sqlite3"
   ##
   ## File.write("orders.csv", "id,customer,total\n1,ada,9.50\n2,bob,12.00\n3,ada,4.25\n")
   ## db = SQLite3.open(":memory:")

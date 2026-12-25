@@ -1,0 +1,4 @@
+## Everything MySQL or MariaDB refuses or reports, and a connection that fails or is closed. The
+## message is the server's.
+class MySQLError < StandardError
+end

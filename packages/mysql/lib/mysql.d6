@@ -1,9 +1,112 @@
-## MySQL and MariaDB databases.
+## MySQL and MariaDB databases, over a TCP, TLS or Unix socket and without a client library.
 ##
 ##     require_cut "mysql"
 ##
 ##     db = MySQL.open("127.0.0.1", "app", "secret", "app", 3306)
-##     db.query("SELECT 1 AS one")   # => [{"one": 1}]
+##     db.execute("INSERT INTO people (name, age) VALUES (?, ?)", ["Ada", 30])
+##     db.query("SELECT * FROM people WHERE age >= ?", [18])
 ##
-## This release is for d6 2.x, where `MySQL` and `MySQLError` are built in, so it
-## defines nothing. In d6 3.0 the cut brings the driver itself.
+## It has the API of the driver built into d6 2.x, whose names it replaces.
+require "mysql/error"
+require "mysql/login"
+require "mysql/session"
+
+## An open connection.
+class MySQL
+  OPTIONS = ["tls", "ca_file", "ca_path", "cert", "key", "connect_timeout_ms", "read_timeout_ms"]
+
+  ## Connects and logs in. `"localhost"` means the server's Unix socket if it has one, and a
+  ## `host` that starts with `/` is the path of a socket.
+  ##
+  ## `options` is a Hash: `"tls" => true` encrypts the connection and checks the server's
+  ## certificate against the system's authorities, or against `"ca_file"`. `"cert"` and `"key"`
+  ## give a client certificate, and `"connect_timeout_ms"` and `"read_timeout_ms"` limit waits.
+  def self.open(host: String, user: String, password: String, database: String, port: Int, options = nil) -> MySQL
+    raise TypeError.new("MySQL.open's port argument out of range") if port < 0 || port > 65535
+    options = {} if options == nil
+    options.keys().each() do |name|
+      raise ArgumentError.new("unknown MySQL.open option #{name.inspect()}") if !OPTIONS.include?(name)
+    end
+    [user, password, database].each() do |text|
+      raise ArgumentError.new("MySQL.open's arguments can't contain a NUL byte") if text.include?("\x00")
+    end
+    port = 3306 if port == 0
+    MySQL.new(MySQLSession.new(host, user, password, database, port, options))
+  end
+
+  def initialize(session: MySQLSession)
+    @session = session
+  end
+
+  ## Runs one statement and returns how many rows it affected, or -1 for one that returns rows.
+  def execute(sql: String, params = nil) -> Int
+    MySQL.check_params("MySQL#execute", params)
+    @session.run(sql, params)[1]
+  end
+
+  ## Runs one statement and returns its rows as an Array of Hashes, column name
+  ## to value.
+  def query(sql: String, params = nil) -> Array
+    MySQL.check_params("MySQL#query", params)
+    @session.run(sql, params)[0]
+  end
+
+  ## Prepares `sql` on this connection, for repeated use.
+  def prepare(sql: String) -> MySQLStatement = MySQLStatement.new(@session, @session.prepare(sql))
+
+  ## The `AUTO_INCREMENT` value the last statement gave its first row, or 0.
+  def last_insert_row_id() -> Int = @session.last_insert_row_id()
+
+  ## Closes the connection and its prepared statements; closing it again does
+  ## nothing.
+  def close()
+    @session.close()
+    nil
+  end
+
+  def to_s() -> String = "#<MySQL>"
+  def inspect() -> String = "#<MySQL>"
+
+  def self.check_params(method, params)
+    if params != nil && !(params is Array)
+      raise TypeError.new("#{method}'s params argument must be an Array")
+    end
+  end
+end
+
+## A prepared statement, from `MySQL#prepare`.
+class MySQLStatement
+  def initialize(session: MySQLSession, prepared: Array)
+    @session = session
+    @number = prepared[0]
+    @count = prepared[1]
+    @release = prepared[2]
+    @closed = false
+  end
+
+  ## Runs the statement and returns how many rows it affected, or -1 for one that returns rows.
+  def execute(params = nil) -> Int = self.run("execute", params)[1]
+
+  ## Runs the statement and returns its rows as an Array of Hashes.
+  def query(params = nil) -> Array = self.run("query", params)[0]
+
+  ## Releases the statement; closing it again does nothing. One that is never closed is
+  ## released once nothing uses it. Either way the server hears of it with the
+  ## connection's next request.
+  def close()
+    if !@closed
+      @closed = true
+      __diamond_statement_release(@release, nil)
+    end
+    nil
+  end
+
+  def to_s() -> String = "#<MySQL::Statement>"
+  def inspect() -> String = "#<MySQL::Statement>"
+
+  def run(method, params) -> Array
+    raise MySQLError.new("MySQL::Statement is closed") if @closed || @session.closed?()
+    MySQL.check_params("Statement##{method}", params)
+    @session.run_prepared(@number, @count, params)
+  end
+end

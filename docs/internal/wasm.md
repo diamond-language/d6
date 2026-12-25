@@ -45,14 +45,15 @@ continuation lines, the portable crypto's known answers, page files through `req
 
 - **Fibers** need stack switching. `getcontext` is a stub that fails, so `Fiber.new` raises.
 - **Threads, Supervisor, Channel** need pthreads; wasi-libc without threads has none.
-- **SQLite runs, in memory.** `SQLite3.open(":memory:")` works with the full query and statement
+- **SQLite runs, in memory.** With the `sqlite3` cut, `SQLite3.open(":memory:")` works with the full query and statement
   API; opening a file raises "cannot open ... unable to open database file" (there is no filesystem
   to put one in). The build fetches the pinned amalgamation from sqlite.org (SHA3-256 checked in
   `wasm/build.sh`) and compiles it with `SQLITE_OS_OTHER`, no WAL, no extension loading, one thread;
   `wasm/sqlite_vfs.c` supplies the time and randomness an in-memory database needs. It adds about
   160 KB gzipped.
-- **PostgreSQL, MySQL, zlib, TLS and OpenSSL** are compiled out (`NO_POSTGRES`, `NO_MYSQL`,
-  `NO_ZLIB`, `NO_TLS`, `NO_CRYPTO`): `PostgreSQL.open`, `MySQL.open`, `Gzip.compress`,
+- **FFI reaches that SQLite and nothing else**. Any other library
+  raises. See [ffi.md](ffi.md#builds-that-cant-load-libraries).
+- **zlib, TLS and OpenSSL** are compiled out (`NO_ZLIB`, `NO_TLS`, `NO_CRYPTO`): `Gzip.compress`,
   `TLSServer.listen` and `Cipher.encrypt` raise an ordinary error ("... is not compiled into this
   build"), and none of their headers is needed to build. `Digest`, `HMAC`, `SecureRandom` and `Base64` still work, through
   `src/portable_crypto.c` (SHA-256, SHA-1, HMAC, Base64, and `getentropy` for random bytes).

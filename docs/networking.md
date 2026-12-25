@@ -31,6 +31,10 @@ client.close()
 succeeds. `port` is an `Int` and `host` a hostname or address String. A failure raises
 `IOError` with the reason from the attempt that actually failed.
 
+Two programs on one machine can use a socket file instead of a port:
+[`UNIXSocket.connect(path)` and `UNIXServer.listen(path)`](api/network.md#unixsocket-and-unixserver)
+return the same values and take part in `IO.poll` the same way.
+
 A connected socket, from `connect` or `accept()`, is a `File` underneath: `.read()`,
 `.read(n)`, `.gets()`, `.write(value)` and `.close()` behave exactly as they do on a file.
 

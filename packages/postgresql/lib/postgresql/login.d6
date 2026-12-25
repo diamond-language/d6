@@ -1,0 +1,119 @@
+# The password half of a PostgreSQL login: SCRAM-SHA-256 (RFC 5802 and 7677) and the older MD5.
+
+# One SCRAM exchange. `first`, then `answer` with the server's reply, then `check` with its last.
+class PostgreSQLScram
+  def initialize(password: String)
+    @password = password
+    @nonce = Base64.encode(SecureRandom.bytes(18))
+    # The server takes the user name from the startup message, so it stays empty here.
+    @first_bare = "n=,r=#{@nonce}"
+    @server_signature = ""
+  end
+
+  # "n,," says this client does not bind the login to the TLS channel.
+  def first() -> String = "n,,#{@first_bare}"
+
+  def answer(challenge: String) -> String
+    fields = self.fields(challenge)
+    nonce = fields["r"]
+    salt = fields["s"]
+    iterations = fields["i"]
+    if nonce == nil || salt == nil || iterations == nil || !nonce.start_with?(@nonce) || nonce == @nonce
+      raise PostgreSQLError.new("malformed SCRAM message from the server")
+    end
+    salted = PBKDF2.sha256(@password, Base64.decode(salt), iterations.to_i())
+    client_key = self.hmac(salted, "Client Key")
+    stored_key = [Digest.sha256(client_key)].pack("H*")
+    without_proof = "c=biws,r=#{nonce}"
+    signed = "#{@first_bare},#{challenge},#{without_proof}"
+    proof = self.xor(client_key, self.hmac(stored_key, signed))
+    @server_signature = self.hmac(self.hmac(salted, "Server Key"), signed)
+    "#{without_proof},p=#{Base64.encode(proof)}"
+  end
+
+  # Raises unless the server proves it knows the password too.
+  def check(final: String)
+    fields = self.fields(final)
+    failure = fields["e"]
+    raise PostgreSQLError.new("SCRAM login failed: #{failure}") if failure != nil
+    if @server_signature == "" || fields["v"] != Base64.encode(@server_signature)
+      raise PostgreSQLError.new("incorrect server signature in SCRAM login")
+    end
+  end
+
+  def fields(message) -> Hash
+    fields = {}
+    message.split(",").each() do |field|
+      fields[field.slice(0, 1)] = field.slice(2, field.length()) if field.length() >= 2
+    end
+    fields
+  end
+
+  def hmac(key, data) -> String = [HMAC.sha256(key, data)].pack("H*")
+
+  def xor(left, right) -> String
+    others = right.bytes()
+    index = -1
+    mixed = left.bytes().map() do |byte|
+      index = index + 1
+      byte ^ others[index]
+    end
+    mixed.pack("C*")
+  end
+end
+
+# MD5 (RFC 1321), for servers that still ask for it. PostgreSQL has preferred SCRAM since
+# version 14, and nothing else in d6 should want this.
+class PostgreSQLMd5
+  SHIFTS = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
+  MASK = 4294967295
+
+  # The reply to an MD5 challenge.
+  def self.answer(user: String, password: String, salt: String) -> String
+    "md5#{PostgreSQLMd5.hex(PostgreSQLMd5.hex(password + user) + salt)}"
+  end
+
+  def self.hex(data: String) -> String
+    size = data.bytesize()
+    padding = (55 - size % 64 + 64) % 64
+    message = data + [128].pack("C") + [0].pack("C") * padding + [size * 8].pack("Q<")
+    state = [1732584193, 4023233417, 2562383102, 271733878]
+    block = 0
+    while block < message.bytesize()
+      state = PostgreSQLMd5.mix(state, message.byteslice(block, 64).unpack("V16"))
+      block = block + 64
+    end
+    state.pack("V4").unpack1("H*")
+  end
+
+  def self.mix(state, words) -> Array
+    a = state[0]
+    b = state[1]
+    c = state[2]
+    d = state[3]
+    64.times() do |step|
+      round = step / 16
+      if round == 0
+        mixed = (b & c) | ((b ^ MASK) & d)
+        word = step
+      elsif round == 1
+        mixed = (d & b) | ((d ^ MASK) & c)
+        word = (5 * step + 1) % 16
+      elsif round == 2
+        mixed = b ^ c ^ d
+        word = (3 * step + 5) % 16
+      else
+        mixed = c ^ (b | (d ^ MASK))
+        word = (7 * step) % 16
+      end
+      constant = (Math.sin(step + 1.0).abs() * 4294967296.0).to_i()
+      sum = (a + mixed + constant + words[word]) & MASK
+      shift = SHIFTS[round * 4 + step % 4]
+      a = d
+      d = c
+      c = b
+      b = (b + ((sum << shift) | (sum >> (32 - shift)))) & MASK
+    end
+    [(state[0] + a) & MASK, (state[1] + b) & MASK, (state[2] + c) & MASK, (state[3] + d) & MASK]
+  end
+end

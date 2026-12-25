@@ -82,7 +82,7 @@ module Arel
       @@cache.length()
     end
 
-    def self.for(db, sql: String) -> Statement | ArelStatement
+    def self.for(db, sql: String)
       if @@unsupported == nil
         @@unsupported = {}
       end

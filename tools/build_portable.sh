@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a portable d6: fully static (musl) executables of d6, facet, d6-lsp
 # and d6-dap, per CPU architecture, that run on any Linux distribution with no
-# dependency on the machine's libc, OpenSSL, SQLite, libpq, MariaDB client or zlib. It builds inside an Alpine
+# dependency on the machine's libc, OpenSSL, SQLite or zlib. It builds inside an Alpine
 # container from the tracked files of this working tree (uncommitted edits
 # included), so the host's build/ is left alone.
 #

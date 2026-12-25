@@ -44,7 +44,7 @@ run_cases_abs="$(realpath ./build/run_cases)"
 # saying so; a release build prints the bare version. A build from a git
 # checkout other than the clean release tag adds its revision first
 # (tools/version_suffix.sh).
-expected_version="d6 2.7.0-dev"
+expected_version="d6 3.0.0-rc1"
 actual="$($diamond --version)"
 debug_note=" (debug build: unoptimized, much slower than \`make release\`)"
 version_part="${actual%"$debug_note"}"
@@ -355,8 +355,8 @@ head_dump="$(sed -n '/^== head ==$/,$p' <<<"$actual")"
 grep -q 'INDEX_GET' <<<"$head_dump"
 
 # A native type in an annotation has to pass validation, or a cached program recompiles every run.
-actual="$("$diamond" --dump-bytecode -e $'def take(statement: Statement | Nil) = statement\ntake(nil)')"
-grep -q 'CHECK_TYPE.*Statement | Nil' <<<"$actual"
+actual="$("$diamond" --dump-bytecode -e $'def take(result: ProcessResult | Nil) = result\ntake(nil)')"
+grep -q 'CHECK_TYPE.*ProcessResult | Nil' <<<"$actual"
 if grep -q 'invalid type' <<<"$actual"; then exit 1; fi
 
 actual="$("$diamond" --dump-bytecode -e $'def nested(values: Array[Array[Int]]) -> Array[Int]\n values[0]\nend\nnested([[42]])')"
@@ -1183,34 +1183,6 @@ cp tests/deprecations/*.d6 "$deprecation_dir/"
 [[ ! -s "$deprecation_dir/stderr" ]]
 [[ "$(tr '\n' ' ' <"$deprecation_dir/stdout")" == '{a: 1} 2 2 1 '* ]]
 rm -rf "$deprecation_dir"
-
-# d6 3.0 moves the database drivers into cuts: the first use of each driver is reported unless the
-# program loads the cut somewhere. Code inside an installed cut is not reported.
-database_dir="$(mktemp -d)"
-mkdir -p "$database_dir"/cuts/{sqlite3,opener}/lib
-cp packages/sqlite3/Cutfile "$database_dir/cuts/sqlite3/"
-cp packages/sqlite3/lib/sqlite3.d6 "$database_dir/cuts/sqlite3/lib/"
-printf 'def opened() = SQLite3.open(":memory:")\n' >"$database_dir/cuts/opener/lib/opener.d6"
-printf 'def used() = SQLite3.open(":memory:")\n' >"$database_dir/used.d6"
-printf 'require "./used"\nused()\nSQLite3.open(":memory:")\nputs("bare")\n' >"$database_dir/bare.d6"
-printf 'require "./used"\nrequire_cut "sqlite3"\nused()\nputs("loaded")\n' >"$database_dir/loaded.d6"
-printf 'require_cut "opener"\nopened()\nputs("through a cut")\n' >"$database_dir/through.d6"
-for run in first cached; do
-    actual="$(cd "$database_dir" && unset DIAMOND_NO_CACHE DIAMOND_PRINT_RESULT && "$diamond_abs" bare.d6 2>stderr)"
-    [[ "$actual" == bare && "$(grep -c "deprecated:" "$database_dir/stderr")" == 1 ]]
-    grep -q 'used.d6:1:14: deprecated: d6 3.0 moves SQLite3 into the sqlite3 cut. Run `facet add sqlite3` and add `require_cut "sqlite3"`' "$database_dir/stderr"
-done
-for program in loaded through; do
-    (cd "$database_dir" && DIAMOND_DEPRECATIONS=error "$diamond_abs" "$program.d6" >stdout 2>stderr)
-    [[ -s "$database_dir/stdout" && ! -s "$database_dir/stderr" ]]
-done
-if (cd "$database_dir" && DIAMOND_DEPRECATIONS=error "$diamond_abs" bare.d6 >stdout 2>stderr); then exit 1; fi
-[[ ! -s "$database_dir/stdout" ]]
-for driver in 'PostgreSQL.open("port=1")' 'MySQL.open("127.0.0.1", "u", "p", "d", 1)'; do
-    (cd "$database_dir" && DIAMOND_DEPRECATIONS=error "$diamond_abs" -e "$driver" >stdout 2>stderr) && exit 1
-    grep -q "deprecated: d6 3.0 moves ${driver%%.*} into the" "$database_dir/stderr"
-done
-rm -rf "$database_dir"
 
 manifest_dir="$(mktemp -d)"
 mkdir -p "$manifest_dir/cuts/greeter/lib"
@@ -2502,6 +2474,10 @@ rm -f "$tls_stress_server_out" "$tls_stress_client_out"
     "$tls_dir/cert.pem" "$tls_dir/key.pem")" == "tls nonblocking ok" ]]
 [[ "$(SSL_CERT_FILE="$tls_dir/cert.pem" DIAMOND_STRESS_GC=1 timeout 300 "$diamond" \
     tests/tls_nonblocking_test.d6 "$tls_dir/cert.pem" "$tls_dir/key.pem")" == "tls nonblocking ok" ]]
+
+# TLS begun on a connection that is already open, and readpartial over it.
+[[ "$(timeout 60 "$diamond" tests/tls_upgrade_test.d6 "$tls_dir/cert.pem" "$tls_dir/key.pem")" == "tls upgrade ok" ]]
+[[ "$(DIAMOND_STRESS_GC=1 timeout 300 "$diamond" tests/tls_upgrade_test.d6 "$tls_dir/cert.pem" "$tls_dir/key.pem")" == "tls upgrade ok" ]]
 
 # Untrusted certificate: no $SSL_CERT_FILE override, so this self-signed
 # cert isn't trusted by anything -- TLSSocket.connect must refuse the

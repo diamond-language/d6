@@ -17,6 +17,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#ifndef __wasi__
+#include <sys/un.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -233,7 +236,7 @@ static DiamondVmStatus resolve_interruptible(DiamondVm *vm,const char *host,
 
 /* `write` sends its text at once, so don't let the kernel hold a small one back until the other
  * side acknowledges the last (Nagle's algorithm): a reply written in two parts would wait 40 ms
- * or more. */
+ * or more. A Unix socket has no such option, and the failure is harmless. */
 static void socket_send_at_once(int descriptor) {
     const int no_delay=1;
     (void)setsockopt(descriptor,IPPROTO_TCP,TCP_NODELAY,&no_delay,sizeof no_delay);
@@ -585,6 +588,103 @@ DiamondVmStatus dns_resolve_helper(DiamondVm *vm,const DiamondChunk *chunk,
     }
     resolver_release(job);
     return status;
+}
+
+/* Fills `address` from a socket path. False, with vm->error set, for a path that is empty, holds a
+ * NUL or is too long for the system (108 bytes on Linux, 104 on the BSDs and macOS). */
+#ifndef __wasi__
+static bool unix_address(DiamondVm *vm,const DiamondString *path,struct sockaddr_un *address) {
+    *address=(struct sockaddr_un){.sun_family=AF_UNIX};
+    if(path->length==0||memchr(path->chars,'\0',path->length)!=nullptr) {
+        snprintf(vm->error,sizeof vm->error,"a Unix socket path must be a non-empty String without NUL bytes");
+        return false;
+    }
+    if(path->length>=sizeof address->sun_path) {
+        snprintf(vm->error,sizeof vm->error,"Unix socket path is too long (%zu bytes, the limit is %zu)",
+            path->length,sizeof address->sun_path-1);
+        return false;
+    }
+    memcpy(address->sun_path,path->chars,path->length);
+    return true;
+}
+#endif
+
+/* UNIXSocket.connect. A Unix connect never waits for a peer to answer, only for room in the
+ * listener's queue: Linux reports a full queue on a non-blocking socket as EAGAIN, with nothing to
+ * poll for, so that case retries every few milliseconds until the timeout or a stop request. */
+DiamondVmStatus unix_connect_helper(DiamondVm *vm,const DiamondString *path,
+        int64_t connect_timeout_ms,int64_t recv_buffer_bytes,int64_t send_buffer_bytes,int *out_fd) {
+#ifdef __wasi__
+    (void)path;(void)connect_timeout_ms;(void)recv_buffer_bytes;(void)send_buffer_bytes;(void)out_fd;
+    snprintf(vm->error,sizeof vm->error,"Unix sockets are not available in this build");
+    return DIAMOND_VM_IO_ERROR;
+#else
+    enum { UNIX_CONNECT_RETRY_MS=5 };
+    struct sockaddr_un address;
+    if(!unix_address(vm,path,&address))return DIAMOND_VM_ARITY_ERROR;
+    int fd=diamond_socket(AF_UNIX,SOCK_STREAM,0);
+    if(fd<0)goto failed;
+    if(recv_buffer_bytes>0) {
+        const int size=recv_buffer_bytes>INT_MAX?INT_MAX:(int)recv_buffer_bytes;
+        (void)setsockopt(fd,SOL_SOCKET,SO_RCVBUF,&size,sizeof size);
+    }
+    if(send_buffer_bytes>0) {
+        const int size=send_buffer_bytes>INT_MAX?INT_MAX:(int)send_buffer_bytes;
+        (void)setsockopt(fd,SOL_SOCKET,SO_SNDBUF,&size,sizeof size);
+    }
+    const bool bounded=connect_timeout_ms>=0||vm->interrupt_flag!=nullptr;
+    const int flags=fcntl(fd,F_GETFL,0);
+    if(flags<0||(bounded&&fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0))goto failed;
+    int64_t waited_ms=0;
+    while(connect(fd,(const struct sockaddr *)&address,sizeof address)!=0) {
+        if(errno==EINTR)continue;
+        if(errno!=EAGAIN)goto failed;
+        if(connect_timeout_ms>=0&&waited_ms>=connect_timeout_ms) {errno=ETIMEDOUT;goto failed;}
+        DiamondVmStatus wait_status=DIAMOND_VM_OK;
+        (void)poll_interruptible(vm,nullptr,0,UNIX_CONNECT_RETRY_MS,&wait_status);
+        if(wait_status!=DIAMOND_VM_OK) {close(fd);return wait_status;}
+        waited_ms+=UNIX_CONNECT_RETRY_MS;
+    }
+    if(bounded&&fcntl(fd,F_SETFL,flags)<0)goto failed;
+    *out_fd=fd;
+    return DIAMOND_VM_OK;
+failed:;
+    const int saved_errno=errno;
+    if(fd>=0)close(fd);
+    snprintf(vm->error,sizeof vm->error,"cannot connect to '%.*s': %s",
+        (int)path->length,path->chars,strerror(saved_errno));
+    return DIAMOND_VM_IO_ERROR;
+#endif
+}
+
+/* UNIXServer.listen and listen_nonblocking. The socket file stays behind when the listener closes,
+ * as in C: a server removes it itself, and a leftover one makes the next listen fail. */
+DiamondVmStatus unix_listen_helper(DiamondVm *vm,const DiamondString *path,bool nonblocking,
+        DiamondListenerHandle **out_handle) {
+#ifdef __wasi__
+    (void)path;(void)nonblocking;(void)out_handle;
+    snprintf(vm->error,sizeof vm->error,"Unix sockets are not available in this build");
+    return DIAMOND_VM_IO_ERROR;
+#else
+    struct sockaddr_un address;
+    if(!unix_address(vm,path,&address))return DIAMOND_VM_ARITY_ERROR;
+    const int fd=diamond_socket(AF_UNIX,SOCK_STREAM,0);
+    const int flags=fd<0?-1:fcntl(fd,F_GETFL,0);
+    if(fd<0||flags<0||
+       bind(fd,(const struct sockaddr *)&address,sizeof address)!=0||
+       listen(fd,SOMAXCONN)!=0||
+       (nonblocking&&fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0)) {
+        const int saved_errno=errno;
+        if(fd>=0)close(fd);
+        snprintf(vm->error,sizeof vm->error,"cannot listen on '%.*s': %s",
+            (int)path->length,path->chars,strerror(saved_errno));
+        return DIAMOND_VM_IO_ERROR;
+    }
+    DiamondListenerHandle *handle=allocate_listener_handle(vm,fd,nonblocking);
+    if(handle==nullptr) {close(fd);return DIAMOND_VM_OUT_OF_MEMORY;}
+    *out_handle=handle;
+    return DIAMOND_VM_OK;
+#endif
 }
 
 /* Numeric addresses keep name resolution entirely outside this nonblocking
@@ -1487,6 +1587,10 @@ static DiamondVmStatus bound_port(DiamondVm *vm,int fd,const char *what,DiamondV
             strerror(errno));
         return DIAMOND_VM_IO_ERROR;
     }
+    if(address.ss_family==AF_UNIX) {
+        snprintf(vm->error,sizeof vm->error,"a Unix socket has no port");
+        return DIAMOND_VM_IO_ERROR;
+    }
     const int port=address.ss_family==AF_INET6
         ?ntohs(((struct sockaddr_in6 *)&address)->sin6_port)
         :ntohs(((struct sockaddr_in *)&address)->sin_port);
@@ -1991,6 +2095,28 @@ static DiamondVmStatus tls_read_method(DiamondVm *vm,DiamondTlsSocketHandle *tls
     registers[dest]=DIAMOND_OBJECT(string);return DIAMOND_VM_OK;
 }
 
+/* TLSSocket#readpartial(limit): one SSL_read, so at most a record; nil at the end. */
+static DiamondVmStatus tls_readpartial_method(DiamondVm *vm,DiamondTlsSocketHandle *tls_handle,
+        DiamondValue *registers,uint16_t base,uint8_t argc,uint16_t dest) {
+    if(argc!=1)return DIAMOND_VM_ARITY_ERROR;
+    size_t limit=0;
+    if(!readpartial_limit(vm,registers[base],"TLSSocket",&limit))return DIAMOND_VM_TYPE_ERROR;
+    char *buffer=malloc(limit);
+    if(buffer==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    size_t got=0;bool eof=false;
+    DiamondVmStatus status=tls_read_chunk(vm,tls_handle->ssl,buffer,limit,&got,&eof);
+    if(status==DIAMOND_VM_OK) {
+        registers[dest]=DIAMOND_NIL;
+        if(!eof&&got>0) {
+            DiamondString *string=allocate_string(vm,buffer,got);
+            if(string==nullptr)status=DIAMOND_VM_OUT_OF_MEMORY;
+            else registers[dest]=DIAMOND_OBJECT(string);
+        }
+    }
+    free(buffer);
+    return status;
+}
+
 /* TLSSocket#gets: one line, or nil at EOF. */
 static DiamondVmStatus tls_gets_method(DiamondVm *vm,DiamondTlsSocketHandle *tls_handle,
         DiamondValue *registers,uint8_t argc,uint16_t dest) {
@@ -2153,6 +2279,8 @@ DiamondVmStatus tls_socket_invoke_helper(DiamondVm *vm,
         (DiamondTlsSocketHandle *)registers[recv].as.object;
     const bool read_method=method_name->length==4&&
         memcmp(method_name->chars,"read",4)==0;
+    const bool readpartial_method=method_name->length==11&&
+        memcmp(method_name->chars,"readpartial",11)==0;
     const bool gets_method=method_name->length==4&&
         memcmp(method_name->chars,"gets",4)==0;
     const bool write_method=method_name->length==5&&
@@ -2177,7 +2305,7 @@ DiamondVmStatus tls_socket_invoke_helper(DiamondVm *vm,
         memcmp(method_name->chars,"peer_fingerprint",16)==0;
     const bool peer_address_method=method_name->length==12&&
         memcmp(method_name->chars,"peer_address",12)==0;
-    if(!read_method&&!gets_method&&!write_method&&!close_method&&!abort_method&&
+    if(!read_method&&!readpartial_method&&!gets_method&&!write_method&&!close_method&&!abort_method&&
        !alpn_protocol_method&&!session_method&&!session_reused_method&&
        !peer_subject_method&&!peer_fingerprint_method&&!finish_handshake_method&&
        !server_name_method&&!peer_address_method) {
@@ -2261,9 +2389,11 @@ DiamondVmStatus tls_socket_invoke_helper(DiamondVm *vm,
     }
     if(peer_subject_method||peer_fingerprint_method)
         return tls_peer_certificate_method(vm,tls_handle,registers,argc,dest,peer_subject_method);
-    if(tls_handle->nonblocking&&(read_method||write_method||gets_method))
+    if(tls_handle->nonblocking&&(read_method||readpartial_method||write_method||gets_method))
         return tls_nonblocking_io(vm,chunk,depth,tls_handle,registers,base,argc,dest,
-            read_method,write_method);
+            read_method||readpartial_method,write_method);
+    if(readpartial_method)
+        return tls_readpartial_method(vm,tls_handle,registers,base,argc,dest);
     if(read_method)
         return tls_read_method(vm,tls_handle,registers,base,argc,dest);
     if(gets_method)

@@ -25,6 +25,9 @@ int EVP_Digest(const void *data, size_t count, unsigned char *md, unsigned int *
 unsigned char *HMAC(const EVP_MD *evp_md, const void *key, int key_len,
                     const unsigned char *data, size_t data_len, unsigned char *md,
                     unsigned int *md_len);
+int PKCS5_PBKDF2_HMAC(const char *password, int password_length, const unsigned char *salt,
+                      int salt_length, int iterations, const EVP_MD *type, int key_length,
+                      unsigned char *out);
 int RAND_bytes(unsigned char *buffer, int count);
 int CRYPTO_memcmp(const void *a, const void *b, size_t length);
 int EVP_EncodeBlock(unsigned char *out, const unsigned char *in, int length);

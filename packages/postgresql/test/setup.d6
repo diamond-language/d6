@@ -1,0 +1,10 @@
+# The users test/logins.d6 logs in as. ARGV = [conninfo of a superuser].
+require_cut "postgresql"
+db = PostgreSQL.open(ARGV[0])
+db.execute("SET password_encryption = 'md5'")
+db.execute("CREATE USER md5user PASSWORD 'pass é'")
+db.execute("SET password_encryption = 'scram-sha-256'")
+db.execute("CREATE USER plainuser PASSWORD 's'")
+db.execute("CREATE USER tlsuser PASSWORD 's'")
+db.execute("CREATE USER scramuser PASSWORD 'pâss'")
+db.close()

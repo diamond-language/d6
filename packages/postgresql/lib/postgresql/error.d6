@@ -1,0 +1,4 @@
+## Everything PostgreSQL refuses or reports, and a connection that fails or is closed. The
+## message is the server's, with its DETAIL and HINT lines.
+class PostgreSQLError < StandardError
+end

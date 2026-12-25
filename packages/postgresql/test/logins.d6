@@ -1,0 +1,36 @@
+# Every way to log in, printed one per line. test_live.sh compares the output with
+# test/expected/logins.txt. ARGV = [host:port, the CA certificate].
+at = ARGV[0]
+ca = ARGV[1]
+port = at.split(":")[1]
+
+def try(label, conninfo)
+  begin
+    db = PostgreSQL.open(conninfo)
+    row = db.query("SELECT current_user AS u, current_database() AS d,
+      (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS tls,
+      current_setting('application_name') AS app, current_setting('work_mem') AS memory")[0]
+    puts("#{label}: #{row.inspect()}")
+    db.close()
+  rescue error: PostgreSQLError
+    puts("#{label}: #{error.message().strip()}")
+  end
+end
+
+plain = "sslmode=disable"
+try("md5", "postgresql://md5user:pass%20%C3%A9@#{at}/postgres?#{plain}")
+try("cleartext", "postgresql://plainuser:s@#{at}/postgres?#{plain}")
+try("scram", "postgresql://scramuser:p%C3%A2ss@#{at}/postgres?#{plain}&application_name=my%20app&options=-c%20work_mem%3D5MB")
+try("words", "host = 127.0.0.1 port=#{port} user=md5user password='pass é' dbname=postgres #{plain}")
+try("wrong scram", "postgresql://scramuser:nope@#{at}/postgres?#{plain}")
+try("wrong md5", "postgresql://md5user:nope@#{at}/postgres?#{plain}")
+try("no password", "postgresql://scramuser@#{at}/postgres?#{plain}")
+try("no database", "postgresql://scramuser:p%C3%A2ss@#{at}/?#{plain}")
+try("second host", "postgresql://scramuser:p%C3%A2ss@127.0.0.1:1,#{at}/postgres?#{plain}")
+try("verify-full", "postgresql://scramuser:p%C3%A2ss@localhost:#{port}/postgres?sslmode=verify-full&sslrootcert=#{ca}")
+try("require", "postgresql://scramuser:p%C3%A2ss@#{at}/postgres?sslmode=require&sslrootcert=#{ca}")
+try("TLS only", "postgresql://tlsuser:s@#{at}/postgres?#{plain}")
+try("bad option", "host=x colour=blue")
+try("bad mode", "host=x sslmode=perhaps")
+try("no equals", "host=x port")
+try("unterminated", "host='x")

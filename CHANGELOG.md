@@ -13,6 +13,54 @@ come only in minor releases, marked **Breaking** here.
   ends. It used to keep its whole heap until the program next collected garbage, which could
   take long, since that memory wasn't counted. Programs that do heavy work in threads use far less.
 
+## 3.0.0-rc1
+
+### Removed
+
+- **Breaking:** the built-in database drivers. `SQLite3`, `PostgreSQL` and `MySQL` now come from
+  the `sqlite3`, `postgresql` and `mysql` cuts, with the same methods, results and error classes.
+  - Run `facet add sqlite3` (or `postgresql`, `mysql`) and add `require_cut "sqlite3"`. The
+    compiler says so when it meets one of the names. A project that already lists the cut for
+    2.x runs `facet update`. [Upgrading to 3.0](docs/release-3.0.0.md) has the steps.
+  - SQLite's library is loaded when a program first uses the cut, so the machine it runs on needs
+    it. The static tarball has it inside. PostgreSQL and MySQL need no client library.
+  - The type name `Statement` is gone. A prepared statement is a `SQLite3Statement`,
+    `PostgreSQLStatement` or `MySQLStatement`.
+  - PostgreSQL logins through Kerberos, `~/.pgpass` or a service file no longer work, and
+    `sslmode=require` checks the server's certificate (`sslrootcert` names a private one).
+    MariaDB's `ed25519` and `parsec` logins no longer work.
+  - The sandbox category `database` is gone: SQLite counts as `ffi`, the others as `network`.
+  - The build options `NO_SQLITE`, `NO_POSTGRES` and `NO_MYSQL` are gone, and building d6 needs
+    no database library.
+
+### Added
+
+- `UNIXSocket.connect(path)` and `UNIXServer.listen(path)` connect programs on one machine through
+  a socket file, and behave like the TCP calls.
+- `PBKDF2.sha256(password, salt, iterations, length = 32)` derives a key from a password.
+- The `sqlite3` cut 1.1.0 is SQLite through FFI, with the built-in driver's API.
+- The `postgresql` cut 1.1.0 is a PostgreSQL driver written in d6, with the built-in
+  driver's API and no libpq. It connects over TCP, TLS or a Unix socket.
+- The `mysql` cut 1.1.0 does the same for MySQL and MariaDB. It can also encrypt the
+  connection, which the built-in driver can't.
+- `readpartial(limit)` on a File or a TLSSocket returns the bytes that have arrived, without
+  waiting for more. `STDIN` already had it.
+- `TLSSocket.start_handshake` also takes the File that `TCPSocket.connect` returns, for protocols
+  that switch to TLS partway through a connection.
+- ffi 1.0.0, sqlite3, postgresql, mysql and gtk4 0.4.0 are no longer marked experimental: d6 3.0 has
+  FFI in every ordinary build, and their APIs now change only as SemVer allows.
+- ffi 1.0.0: `FFI::Rows` reads a whole result set from a SQLite-style C library
+  in one call, and `FFI::Pointer.owned` ties something C made to the function that releases it.
+- arel 0.35.14, calls 0.2.2, database_config 0.2.7, live 0.2.1 and mjolnir 0.7.6 no longer need the built-in
+  database drivers. `database_config` brings the three database cuts with it, and mjolnir brings `sqlite3`.
+
+### Changed
+
+- d6 can call C libraries in ordinary builds, through the `ffi` cut. It used to need
+  `make FFI=1`. Building d6 now needs libffi's headers (`libffi-devel`, or `libffi-dev` on Debian and
+  Ubuntu); `make NO_FFI=1` does without. The static
+  tarball and the browser build can't load libraries, so there FFI reaches only the SQLite inside d6.
+
 ## 2.6.0
 
 Released 2026-12-25. See the [release notes](docs/release-2.6.0.md) and

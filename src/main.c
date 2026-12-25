@@ -24,7 +24,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static constexpr char DIAMOND_VERSION[] = "2.7.0-dev";
+static constexpr char DIAMOND_VERSION[] = "3.0.0-rc1";
 
 /* A build from a git checkout reports which revision it is, so a report from an interim
  * state is not mistaken for the release: "1.0.0-rc6-3e4554d9abcd", with "-dirty" for
@@ -676,12 +676,11 @@ static void print_link_failure_hint(void) {
         stderr);
     if (access("/usr/bin/apt-get", X_OK) == 0) {
         fputs("  sudo apt update && sudo apt upgrade\n"
-              "  sudo apt install gcc libsqlite3-dev libpq-dev libmariadb-dev libssl-dev libcrypt-dev zlib1g-dev\n",
+              "  sudo apt install gcc libssl-dev libcrypt-dev libffi-dev zlib1g-dev\n",
             stderr);
     } else if (access("/usr/bin/dnf", X_OK) == 0) {
         fputs("  sudo dnf upgrade\n"
-              "  sudo dnf install gcc sqlite-devel libpq-devel mariadb-connector-c-devel openssl-devel "
-              "libxcrypt-devel zlib-devel\n",
+              "  sudo dnf install gcc openssl-devel libxcrypt-devel libffi-devel zlib-devel\n",
             stderr);
     }
 }

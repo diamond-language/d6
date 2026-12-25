@@ -1,7 +1,7 @@
 # Callbacks under threads: d6 threads (each its own VM) sorting through their
 # own callbacks at once, and a thread C starts itself calling a d6 callback,
 # which is refused with a warning rather than run on a VM it does not own.
-# Needs a d6 built with `make FFI=1`; test.sh runs it.
+# On d6 2.x it needs a build made with `make FFI=1`. test.sh runs it.
 
 require "../lib/ffi"
 

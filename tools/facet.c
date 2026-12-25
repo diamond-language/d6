@@ -539,7 +539,7 @@ bool facet_known_feature(const char *name) {
 }
 
 /* The build features of the d6 this facet installs for, space-separated: those it was
- * built with (FACET_D6_FEATURES, from the Makefile: "ffi" in a FFI=1 build), or
+ * built with (FACET_D6_FEATURES, from the Makefile: "ffi" unless it was left out), or
  * $FACET_D6_FEATURES, which the tests use to play another build. */
 const char *facet_d6_features(void) {
     const char *override = getenv("FACET_D6_FEATURES");

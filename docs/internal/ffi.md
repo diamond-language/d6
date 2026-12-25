@@ -1,8 +1,8 @@
-# FFI (experimental)
+# FFI
 
 Calls from d6 into C libraries with no C to write: the `ffi` cut on top of one opcode.
-It is only in builds made with `make FFI=1`. This note records how it is built and what is
-open before it could be on by default.
+From d6 3.0 every build has it except `MINIMAL` ones; 2.x needs `make FFI=1`. This note
+records how it is built and what is still open.
 
 ## Shape
 
@@ -10,7 +10,7 @@ open before it could be on by default.
   `DIAMOND_OP_FFI dest, a, b, kind`, the same "opcode + selector byte" form as `FILE_PATH`
   and `SEMVER`. The kinds (`DiamondFfiFunction`, src/vm.h) are open, symbol, close,
   prepare, call, alloc, free, read, write, bytes, put_bytes, layout, errno, callback,
-  callback_free, callback_queued, dispatch, memory, memory_address and platform. The opcode
+  callback_free, callback_queued, dispatch, memory, memory_address, platform, rows_prepare, rows and own. The opcode
   is appended after `INVOKE_BLOCK`, so no existing opcode number moves. The body is
   `outlined_ffi` (src/vm_outlined.c, which holds the sandbox guard) calling `ffi_helper`
   (src/vm_ffi.c), so the JIT runs it through `diamond_jit_outlined` like other outlined
@@ -29,11 +29,28 @@ open before it could be on by default.
   into d6's heap that the GC could free behind it.
 - **Sandbox.** Every kind is denied under `--sandbox` unless `DIAMOND_SANDBOX_ALLOW` names
   `ffi`.
-- **Opt-in.** `FFI=1` adds `-DDIAMOND_FFI` and libffi's flags; without it `ffi_helper`
-  raises a `RuntimeError` naming the switch. Release packages and `MINIMAL` builds are
-  unchanged. The Ubuntu CI image gained libffi-dev and pkg-config for the arm64 job; the
-  `window` image already had libffi's headers through GLib. CI jobs are listed under
-  Platforms below.
+- **On by default (3.0).** The Makefile adds `-DDIAMOND_FFI` and libffi's flags unless `NO_FFI`
+  or `MINIMAL` is set; without them `ffi_helper` raises a `RuntimeError` saying so. The
+  fuzzers are built without it, since a program that may read any address would crash by design.
+  CI jobs are listed under Platforms below.
+
+## Builds that can't load libraries
+
+A static musl d6 has no working dlopen, and WebAssembly has neither dlopen nor libffi. Both have
+SQLite linked in, so `FFI_BUILTIN` (implied by `STATIC`, and set by `tools/build_portable_inside.sh`
+and `wasm/build.sh`) swaps libffi and dlopen for `src/ffi_builtin.h`: a table of the functions the
+`sqlite3` cut uses, each with its exact C signature.
+
+- Opening any `libsqlite3.*` finds the table. Any other library, and the program itself, raises.
+- `prepare` accepts only a function of the table declared with its own signature, so a wrong
+  declaration raises here instead of crashing. Callbacks raise.
+- WebAssembly traps when a function is called as a type it isn't, so `sqlite3_close_v2` and
+  `sqlite3_finalize`, which `FFI::Pointer.owned` calls as returning nothing, have wrappers.
+- A cut that needs another SQLite function needs a line in the table, and a new shape if no
+  function has its signature yet.
+
+`make test-ffi-builtin` checks it with ordinary glibc, `make test-wasm` in the module, and
+`tools/test_portable_distros.sh` in the release tarball.
 
 ## Cost
 
@@ -92,6 +109,42 @@ it does. The sweep (and VM teardown) frees the block, and its size counts toward
 handle frees early and leaves the handle to be swept. `managed: false` is plain malloc, for
 memory C takes over.
 
+`own` (kind 22, `FFI::Pointer.owned`) makes the same kind of handle for an address C made,
+with the C function that disposes of it: `sqlite3_close_v2` for a connection. The sweep runs
+that function on the VM's own thread, in no particular order between handles, so it must
+tolerate that (which is what `_v2` is for).
+
+## Rows
+
+One FFI call costs around a microsecond through `FFI::Function#call`, and reading a five-column
+row from SQLite takes about 15 calls. `FFI::Rows` (kinds 20 and 21) does the whole statement in
+one: bind the parameters, step to the end, build the Hashes. It takes a table of C functions
+whose signatures are fixed here (`FfiRowFunctions` in `src/vm_ffi.c`), so it calls them directly
+and libffi isn't involved. The shape is SQLite's own statement API; nothing else uses it.
+
+- The column names are read after the first step, because a step can recompile the statement
+  after a schema change. Every row shares the key Strings.
+- The statement is always left reset with its bindings cleared, so a cached one holds no lock.
+- A C error comes back as `[code]`, for the cut to turn into its own exception.
+- `Supervisor#stop` reaches a running step through `DIAMOND_BLOCKING_FFI`, which holds the
+  library's interrupt function and connection. Other FFI calls can't be interrupted yet.
+
+Measured 2026-12-24 on the development laptop, `-O3`, the `sqlite3` cut against the built-in
+driver in the same binary, best of 5, five-column rows, microseconds:
+
+| | built-in | cut |
+|---|---|---|
+| point read, prepared, WAL file | 3.3 | 4.2 |
+| point read, one-off, WAL file | 5.5 | 4.5 |
+| point read, prepared, in memory | 1.6 | 2.2 |
+| 20-row range | 12.0 | 9.5 |
+| one row of a full scan | 0.84 | 0.52 |
+| update | 33.7 | 32.6 |
+| open and close | 23 | 31 |
+
+One-off statements win because the cut keeps them compiled; the built-in driver compiles each
+time.
+
 ## Unions
 
 `FFI::Union` is an `FFI::Layout` subclass with every offset 0. libffi has no union type, so
@@ -122,7 +175,7 @@ no special case, and a `uint64:64` field reads its full range.
 checks bit-fields, structs and unions by value against C itself, including a struct passed
 to a d6 callback by C.
 
-## Open before it could be on by default
+## Open
 
 1. **Bit-fields in unions** are refused.
 2. **Union classification.** See Unions above: a union mixing floating-point and integer
@@ -132,9 +185,3 @@ to a d6 callback by C.
    Apple silicon (`test-ffi-macos` in `ffi-macos.yml`, Homebrew libffi: on pull requests that
    touch FFI, weekly and by hand, since macOS runners are scarce). The WebAssembly and static musl
    builds have no working dlopen, so they would keep it off; FreeBSD is untried.
-4. **Default builds** would need libffi-dev in every CI image and the release packages'
-   dependencies, `d6 build --link` hints, and the self-hosted compiler
-   (`selfhost/parser.d6`) to know `__diamond_ffi`; the self-host survey compiles only
-   `tests/cases`, so it is unaffected while FFI stays out of them.
-5. **Safety story.** FFI turns any bug into a crash. Whether cuts on the registry may use it,
-   and how a program shows that it does, is a policy question, not a technical one.

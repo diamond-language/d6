@@ -3,5 +3,5 @@
 # client stands in for podman, which the dialect scripts call, and reaches the host's daemon.
 set -eu
 sh /setup/apt_seed.sh gcc make git diffutils findutils ripgrep libssl-dev libsqlite3-dev \
-    libpq-dev zlib1g-dev libmariadb-dev libcrypt-dev bc curl docker.io
+    zlib1g-dev libcrypt-dev libffi-dev bc curl docker.io
 ln -s /usr/bin/docker /usr/local/bin/podman

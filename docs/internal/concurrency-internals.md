@@ -265,22 +265,20 @@ exception, so `ensure` does not run. Slicing rather than an active wakeup keeps
 the wait sites free of any registration, at the price of up to a slice of
 latency and a wakeup every 20 ms for an idle supervised worker.
 
-Database calls are woken, not polled: `vm_blocking_call_begin/end` register the
-`sqlite3 *` (or a `PGcancel *`, made only for an interruptible VM) under
+Calls into C that name an interrupt function (`FfiInterrupt`; the `sqlite3` cut passes
+`sqlite3_interrupt`) are woken, not polled: `vm_blocking_call_begin/end` register it under
 `DiamondVm.blocking_call_lock`, and `supervisor_interrupt_child` calls
 `vm_blocking_call_interrupt` after setting the flag. `begin` re-checks the flag
 under the lock, and the interrupter sets the flag before taking it, so a
-call that starts concurrently is either refused or interrupted. The statement's
-`SQLITE_INTERRUPT` / a failed `PQexecParams` with the flag set becomes
-`DIAMOND_VM_INTERRUPTED` rather than a `DatabaseError`.
+call that starts concurrently is either refused or interrupted. When the call returns with the flag set, it
+becomes `DIAMOND_VM_INTERRUPTED` rather than an exception.
 
 A `Thread` started by an interrupted VM would otherwise hold its parent's
 teardown in `pthread_join` forever. When the parent VM has an `interrupt_flag`,
 the child's own flag points at `DiamondThread.interrupt`; `diamond_vm_free`
 (not the GC sweep) calls `thread_interrupt` on each unjoined thread of an
 interrupted VM, which arms the child's `resource_limits_active`, sets the flag
-and interrupts its database call, then joins. Not covered: MySQL/MariaDB (no
-thread-safe cancel without a second connection), a TLS handshake or connect in
+and interrupts its C call, then joins. Not covered: a TLS handshake or connect in
 progress, reads from a pipe, terminal or regular file stream, writes to a full
 socket.
 

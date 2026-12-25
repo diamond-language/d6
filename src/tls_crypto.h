@@ -17,9 +17,11 @@
 
 #ifndef DIAMOND_NO_CRYPTO
 #include <openssl/crypto.h>
+#include <openssl/decoder.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
+#include <openssl/rsa.h>
 #else
 #include "portable_crypto.h"
 #endif

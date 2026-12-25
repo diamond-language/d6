@@ -30,7 +30,7 @@ caffeinate -i bash tools/platform_report/platform_report.sh
 
 If it lists some Homebrew packages and asks **"Install them now with Homebrew?"**,
 type `y` and press Return. They're the libraries d6 builds against
-(OpenSSL, SQLite, and the PostgreSQL and MariaDB client libraries) plus a few
+(OpenSSL, SQLite and libffi) plus a few
 standard command-line tools.
 
 ## When it's done

@@ -6,6 +6,7 @@
 #include "embed.h"
 #include "jit.h"
 
+#include <stdarg.h>
 #include <assert.h>
 #include <errno.h>
 #include <limits.h>
@@ -316,7 +317,7 @@ static uint16_t parse_channel_select_call(Compiler *compiler,bool send) {
  * literal keyword 'new'" check parse_thread_new_call already needs
  * (Channel.new, like Thread.new/Fiber.new, is recognized by the literal
  * 'new' method name, not a dedicated bare `Channel(...)` form the way
- * File.open/SQLite3.open use their own distinct names). */
+ * File.open uses its own distinct name). */
 uint16_t parse_channel_new_call(Compiler *compiler) {
     advance_token(compiler); /* consume '.' */
     if(compiler->current.kind==DIAMOND_TOKEN_IDENTIFIER&&
@@ -905,8 +906,7 @@ static uint16_t parse_file_path_unary_call(Compiler *compiler,DiamondFilePathFun
 
 /* `File.basename(path, suffix = nil)`/`.expand_path(path, base = nil)`
  * -- a required String argument plus an optional second String,
- * defaulting to a compile-time NIL when omitted (same default-argument
- * shape parse_sqlite3_open_call's own optional mode uses). */
+ * defaulting to a compile-time NIL when omitted. */
 static uint16_t parse_file_path_binary_call(Compiler *compiler,DiamondFilePathFunction id) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after File path method name");
@@ -1159,185 +1159,6 @@ uint16_t parse_file_call(Compiler *compiler) {
         "symlink?/delete/rename/publish/sync/join/dirname/basename/extname/absolute?/directory?/"
         "expand_path)");
     return 0;
-}
-
-/* d6 3.0 moves the database drivers into cuts. Reports the program's first use of `driver`,
- * whose name is the token before the current one, unless the program loads `cut` somewhere: the
- * loader leaves a "#require_cut NAME" comment where it does. Code inside an installed cut (a
- * segment after the loader's "#cut") is that cut's business, and its 3.0 release loads the
- * driver itself. */
-static void warn_missing_cut(Compiler *compiler,const char *driver,const char *cut) {
-    char marker[40];
-    snprintf(marker,sizeof marker,"\n#require_cut %s\n",cut);
-    if(compiler->discovery_pass||strstr(compiler->source,marker)!=nullptr)return;
-    static constexpr char line_reset[]="\n#line 1\n";
-    static constexpr char in_cut[]="\n#cut";
-    size_t at=compiler->previous.span.start;
-    while(at>0&&strncmp(compiler->source+at,line_reset,sizeof line_reset-1)!=0)at--;
-    if(at>=sizeof in_cut-1&&
-       strncmp(compiler->source+at-(sizeof in_cut-1),in_cut,sizeof in_cut-1)==0)return;
-    char message[200];
-    snprintf(message,sizeof message,"d6 3.0 moves %s into the %s cut. Run `facet add %s` and add "
-        "`require_cut \"%s\"`; it works on this d6 too",driver,cut,cut,cut);
-    const DiamondProgram *program=compiler->program;
-    for(size_t index=0;index<program->warning_count&&index<DIAMOND_MAX_WARNINGS;index++)
-        if(strcmp(program->warnings[index].message,message)==0)return;
-    deprecate_at(compiler,compiler->previous.span,message);
-}
-
-/* `SQLite3.open(path)` or `SQLite3.open(path, mode)`. `mode`, when given,
- * is a String -- "r" (read-only, error if missing), "rw" (read-write, error
- * if missing), or "rwc" (read-write, created if missing -- sqlite3_open's
- * own default, spelled out explicitly rather than just being what you get
- * from omitting the argument) -- validated and translated to sqlite3_open_v2
- * flags at runtime (DIAMOND_OP_SQLITE3_OPEN), the same "string mode,
- * runtime-validated" shape File.open's own mode argument already uses.
- * Omitted mode compiles a NIL third register, the sentinel the VM checks to
- * fall back to plain sqlite3_open unchanged -- mirrors parse_exit_call's own
- * compile-time default-when-omitted pattern. */
-uint16_t parse_sqlite3_open_call(Compiler *compiler) {
-    warn_missing_cut(compiler,"SQLite3","sqlite3");
-    advance_token(compiler); /* consume '.' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
-       !name_equals(compiler,"open",compiler->current.span,false)) {
-        fail(compiler,compiler->current.span,"expected 'open' after 'SQLite3'");
-        return 0;
-    }
-    advance_token(compiler); /* consume 'open' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
-        fail(compiler,compiler->current.span,"expected '(' after 'SQLite3.open'");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t path_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    uint16_t mode_register;
-    if(compiler->current.kind==DIAMOND_TOKEN_COMMA) {
-        advance_token(compiler);
-        skip_newlines(compiler);
-        mode_register=parse_expression(compiler);
-        skip_newlines(compiler);
-    } else {
-        mode_register=allocate_register(compiler);
-        emit_instruction(compiler,DIAMOND_OP_NIL,mode_register,0,0,1);
-    }
-    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
-        fail(compiler,compiler->current.span,"expected ')' after SQLite3.open arguments");
-        return 0;
-    }
-    advance_token(compiler);
-    const uint16_t dest=allocate_register(compiler);
-    emit_opcode(compiler,DIAMOND_OP_SQLITE3_OPEN);
-    emit_register(compiler,dest);
-    emit_register(compiler,path_register);
-    emit_register(compiler,mode_register);
-    return dest;
-}
-
-uint16_t parse_postgres_open_call(Compiler *compiler) {
-    warn_missing_cut(compiler,"PostgreSQL","postgresql");
-    advance_token(compiler); /* consume '.' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
-       !name_equals(compiler,"open",compiler->current.span,false)) {
-        fail(compiler,compiler->current.span,"expected 'open' after 'PostgreSQL'");
-        return 0;
-    }
-    advance_token(compiler); /* consume 'open' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
-        fail(compiler,compiler->current.span,"expected '(' after 'PostgreSQL.open'");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t conninfo_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
-        fail(compiler,compiler->current.span,"expected ')' after PostgreSQL.open arguments");
-        return 0;
-    }
-    advance_token(compiler);
-    const uint16_t dest=allocate_register(compiler);
-    emit_opcode(compiler,DIAMOND_OP_POSTGRES_OPEN);
-    emit_register(compiler,dest);
-    emit_register(compiler,conninfo_register);
-    return dest;
-}
-
-/* `MySQL.open(host, user, password, database, port)` -- unlike
- * PostgreSQL.open's single conninfo String (libpq parses that key=value
- * format itself), MariaDB Connector/C's mysql_real_connect wants these as
- * discrete arguments with no such string to parse, so this takes them the
- * same explicit way rather than inventing a DSN mini-language this project
- * would then own the parsing/escaping/documentation of. Five required
- * positional arguments, comma-separated like TCPSocket.connect's host/port
- * pair, just longer -- no optional/defaulted trailing argument the way
- * TCPServer.listen's reuse_port is, since a bind port default would hide a
- * real, easy-to-get-wrong choice (3306 vs. a nonstandard port) rather than
- * a rarely-needed knob. */
-uint16_t parse_mysql_open_call(Compiler *compiler) {
-    warn_missing_cut(compiler,"MySQL","mysql");
-    advance_token(compiler); /* consume '.' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
-       !name_equals(compiler,"open",compiler->current.span,false)) {
-        fail(compiler,compiler->current.span,"expected 'open' after 'MySQL'");
-        return 0;
-    }
-    advance_token(compiler); /* consume 'open' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
-        fail(compiler,compiler->current.span,"expected '(' after 'MySQL.open'");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t host_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
-        fail(compiler,compiler->current.span,"expected ',' after MySQL.open host");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t user_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
-        fail(compiler,compiler->current.span,"expected ',' after MySQL.open user");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t password_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
-        fail(compiler,compiler->current.span,"expected ',' after MySQL.open password");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t database_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
-        fail(compiler,compiler->current.span,"expected ',' after MySQL.open database");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t port_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
-        fail(compiler,compiler->current.span,"expected ')' after MySQL.open arguments");
-        return 0;
-    }
-    advance_token(compiler);
-    const uint16_t dest=allocate_register(compiler);
-    emit_opcode(compiler,DIAMOND_OP_MYSQL_OPEN);
-    emit_register(compiler,dest);
-    emit_register(compiler,host_register);
-    emit_register(compiler,user_register);
-    emit_register(compiler,password_register);
-    emit_register(compiler,database_register);
-    emit_register(compiler,port_register);
-    return dest;
 }
 
 uint16_t parse_regexp_new_call(Compiler *compiler) {
@@ -2197,7 +2018,7 @@ uint16_t parse_diamond_ffi_call(Compiler *compiler) {
         }
     }
     if(kind>=DIAMOND_FFI_KIND_COUNT) {
-        fail(compiler,compiler->current.span,"__diamond_ffi takes a literal kind from 0 to 19");
+        fail(compiler,compiler->current.span,"__diamond_ffi takes a literal kind from 0 to 22");
         return 0;
     }
     advance_token(compiler);
@@ -2394,8 +2215,7 @@ static uint16_t parse_time_zero_argument_call(Compiler *compiler,
     return dest;
 }
 
-/* Time.at(epoch) -- the numeric Time constructor taking an argument;
- * mirrors parse_sqlite3_open_call's own one-argument-constructor shape. */
+/* Time.at(epoch) -- the numeric Time constructor taking an argument. */
 static uint16_t parse_time_at_call(Compiler *compiler) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after 'Time.at'");
@@ -2924,8 +2744,7 @@ uint16_t parse_zlib_call(Compiler *compiler) {
 
 /* Tensor.zeros(rows, cols) -- both arguments are arbitrary Int
  * expressions, runtime-validated in the DIAMOND_OP_TENSOR_ZEROS
- * handler (compiler has no way to know their runtime type here,
- * same as SQLite3.open's own path/mode arguments). */
+ * handler (the compiler can't know their runtime type here). */
 static uint16_t parse_tensor_zeros_call(Compiler *compiler) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after 'Tensor.zeros'");
@@ -3329,6 +3148,154 @@ uint16_t parse_crypto_call(Compiler *compiler,bool keyed) {
     }
     advance_token(compiler);
     return parse_digest_call(compiler,keyed,is_sha1);
+}
+
+__attribute__((format(printf,3,4)))
+static void failf(Compiler *compiler,DiamondSpan span,const char *format,...) {
+    char message[160];
+    va_list arguments;
+    va_start(arguments,format);
+    vsnprintf(message,sizeof message,format,arguments);
+    va_end(arguments);
+    fail(compiler,span,message);
+}
+
+/* `(a, b, c)` after a builtin's name: `required` positional arguments, then up to `optional` more,
+ * the ones left out loaded as nil. Leaves the registers in `out`; false once it has failed. */
+static bool parse_builtin_arguments(Compiler *compiler,const char *name,size_t required,
+        size_t optional,uint16_t *out) {
+    if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
+        failf(compiler,compiler->current.span,"expected '(' after '%s'",name);
+        return false;
+    }
+    advance_token(compiler);skip_newlines(compiler);
+    size_t count=0;
+    while(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN&&!compiler->failed) {
+        if(count==required+optional) {
+            failf(compiler,compiler->current.span,"too many %s arguments",name);
+            return false;
+        }
+        out[count++]=parse_expression(compiler);
+        skip_newlines(compiler);
+        if(compiler->current.kind!=DIAMOND_TOKEN_COMMA)break;
+        advance_token(compiler);skip_newlines(compiler);
+    }
+    if(compiler->failed)return false;
+    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
+        failf(compiler,compiler->current.span,"expected ')' after %s arguments",name);
+        return false;
+    }
+    if(count<required) {
+        failf(compiler,compiler->current.span,"%s expects %zu argument%s",name,required,required==1?"":"s");
+        return false;
+    }
+    advance_token(compiler);
+    for(;count<required+optional;count++) {
+        out[count]=allocate_register(compiler);
+        emit_instruction(compiler,DIAMOND_OP_NIL,out[count],0,0,1);
+    }
+    return true;
+}
+
+static uint16_t emit_unix_socket(Compiler *compiler,const uint16_t arguments[static 2],
+        DiamondUnixSocketFunction selector) {
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_UNIX_SOCKET);
+    emit_register(compiler,dest);
+    emit_register(compiler,arguments[0]);emit_register(compiler,arguments[1]);
+    emit_byte(compiler,(uint8_t)selector);
+    return dest;
+}
+
+/* `UNIXSocket.connect(path, options = nil)`. */
+uint16_t parse_unix_connect_call(Compiler *compiler) {
+    advance_token(compiler); /* consume '.' */
+    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
+       !name_equals(compiler,"connect",compiler->current.span,false)) {
+        fail(compiler,compiler->current.span,"expected 'connect' after 'UNIXSocket'");
+        return 0;
+    }
+    advance_token(compiler);
+    uint16_t arguments[2];
+    if(!parse_builtin_arguments(compiler,"UNIXSocket.connect",1,1,arguments))return 0;
+    return emit_unix_socket(compiler,arguments,DIAMOND_UNIX_SOCKET_CONNECT);
+}
+
+/* `UNIXServer.listen(path)` and `UNIXServer.listen_nonblocking(path)`. */
+uint16_t parse_unix_listen_call(Compiler *compiler) {
+    advance_token(compiler); /* consume '.' */
+    const bool is_identifier=compiler->current.kind==DIAMOND_TOKEN_IDENTIFIER;
+    const bool nonblocking=is_identifier&&
+        name_equals(compiler,"listen_nonblocking",compiler->current.span,false);
+    if(!nonblocking&&!(is_identifier&&name_equals(compiler,"listen",compiler->current.span,false))) {
+        fail(compiler,compiler->current.span,"expected 'listen' or 'listen_nonblocking' after 'UNIXServer'");
+        return 0;
+    }
+    advance_token(compiler);
+    uint16_t arguments[2];
+    if(!parse_builtin_arguments(compiler,nonblocking?"UNIXServer.listen_nonblocking":"UNIXServer.listen",
+           1,0,arguments))return 0;
+    arguments[1]=allocate_register(compiler);
+    emit_instruction(compiler,DIAMOND_OP_NIL,arguments[1],0,0,1);
+    return emit_unix_socket(compiler,arguments,
+        nonblocking?DIAMOND_UNIX_SOCKET_LISTEN_NONBLOCK:DIAMOND_UNIX_SOCKET_LISTEN);
+}
+
+/* `PBKDF2.sha256(password, salt, iterations, length = 32)`. */
+uint16_t parse_pbkdf2_call(Compiler *compiler) {
+    advance_token(compiler); /* consume '.' */
+    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
+       !name_equals(compiler,"sha256",compiler->current.span,false)) {
+        fail(compiler,compiler->current.span,"expected 'sha256' after 'PBKDF2'");
+        return 0;
+    }
+    advance_token(compiler);
+    uint16_t arguments[4];
+    if(!parse_builtin_arguments(compiler,"PBKDF2.sha256",3,1,arguments))return 0;
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_PBKDF2);
+    emit_register(compiler,dest);
+    for(size_t index=0;index<4;index++)emit_register(compiler,arguments[index]);
+    compiler->known_types[dest]=DIAMOND_TYPE_STRING;
+    return dest;
+}
+
+/* `__diamond_rsa_encrypt(public_key, data)`, for the `mysql` cut. */
+uint16_t parse_rsa_encrypt_call(Compiler *compiler) {
+    uint16_t arguments[2];
+    if(!parse_builtin_arguments(compiler,"__diamond_rsa_encrypt",2,0,arguments))return 0;
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_RSA_ENCRYPT);
+    emit_register(compiler,dest);
+    emit_register(compiler,arguments[0]);emit_register(compiler,arguments[1]);
+    compiler->known_types[dest]=DIAMOND_TYPE_STRING;
+    return dest;
+}
+
+/* `__diamond_postgres_rows(buffer, offset, columns, rows)` and `__diamond_mysql_rows`, for the
+ * database cuts. */
+uint16_t parse_database_rows_call(Compiler *compiler,bool mysql) {
+    uint16_t arguments[4];
+    if(!parse_builtin_arguments(compiler,
+           mysql?"__diamond_mysql_rows":"__diamond_postgres_rows",4,0,arguments))return 0;
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,mysql?DIAMOND_OP_MYSQL_ROWS:DIAMOND_OP_POSTGRES_ROWS);
+    emit_register(compiler,dest);
+    for(size_t index=0;index<4;index++)emit_register(compiler,arguments[index]);
+    compiler->known_types[dest]=DIAMOND_TYPE_INT;
+    return dest;
+}
+
+/* `__diamond_statement_release(handle, number)`, for the database cuts. */
+uint16_t parse_statement_release_call(Compiler *compiler) {
+    uint16_t arguments[2];
+    if(!parse_builtin_arguments(compiler,"__diamond_statement_release",2,0,arguments))return 0;
+    const uint16_t dest=allocate_register(compiler);
+    emit_opcode(compiler,DIAMOND_OP_STATEMENT_RELEASE);
+    emit_register(compiler,dest);
+    emit_register(compiler,arguments[0]);
+    emit_register(compiler,arguments[1]);
+    return dest;
 }
 
 /* `SemVer.valid?(text)`, `SemVer.compare(a, b)` and `SemVer.satisfies?(version, range)`. */

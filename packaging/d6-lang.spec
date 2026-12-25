@@ -18,14 +18,14 @@ Obsoletes:      diamond-lang <= %{version}-%{release}
 Requires:       curl
 Requires:       ca-certificates
 Recommends:     git
+# The sqlite3 cut opens SQLite's library when a program first uses it.
+Recommends:     sqlite-libs
 # Only `d6 build --link` needs a C compiler and these libraries' development files:
 # plain `d6 build` appends the program to a copy of d6.
 Suggests:       gcc
-Suggests:       sqlite-devel
-Suggests:       libpq-devel
-Suggests:       mariadb-connector-c-devel
 Suggests:       openssl-devel
 Suggests:       libxcrypt-devel
+Suggests:       libffi-devel
 Suggests:       zlib-devel
 
 %description

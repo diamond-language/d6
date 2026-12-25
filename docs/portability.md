@@ -17,7 +17,7 @@ alone disagree on enough of the POSIX surface to break a build.
 | FreeBSD 15.1, x86-64 | FreeBSD libc | Clang | CI in a QEMU VM (`test-freebsd`) | `BCrypt.hash`; two last-bit math cases |
 | macOS, Apple Silicon | libSystem | Clang | CI (`test-macos`) | `BCrypt.hash` |
 | Static musl ("portable", the release tarball), x86-64 and aarch64 | musl | GCC | CI smoke tests in six distributions' containers (`test-portable`, and each release) | not the full suite; libxcrypt and Connector/C are bundled |
-| wasm32-wasip1 | wasi-libc | Clang (wasi-sdk) | CI under Node (`test-wasm`) | fibers, threads, sockets, TLS, subprocesses, PostgreSQL, MySQL |
+| wasm32-wasip1 | wasi-libc | Clang (wasi-sdk) | CI under Node (`test-wasm`) | fibers, threads, sockets, TLS, subprocesses |
 | OpenBSD 7.9 | OpenBSD libc | Clang | a manual probe only | blocked: no `<ucontext.h>` |
 
 Claims shouldn't go past what has been checked; see "Explicitly deferred" in
@@ -91,14 +91,14 @@ validated there yet.
 ### Cross-target builds
 
 - **aarch64-linux-gnu**: `make aot-kit-cross` with Clang and a Fedora aarch64 sysroot,
-  then `d6 build --target=...`. The binaries ran under `qemu-aarch64` (classes, SQLite3,
+  then `d6 build --target=...`. The binaries ran under `qemu-aarch64` (classes,
   threads, Regexp, JSON, fibers, deep recursion, supervised workers), and the run caught
   an aarch64-only failure before CI did. CI cross-builds the kit and runs its binary under
   qemu on every pull request (`test-cross-aarch64`). See
   [deployment](deployment.md#cross-compilation).
 - **x86-64 Linux musl, fully static**: the same kit with `STATIC=1` against the sysroot
-  `tools/musl_sysroot.sh` exports from the portable builder image, which bundles libxcrypt and
-  MariaDB Connector/C, so `BCrypt` and `MySQL` work in what it links. CI builds the kit and runs
+  `tools/musl_sysroot.sh` exports from the portable builder image, which bundles libxcrypt
+  and SQLite, so `BCrypt` and the `sqlite3` cut work in what it links. CI builds the kit and runs
   its static binaries on every pull request (`test-static-kit`).
 - **wasm32-wasip1**: `wasm/build.sh` with wasi-sdk. The module runs the interpreter and
   the REPL under Node's WASI and in Firefox, with SQLite in memory only. `test-wasm` builds
@@ -221,7 +221,7 @@ Checked against a GitHub-hosted `macos-latest` runner (arm64, Xcode 26.6, Darwin
 - `-lcrypt` doesn't link on macOS: `crypt()` is in libSystem. `-ldl` does link (an earlier
   version of this page said otherwise without checking). Both are overridable
   (`LDLIBS_CRYPT`, `LDLIBS_DL`), next to `CPPFLAGS_EXTRA` and `LDFLAGS_EXTRA` for
-  Homebrew's keg-only OpenSSL, libpq and Connector/C under `/opt/homebrew`.
+  Homebrew's keg-only OpenSSL and libffi under `/opt/homebrew`.
 - `<ucontext.h>` exists but has an `#error` unless `_XOPEN_SOURCE` is defined; see
   [Feature-test macros](#feature-test-macros). The routines compile with deprecation
   warnings, which aren't fatal.
@@ -270,9 +270,7 @@ The tests (mostly `tests/run.sh`) lean on GNU tools much more than the build doe
 Leaving out everything `timeout` touches would have gutted the process, signal and socket
 coverage, so the job installs Homebrew's `coreutils`, `gnu-sed`, `bash` and `ripgrep` and
 puts the GNU tools first on `PATH` instead of rewriting the call sites. Homebrew's
-`openssl@3` and `sqlite` are preinstalled on the runner; `postgresql@16` and
-`mariadb-connector-c` install cleanly, with Connector/C's headers under both its prefix's
-`include` and `include/mariadb`.
+`openssl@3` and `sqlite` are preinstalled on the runner.
 
 ## FreeBSD
 
@@ -282,9 +280,6 @@ Checked against FreeBSD 15.1-RELEASE booted in QEMU (`vmactions/freebsd-vm`).
 
 - Use `gmake`: base `make` is BSD make, which doesn't understand this Makefile's GNU
   syntax (`ifeq`, `$(wildcard ...)`, `$(shell ...)`).
-- The mariadb-connector-c port puts `mysql.h` and `libmariadb.so` under a `mariadb/`
-  subdirectory (`/usr/local/include/mariadb/`, `/usr/local/lib/mariadb/`), like Debian's
-  `libmariadb-dev`.
 - Most link recipes use `$(LDLIBS)` without `$(LDFLAGS)`, so `LDFLAGS_EXTRA`'s `-L` paths
   are now prepended to `LDLIBS`, reaching every recipe.
 - `tests/collection_relay_contracts.sh` uses a GNU sed loop that BSD sed rejects. The GNU

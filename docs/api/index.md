@@ -51,5 +51,5 @@ The [language reference](../syntax.md) explains the rules these methods follow
 
 ## Utilities
 
-- [Crypto and encoding](crypto.md): Digest, HMAC, BCrypt, Cipher, SecureRandom, Gzip, Base64, SemVer
+- [Crypto and encoding](crypto.md): Digest, HMAC, PBKDF2, BCrypt, Cipher, SecureRandom, Gzip, Base64, SemVer
 - [Tensor](tensor.md)

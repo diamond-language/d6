@@ -180,7 +180,7 @@ static void fprint_in(FILE *stream, const DiamondChunk *chunk, DiamondValue valu
                 else fputs("#<Time>",stream);
             } else {
                 /* Every other object kind (Fiber, File, Thread, Tensor,
-                 * Channel, Supervisor, Regexp, SQLite3, ...) used to fall
+                 * Channel, Supervisor, Regexp, ...) used to fall
                  * through to a hardcoded "#<Closure>" literal -- wrong
                  * for everything but a real Closure. diamond_format_
                  * value_type (src/vm.c, exported via vm.h) is the one

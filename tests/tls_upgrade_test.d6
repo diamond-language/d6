@@ -1,0 +1,67 @@
+# TLS started on a connection that is already open as a File, the way protocols with a STARTTLS step
+# do it, and TLSSocket#readpartial. Run by tests/run.sh with ARGV = [cert.pem, key.pem].
+def check(ok: Bool, what: String)
+  unless ok
+    STDERR.write("tls_upgrade_test: #{what}\n")
+    exit(1)
+  end
+end
+
+def upgrade(port, ca)
+  plain = TCPSocket.connect("127.0.0.1", port)
+  conn = TLSSocket.start_handshake(plain, "localhost", {"ca_file" => ca})
+  while (direction = conn.finish_handshake()) != nil
+    IO.poll(direction == "read" ? [conn] : [], direction == "write" ? [conn] : [], 1000)
+  end
+  taken = begin
+    plain.write("no longer mine")
+    "still open"
+  rescue error: IOError
+    "taken"
+  end
+  first = conn.readpartial(100)
+  conn.write("go on\n")
+  size = 0
+  while (part = conn.readpartial(1000000)) != nil
+    size = size + part.bytesize()
+  end
+  conn.close()
+  "#{taken} #{first} #{size}"
+end
+
+# A certificate for another name is refused here as everywhere else.
+def wrong_name(port, ca)
+  conn = TLSSocket.start_handshake(TCPSocket.connect("127.0.0.1", port), "example.com", {"ca_file" => ca})
+  while (direction = conn.finish_handshake()) != nil
+    IO.poll(direction == "read" ? [conn] : [], direction == "write" ? [conn] : [], 1000)
+  end
+  "accepted"
+rescue error: IOError
+  "refused"
+end
+
+listener = TLSServer.listen(0, ARGV[0], ARGV[1])
+client = Thread.new(upgrade, listener.port(), ARGV[0])
+conn = listener.accept()
+conn.write("hello")
+check(conn.gets() == "go on", "the server should read what the client wrote")
+conn.write("x" * 100000)
+conn.close()
+result = client.join()
+check(result == "taken hello 100000", "the client said #{result}")
+
+client = Thread.new(wrong_name, listener.port(), ARGV[0])
+begin
+  listener.accept().close()
+rescue error: IOError
+end
+check(client.join() == "refused", "a certificate for another name should be refused")
+
+begin
+  TLSSocket.start_handshake(File.open(ARGV[0], "r"), "localhost")
+  check(false, "a file on disk is not a connection")
+rescue error: TypeError
+end
+listener.close()
+puts("tls upgrade ok")
+exit(0)

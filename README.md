@@ -22,8 +22,8 @@ install the matching `d6-lang-window` package and run `facet add window`
 in your project. The [window guide](packages/window/README.md) walks through
 calling d6 from a page.
 
-For direct calls to C libraries, the experimental [ffi cut](packages/ffi/README.md)
-requires a source build with `FFI=1`. Release binaries leave it disabled.
+For direct calls to C libraries, the [ffi cut](packages/ffi/README.md)
+works in every d6. The static tarball and the browser build can reach only the SQLite inside them.
 
 ```ruby
 class Counter

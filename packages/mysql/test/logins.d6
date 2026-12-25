@@ -1,0 +1,49 @@
+# Every way to log in. ARGV = [host, port, "mysql" or "mariadb", the CA certificate].
+require_cut "mysql"
+host = ARGV[0]
+port = ARGV[1].to_i()
+ca = {"tls" => true, "ca_file" => ARGV[3]}
+
+def try(label, expected, &block)
+  outcome = begin
+    db = yield()
+    row = db.query("SHOW SESSION STATUS LIKE 'Ssl_cipher'")[0]
+    db.close()
+    row["Value"] == "" ? "in the clear" : "over TLS"
+  rescue error: MySQLError
+    error.message()
+  end
+  if !outcome.include?(expected)
+    STDERR.puts("#{label}: expected #{expected}, got #{outcome}")
+    exit(1)
+  end
+end
+
+native = "d6_native"
+try("native", "in the clear") do MySQL.open(host, native, "pâss", "d6_test", port) end
+try("native, TLS", "over TLS") do MySQL.open(host, native, "pâss", "d6_test", port, ca) end
+try("no database", "in the clear") do MySQL.open(host, native, "pâss", "", port) end
+try("no password", "in the clear") do MySQL.open(host, "d6_open", "", "d6_test", port) end
+try("wrong password", "Access denied for user 'd6_native'") do MySQL.open(host, native, "nope", "d6_test", port) end
+try("missing password", "Access denied for user 'd6_native'") do MySQL.open(host, native, "", "d6_test", port) end
+try("unknown database", "nowhere") do MySQL.open(host, "root", "diamondtest", "nowhere", port) end
+try("TLS only, without", "Access denied") do MySQL.open(host, "d6_tls", "s", "d6_test", port) end
+try("TLS only", "over TLS") do MySQL.open(host, "d6_tls", "s", "d6_test", port, ca) end
+try("unknown certificate", "certificate verify failed") do MySQL.open(host, native, "pâss", "d6_test", port, {"tls" => true}) end
+try("nobody there", "Can't connect to server on '127.0.0.1'") do MySQL.open("127.0.0.1", native, "", "", 1) end
+if ARGV[2] == "mysql"
+  # The first login after FLUSH sends the password itself, sealed; the next proves it by a digest.
+  root = MySQL.open(host, "root", "diamondtest", "d6_test", port)
+  root.execute("FLUSH PRIVILEGES")
+  try("caching_sha2, full", "in the clear") do MySQL.open(host, "d6_sha2", "pâss", "d6_test", port) end
+  try("caching_sha2, cached", "in the clear") do MySQL.open(host, "d6_sha2", "pâss", "d6_test", port) end
+  try("caching_sha2, wrong", "Access denied") do MySQL.open(host, "d6_sha2", "nope", "d6_test", port) end
+  root.execute("FLUSH PRIVILEGES")
+  try("caching_sha2, full, TLS", "over TLS") do MySQL.open(host, "d6_sha2", "pâss", "d6_test", port, ca) end
+  try("sha256", "in the clear") do MySQL.open(host, "d6_sha256", "pâss", "d6_test", port) end
+  try("sha256, TLS", "over TLS") do MySQL.open(host, "d6_sha256", "pâss", "d6_test", port, ca) end
+  root.close()
+else
+  try("ed25519", "'client_ed25519' is not supported") do MySQL.open(host, "d6_ed25519", "pâss", "d6_test", port) end
+end
+puts("mysql: logins passed")

@@ -1,0 +1,5 @@
+begin
+  puts("no database here")
+rescue error: MySQLError
+  puts(error.message())
+end

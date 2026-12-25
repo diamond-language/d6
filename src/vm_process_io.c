@@ -1729,6 +1729,109 @@ DiamondVmStatus stdin_read_partial(DiamondVm *vm,DiamondValue limit,DiamondValue
     return DIAMOND_VM_OK;
 }
 
+/* The limit of a `readpartial` call, held to what one call returns at most. */
+bool readpartial_limit(DiamondVm *vm,DiamondValue value,const char *type,size_t *out) {
+    enum { READPARTIAL_MAX=65536 };
+    if(value.kind!=DIAMOND_VALUE_INT||value.as.integer<1) {
+        snprintf(vm->error,sizeof vm->error,"%s#readpartial takes a positive Int",type);
+        return false;
+    }
+    *out=value.as.integer>READPARTIAL_MAX?READPARTIAL_MAX:(size_t)value.as.integer;
+    return true;
+}
+
+/* readpartial on a connected socket that only readpartial has read. Nothing sits in its stream, so
+ * one system call does what file_read_partial below needs several for. */
+static DiamondVmStatus socket_read_partial(DiamondVm *vm,int descriptor,size_t limit,DiamondValue *result) {
+    char *buffer=malloc(limit);
+    if(buffer==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    DiamondVmStatus status=DIAMOND_VM_OK;
+    ssize_t got=-1;
+    for(;;) {
+        if(vm->interrupt_flag!=nullptr) {
+            /* A supervised thread waits in poll, which a stop request interrupts. */
+            struct timeval timeout={};socklen_t length=sizeof timeout;
+            int timeout_ms=-1;
+            if(getsockopt(descriptor,SOL_SOCKET,SO_RCVTIMEO,&timeout,&length)==0&&
+               (timeout.tv_sec>0||timeout.tv_usec>0))
+                timeout_ms=(int)(timeout.tv_sec*1000+(timeout.tv_usec+999)/1000);
+            struct pollfd interest={.fd=descriptor,.events=POLLIN};
+            const int ready=poll_interruptible(vm,&interest,1,timeout_ms,&status);
+            if(status!=DIAMOND_VM_OK)break;
+            if(ready<0&&errno==EINTR)continue;
+            if(ready==0) {
+                snprintf(vm->error,sizeof vm->error,"read error: %s",diamond_io_error_text(EAGAIN));
+                status=DIAMOND_VM_IO_ERROR;break;
+            }
+        }
+        got=read(descriptor,buffer,limit);
+        if(got>=0)break;
+        if(errno==EINTR&&!vm_interrupt_requested(vm))continue;
+        snprintf(vm->error,sizeof vm->error,"read error: %s",diamond_io_error_text(errno));
+        status=DIAMOND_VM_IO_ERROR;break;
+    }
+    if(status==DIAMOND_VM_OK) {
+        *result=DIAMOND_NIL;
+        if(got>0) {
+            DiamondString *string=allocate_string(vm,buffer,(size_t)got);
+            if(string==nullptr)status=DIAMOND_VM_OUT_OF_MEMORY;
+            else *result=DIAMOND_OBJECT(string);
+        }
+    }
+    free(buffer);
+    return status;
+}
+
+/* File#readpartial(limit): what has arrived, up to `limit` bytes, waiting only when nothing has;
+ * nil at the end. stdio can't say how much it holds, so the descriptor is non-blocking for the
+ * call: fread then returns its buffered bytes and whatever the kernel has, and no more. */
+static DiamondVmStatus file_read_partial(DiamondVm *vm,FILE *stream,size_t limit,DiamondValue *result) {
+    const int descriptor=fileno(stream);
+    struct stat info;
+    const int flags=fstat(descriptor,&info)==0&&!S_ISREG(info.st_mode)&&descriptor>STDERR_FILENO?
+        fcntl(descriptor,F_GETFL,0):-1;
+    const bool switched=flags>=0&&(flags&O_NONBLOCK)==0&&fcntl(descriptor,F_SETFL,flags|O_NONBLOCK)==0;
+    char *buffer=malloc(limit);
+    if(buffer==nullptr) {
+        if(switched)(void)fcntl(descriptor,F_SETFL,flags);
+        return DIAMOND_VM_OUT_OF_MEMORY;
+    }
+    DiamondVmStatus status=DIAMOND_VM_OK;
+    size_t got=0;
+    for(;;) {
+        errno=0;
+        got=fread(buffer,1,limit,stream);
+        const int read_errno=errno;
+        const bool failed=ferror(stream)!=0;
+        const bool waiting=failed&&(read_errno==EAGAIN||read_errno==EWOULDBLOCK);
+        if(failed)clearerr(stream);
+        if(got>0||!failed)break;
+        int timeout_ms=-1;
+        if(waiting&&switched) {
+            /* The descriptor's own read timeout doesn't apply while it is non-blocking. */
+            struct timeval timeout={};socklen_t length=sizeof timeout;
+            if(getsockopt(descriptor,SOL_SOCKET,SO_RCVTIMEO,&timeout,&length)==0&&
+               (timeout.tv_sec>0||timeout.tv_usec>0))
+                timeout_ms=(int)(timeout.tv_sec*1000+(timeout.tv_usec+999)/1000);
+            struct pollfd interest={.fd=descriptor,.events=POLLIN};
+            const int ready=poll_interruptible(vm,&interest,1,timeout_ms,&status);
+            if(status!=DIAMOND_VM_OK)break;
+            if(ready>0||(ready<0&&errno==EINTR))continue;
+        }
+        snprintf(vm->error,sizeof vm->error,"read error: %s",diamond_io_error_text(read_errno));
+        status=DIAMOND_VM_IO_ERROR;break;
+    }
+    if(switched)(void)fcntl(descriptor,F_SETFL,flags);
+    *result=DIAMOND_NIL;
+    if(status==DIAMOND_VM_OK&&got>0) {
+        DiamondString *string=allocate_string(vm,buffer,got);
+        if(string==nullptr)status=DIAMOND_VM_OUT_OF_MEMORY;
+        else *result=DIAMOND_OBJECT(string);
+    }
+    free(buffer);
+    return status;
+}
+
 DiamondVmStatus file_invoke_helper(DiamondVm *vm,
                                           const DiamondChunk *chunk, size_t depth,
                                           DiamondValue *registers, uint16_t recv, uint16_t base,
@@ -1738,6 +1841,8 @@ DiamondVmStatus file_invoke_helper(DiamondVm *vm,
         (DiamondFileHandle *)registers[recv].as.object;
     const bool read_method=method_name->length==4&&
         memcmp(method_name->chars,"read",4)==0;
+    const bool readpartial_method=method_name->length==11&&
+        memcmp(method_name->chars,"readpartial",11)==0;
     const bool gets_method=method_name->length==4&&
         memcmp(method_name->chars,"gets",4)==0;
     const bool write_method=method_name->length==5&&
@@ -1754,7 +1859,7 @@ DiamondVmStatus file_invoke_helper(DiamondVm *vm,
         memcmp(method_name->chars,"pos",3)==0;
     const bool seek_method=method_name->length==4&&
         memcmp(method_name->chars,"seek",4)==0;
-    if(!read_method&&!gets_method&&!write_method&&!close_method&&
+    if(!read_method&&!readpartial_method&&!gets_method&&!write_method&&!close_method&&
        !flush_method&&!shutdown_write_method&&!peer_address_method&&
        !pos_method&&!seek_method) {
         snprintf(vm->error,sizeof vm->error,"undefined method '%.*s' for %s",
@@ -1845,19 +1950,28 @@ DiamondVmStatus file_invoke_helper(DiamondVm *vm,
     /* A regular file that was read to its end may have grown since (a log
      * being followed), so reading again tries rather than answering from the
      * sticky end-of-file flag. A pipe or socket's end stays final. */
-    if((read_method||gets_method)&&feof(target_file->stream)) {
+    if((read_method||readpartial_method||gets_method)&&feof(target_file->stream)) {
         struct stat file_status;
         if(fstat(fileno(target_file->stream),&file_status)==0&&S_ISREG(file_status.st_mode))
             clearerr(target_file->stream);
     }
 
-    if((read_method||gets_method)&&target_file->write_pending) {
+    if((read_method||readpartial_method||gets_method)&&target_file->write_pending) {
         target_file->write_pending=false;
         errno=0;
         if(fflush(writer)!=0) {
             snprintf(vm->error,sizeof vm->error,"flush failed: %s",strerror(errno));
             return DIAMOND_VM_IO_ERROR;
         }
+    }
+    if(read_method||gets_method)target_file->read_ahead=true;
+    if(readpartial_method) {
+        if(argc!=1)return DIAMOND_VM_ARITY_ERROR;
+        size_t limit=0;
+        if(!readpartial_limit(vm,registers[base],"File",&limit))return DIAMOND_VM_TYPE_ERROR;
+        if(target_file->write_stream!=nullptr&&!target_file->read_ahead)
+            return socket_read_partial(vm,fileno(target_file->stream),limit,&registers[dest]);
+        return file_read_partial(vm,target_file->stream,limit,&registers[dest]);
     }
     if(read_method) {
         if(argc>1)return DIAMOND_VM_ARITY_ERROR;

@@ -31,53 +31,8 @@
 #endif
 #include "semver.h"
 
-#ifndef DIAMOND_NO_SQLITE
-#include <sqlite3.h>
-#endif
-#ifndef DIAMOND_NO_POSTGRES
-#include <libpq-fe.h>
-#endif
-#ifndef DIAMOND_NO_MYSQL
-#include <mysql.h>
-#endif
 
 extern char **environ;
-
-#ifndef DIAMOND_NO_MYSQL
-/* MySQL.open on a supervised attempt connects on a helper thread so the attempt
- * can be interrupted while the connector blocks in its connect or handshake
- * (docs/threads.md). `done` is 0 while the thread runs, 1 once it has finished
- * and the attempt will collect the result, 2 once the attempt gave up: the
- * thread then closes the connection and frees the job itself. The connector's
- * own non-blocking API was tried first and failed on aarch64 without setting
- * an error, so this does not depend on it. */
-typedef struct MysqlConnectJob {
-    pthread_t thread;
-    MYSQL *conn;
-    char *host,*user,*password,*database;
-    unsigned int port;
-    MYSQL *result;
-    atomic_int done;
-} MysqlConnectJob;
-
-static void mysql_connect_job_free(MysqlConnectJob *job) {
-    free(job->host);free(job->user);free(job->password);free(job->database);
-    free(job);
-}
-
-static void *mysql_connect_thread(void *argument) {
-    MysqlConnectJob *job=argument;
-    job->result=mysql_real_connect(job->conn,job->host,job->user,job->password,
-        job->database,job->port,nullptr,0);
-    int running=0;
-    if(!atomic_compare_exchange_strong(&job->done,&running,1)) {
-        /* Abandoned: nobody will collect this. */
-        mysql_close(job->result!=nullptr?job->result:job->conn);
-        mysql_connect_job_free(job);
-    }
-    return nullptr;
-}
-#endif
 
 /* The macros the outlined case bodies below were written with. run_chunk defines its own, with the same
  * names, further down: there they unwind through its handlers, here they return the status and the
@@ -244,6 +199,22 @@ static DiamondVmStatus tls_client_context_helper(DiamondVm *vm,const DiamondSock
     return DIAMOND_VM_OK;
 }
 
+/* The descriptor of a connected File, now non-blocking and out of its hands: the File is closed.
+ * Bytes it had read ahead are dropped, so nothing sent in the clear passes for TLS. -1, with errno
+ * set, leaves the File as it was. */
+static int take_connected_file(DiamondFileHandle *file) {
+    const int descriptor=fcntl(fileno(file->stream),F_DUPFD_CLOEXEC,0);
+    if(descriptor<0)return -1;
+    const int flags=fcntl(descriptor,F_GETFL,0);
+    if(flags<0||fcntl(descriptor,F_SETFL,flags|O_NONBLOCK)<0) {
+        const int saved_errno=errno;
+        close(descriptor);errno=saved_errno;return -1;
+    }
+    fclose(file->write_stream);file->write_stream=nullptr;
+    fclose(file->stream);file->stream=nullptr;
+    return descriptor;
+}
+
 /* DIAMOND_OP_TLS_CONNECT, moved out of run_chunk's switch (see HELPER_DONE below): the case body is
  * unchanged apart from its macros, so it keeps the operand decoding, sandbox check and error
  * returns it had. The caller applies VM_PROPAGATE to the status. */
@@ -256,15 +227,23 @@ DiamondVmStatus outlined_tls_connect(DiamondVm *vm,const DiamondChunk *chunk,Dia
     READ_SHORT(dest);READ_SHORT(host_reg);READ_SHORT(port_reg);
     READ_SHORT(options_reg);
     VM_SANDBOX_GUARD("TLSSocket.connect", "network");
+    /* What start_handshake takes over: a non-blocking Socket, or the File a blocking connect or
+     * accept returned (a protocol that upgrades to TLS mid-connection starts with one). */
     DiamondSocketHandle *tcp=nullptr;
+    DiamondFileHandle *file=nullptr;
     if(start_handshake) {
-        if(registers[host_reg].kind!=DIAMOND_VALUE_OBJECT||
-           registers[host_reg].as.object->kind!=DIAMOND_OBJECT_SOCKET) {
+        const DiamondObject *given=registers[host_reg].kind==DIAMOND_VALUE_OBJECT?
+            registers[host_reg].as.object:nullptr;
+        if(given!=nullptr&&given->kind==DIAMOND_OBJECT_SOCKET)
+            tcp=(DiamondSocketHandle *)registers[host_reg].as.object;
+        else if(given!=nullptr&&given->kind==DIAMOND_OBJECT_FILE&&
+                ((const DiamondFileHandle *)given)->write_stream!=nullptr)
+            file=(DiamondFileHandle *)registers[host_reg].as.object;
+        else {
             snprintf(vm->error,sizeof vm->error,"start_handshake expects a connected Socket");
             VM_RETURN(DIAMOND_VM_TYPE_ERROR);
         }
-        tcp=(DiamondSocketHandle *)registers[host_reg].as.object;
-        if(tcp->fd<0||tcp->connecting) {
+        if(tcp!=nullptr&&(tcp->fd<0||tcp->connecting)) {
             snprintf(vm->error,sizeof vm->error,"start_handshake requires a completed TCP connection");
             VM_RETURN(DIAMOND_VM_IO_ERROR);
         }
@@ -313,7 +292,15 @@ DiamondVmStatus outlined_tls_connect(DiamondVm *vm,const DiamondChunk *chunk,Dia
         VM_RETURN(DIAMOND_VM_TYPE_ERROR);
     }
     if(start_handshake) {
-        connected_fd=tcp->fd;tcp->fd=-1; /* ownership moves exactly once */
+        /* Ownership moves exactly once. */
+        if(tcp!=nullptr) {connected_fd=tcp->fd;tcp->fd=-1;}
+        else {
+            connected_fd=take_connected_file(file);
+            if(connected_fd<0) {
+                snprintf(vm->error,sizeof vm->error,"start_handshake: %s",strerror(errno));
+                VM_RETURN(DIAMOND_VM_IO_ERROR);
+            }
+        }
     } else {
         const DiamondVmStatus connect_status=tcp_connect_helper(vm,host,
             registers[port_reg].as.integer,options.connect_timeout_ms,
@@ -412,158 +399,6 @@ DiamondVmStatus outlined_tls_connect(DiamondVm *vm,const DiamondChunk *chunk,Dia
             X509_verify_cert_error_string(verify_result));
         VM_RETURN(DIAMOND_VM_IO_ERROR);
     }
-    HELPER_DONE;
-}
-
-/* DIAMOND_OP_MYSQL_OPEN, moved out of run_chunk's switch (see HELPER_DONE below): the case body is
- * unchanged apart from its macros, so it keeps the operand decoding, sandbox check and error
- * returns it had. The caller applies VM_PROPAGATE to the status. */
-__attribute__((noinline))
-DiamondVmStatus outlined_mysql_open(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
-        size_t *ip_ref) {
-    size_t ip=*ip_ref;
-    uint16_t dest=0,host_reg=0,user_reg=0,password_reg=0,database_reg=0,
-        port_reg=0;
-    READ_SHORT(dest);READ_SHORT(host_reg);READ_SHORT(user_reg);
-    READ_SHORT(password_reg);READ_SHORT(database_reg);READ_SHORT(port_reg);
-    VM_SANDBOX_GUARD("MySQL.open", "database");
-#ifdef DIAMOND_NO_MYSQL
-    (void)dest;(void)host_reg;(void)user_reg;(void)password_reg;
-    (void)database_reg;(void)port_reg;
-    snprintf(vm->error,sizeof vm->error,
-        "MySQL support is not compiled into this build");
-    VM_RETURN(DIAMOND_VM_MYSQL_ERROR);
-#else
-    if(registers[host_reg].kind!=DIAMOND_VALUE_OBJECT||
-       registers[host_reg].as.object->kind!=DIAMOND_OBJECT_STRING) {
-        snprintf(vm->error,sizeof vm->error,
-            "MySQL.open's host argument must be a String");
-        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
-    }
-    if(registers[user_reg].kind!=DIAMOND_VALUE_OBJECT||
-       registers[user_reg].as.object->kind!=DIAMOND_OBJECT_STRING) {
-        snprintf(vm->error,sizeof vm->error,
-            "MySQL.open's user argument must be a String");
-        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
-    }
-    if(registers[password_reg].kind!=DIAMOND_VALUE_OBJECT||
-       registers[password_reg].as.object->kind!=DIAMOND_OBJECT_STRING) {
-        snprintf(vm->error,sizeof vm->error,
-            "MySQL.open's password argument must be a String");
-        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
-    }
-    if(registers[database_reg].kind!=DIAMOND_VALUE_OBJECT||
-       registers[database_reg].as.object->kind!=DIAMOND_OBJECT_STRING) {
-        snprintf(vm->error,sizeof vm->error,
-            "MySQL.open's database argument must be a String");
-        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
-    }
-    if(registers[port_reg].kind!=DIAMOND_VALUE_INT) {
-        snprintf(vm->error,sizeof vm->error,
-            "MySQL.open's port argument must be an Int");
-        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
-    }
-    const DiamondString *host=(const DiamondString *)registers[host_reg].as.object;
-    const DiamondString *user=(const DiamondString *)registers[user_reg].as.object;
-    const DiamondString *password=
-        (const DiamondString *)registers[password_reg].as.object;
-    const DiamondString *database=
-        (const DiamondString *)registers[database_reg].as.object;
-    const int64_t port=registers[port_reg].as.integer;
-    if(port<0||port>UINT16_MAX) {
-        snprintf(vm->error,sizeof vm->error,
-            "MySQL.open's port argument out of range");
-        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
-    }
-    /* mysql_real_connect's const char* arguments assume C
-     * strings, unlike MYSQL_BIND's explicit buffer_length --
-     * DiamondString->chars isn't guaranteed NUL-terminated (a
-     * flexible array member sized by ->length only), so each
-     * needs its own NUL-terminated copy here. */
-    char *host_copy=malloc(host->length+1);
-    char *user_copy=malloc(user->length+1);
-    char *password_copy=malloc(password->length+1);
-    char *database_copy=malloc(database->length+1);
-    if(host_copy==nullptr||user_copy==nullptr||password_copy==nullptr||
-       database_copy==nullptr) {
-        free(host_copy);free(user_copy);free(password_copy);free(database_copy);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    memcpy(host_copy,host->chars,host->length);host_copy[host->length]='\0';
-    memcpy(user_copy,user->chars,user->length);user_copy[user->length]='\0';
-    memcpy(password_copy,password->chars,password->length);
-    password_copy[password->length]='\0';
-    memcpy(database_copy,database->chars,database->length);
-    database_copy[database->length]='\0';
-    MYSQL *conn=mysql_init(nullptr);
-    if(conn==nullptr) {
-        free(host_copy);free(user_copy);free(password_copy);free(database_copy);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    /* Same requirement as libpq's PQconnectdb: a failed
-     * mysql_real_connect returns nullptr but leaves `conn`
-     * itself (allocated by mysql_init above) still owned by
-     * the caller -- mysql_close(conn), not mysql_close(connected)
-     * (nullptr), is what actually frees it and must run on
-     * this path too. */
-    MYSQL *connected=nullptr;
-    if(vm->interrupt_flag==nullptr) {
-        connected=mysql_real_connect(conn,host_copy,user_copy,password_copy,
-            database_copy,(unsigned int)port,nullptr,0);
-    } else {
-        /* A supervised attempt can be stopped: connect on a helper thread
-         * and wait for it in slices that look at the interrupt flag. An
-         * abandoned connect finishes on its own and then cleans up after
-         * itself (see MysqlConnectJob). */
-        MysqlConnectJob *job=calloc(1,sizeof *job);
-        if(job==nullptr) {
-            free(host_copy);free(user_copy);free(password_copy);
-            free(database_copy);mysql_close(conn);
-            VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-        }
-        *job=(MysqlConnectJob){.conn=conn,.host=host_copy,.user=user_copy,
-            .password=password_copy,.database=database_copy,
-            .port=(unsigned int)port};
-        host_copy=user_copy=password_copy=database_copy=nullptr;
-        if(pthread_create(&job->thread,nullptr,mysql_connect_thread,job)!=0) {
-            mysql_connect_job_free(job);
-            mysql_close(conn);
-            VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-        }
-        /* Once `done` is 2 the helper thread may free the job at any
-         * moment, so nothing below reads it after that exchange. */
-        const pthread_t connect_thread=job->thread;
-        for(;;) {
-            if(atomic_load(&job->done))break;
-            if(vm_interrupt_requested(vm)) {
-                int running=0;
-                if(atomic_compare_exchange_strong(&job->done,&running,2)) {
-                    pthread_detach(connect_thread);
-                    VM_RETURN(DIAMOND_VM_INTERRUPTED);
-                }
-                break;
-            }
-            struct timespec slice={0,5L*1000000L};
-            nanosleep(&slice,nullptr);
-        }
-        pthread_join(job->thread,nullptr);
-        connected=job->result;
-        mysql_connect_job_free(job);
-    }
-    free(host_copy);free(user_copy);free(password_copy);free(database_copy);
-    if(connected==nullptr) {
-        snprintf(vm->error,sizeof vm->error,"%s",mysql_error(conn));
-        mysql_close(conn);
-        VM_RETURN(DIAMOND_VM_MYSQL_ERROR);
-    }
-    DiamondMysqlHandle *handle=allocate_mysql_handle(vm,connected);
-    if(handle==nullptr) {
-        mysql_close(connected);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_OBJECT,
-        .as.object=(DiamondObject *)handle};
-#endif
     HELPER_DONE;
 }
 
@@ -1362,55 +1197,6 @@ DiamondVmStatus outlined_dir_entries(DiamondVm *vm,const DiamondChunk *chunk,Dia
         VM_RETURN(DIAMOND_VM_IO_ERROR);
     }
     closedir(directory);
-    HELPER_DONE;
-}
-
-/* DIAMOND_OP_POSTGRES_OPEN, moved out of run_chunk's switch (see HELPER_DONE below): the case body is
- * unchanged apart from its macros, so it keeps the operand decoding, sandbox check and error
- * returns it had. The caller applies VM_PROPAGATE to the status. */
-__attribute__((noinline))
-DiamondVmStatus outlined_postgres_open(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
-        size_t *ip_ref) {
-    size_t ip=*ip_ref;
-    uint16_t dest=0,conninfo_reg=0;
-    READ_SHORT(dest);READ_SHORT(conninfo_reg);
-    VM_SANDBOX_GUARD("PostgreSQL.open", "database");
-#ifdef DIAMOND_NO_POSTGRES
-    (void)dest;(void)conninfo_reg;
-    snprintf(vm->error,sizeof vm->error,
-        "PostgreSQL support is not compiled into this build");
-    VM_RETURN(DIAMOND_VM_POSTGRES_ERROR);
-#else
-    if(registers[conninfo_reg].kind!=DIAMOND_VALUE_OBJECT||
-       registers[conninfo_reg].as.object->kind!=DIAMOND_OBJECT_STRING) {
-        snprintf(vm->error,sizeof vm->error,
-            "PostgreSQL.open argument must be a String conninfo");
-        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
-    }
-    const DiamondString *conninfo=
-        (const DiamondString *)registers[conninfo_reg].as.object;
-    PGconn *conn=PQconnectdb(conninfo->chars);
-    /* Unlike sqlite3_open, a failed PQconnectdb still returns a
-     * non-null conn whose PQerrorMessage must be read before
-     * PQfinish-ing it -- conn is only ever null on the client's
-     * own OOM, a separate case PQerrorMessage(nullptr) can't
-     * describe. */
-    if(conn==nullptr) {
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    if(PQstatus(conn)!=CONNECTION_OK) {
-        snprintf(vm->error,sizeof vm->error,"%s",PQerrorMessage(conn));
-        PQfinish(conn);
-        VM_RETURN(DIAMOND_VM_POSTGRES_ERROR);
-    }
-    DiamondPostgresHandle *handle=allocate_postgres_handle(vm,conn);
-    if(handle==nullptr) {
-        PQfinish(conn);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_OBJECT,
-        .as.object=(DiamondObject *)handle};
-#endif
     HELPER_DONE;
 }
 
@@ -3522,42 +3308,10 @@ DiamondVmStatus outlined_native_object_invoke(DiamondVm *vm,const DiamondChunk *
         VM_PROPAGATE(dispatch_status);
         return DIAMOND_VM_OK;
     }
-    if(receiver_kind==DIAMOND_OBJECT_SQLITE3) {
-        if(type_argument_count!=0)VM_REJECT_TYPE_ARGUMENTS(method_name);
-        const DiamondVmStatus dispatch_status=sqlite3_dispatch_helper(vm,
-            (DiamondSqlite3Handle *)registers[recv].as.object,
-            method_name,registers,base,argc,dest);
-        VM_PROPAGATE(dispatch_status);
-        return DIAMOND_VM_OK;
-    }
     if(receiver_kind==DIAMOND_OBJECT_TENSOR) {
         if(type_argument_count!=0)VM_REJECT_TYPE_ARGUMENTS(method_name);
         const DiamondVmStatus dispatch_status=tensor_dispatch_helper(vm,
             (DiamondTensor *)registers[recv].as.object,
-            method_name,registers,base,argc,dest);
-        VM_PROPAGATE(dispatch_status);
-        return DIAMOND_VM_OK;
-    }
-    if(receiver_kind==DIAMOND_OBJECT_STATEMENT) {
-        if(type_argument_count!=0)VM_REJECT_TYPE_ARGUMENTS(method_name);
-        const DiamondVmStatus dispatch_status=statement_dispatch_helper(vm,
-            (DiamondStatementHandle *)registers[recv].as.object,
-            method_name,registers,base,argc,dest);
-        VM_PROPAGATE(dispatch_status);
-        return DIAMOND_VM_OK;
-    }
-    if(receiver_kind==DIAMOND_OBJECT_POSTGRES) {
-        if(type_argument_count!=0)VM_REJECT_TYPE_ARGUMENTS(method_name);
-        const DiamondVmStatus dispatch_status=postgres_dispatch_helper(vm,
-            (DiamondPostgresHandle *)registers[recv].as.object,
-            method_name,registers,base,argc,dest);
-        VM_PROPAGATE(dispatch_status);
-        return DIAMOND_VM_OK;
-    }
-    if(receiver_kind==DIAMOND_OBJECT_MYSQL) {
-        if(type_argument_count!=0)VM_REJECT_TYPE_ARGUMENTS(method_name);
-        const DiamondVmStatus dispatch_status=mysql_dispatch_helper(vm,
-            (DiamondMysqlHandle *)registers[recv].as.object,
             method_name,registers,base,argc,dest);
         VM_PROPAGATE(dispatch_status);
         return DIAMOND_VM_OK;
@@ -4537,6 +4291,106 @@ DiamondVmStatus outlined_udp_bind(DiamondVm *vm,const DiamondChunk *chunk,Diamon
 
 }
 
+/* The File a blocking connect hands back: its timeouts applied, reading and writing through one
+ * stream. Closes `fd` when it fails. */
+static DiamondVmStatus connected_file(DiamondVm *vm,int fd,const DiamondSocketConnectOptions *options,
+        DiamondValue *out) {
+    const DiamondVmStatus status=apply_socket_timeouts_helper(vm,fd,
+        options->read_timeout_ms,options->write_timeout_ms);
+    if(status!=DIAMOND_VM_OK) {close(fd);return status;}
+    FILE *stream=fdopen(fd,"r+");
+    if(stream==nullptr) {close(fd);return DIAMOND_VM_OUT_OF_MEMORY;}
+    DiamondFileHandle *handle=allocate_connected_file_handle(vm,stream);
+    if(handle==nullptr) {fclose(stream);return DIAMOND_VM_OUT_OF_MEMORY;}
+    *out=DIAMOND_OBJECT(handle);
+    return DIAMOND_VM_OK;
+}
+
+/* DIAMOND_OP_UNIX_SOCKET: UNIXSocket.connect(path, options = nil), UNIXServer.listen(path) and
+ * UNIXServer.listen_nonblocking(path). */
+__attribute__((noinline))
+DiamondVmStatus outlined_unix_socket(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,path_register=0,options_register=0;uint8_t selector=0;
+    READ_SHORT(dest);READ_SHORT(path_register);READ_SHORT(options_register);READ_BYTE(selector);
+    const bool connects=selector==DIAMOND_UNIX_SOCKET_CONNECT;
+    const char *what=connects?"UNIXSocket.connect":"UNIXServer.listen";
+    VM_SANDBOX_GUARD(what, "network");
+    if(registers[path_register].kind!=DIAMOND_VALUE_OBJECT||
+       registers[path_register].as.object->kind!=DIAMOND_OBJECT_STRING) {
+        snprintf(vm->error,sizeof vm->error,"%s path must be a String",what);
+        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
+    }
+    const DiamondString *path=(const DiamondString *)registers[path_register].as.object;
+    if(!connects) {
+        DiamondListenerHandle *listener=nullptr;
+        const DiamondVmStatus listen_status=unix_listen_helper(vm,path,
+            selector==DIAMOND_UNIX_SOCKET_LISTEN_NONBLOCK,&listener);
+        VM_PROPAGATE(listen_status);
+        registers[dest]=DIAMOND_OBJECT(listener);
+        HELPER_DONE;
+    }
+    DiamondSocketConnectOptions options;
+    const DiamondVmStatus options_status=parse_socket_connect_options_helper(
+        vm,registers[options_register],false,&options);
+    VM_PROPAGATE(options_status);
+    int fd=-1;
+    const DiamondVmStatus connect_status=unix_connect_helper(vm,path,options.connect_timeout_ms,
+        options.recv_buffer_bytes,options.send_buffer_bytes,&fd);
+    VM_PROPAGATE(connect_status);
+    const DiamondVmStatus file_status=connected_file(vm,fd,&options,&registers[dest]);
+    VM_PROPAGATE(file_status);HELPER_DONE;
+}
+
+/* DIAMOND_OP_PBKDF2: PBKDF2.sha256(password, salt, iterations, length = 32). */
+__attribute__((noinline))
+DiamondVmStatus outlined_pbkdf2(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,password=0,salt=0,iterations=0,length=0;
+    READ_SHORT(dest);READ_SHORT(password);READ_SHORT(salt);READ_SHORT(iterations);READ_SHORT(length);
+    const DiamondVmStatus status=pbkdf2_sha256_helper(vm,registers[password],registers[salt],
+        registers[iterations],registers[length],&registers[dest]);
+    VM_PROPAGATE(status);HELPER_DONE;
+}
+
+/* DIAMOND_OP_RSA_ENCRYPT: `__diamond_rsa_encrypt(public_key, data)`. */
+__attribute__((noinline))
+DiamondVmStatus outlined_rsa_encrypt(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,key=0,data=0;
+    READ_SHORT(dest);READ_SHORT(key);READ_SHORT(data);
+    const DiamondVmStatus status=rsa_encrypt_helper(vm,registers[key],registers[data],&registers[dest]);
+    VM_PROPAGATE(status);HELPER_DONE;
+}
+
+/* DIAMOND_OP_POSTGRES_ROWS and DIAMOND_OP_MYSQL_ROWS: `__diamond_postgres_rows(buffer, offset,
+ * columns, rows)` and `__diamond_mysql_rows`. */
+__attribute__((noinline))
+DiamondVmStatus outlined_database_rows(DiamondVm *vm,bool mysql,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,buffer=0,offset=0,columns=0,rows=0;
+    READ_SHORT(dest);READ_SHORT(buffer);READ_SHORT(offset);READ_SHORT(columns);READ_SHORT(rows);
+    const DiamondVmStatus status=database_rows_helper(vm,mysql,registers[buffer],registers[offset],
+        registers[columns],registers[rows],&registers[dest]);
+    VM_PROPAGATE(status);HELPER_DONE;
+}
+
+/* DIAMOND_OP_STATEMENT_RELEASE: `__diamond_statement_release(handle, number)`. */
+__attribute__((noinline))
+DiamondVmStatus outlined_statement_release(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref) {
+    size_t ip=*ip_ref;
+    uint16_t dest=0,handle=0,number=0;
+    READ_SHORT(dest);READ_SHORT(handle);READ_SHORT(number);
+    const DiamondVmStatus status=statement_release_helper(vm,registers[handle],registers[number],
+        &registers[dest]);
+    VM_PROPAGATE(status);HELPER_DONE;
+}
+
 /* DIAMOND_OP_TCP_CONNECT, moved out of run_chunk's switch so compiled code runs the same body
  * (diamond_jit_outlined). The case body is unchanged apart from its macros. */
 __attribute__((noinline))
@@ -4564,21 +4418,8 @@ DiamondVmStatus outlined_tcp_connect(DiamondVm *vm,const DiamondChunk *chunk,Dia
         registers[port_reg].as.integer,options.connect_timeout_ms,
         options.recv_buffer_bytes,options.send_buffer_bytes,&connected_fd);
     VM_PROPAGATE(connect_status);
-    const DiamondVmStatus timeout_status=apply_socket_timeouts_helper(vm,
-        connected_fd,options.read_timeout_ms,options.write_timeout_ms);
-    if(timeout_status!=DIAMOND_VM_OK) {close(connected_fd);VM_RETURN(timeout_status);}
-    FILE *stream=fdopen(connected_fd,"r+");
-    if(stream==nullptr) {
-        close(connected_fd);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    DiamondFileHandle *handle=allocate_connected_file_handle(vm,stream);
-    if(handle==nullptr) {
-        fclose(stream);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_OBJECT,
-        .as.object=(DiamondObject *)handle};
+    const DiamondVmStatus file_status=connected_file(vm,connected_fd,&options,&registers[dest]);
+    VM_PROPAGATE(file_status);
     HELPER_DONE;
 
 }
@@ -4642,44 +4483,6 @@ DiamondVmStatus outlined_program_builder_new(DiamondVm *vm,const DiamondChunk *c
     if(handle==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
     registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_OBJECT,
         .as.object=(DiamondObject *)handle};
-    HELPER_DONE;
-
-}
-
-/* DIAMOND_OP_SQLITE3_OPEN, moved out of run_chunk's switch so compiled code runs the same body
- * (diamond_jit_outlined). The case body is unchanged apart from its macros. */
-__attribute__((noinline))
-DiamondVmStatus outlined_sqlite3_open(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
-        size_t depth,size_t *ip_ref) {
-    size_t ip=*ip_ref;(void)depth;
-    uint16_t dest=0,path_reg=0,mode_reg=0;
-    READ_SHORT(dest);READ_SHORT(path_reg);READ_SHORT(mode_reg);
-    VM_SANDBOX_GUARD("SQLite3.open", "database");
-#ifdef DIAMOND_NO_SQLITE
-    (void)dest;(void)path_reg;(void)mode_reg;
-    snprintf(vm->error,sizeof vm->error,
-        "SQLite3 support is not compiled into this build");
-    VM_RETURN(DIAMOND_VM_SQLITE3_ERROR);
-#else
-    if(registers[path_reg].kind!=DIAMOND_VALUE_OBJECT||
-       registers[path_reg].as.object->kind!=DIAMOND_OBJECT_STRING) {
-        snprintf(vm->error,sizeof vm->error,
-            "SQLite3.open argument must be a String path");
-        VM_RETURN(DIAMOND_VM_TYPE_ERROR);
-    }
-    const DiamondString *path=(const DiamondString *)registers[path_reg].as.object;
-    sqlite3 *db=nullptr;
-    const DiamondVmStatus open_status=
-        sqlite3_open_helper(vm,path,registers[mode_reg],&db);
-    VM_PROPAGATE(open_status);
-    DiamondSqlite3Handle *handle=allocate_sqlite3_handle(vm,db);
-    if(handle==nullptr) {
-        sqlite3_close(db);
-        VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
-    }
-    registers[dest]=(DiamondValue){.kind=DIAMOND_VALUE_OBJECT,
-        .as.object=(DiamondObject *)handle};
-#endif
     HELPER_DONE;
 
 }

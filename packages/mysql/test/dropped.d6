@@ -1,0 +1,20 @@
+# Statements a program closed or dropped are gone from the server. Run with DIAMOND_STRESS_GC=1,
+# so that what is dropped is collected at once. ARGV = [host, port, password].
+require_cut "mysql"
+
+def forget(db)
+  db.prepare("SELECT 1")
+  nil
+end
+
+db = MySQL.open(ARGV[0], "root", ARGV[2], "d6_test", ARGV[1].to_i())
+kept = db.prepare("SELECT 2 AS n")
+30.times() do forget(db) end
+30.times() do db.prepare("SELECT 1").close() end
+db.query("SELECT 3")
+# This connection's: the kept one, and the ones that read the count.
+left = db.query("SHOW GLOBAL STATUS LIKE 'Prepared_stmt_count'")[0]["Value"].to_i()
+raise "#{left} statements are still open" if left > 4
+raise "the kept statement is gone" if kept.query() != [{"n": 2}]
+db.close()
+puts("mysql: dropped statements passed")
