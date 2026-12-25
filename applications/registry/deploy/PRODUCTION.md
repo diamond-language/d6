@@ -1328,3 +1328,12 @@ The pre-publication snapshot passed restore verification
 (`~/diamond-registry-backups/cutbackup-2026-12-25-094016-pre-ffi-sqlite3-postgresql-mysql-arel-database_config-mjolnir-live-calls-gtk4`).
 We shredded the local file and revoked credential 115 (30 minutes, publishing only those ten cuts) immediately after
 publication. `tools/verify_registry_launch.d6` verified all 41 public cuts on 3.0, including a locked reinstall.
+
+On 2026-12-25 UTC we published `terminal_program` 0.3.6 from diamond-language/legbracelet main `1097dae`
+(legbracelet#42 and #43: pictures kept as packed bytes). The archive SHA-256 is
+`f01f97a18ecae6438715b3e1d832f613c84ef3d694f0ba8d03be521ff3ea5e11`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-25-210211-pre-terminal_program`). We shredded the local file
+and revoked credential 116 (30 minutes, publishing only this cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified legbracelet's 9 public cuts, including a locked reinstall. It fails for d6's
+own cuts from `main`, whose inventory has the versions before the ones published from `3.0-prep` (`arel` 0.35.13, with
+0.35.14 public).
