@@ -12,7 +12,7 @@ trap 'rm -rf "$work"' EXIT
 cp -r "$root/.github/actions/setup-d6" "$work/action"
 printf 'pretend deb\n' > "$work/payload"
 digest=$(sha256sum "$work/payload" | cut -d' ' -f1)
-printf '# test digests\n%s  d6-lang_9.8.7-1_amd64.deb\n' "$digest" > "$work/action/digests.txt"
+printf '# test digests\n%s  d6-lang_9.8.7-1_amd64.deb\n%s  d6-lang_9.9.0-rc1-1_amd64.deb\n' "$digest" "$digest" > "$work/action/digests.txt"
 
 # Stand-ins: curl "downloads" the payload (or garbage, with BAD_DOWNLOAD), apt-get and sudo record
 # what they were asked, d6 prints a version.
@@ -62,6 +62,11 @@ command grep -qxF "https://github.com/diamond-language/d6/releases/download/v9.8
 command grep -q "apt-get install -y -qq $work/tmp/d6-lang_9.8.7-1_amd64.deb" "$work/log" || fail "the .deb was not installed"
 command grep -qxF "version=9.8.7" "$work/github_output" || fail "no version output"
 
+# A release candidate, whose version has a dash in it.
+: > "$work/log"
+run D6_PACKAGE=d6-lang_9.9.0-rc1-1_amd64.deb || fail "a release candidate was refused"
+command grep -qxF "https://github.com/diamond-language/d6/releases/download/v9.9.0-rc1/d6-lang_9.9.0-rc1-1_amd64.deb" "$work/log" || fail "wrong download URL for a release candidate"
+
 # A download that doesn't match its digest is not installed.
 : > "$work/log"
 run BAD_DOWNLOAD=1 && fail "a tampered download was accepted"
@@ -79,4 +84,4 @@ printf 'name = "app"\n[binary]\nimage = "x"\n' > "$work/app/deploy.toml"
 run && fail "a deploy.toml without a package was accepted"
 command grep -q 'has no package' "$work/out" || fail "no message for a missing package line"
 
-echo "setup-d6 action: 5 checks passed"
+echo "setup-d6 action: 6 checks passed"

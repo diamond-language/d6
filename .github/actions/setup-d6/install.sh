@@ -19,7 +19,7 @@ if [[ -z $package ]]; then
     package=$(awk '/^\[/ { section = $0 } section == "[binary]" && /^package *=/ { sub(/^package *= *"/, ""); sub(/".*$/, ""); print; exit }' "$config")
     [[ -n $package ]] || { echo "setup-d6: $config has no package = \"...\" in [binary]" >&2; exit 1; }
 fi
-if [[ ! $package =~ ^d6-lang_([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+(\.[a-z0-9.]+)?_(amd64|arm64)\.deb$ ]]; then
+if [[ ! $package =~ ^d6-lang_([0-9]+\.[0-9]+\.[0-9]+(-(rc|beta)[0-9]+)?)-[0-9]+(\.[a-z0-9.]+)?_(amd64|arm64)\.deb$ ]]; then
     echo "setup-d6: '$package' is not a d6-lang release .deb name" >&2
     exit 1
 fi
