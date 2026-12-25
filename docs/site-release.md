@@ -28,8 +28,9 @@ gh run download RUN_ID --repo diamond-language/d6 --name "site-$tag" --dir build
 
 In [the marketing repository](https://github.com/diamond-language/marketing),
 update the homepage version and all ten package URLs (four `.rpm`s, six `.deb`s). Copy the artifact's
-`diamond.wasm` into `wasm/` and `diamond-wasm.js` into `js/`. Run
-`node --test tests/repl.test.mjs` there and land the marketing PR through CI.
+`diamond.wasm` into `wasm/` and `diamond-wasm.js` into `js/`. With the d6 checkout on the
+tag, run `node tools/bundle_cuts.mjs ../d6/packages` there, which gives the browser REPL the
+release's cuts. Run `node --test tests/repl.test.mjs` and land the marketing PR through CI.
 
 From the d6 checkout, with the stable tag fetched and the marketing checkout
 updated to its merged main, publish with the existing site operator SSH access:
