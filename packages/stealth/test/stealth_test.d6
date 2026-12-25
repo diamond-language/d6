@@ -1,6 +1,8 @@
 require_cut "minitest"
 require_cut "rack"
 require_cut "stealth"
+require_cut "postgresql"
+require_cut "mysql"
 
 SECRET = "an example secret of 32 characters or more"
 PHONE = "203.0.113.9"

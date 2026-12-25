@@ -30,6 +30,7 @@ Create the tables in a migration:
 
 ```ruby
 require_cut "calls"
+require_cut "sqlite3"
 
 db = SQLite3.open(":memory:")
 Calls::Rooms.statements().each() do |sql| db.execute(sql) end

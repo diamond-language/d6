@@ -19,6 +19,7 @@ count=0
 run_case() {
     local script="$1"
     "$diamond" -e "require_cut \"active_tagging\"
+require_cut \"sqlite3\"
 db = SQLite3.open(\":memory:\")
 db.execute(\"CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)\")
 db.execute(\"CREATE TABLE taggings (id INTEGER PRIMARY KEY, tag_id INTEGER NOT NULL, taggable_id INTEGER NOT NULL)\")

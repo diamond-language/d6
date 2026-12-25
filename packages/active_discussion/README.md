@@ -52,6 +52,7 @@ CREATE TABLE active_discussion_karma_votes (
 
 ```ruby
 require_cut "active_discussion"
+require_cut "sqlite3"
 
 db = SQLite3.open("app.db")   # with the four tables above created
 

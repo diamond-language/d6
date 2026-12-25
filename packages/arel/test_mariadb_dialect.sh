@@ -10,8 +10,9 @@ set -euo pipefail
 # Usage: bash test_mariadb_dialect.sh
 #   (or DIAMOND_BIN=../../build/d6 bash test_mariadb_dialect.sh)
 
-diamond="${DIAMOND_BIN:-diamond}"
+diamond="$(realpath "$(command -v "${DIAMOND_BIN:-d6}")")"
 cd "$(dirname "$0")"
+here="$PWD"
 
 if ! command -v podman >/dev/null 2>&1; then
     echo "podman not found -- skipping Arel::MariaDBVisitor conformance test" >&2
@@ -22,6 +23,7 @@ container_name="diamond-arel-mariadb-dialect-test"
 
 cleanup() {
     podman stop "$container_name" >/dev/null 2>&1 || true
+    if [[ -n "${project:-}" ]]; then rm -rf -- "$project"; fi
 }
 trap cleanup EXIT
 
@@ -58,9 +60,12 @@ export DIAMOND_MYSQL_TEST_PORT="${port}"
 export DIAMOND_STRESS_GC=1
 export DIAMOND_STRESS_MINOR_GC=1
 
-"$diamond" test_mariadb_dialect.d6
+# The driver is a cut, so run from a project that has the local cuts installed.
+project="$(mktemp -d)"
+../../tools/install_local_cuts.sh "$project" >/dev/null
+(cd "$project" && "$diamond" "$here/test_mariadb_dialect.d6")
 
 podman exec "$container_name" mariadb -uroot -pdiamondtest diamond_arel_test --delimiter="//" -e \
     'CREATE PROCEDURE d6_prepared_results() BEGIN SELECT 10 AS n; SELECT 20 AS n; END//
      CREATE PROCEDURE d6_failing() BEGIN SELECT 1 AS a; SELECT nope FROM growing; END//'
-"$diamond" ../../tests/database_prepared.d6 mysql
+(cd "$project" && "$diamond" "$here/../../tests/database_prepared.d6" mysql)

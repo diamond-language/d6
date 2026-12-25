@@ -31,6 +31,7 @@ CREATE INDEX follows_followed_idx ON follows(followed_id);
 
 ```ruby
 require_cut "active_social"
+require_cut "sqlite3"
 
 db = SQLite3.open("app.db")
 db.execute("CREATE TABLE IF NOT EXISTS follows (

@@ -1,3 +1,4 @@
+require_cut "sqlite3"
 require "../../packages/active_record/lib/active_record"
 
 class Author < ActiveRecord::Model

@@ -23,6 +23,7 @@ This complete program does that over HTTP with `gremlin`:
 # app.d6
 require_cut "gremlin"
 require_cut "active_auth"
+require_cut "sqlite3"
 
 SECRET = ENV["SESSION_SECRET"] || "dev-only-secret-change-me"
 

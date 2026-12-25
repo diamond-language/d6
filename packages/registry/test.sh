@@ -12,6 +12,7 @@ cd "$test_project"
 export REGISTRY_TEST_ROOT="$root"
 
 output="$($diamond -e "require_cut \"registry\"
+require_cut \"sqlite3\"
 db = SQLite3.open(\":memory:\")
 Registry::Schema.apply(db)
 Registry::Schema.apply(db)
@@ -162,6 +163,7 @@ count')"
 [[ "$output" == 3 ]]
 echo "recovery synchronization tests passed"
 output="$("$diamond" -e 'require_cut "registry"
+require_cut "sqlite3"
 db = SQLite3.open(":memory:")
 Registry::Schema.apply(db)
 db.execute("INSERT INTO cuts (id, name, created_at) VALUES (1, '"'"'a'"'"', 0)")

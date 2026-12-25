@@ -1,3 +1,4 @@
+require_cut "sqlite3"
 require "../../packages/arel/lib/arel"
 
 # A connection per job, as a background thread might open one: the cache keeps

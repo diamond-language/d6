@@ -2,6 +2,7 @@
 # signal sent through one worker must reach a socket held by the other.
 require_cut "gremlin"
 require_cut "calls"
+require_cut "sqlite3"
 
 # Any token is a user of that name. Rooms starting with "secret" are refused, and so is a
 # room once /revoke names it. changed(room) is counted in a table the client can read.

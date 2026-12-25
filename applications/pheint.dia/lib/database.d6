@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+
 def build_pheint_query_logger(logger, context)
   def log_query(event)
     phase = event["phase"]

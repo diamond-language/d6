@@ -1,6 +1,8 @@
 # Live::Revisions against a live database server. packages/live/test_dialects.sh starts the server and
 # sets DIAMOND_LIVE_DIALECT (mariadb, mysql or postgres) plus the connection variables.
 require_cut "live"
+require_cut "postgresql"
+require_cut "mysql"
 
 # Opens a connection to the server the script started.
 def open_db(dialect)

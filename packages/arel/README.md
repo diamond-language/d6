@@ -44,6 +44,7 @@ updates, and deletes through Arel:
 
 ```ruby
 require_cut "arel"
+require_cut "sqlite3"
 
 db = SQLite3.open(":memory:")
 db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, age INTEGER, active INTEGER)")
@@ -66,6 +67,8 @@ or worker where you can. If you close connections as you go, call
 for at most 16 connections per thread: caching a 17th closes the oldest one's statements.
 
 ```ruby
+require_cut "sqlite3"
+
 db = SQLite3.open(":memory:")
 Arel.from(people).to_a(db)
 Arel::PreparedStatements.release(db)
@@ -79,6 +82,7 @@ db.close()
 
 ```ruby
 require_cut "arel"
+require_cut "sqlite3"
 
 db = SQLite3.open(":memory:")
 db.execute("CREATE TABLE spending (id INTEGER PRIMARY KEY, category TEXT, cents INTEGER)")

@@ -10,6 +10,7 @@
 # #length() plus individual elements by index, the same convention
 # active_record_validations_and_callbacks.d6 already uses for
 # ValidationError#errors(), rather than comparing whole Arrays.
+require_cut "sqlite3"
 require "../../packages/active_record/lib/active_record"
 require "../../lib/minitest"
 

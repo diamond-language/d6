@@ -1,6 +1,7 @@
 # Real HTTP contracts for the three local web apps, using isolated SQLite files.
 #   web_apps_test.d6 DIAMOND ROOT WORK [BINARIES]
 # WORK's parent holds cuts/; WORK/launch holds links to cuts/ and examples/.
+require_cut "sqlite3"
 require "./test_support"
 
 class Suite

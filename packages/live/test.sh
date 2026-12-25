@@ -20,6 +20,7 @@ cd "$test_project"
 # Revisions on their own.
 cat >"$test_project/revisions.d6" <<'D6EOF'
 require_cut "live"
+require_cut "sqlite3"
 db = SQLite3.open(":memory:")
 Live::Revisions.statements().each() do |sql| db.execute(sql) end
 Live::Revisions.bump(db, "a")

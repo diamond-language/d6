@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+require_cut "postgresql"
 require "../../packages/heimdall/lib/heimdall"
 require "../../lib/minitest"
 

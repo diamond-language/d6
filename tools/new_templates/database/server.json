@@ -1,0 +1,8 @@
+{
+  "adapter": "{{adapter}}",
+  "host": "127.0.0.1",
+  "port": {{port}},
+  "database": "{{name}}",
+  "user": "{{name}}",
+  "password_env": "DATABASE_PASSWORD"
+}

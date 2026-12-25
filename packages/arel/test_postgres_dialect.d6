@@ -7,6 +7,7 @@
 # opt-in -- run via test_postgres_dialect.sh, which manages its own
 # throwaway container. Connection info comes from DIAMOND_PG_TEST_CONNINFO;
 # see that script for how it's set.
+require_cut "postgresql"
 require "../../lib/minitest"
 require "./lib/arel"
 

@@ -7,6 +7,7 @@
 # and one Relation's chain never leaks into another built from the same
 # base (mirroring Arel::Query's own immutability guarantee end to end
 # through this wrapper).
+require_cut "sqlite3"
 require "../../packages/active_record/lib/active_record"
 require "../../lib/minitest"
 

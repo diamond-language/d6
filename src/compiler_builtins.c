@@ -1171,7 +1171,32 @@ uint16_t parse_file_call(Compiler *compiler) {
  * Omitted mode compiles a NIL third register, the sentinel the VM checks to
  * fall back to plain sqlite3_open unchanged -- mirrors parse_exit_call's own
  * compile-time default-when-omitted pattern. */
+/* d6 3.0 moves the database drivers into cuts. Reports the program's first use of `driver`,
+ * whose name is the token before the current one, unless the program loads `cut` somewhere: the
+ * loader leaves a "#require_cut NAME" comment where it does. Code inside an installed cut (a
+ * segment after the loader's "#cut") is that cut's business, and its 3.0 release loads the
+ * driver itself. */
+static void warn_missing_cut(Compiler *compiler,const char *driver,const char *cut) {
+    char marker[40];
+    snprintf(marker,sizeof marker,"\n#require_cut %s\n",cut);
+    if(compiler->discovery_pass||strstr(compiler->source,marker)!=nullptr)return;
+    static constexpr char line_reset[]="\n#line 1\n";
+    static constexpr char in_cut[]="\n#cut";
+    size_t at=compiler->previous.span.start;
+    while(at>0&&strncmp(compiler->source+at,line_reset,sizeof line_reset-1)!=0)at--;
+    if(at>=sizeof in_cut-1&&
+       strncmp(compiler->source+at-(sizeof in_cut-1),in_cut,sizeof in_cut-1)==0)return;
+    char message[200];
+    snprintf(message,sizeof message,"d6 3.0 moves %s into the %s cut. Run `facet add %s` and add "
+        "`require_cut \"%s\"`; it works on this d6 too",driver,cut,cut,cut);
+    const DiamondProgram *program=compiler->program;
+    for(size_t index=0;index<program->warning_count&&index<DIAMOND_MAX_WARNINGS;index++)
+        if(strcmp(program->warnings[index].message,message)==0)return;
+    deprecate_at(compiler,compiler->previous.span,message);
+}
+
 uint16_t parse_sqlite3_open_call(Compiler *compiler) {
+    warn_missing_cut(compiler,"SQLite3","sqlite3");
     advance_token(compiler); /* consume '.' */
     if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
        !name_equals(compiler,"open",compiler->current.span,false)) {
@@ -1211,6 +1236,7 @@ uint16_t parse_sqlite3_open_call(Compiler *compiler) {
 }
 
 uint16_t parse_postgres_open_call(Compiler *compiler) {
+    warn_missing_cut(compiler,"PostgreSQL","postgresql");
     advance_token(compiler); /* consume '.' */
     if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
        !name_equals(compiler,"open",compiler->current.span,false)) {
@@ -1250,6 +1276,7 @@ uint16_t parse_postgres_open_call(Compiler *compiler) {
  * real, easy-to-get-wrong choice (3306 vs. a nonstandard port) rather than
  * a rarely-needed knob. */
 uint16_t parse_mysql_open_call(Compiler *compiler) {
+    warn_missing_cut(compiler,"MySQL","mysql");
     advance_token(compiler); /* consume '.' */
     if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
        !name_equals(compiler,"open",compiler->current.span,false)) {

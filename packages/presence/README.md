@@ -5,6 +5,7 @@ through its SQLite connection. Run the table statements in a migration.
 
 ```ruby
 require_cut "presence"
+require_cut "sqlite3"
 db = SQLite3.open(":memory:")
 Presence.statements().each() do |sql| db.execute(sql) end
 online = Presence.new(db, ["PLAYING", "AVAILABLE"])

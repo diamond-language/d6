@@ -37,7 +37,9 @@ require_cut "sqlite3"
 db = SQLite3.open("data.db")
 ```
 
-Nothing else changes, and on 2.x the cuts are optional. After moving to 3.0, run
+Nothing else changes, and on 2.x the cuts are optional. Since 2.6, a program that opens a
+database without its cut gets a [deprecation warning](compatibility.md#deprecation-warnings)
+that names the cut to add; `DIAMOND_DEPRECATIONS=off` hides it. After moving to 3.0, run
 `facet update` to fetch the release that brings the driver.
 
 ## SQLite3

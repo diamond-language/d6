@@ -6,6 +6,7 @@
     "gremlin": {"registry": "https://cuts.rolld6.codes", "version": "^0.5.11"},
     "rack": {"registry": "https://cuts.rolld6.codes", "version": "^0.4.0"},
     "mjolnir": {"registry": "https://cuts.rolld6.codes", "version": "^0.7.0"},
+    "sqlite3": {"registry": "https://cuts.rolld6.codes", "version": "^1.0.0"},
     "heimdall": {"registry": "https://cuts.rolld6.codes", "version": "^0.2.0"}
   }
 }

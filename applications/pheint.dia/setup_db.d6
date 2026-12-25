@@ -1,3 +1,4 @@
+require_cut "sqlite3"
 require "./lib/config/environment"
 
 # This drops every table. In production that is only ever done on purpose.

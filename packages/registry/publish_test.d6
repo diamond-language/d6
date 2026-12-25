@@ -1,4 +1,5 @@
 require_cut "registry"
+require_cut "sqlite3"
 
 def check(value, message)
   unless value then raise message end
@@ -42,7 +43,7 @@ check(Dir.entries(File.join(root, "staging")).length() == 0, "failed upload leak
 # its write would fail, and the upload would be refused as invalid_archive instead.
 racer = SecureRandom.hex(32)
 db.execute("INSERT INTO credentials (token_digest, subject, scopes, created_at) VALUES (?, 'racer', ?, 0)", [Digest.sha256(racer), JSON.stringify(["publish:publish_test"])])
-File.write(File.join(root, "revoke.d6"), "db = SQLite3.open(ENV[\"REGISTRY_PUBLISH_ROOT\"] + \"/registry.db\")\ndb.execute(\"PRAGMA busy_timeout = 100\")\ndb.execute(\"UPDATE credentials SET revoked_at = 1 WHERE subject = 'racer'\")\n")
+File.write(File.join(root, "revoke.d6"), "require_cut \"sqlite3\"\ndb = SQLite3.open(ENV[\"REGISTRY_PUBLISH_ROOT\"] + \"/registry.db\")\ndb.execute(\"PRAGMA busy_timeout = 100\")\ndb.execute(\"UPDATE credentials SET revoked_at = 1 WHERE subject = 'racer'\")\n")
 revoking = File.join(root, "revoking_facet")
 File.write(revoking, "#!/bin/sh\n\"$DIAMOND_BIN\" \"$REGISTRY_PUBLISH_ROOT/revoke.d6\" || exit 9\nexec \"$REGISTRY_FACET\" \"$@\"\n")
 File.chmod(revoking, 0o700)

@@ -8,6 +8,7 @@
 # throwaway container. Connection info comes from five DIAMOND_MYSQL_TEST_*
 # env vars (MySQL.open takes discrete arguments, not one conninfo String);
 # see that script for how they're set.
+require_cut "mysql"
 require "../../lib/minitest"
 require "./lib/arel"
 
