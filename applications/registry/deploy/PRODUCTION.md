@@ -1307,3 +1307,24 @@ The pre-publication snapshot passed restore verification
 (`~/diamond-registry-backups/cutbackup-2026-12-24-230750-pre-sqlite3-postgresql-mysql`). We shredded the local file and
 revoked credential 114 (30 minutes, publishing only those three cuts) immediately after publication.
 `tools/verify_registry_launch.d6` verified all 39 public cuts, including a locked reinstall.
+
+On 2026-12-25 UTC we published the cuts for d6 3.0.0-rc1 from branch `3.0-prep` `08e15e2c` (#831), not from `main`. `main` still has
+the versions before them, so its next release of any of these must have a higher number. `ffi`, `sqlite3`, `postgresql`,
+`mysql` and `gtk4` need d6 `>=3.0.0`; d6 2.x keeps getting their earlier releases. The other five also run on 2.x: the four
+apps' backend tests pass with them on d6 2.6.0. The archive SHA-256s were:
+
+- `ffi` 1.0.0 `d6a43e2b7e1986769b8336480e3b5b1b544cbaa76ed5d60a04028992c13306e4`
+- `sqlite3` 1.1.0 `b7b901f54eba24d35b629a624eeedf23d752c88fda11e25bc8a6e05951cfeed1`
+- `postgresql` 1.1.0 `161e16f77f2c8e1f4f537bcaf604ae525b7088a45c0cf63a286bb682efe45c82`
+- `mysql` 1.1.0 `17a3328ed0ad83e079d0ad4a545da3afd7b41aa0001219f61de3974f1289e9c2`
+- `arel` 0.35.14 `d348de42ba6434840f4577dac6d0c8ffaaa766094d168eb111c73190b010d3e7`
+- `database_config` 0.2.7 `aaf463d91e8df6953a37474ba88a81d8d51e5abe3c3e09f16da58252e3e389de`
+- `mjolnir` 0.7.6 `dd7421ad9fcbb9321bf2d68b79e8a3d603d82835c71420ecd29ca96b730a5a79`
+- `live` 0.2.1 `8f185b4d6f266abf93bf5a74cfe96b0508e1b24357bb91af458487a2640e7cfe`
+- `calls` 0.2.2 `3be0e66ea69e83516547cd3c9b91aee43ee92cf84406d5a87a2681bbf73d4d6b`
+- `gtk4` 0.4.0 `035c2173426b6ff348745ab5c7b3bb3db7f7343dc344de20e0e9ea713e911f8e`
+
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-25-094016-pre-ffi-sqlite3-postgresql-mysql-arel-database_config-mjolnir-live-calls-gtk4`).
+We shredded the local file and revoked credential 115 (30 minutes, publishing only those ten cuts) immediately after
+publication. `tools/verify_registry_launch.d6` verified all 41 public cuts on 3.0, including a locked reinstall.
