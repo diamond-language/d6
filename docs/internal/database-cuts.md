@@ -18,7 +18,7 @@
 4. **Fill the socket gaps (done, except ed25519).** `UNIXSocket`, `UNIXServer`, `PBKDF2.sha256` and the RSA step of MySQL's logins are in. MariaDB's optional ed25519 login is still to do.
 5. **Write the three cuts. Done.** Run the existing driver tests against old and new side by side, plus live PostgreSQL, MySQL and MariaDB.
 6. **Prepare users in 2.x. Cuts published, warning to come.** `sqlite3`, `postgresql` and `mysql` 1.0.0 (d6 `>=2.0.0 <3.0.0`) use the built-in drivers; the ones here are 1.1.0 (d6 `>=3.0.0`), so `^1.0.0` works on both. The last 2.x release before 3.0 will warn when a program opens a database without its cut.
-7. **Move our own code. Done in this repository; the apps are next.** `database_config` depends on the three cuts and mjolnir on `sqlite3`. mjolnir, live and calls tell databases apart by the connection's class name, so a program loads only the drivers it uses. Everything here passes in a build without the built-in names, except the tests of the built-in drivers themselves.
+7. **Move our own code. Done.** `database_config` depends on the three cuts and mjolnir on `sqlite3`. mjolnir, live and calls tell databases apart by the connection's class name, so a program loads only the drivers it uses. Goblin, Pheint and Skindicate load the `sqlite3` cut on their `main` branches; Summit gets it through mjolnir. In a build without the built-in names, the four apps' tests pass, and here only the built-in drivers' own tests need those names.
 8. **Remove the core drivers** last: their opcodes, object types, compiler and language server entries, and the `libpq` and MariaDB dependencies. The type name `Statement` goes with them: a prepared statement is then the cut's own class, such as `SQLite3Statement`. List that as a breaking change.
 
 ## Limits before step 8
@@ -28,7 +28,7 @@
 - MySQL and MariaDB meet it too: small queries take 0.94x to 1.24x today's time and 5,000 rows 0.6x. Connecting takes about 0.1 ms longer (1.2x to 1.6x).
 
 ## Risks
-- Summit and Skindicate run on SQLite, so they move only after a soak on a copy of their data.
+- Summit and Skindicate run on SQLite, so they were tried on copies of their live data (2026-12-24). One client got the same answers and left the same tables with either driver, about 3% slower with the cut. In ten minutes of concurrent clients (140,000 answers from the cut), memory stayed level with the built-in driver's. The databases survived ten `kill -9`s in the middle of writes. Repeat the trial with the finished 3.0 before deploying it.
 - An FFI mistake crashes the process instead of raising. The SQLite cut needs sanitizer runs in CI.
 - Dropping `libpq` loses Kerberos login, `.pgpass` and service files unless we add them.
 
