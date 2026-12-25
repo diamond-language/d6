@@ -22,8 +22,9 @@ getting-started.md
 
 == Release notes
 compatibility.md
-release-2.5.1.md
+release-2.6.0.md
 release-2.5.2.md
+release-2.5.1.md
 release-2.5.0.md
 release-2.4.0.md
 release-2.3.0.md

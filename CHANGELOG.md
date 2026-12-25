@@ -46,6 +46,21 @@ come only in minor releases, marked **Breaking** here.
   in one call, and `FFI::Pointer.owned` ties something C made to the function that releases it.
 - arel 0.35.14, calls 0.2.2, database_config 0.2.7, live 0.2.1 and mjolnir 0.7.6 no longer need the built-in
   database drivers. `database_config` brings the three database cuts with it, and mjolnir brings `sqlite3`.
+
+### Changed
+
+- d6 can call C libraries in ordinary builds, through the `ffi` cut. It used to need
+  `make FFI=1`. Building d6 now needs libffi's headers (`libffi-devel`, or `libffi-dev` on Debian and
+  Ubuntu); `make NO_FFI=1` does without. The static
+  tarball and the browser build can't load libraries, so there FFI reaches only the SQLite inside d6.
+
+## 2.6.0
+
+Released 2026-12-25. See the [release notes](docs/release-2.6.0.md) and
+[download packages](https://github.com/diamond-language/d6/releases/tag/v2.6.0).
+
+### Added
+
 - The new `sqlite3`, `postgresql` and `mysql` cuts 1.0.0 get a program ready for d6 3.0, which
   will move the database drivers out of the language and into these cuts. On 2.x they use the
   built-in drivers, so nothing else changes and they are optional.
@@ -125,10 +140,6 @@ come only in minor releases, marked **Breaking** here.
 
 ### Changed
 
-- d6 can call C libraries in ordinary builds, through the experimental `ffi` cut. It used to need
-  `make FFI=1`. Building d6 now needs libffi's headers (`libffi-devel`, or `libffi-dev` on Debian and
-  Ubuntu); `make NO_FFI=1` does without. The static
-  tarball and the browser build can't load libraries, so there FFI reaches only the SQLite inside d6.
 - The release tarballs (`d6-VERSION-linux-x86_64.tar.gz` and `-aarch64`, which `mise use
   github:diamond-language/d6` installs) are now the static musl build. They run on any Linux of
   their architecture, old or new, glibc or musl, with no shared libraries to install: the old
@@ -139,10 +150,10 @@ come only in minor releases, marked **Breaking** here.
   Ubuntu, Debian, Fedora, Arch, Alpine and openSUSE containers.
 
 ### Fixed
+
 - Small writes on a TCP connection leave at once. The second of two in a row used to wait 40 ms or
   more, until the other side acknowledged the first (Nagle's algorithm). This covers connections a
-  server accepts, nonblocking ones and TLS.
-
+  program opens or accepts, nonblocking ones and TLS.
 - A prepared MySQL or MariaDB statement keeps working after its table gains, loses or renames a
   column. It used to fail and leave the connection unusable.
 - A MySQL or MariaDB procedure that fails after its first result raises `MySQLError` from a
