@@ -7,6 +7,8 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+## 3.0.0-rc1
+
 ### Removed
 
 - **Breaking:** the built-in database drivers. `SQLite3`, `PostgreSQL` and `MySQL` now come from
