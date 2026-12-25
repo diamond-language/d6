@@ -5,7 +5,10 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
-## Unreleased
+## 2.6.0
+
+Released 2026-12-25. See the [release notes](docs/release-2.6.0.md) and
+[download packages](https://github.com/diamond-language/d6/releases/tag/v2.6.0).
 
 ### Added
 
@@ -99,6 +102,9 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- Small writes on a TCP connection leave at once. The second of two in a row used to wait 40 ms or
+  more, until the other side acknowledged the first (Nagle's algorithm). This covers connections a
+  program opens or accepts, nonblocking ones and TLS.
 - A prepared MySQL or MariaDB statement keeps working after its table gains, loses or renames a
   column. It used to fail and leave the connection unusable.
 - A MySQL or MariaDB procedure that fails after its first result raises `MySQLError` from a

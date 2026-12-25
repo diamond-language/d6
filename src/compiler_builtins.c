@@ -1161,16 +1161,6 @@ uint16_t parse_file_call(Compiler *compiler) {
     return 0;
 }
 
-/* `SQLite3.open(path)` or `SQLite3.open(path, mode)`. `mode`, when given,
- * is a String -- "r" (read-only, error if missing), "rw" (read-write, error
- * if missing), or "rwc" (read-write, created if missing -- sqlite3_open's
- * own default, spelled out explicitly rather than just being what you get
- * from omitting the argument) -- validated and translated to sqlite3_open_v2
- * flags at runtime (DIAMOND_OP_SQLITE3_OPEN), the same "string mode,
- * runtime-validated" shape File.open's own mode argument already uses.
- * Omitted mode compiles a NIL third register, the sentinel the VM checks to
- * fall back to plain sqlite3_open unchanged -- mirrors parse_exit_call's own
- * compile-time default-when-omitted pattern. */
 /* d6 3.0 moves the database drivers into cuts. Reports the program's first use of `driver`,
  * whose name is the token before the current one, unless the program loads `cut` somewhere: the
  * loader leaves a "#require_cut NAME" comment where it does. Code inside an installed cut (a
@@ -1195,6 +1185,16 @@ static void warn_missing_cut(Compiler *compiler,const char *driver,const char *c
     deprecate_at(compiler,compiler->previous.span,message);
 }
 
+/* `SQLite3.open(path)` or `SQLite3.open(path, mode)`. `mode`, when given,
+ * is a String -- "r" (read-only, error if missing), "rw" (read-write, error
+ * if missing), or "rwc" (read-write, created if missing -- sqlite3_open's
+ * own default, spelled out explicitly rather than just being what you get
+ * from omitting the argument) -- validated and translated to sqlite3_open_v2
+ * flags at runtime (DIAMOND_OP_SQLITE3_OPEN), the same "string mode,
+ * runtime-validated" shape File.open's own mode argument already uses.
+ * Omitted mode compiles a NIL third register, the sentinel the VM checks to
+ * fall back to plain sqlite3_open unchanged -- mirrors parse_exit_call's own
+ * compile-time default-when-omitted pattern. */
 uint16_t parse_sqlite3_open_call(Compiler *compiler) {
     warn_missing_cut(compiler,"SQLite3","sqlite3");
     advance_token(compiler); /* consume '.' */

@@ -1,0 +1,41 @@
+# Two small writes in a row both leave at once, from either end of a connection. The kernel used to
+# hold the second back until the other side acknowledged the first, which takes 40 ms or more.
+def waits(conn)
+  slow = 0
+  10.times() do
+    conn.gets()
+    started = Time.monotonic()
+    conn.gets()
+    slow = slow + 1 if Time.monotonic() - started > 0.03
+    conn.write("ok\n")
+  end
+  slow
+end
+
+def talk(conn)
+  10.times() do
+    conn.write("one\n")
+    conn.write("two\n")
+    conn.gets()
+  end
+end
+
+def client(port)
+  conn = TCPSocket.connect("127.0.0.1", port)
+  slow = waits(conn)
+  talk(conn)
+  conn.close()
+  slow
+end
+
+server = TCPServer.listen(0, host: "127.0.0.1")
+worker = Thread.new(client, server.port())
+conn = server.accept()
+talk(conn)
+from_client = waits(conn)
+from_server = worker.join()
+# A busy machine can delay a few; held-back writes delay nearly all.
+puts(from_server < 5)
+puts(from_client < 5)
+conn.close()
+server.close()
