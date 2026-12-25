@@ -41,7 +41,8 @@ db = SQLite3.open("data.db")
 ### Moving from d6 2.x
 
 The drivers were built into d6 until 3.0. The same cuts exist for d6 2.x, where they use the
-built-in drivers, so a program can load them first and move to 3.0 later:
+built-in drivers, so a program can load them first and move to 3.0 later. d6 2.6 warns about
+a program that opens a database without its cut:
 
 1. On 2.x, run `facet add sqlite3` (or `postgresql`, `mysql`) and add the `require_cut` line.
 2. On 3.0, run `facet update` to fetch the release that brings the driver.

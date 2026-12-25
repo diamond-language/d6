@@ -105,7 +105,9 @@ program is compiled, and again when it runs from its bytecode cache. Uses that
 depend on a value are reported while the program runs, once per call site. Code
 in the core library is never reported; code in cuts is reported like your own,
 with the cut's path. The language server marks deprecated code in your editor.
-2.0 itself has no deprecations yet.
+3.0 itself has no deprecations yet. d6 2.6 reports a program that opens a database without
+loading its cut; on 3.0 that is a compile error (see [the database
+cuts](databases.md#the-database-cuts)).
 
 `DIAMOND_DEPRECATIONS` controls the warnings:
 
