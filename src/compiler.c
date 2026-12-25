@@ -2539,7 +2539,7 @@ static void fail_undefined_name(Compiler *compiler,DiamondSpan name) {
         const char *cut=database_cut(text,name.length);
         if(cut!=nullptr)
             snprintf(message,sizeof message,"undefined constant '%.*s': add `require_cut \"%s\"`, "
-                "after `facet add %s`",length,text,cut,cut);
+                "after `facet add %s`; if it is there, run `facet update`",length,text,cut,cut);
         else
             snprintf(message,sizeof message,"undefined constant '%.*s'",length,text);
     }
@@ -3182,13 +3182,13 @@ int resolve_type_name(Compiler *compiler,const char *name,DiamondSpan diagnostic
      * never exists, hits this exact fail() again for real. */
     if(!compiler->discovery_pass) {
         const char *cut=database_cut(name,strlen(name));
-        char message[200];
+        char message[256];
         if(strcmp(name,"Self")==0)
             snprintf(message,sizeof message,
                 "Self is only allowed as the return type of a class's method, or in a union there");
         else if(cut!=nullptr)
             snprintf(message,sizeof message,"unknown type annotation '%s': add `require_cut \"%s\"`, "
-                "after `facet add %s`",name,cut,cut);
+                "after `facet add %s`; if it is there, run `facet update`",name,cut,cut);
         else
             snprintf(message,sizeof message,"unknown type annotation");
         fail(compiler,diagnostic,message);

@@ -13,7 +13,7 @@ come only in minor releases, marked **Breaking** here.
   the `sqlite3`, `postgresql` and `mysql` cuts, with the same methods, results and error classes.
   - Run `facet add sqlite3` (or `postgresql`, `mysql`) and add `require_cut "sqlite3"`. The
     compiler says so when it meets one of the names. A project that already lists the cut for
-    2.x runs `facet update`.
+    2.x runs `facet update`. [Upgrading to 3.0](docs/release-3.0.0.md) has the steps.
   - SQLite's library is loaded when a program first uses the cut, so the machine it runs on needs
     it. The static tarball has it inside. PostgreSQL and MySQL need no client library.
   - The type name `Statement` is gone. A prepared statement is a `SQLite3Statement`,
@@ -31,7 +31,6 @@ come only in minor releases, marked **Breaking** here.
   a socket file, and behave like the TCP calls.
 - `PBKDF2.sha256(password, salt, iterations, length = 32)` derives a key from a password.
 - The `sqlite3` cut 1.1.0 is SQLite through FFI, with the built-in driver's API.
-  It is the first step of moving the database drivers out of the core in 3.0.
 - The `postgresql` cut 1.1.0 is a PostgreSQL driver written in d6, with the built-in
   driver's API and no libpq. It connects over TCP, TLS or a Unix socket.
 - The `mysql` cut 1.1.0 does the same for MySQL and MariaDB. It can also encrypt the

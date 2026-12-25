@@ -47,7 +47,8 @@ a program that opens a database without its cut:
 1. On 2.x, run `facet add sqlite3` (or `postgresql`, `mysql`) and add the `require_cut` line.
 2. On 3.0, run `facet update` to fetch the release that brings the driver.
 
-Method names, results and error classes are the same. Each cut's README lists what differs:
+[Upgrading to 3.0](release-3.0.0.md) has every step and what changes. Method names, results and
+error classes are the same. Each cut's README lists what differs:
 [sqlite3](../packages/sqlite3/README.md#differences-from-the-built-in-driver),
 [postgresql](../packages/postgresql/README.md#differences-from-the-built-in-driver) and
 [mysql](../packages/mysql/README.md#differences-from-the-built-in-driver).

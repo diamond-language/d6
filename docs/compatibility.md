@@ -106,8 +106,8 @@ depend on a value are reported while the program runs, once per call site. Code
 in the core library is never reported; code in cuts is reported like your own,
 with the cut's path. The language server marks deprecated code in your editor.
 3.0 itself has no deprecations yet. d6 2.6 reports a program that opens a database without
-loading its cut; on 3.0 that is a compile error (see [the database
-cuts](databases.md#the-database-cuts)).
+loading its cut; on 3.0 that is a compile error (see [upgrading to
+3.0](release-3.0.0.md)).
 
 `DIAMOND_DEPRECATIONS` controls the warnings:
 

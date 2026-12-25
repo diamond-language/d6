@@ -27,6 +27,8 @@ Nothing blocks it. These were checked on 2026-12-25:
 - **Our server has SQLite's library** (`libsqlite3-0`). Other hosts that run standalone backends need it too.
 - **The live-data trial passed on the finished 3.0** (see Risks).
 
+The release notes and upgrade guide are written (`docs/release-3.0.0.md`). A Mac CI run should pass before the tag.
+
 At the release: publish the 1.1.0 cuts and the cuts that need them, then move the apps.
 
 ## Limits set for step 8

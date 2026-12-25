@@ -507,7 +507,7 @@ def database_cut_hint(name)
     "PostgreSQLError" => "postgresql", "MySQL" => "mysql", "MySQLError" => "mysql"}
   cut = databases[name]
   return nil if cut == nil
-  "add `require_cut \"#{cut}\"`, after `facet add #{cut}`"
+  "add `require_cut \"#{cut}\"`, after `facet add #{cut}`; if it is there, run `facet update`"
 end
 
 def undefined_name_message(name)
