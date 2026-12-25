@@ -377,11 +377,9 @@ these blocking calls:
 - a TCP or TLS connect, including its host-name lookup, a TLS handshake (client or
   `accept`), and TLS reads and writes;
 - `Process.run`, whose child is killed;
-- a SQLite, PostgreSQL or MySQL/MariaDB query, cancelled with `sqlite3_interrupt` or
-  `PQcancel`, or by shutting the connection's socket down, which leaves that connection
-  unusable;
-- `MySQL.open`'s host-name lookup, connect and handshake. The connector runs on a helper
-  thread, and an abandoned attempt cleans up after itself when the connector returns;
+- a SQLite query, cancelled with `sqlite3_interrupt`;
+- a PostgreSQL or MySQL/MariaDB connect or query, which is a socket wait like the ones above.
+  The connection is closed, and the server may finish the query;
 - reads from a pipe or device the worker opened itself (a named pipe, say);
 - `gets()` on standard input, including a worker queued behind another reader. A
   partial line an interrupted reader consumed is finished by the next `gets()`, and no

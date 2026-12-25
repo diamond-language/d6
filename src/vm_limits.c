@@ -11,12 +11,6 @@
 #include <string.h>
 #include <time.h>
 #include <limits.h>
-#ifndef DIAMOND_NO_SQLITE
-#include <sqlite3.h>
-#endif
-#ifndef DIAMOND_NO_POSTGRES
-#include <libpq-fe.h>
-#endif
 
 /* The three DIAMOND_MAX_* budgets bound the whole process, not each VM: a
  * program that spawns threads, supervised children or ProgramBuilder runs would
@@ -216,16 +210,13 @@ DiamondVmStatus wait_fd_interruptible(DiamondVm *vm,int fd,short events) {
     }
 }
 
-bool vm_blocking_call_begin(DiamondVm *vm,int kind,void *handle) {
+bool vm_blocking_call_begin(DiamondVm *vm,const FfiInterrupt *interrupt) {
     if(vm->interrupt_flag==nullptr)return true;
     pthread_mutex_lock(&vm->blocking_call_lock);
     /* The interrupting thread sets the flag before it takes this lock, so
      * either this sees the flag or that thread sees the registration. */
     const bool interrupted=vm_interrupt_requested(vm);
-    if(!interrupted) {
-        vm->blocking_call_kind=kind;
-        vm->blocking_call_handle=handle;
-    }
+    if(!interrupted)vm->blocking_call=interrupt;
     pthread_mutex_unlock(&vm->blocking_call_lock);
     return !interrupted;
 }
@@ -233,34 +224,18 @@ bool vm_blocking_call_begin(DiamondVm *vm,int kind,void *handle) {
 void vm_blocking_call_end(DiamondVm *vm) {
     if(vm->interrupt_flag==nullptr)return;
     pthread_mutex_lock(&vm->blocking_call_lock);
-    vm->blocking_call_kind=0;
-    vm->blocking_call_handle=nullptr;
+    vm->blocking_call=nullptr;
     pthread_mutex_unlock(&vm->blocking_call_lock);
 }
 
 void vm_blocking_call_interrupt(DiamondVm *vm) {
     pthread_mutex_lock(&vm->blocking_call_lock);
-    if(vm->blocking_call_handle!=nullptr) {
-        if(vm->blocking_call_kind==DIAMOND_BLOCKING_SQLITE) {
-#ifndef DIAMOND_NO_SQLITE
-            sqlite3_interrupt((sqlite3 *)vm->blocking_call_handle);
-#endif
-        } else if(vm->blocking_call_kind==DIAMOND_BLOCKING_POSTGRES) {
-#ifndef DIAMOND_NO_POSTGRES
-            char ignored[256];
-            (void)PQcancel((PGcancel *)vm->blocking_call_handle,ignored,sizeof ignored);
-#endif
-        } else if(vm->blocking_call_kind==DIAMOND_BLOCKING_FFI) {
-            const FfiInterrupt *interrupt=vm->blocking_call_handle;
-            interrupt->call(interrupt->argument);
-        } else if(vm->blocking_call_kind==DIAMOND_BLOCKING_MYSQL)
-            (void)shutdown((int)((intptr_t)vm->blocking_call_handle-1),SHUT_RDWR);
-    }
+    if(vm->blocking_call!=nullptr)vm->blocking_call->call(vm->blocking_call->argument);
     pthread_mutex_unlock(&vm->blocking_call_lock);
 }
 
 /* Stops a supervised child's running attempt: sets its interrupt flag, arms the
- * per-instruction check and cancels a database call it is blocked in. Called
+ * per-instruction check and cancels a C call it is blocked in. Called
  * with the supervisor lock held (it keeps running_vm valid). */
 void supervisor_interrupt_child(DiamondSupervisorChild *child) {
     if(child->running_vm!=nullptr)
@@ -271,7 +246,7 @@ void supervisor_interrupt_child(DiamondSupervisorChild *child) {
 }
 
 /* Stops a thread started by an interrupted VM: arms its interrupt flag, the
- * per-instruction check and any database call it is blocked in. Has an effect
+ * per-instruction check and any C call it is blocked in. Has an effect
  * only on a thread whose child VM carries the flag (see THREAD_NEW). */
 void thread_interrupt(DiamondThread *thread) {
     if(thread==nullptr||!thread->spawned||thread->joined)return;

@@ -317,7 +317,7 @@ static uint16_t parse_channel_select_call(Compiler *compiler,bool send) {
  * literal keyword 'new'" check parse_thread_new_call already needs
  * (Channel.new, like Thread.new/Fiber.new, is recognized by the literal
  * 'new' method name, not a dedicated bare `Channel(...)` form the way
- * File.open/SQLite3.open use their own distinct names). */
+ * File.open uses its own distinct name). */
 uint16_t parse_channel_new_call(Compiler *compiler) {
     advance_token(compiler); /* consume '.' */
     if(compiler->current.kind==DIAMOND_TOKEN_IDENTIFIER&&
@@ -906,8 +906,7 @@ static uint16_t parse_file_path_unary_call(Compiler *compiler,DiamondFilePathFun
 
 /* `File.basename(path, suffix = nil)`/`.expand_path(path, base = nil)`
  * -- a required String argument plus an optional second String,
- * defaulting to a compile-time NIL when omitted (same default-argument
- * shape parse_sqlite3_open_call's own optional mode uses). */
+ * defaulting to a compile-time NIL when omitted. */
 static uint16_t parse_file_path_binary_call(Compiler *compiler,DiamondFilePathFunction id) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after File path method name");
@@ -1160,158 +1159,6 @@ uint16_t parse_file_call(Compiler *compiler) {
         "symlink?/delete/rename/publish/sync/join/dirname/basename/extname/absolute?/directory?/"
         "expand_path)");
     return 0;
-}
-
-/* `SQLite3.open(path)` or `SQLite3.open(path, mode)`. `mode`, when given,
- * is a String -- "r" (read-only, error if missing), "rw" (read-write, error
- * if missing), or "rwc" (read-write, created if missing -- sqlite3_open's
- * own default, spelled out explicitly rather than just being what you get
- * from omitting the argument) -- validated and translated to sqlite3_open_v2
- * flags at runtime (DIAMOND_OP_SQLITE3_OPEN), the same "string mode,
- * runtime-validated" shape File.open's own mode argument already uses.
- * Omitted mode compiles a NIL third register, the sentinel the VM checks to
- * fall back to plain sqlite3_open unchanged -- mirrors parse_exit_call's own
- * compile-time default-when-omitted pattern. */
-uint16_t parse_sqlite3_open_call(Compiler *compiler) {
-    advance_token(compiler); /* consume '.' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
-       !name_equals(compiler,"open",compiler->current.span,false)) {
-        fail(compiler,compiler->current.span,"expected 'open' after 'SQLite3'");
-        return 0;
-    }
-    advance_token(compiler); /* consume 'open' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
-        fail(compiler,compiler->current.span,"expected '(' after 'SQLite3.open'");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t path_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    uint16_t mode_register;
-    if(compiler->current.kind==DIAMOND_TOKEN_COMMA) {
-        advance_token(compiler);
-        skip_newlines(compiler);
-        mode_register=parse_expression(compiler);
-        skip_newlines(compiler);
-    } else {
-        mode_register=allocate_register(compiler);
-        emit_instruction(compiler,DIAMOND_OP_NIL,mode_register,0,0,1);
-    }
-    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
-        fail(compiler,compiler->current.span,"expected ')' after SQLite3.open arguments");
-        return 0;
-    }
-    advance_token(compiler);
-    const uint16_t dest=allocate_register(compiler);
-    emit_opcode(compiler,DIAMOND_OP_SQLITE3_OPEN);
-    emit_register(compiler,dest);
-    emit_register(compiler,path_register);
-    emit_register(compiler,mode_register);
-    return dest;
-}
-
-uint16_t parse_postgres_open_call(Compiler *compiler) {
-    advance_token(compiler); /* consume '.' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
-       !name_equals(compiler,"open",compiler->current.span,false)) {
-        fail(compiler,compiler->current.span,"expected 'open' after 'PostgreSQL'");
-        return 0;
-    }
-    advance_token(compiler); /* consume 'open' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
-        fail(compiler,compiler->current.span,"expected '(' after 'PostgreSQL.open'");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t conninfo_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
-        fail(compiler,compiler->current.span,"expected ')' after PostgreSQL.open arguments");
-        return 0;
-    }
-    advance_token(compiler);
-    const uint16_t dest=allocate_register(compiler);
-    emit_opcode(compiler,DIAMOND_OP_POSTGRES_OPEN);
-    emit_register(compiler,dest);
-    emit_register(compiler,conninfo_register);
-    return dest;
-}
-
-/* `MySQL.open(host, user, password, database, port)` -- unlike
- * PostgreSQL.open's single conninfo String (libpq parses that key=value
- * format itself), MariaDB Connector/C's mysql_real_connect wants these as
- * discrete arguments with no such string to parse, so this takes them the
- * same explicit way rather than inventing a DSN mini-language this project
- * would then own the parsing/escaping/documentation of. Five required
- * positional arguments, comma-separated like TCPSocket.connect's host/port
- * pair, just longer -- no optional/defaulted trailing argument the way
- * TCPServer.listen's reuse_port is, since a bind port default would hide a
- * real, easy-to-get-wrong choice (3306 vs. a nonstandard port) rather than
- * a rarely-needed knob. */
-uint16_t parse_mysql_open_call(Compiler *compiler) {
-    advance_token(compiler); /* consume '.' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_IDENTIFIER||
-       !name_equals(compiler,"open",compiler->current.span,false)) {
-        fail(compiler,compiler->current.span,"expected 'open' after 'MySQL'");
-        return 0;
-    }
-    advance_token(compiler); /* consume 'open' */
-    if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
-        fail(compiler,compiler->current.span,"expected '(' after 'MySQL.open'");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t host_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
-        fail(compiler,compiler->current.span,"expected ',' after MySQL.open host");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t user_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
-        fail(compiler,compiler->current.span,"expected ',' after MySQL.open user");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t password_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
-        fail(compiler,compiler->current.span,"expected ',' after MySQL.open password");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t database_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_COMMA) {
-        fail(compiler,compiler->current.span,"expected ',' after MySQL.open database");
-        return 0;
-    }
-    advance_token(compiler);
-    skip_newlines(compiler);
-    const uint16_t port_register=parse_expression(compiler);
-    skip_newlines(compiler);
-    if(compiler->current.kind!=DIAMOND_TOKEN_RIGHT_PAREN) {
-        fail(compiler,compiler->current.span,"expected ')' after MySQL.open arguments");
-        return 0;
-    }
-    advance_token(compiler);
-    const uint16_t dest=allocate_register(compiler);
-    emit_opcode(compiler,DIAMOND_OP_MYSQL_OPEN);
-    emit_register(compiler,dest);
-    emit_register(compiler,host_register);
-    emit_register(compiler,user_register);
-    emit_register(compiler,password_register);
-    emit_register(compiler,database_register);
-    emit_register(compiler,port_register);
-    return dest;
 }
 
 uint16_t parse_regexp_new_call(Compiler *compiler) {
@@ -2368,8 +2215,7 @@ static uint16_t parse_time_zero_argument_call(Compiler *compiler,
     return dest;
 }
 
-/* Time.at(epoch) -- the numeric Time constructor taking an argument;
- * mirrors parse_sqlite3_open_call's own one-argument-constructor shape. */
+/* Time.at(epoch) -- the numeric Time constructor taking an argument. */
 static uint16_t parse_time_at_call(Compiler *compiler) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after 'Time.at'");
@@ -2898,8 +2744,7 @@ uint16_t parse_zlib_call(Compiler *compiler) {
 
 /* Tensor.zeros(rows, cols) -- both arguments are arbitrary Int
  * expressions, runtime-validated in the DIAMOND_OP_TENSOR_ZEROS
- * handler (compiler has no way to know their runtime type here,
- * same as SQLite3.open's own path/mode arguments). */
+ * handler (the compiler can't know their runtime type here). */
 static uint16_t parse_tensor_zeros_call(Compiler *compiler) {
     if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_PAREN) {
         fail(compiler,compiler->current.span,"expected '(' after 'Tensor.zeros'");

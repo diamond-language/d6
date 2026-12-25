@@ -2509,6 +2509,17 @@ uint16_t parse_literal(Compiler *compiler) {
     return destination;
 }
 
+/* The cut that defines a name the built-in database drivers had until 3.0, or nullptr. */
+static const char *database_cut(const char *name,size_t length) {
+    static const char *const databases[][2]={
+        {"SQLite3","sqlite3"},{"SQLite3Error","sqlite3"},{"PostgreSQL","postgresql"},
+        {"PostgreSQLError","postgresql"},{"MySQL","mysql"},{"MySQLError","mysql"}};
+    for(size_t index=0;index<sizeof databases/sizeof *databases;index++)
+        if(strlen(databases[index][0])==length&&memcmp(databases[index][0],name,length)==0)
+            return databases[index][1];
+    return nullptr;
+}
+
 /* A bare name that is no local, capture, function or class. A capitalized
  * one is most likely a module written as a value; say that rather than
  * calling it a local variable. */
@@ -2524,8 +2535,14 @@ static void fail_undefined_name(Compiler *compiler,DiamondSpan name) {
     if(find_module(compiler,name)>=0)
         snprintf(message,sizeof message,"'%.*s' is a module, and a module is not a value: "
             "call its methods, as in %.*s.name(...)",length,text,length,text);
-    else
-        snprintf(message,sizeof message,"undefined constant '%.*s'",length,text);
+    else {
+        const char *cut=database_cut(text,name.length);
+        if(cut!=nullptr)
+            snprintf(message,sizeof message,"undefined constant '%.*s': add `require_cut \"%s\"`, "
+                "after `facet add %s`",length,text,cut,cut);
+        else
+            snprintf(message,sizeof message,"undefined constant '%.*s'",length,text);
+    }
     fail(compiler,name,message);
 }
 
@@ -3163,10 +3180,19 @@ int resolve_type_name(Compiler *compiler,const char *name,DiamondSpan diagnostic
      * pass runs with every declaration already known up front, so it
      * either resolves this correctly there or, if the name genuinely
      * never exists, hits this exact fail() again for real. */
-    if(!compiler->discovery_pass)
-        fail(compiler,diagnostic,strcmp(name,"Self")==0?
-             "Self is only allowed as the return type of a class's method, or in a union there":
-             "unknown type annotation");
+    if(!compiler->discovery_pass) {
+        const char *cut=database_cut(name,strlen(name));
+        char message[200];
+        if(strcmp(name,"Self")==0)
+            snprintf(message,sizeof message,
+                "Self is only allowed as the return type of a class's method, or in a union there");
+        else if(cut!=nullptr)
+            snprintf(message,sizeof message,"unknown type annotation '%s': add `require_cut \"%s\"`, "
+                "after `facet add %s`",name,cut,cut);
+        else
+            snprintf(message,sizeof message,"unknown type annotation");
+        fail(compiler,diagnostic,message);
+    }
     return DIAMOND_TYPE_NIL;
 }
 

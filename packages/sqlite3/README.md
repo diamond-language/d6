@@ -28,5 +28,5 @@ parameters, results and errors.
 - A connection keeps its last 64 statements compiled, so repeating the same SQL through
   `execute` or `query` is faster. Pass values as parameters: SQL with values written into it is
   a new statement every time.
-- `--sandbox` counts it as `ffi`, not `database`.
+- `--sandbox` counts it as `ffi`. The built-in driver had a category of its own, `database`.
 - Error messages about parameters are worded differently. The error classes are the same.

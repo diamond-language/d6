@@ -91,7 +91,7 @@ jobs:
           cc /tmp/dl_probe.c -o /tmp/dl_probe -ldl 2>&1 && echo "LDL LINKS OK" || echo "LDL LINK FAILED"
           echo "=== -lcrypt probe ==="
           cc /tmp/crypt_probe.c -o /tmp/crypt_probe2 -lcrypt 2>&1 && echo "LCRYPT LINKS OK" || echo "LCRYPT LINK FAILED"
-          echo "=== openssl/sqlite3/libpq/mariadb via brew ==="
+          echo "=== openssl/sqlite3 via brew ==="
           brew list openssl@3 >/dev/null 2>&1 && echo "openssl@3 preinstalled" || echo "openssl@3 not preinstalled"
           brew list sqlite >/dev/null 2>&1 && echo "sqlite preinstalled" || echo "sqlite not preinstalled"
           echo "=== done ==="

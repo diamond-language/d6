@@ -27,28 +27,6 @@ typedef struct ssl_session_st SSL_SESSION;
  * (DiamondClosure.foreign_chunk below), never dereferenced. */
 typedef struct DiamondChunk DiamondChunk;
 
-/* Forward-declared for the same reason SSL/SSL_CTX are above: database
- * implementations include <sqlite3.h> when calling real sqlite3 functions.
- * Matches sqlite3.h's own `typedef struct sqlite3 sqlite3;` exactly. */
-typedef struct sqlite3 sqlite3;
-
-/* Forward-declared for the same reason sqlite3 is above: a prepared
- * statement handle, opaque here too. Matches sqlite3.h's own
- * `typedef struct sqlite3_stmt sqlite3_stmt;` exactly. */
-typedef struct sqlite3_stmt sqlite3_stmt;
-
-/* Forward-declared for the same reason sqlite3 is above: database
- * implementations include <libpq-fe.h> when calling real libpq functions. Matches
- * libpq-fe.h's own `typedef struct pg_conn PGconn;` exactly. */
-typedef struct pg_conn PGconn;
-
-/* Forward-declared for the same reason PGconn is above: database
- * implementations include <mysql.h> when calling real MariaDB Connector/C
- * functions. Matches mysql.h's own
- * `typedef struct st_mysql MYSQL;` exactly. */
-typedef struct st_mysql MYSQL;
-typedef struct st_mysql_stmt MYSQL_STMT;
-
 typedef enum DiamondObjectKind : uint8_t {
     DIAMOND_OBJECT_STRING,
     DIAMOND_OBJECT_INSTANCE,
@@ -67,10 +45,6 @@ typedef enum DiamondObjectKind : uint8_t {
     DIAMOND_OBJECT_REGEXP,
     DIAMOND_OBJECT_PROGRAM_BUILDER,
     DIAMOND_OBJECT_THREAD,
-    DIAMOND_OBJECT_SQLITE3,
-    DIAMOND_OBJECT_STATEMENT,
-    DIAMOND_OBJECT_POSTGRES,
-    DIAMOND_OBJECT_MYSQL,
     DIAMOND_OBJECT_TIME,
     DIAMOND_OBJECT_PROCESS_RESULT,
     DIAMOND_OBJECT_PROCESS_HANDLE,
@@ -559,17 +533,6 @@ typedef struct DiamondRegexp {
     unsigned int options;
 } DiamondRegexp;
 
-/* Unlike DiamondRegexp, this *does* own a real OS resource (an open
- * database file, via sqlite3_open) -- closer in shape to
- * DiamondFileHandle than to DiamondRegexp. `db` is nulled by an explicit
- * #close() the same way DiamondFileHandle's `stream` is; both GC sweep
- * and VM teardown check for that sentinel before calling sqlite3_close,
- * making repeated/GC-time close idempotent. */
-typedef struct DiamondSqlite3Handle {
-    DiamondObject object;
-    sqlite3 *db;
-} DiamondSqlite3Handle;
-
 /* A dense, row-major matrix of doubles -- `data[]` is a flexible array
  * member, one malloc for the whole object (struct + payload), same
  * layout choice as DiamondString/DiamondSymbol. Unlike DiamondArray
@@ -649,56 +612,6 @@ static inline void ffi_memory_release(DiamondFfiMemory *handle) {
     else free(handle->memory);
     handle->memory=nullptr;
 }
-
-typedef struct DiamondDbPrepared {
-    struct DiamondDbPrepared *next;
-    size_t parameter_count;
-    union {
-        char name[40];
-        MYSQL_STMT *mysql;
-    };
-} DiamondDbPrepared;
-
-/* Network statements keep their connection alive. The connection's list
- * is weak in the GC and lets it invalidate statements before closing the
- * native session, regardless of sweep order. SQLite manages its own
- * lifetime through sqlite3_close_v2 and sqlite3_finalize. */
-typedef struct DiamondStatementHandle {
-    DiamondObject object;
-    DiamondObjectKind backend;
-    union {
-        sqlite3_stmt *stmt;
-        DiamondDbPrepared *prepared;
-    };
-    DiamondObject *owner;
-    struct DiamondStatementHandle *next_statement;
-    struct DiamondStatementHandle **previous_link;
-} DiamondStatementHandle;
-
-/* Same shape and same idempotent-close reasoning as DiamondSqlite3Handle
- * immediately above, just wrapping a libpq PGconn* (via PQconnectdb)
- * instead of a sqlite3*. `conn` is nulled by an explicit #close() and
- * checked before any other operation; both GC sweep and VM teardown check
- * that sentinel before calling PQfinish. */
-typedef struct DiamondPostgresHandle {
-    DiamondObject object;
-    PGconn *conn;
-    DiamondStatementHandle *statements;
-    DiamondDbPrepared *retired_statements;
-    uint64_t statement_sequence;
-} DiamondPostgresHandle;
-
-/* Same shape and same idempotent-close reasoning as DiamondPostgresHandle
- * immediately above, just wrapping a MYSQL* (via mysql_init +
- * mysql_real_connect) instead of a PGconn*. `conn` is nulled by an
- * explicit #close() and checked before any other operation; both GC
- * sweep and VM teardown check that sentinel before calling mysql_close. */
-typedef struct DiamondMysqlHandle {
-    DiamondObject object;
-    MYSQL *conn;
-    DiamondStatementHandle *statements;
-    DiamondDbPrepared *retired_statements;
-} DiamondMysqlHandle;
 
 /* Simpler still than DiamondRegexp: owns no OS resource and no second
  * allocation either -- just scalars. Freeing one is `free(pointer)`,

@@ -313,7 +313,9 @@ typedef enum DiamondOpCode : uint8_t {
      * codebase, not just an implementation detail. */
     DIAMOND_OP_GET_CVAR,
     DIAMOND_OP_SET_CVAR,
-    DIAMOND_OP_SQLITE3_OPEN,
+    /* dest, handle, number: a list of prepared statements to release (src/vm_wire.c), for the
+     * database cuts' private `__diamond_statement_release`. */
+    DIAMOND_OP_STATEMENT_RELEASE,
     DIAMOND_OP_CHECK_DESTRUCTURE_COUNT,
     DIAMOND_OP_TIME_MONOTONIC,
     DIAMOND_OP_TIME_NOW,
@@ -337,8 +339,11 @@ typedef enum DiamondOpCode : uint8_t {
      * Comparable/`<=>` design doc): not a hot inner-loop operator the
      * way `<`/`==` are. */
     DIAMOND_OP_COMPARE,
-    DIAMOND_OP_POSTGRES_OPEN,
-    DIAMOND_OP_MYSQL_OPEN,
+    /* dest, buffer, offset, [names, kinds], rows: decodes a PostgreSQL reply's rows (src/vm_wire.c),
+     * for the `postgresql` cut's private `__diamond_postgres_rows`. */
+    DIAMOND_OP_POSTGRES_ROWS,
+    /* The same for MySQL's binary rows and the `mysql` cut's `__diamond_mysql_rows`. */
+    DIAMOND_OP_MYSQL_ROWS,
     /* `ClassName.define_method(name, callable)` -- redefine_method's
      * add-a-new-slot counterpart: appends a new DiamondMethod entry
      * (growing the class's method table if it is full; this is the first
@@ -714,14 +719,6 @@ typedef enum DiamondOpCode : uint8_t {
      * over an unencrypted connection uses. Only the private `__diamond_rsa_encrypt(key, data)`
      * emits it, for the `mysql` cut. */
     DIAMOND_OP_RSA_ENCRYPT,
-    /* dest, buffer, offset, [names, kinds], rows: decodes a PostgreSQL reply's rows (src/vm_wire.c),
-     * for the `postgresql` cut's private `__diamond_postgres_rows`. */
-    DIAMOND_OP_POSTGRES_ROWS,
-    /* dest, handle, number: a list of prepared statements to release (src/vm_wire.c), for the
-     * database cuts' private `__diamond_statement_release`. */
-    DIAMOND_OP_STATEMENT_RELEASE,
-    /* As POSTGRES_ROWS, for MySQL's binary rows and the `mysql` cut's `__diamond_mysql_rows`. */
-    DIAMOND_OP_MYSQL_ROWS,
     DIAMOND_OP_COUNT,
 } DiamondOpCode;
 
@@ -1056,9 +1053,6 @@ typedef enum DiamondBuiltinClass : uint8_t {
     DIAMOND_CLASS_REGEXP_ERROR,
     DIAMOND_CLASS_WOULD_BLOCK_ERROR,
     DIAMOND_CLASS_THREAD_ERROR,
-    DIAMOND_CLASS_SQLITE3_ERROR,
-    DIAMOND_CLASS_POSTGRES_ERROR,
-    DIAMOND_CLASS_MYSQL_ERROR,
     DIAMOND_CLASS_NO_METHOD_ERROR,
     DIAMOND_CLASS_JSON_ERROR,
     DIAMOND_CLASS_SUPERVISOR_ERROR,
@@ -1880,28 +1874,6 @@ typedef enum DiamondVmStatus : uint8_t {
      * failure rather than a clean, re-raisable exception. See
      * docs/threads.md. */
     DIAMOND_VM_THREAD_ERROR,
-    /* SQLite3.open/#execute/#query/#close failures: a bad path, a
-     * malformed statement, a bind/step error, or more than one
-     * semicolon-separated statement passed to a single call. Message is
-     * always sqlite3_errmsg(db) (or a locally-detected condition like
-     * the multi-statement guard), surfaced as SQLite3Error -- see
-     * exception_class_for_status. */
-    DIAMOND_VM_SQLITE3_ERROR,
-    /* PostgreSQL.open/#execute/#query/#close failures: an unreachable
-     * host or bad conninfo, a malformed statement, a bind/exec error, or
-     * a #last_insert_row_id() call before any sequence was used this
-     * session (SELECT lastval() itself raising). Message is always
-     * PQerrorMessage(conn) (open failures) or
-     * PQresultErrorMessage(res)/a locally-detected condition (everything
-     * else), surfaced as PostgreSQLError -- see exception_class_for_status. */
-    DIAMOND_VM_POSTGRES_ERROR,
-    /* MySQL.open/#execute/#query/#close failures: an unreachable host or
-     * bad credentials, a malformed statement, a bind/exec error, or the
-     * placeholder-count mismatch check mysql_stmt_param_count enables.
-     * Message is always mysql_error(conn) (open failures) or
-     * mysql_stmt_error(stmt)/a locally-detected condition (everything
-     * else), surfaced as MySQLError -- see exception_class_for_status. */
-    DIAMOND_VM_MYSQL_ERROR,
     /* An ordinary instance method call found no method of that name on
      * the receiver's class (superclass chain included) and the class has
      * no method_missing of its own either -- see method_missing_helper's
@@ -2547,12 +2519,11 @@ struct DiamondVm {
      * this table. */
     struct DiamondJitCallSite *jit_call_sites;
     size_t jit_call_site_count;
-    /* The native database call this VM is blocked in, so the thread that sets
-     * interrupt_flag can cancel it (sqlite3_interrupt, PQcancel). Only
-     * touched when interrupt_flag is set; see vm_blocking_call_begin. */
+    /* How to stop the C call this VM is blocked in (an FFI function with an interrupt), for the
+     * thread that sets interrupt_flag. Only touched when interrupt_flag is set; see
+     * vm_blocking_call_begin. */
     pthread_mutex_t blocking_call_lock;
-    int blocking_call_kind;
-    void *blocking_call_handle;
+    const struct FfiInterrupt *blocking_call;
     /* Set once, by maybe_collect (src/vm.c), the first time a configured
      * DIAMOND_MAX_MEMORY_BYTES budget is actually exceeded -- lets
      * exception_class_for_status tell "the OOM this program is seeing was

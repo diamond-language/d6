@@ -1,3 +1,5 @@
+require_cut "mysql"
+
 # MySQL.open waiting for a server that accepts the connection but never sends
 # its greeting is interrupted by Supervisor#stop(timeout_ms) instead of
 # keeping stop() waiting.

@@ -133,8 +133,7 @@ unannotated handlers match every raised d6 value.
 Every program includes `Exception`, `StandardError`, `RuntimeError`, `TypeError`,
 `ArgumentError`, `IndexError`, `ZeroDivisionError`, `RangeError`,
 `SystemStackError`, `FiberError`, `IOError`, `RegexpError`, `WouldBlockError`,
-`ThreadError`, `SQLite3Error`, `PostgreSQLError`, `MySQLError`, and
-`NoMethodError` (`src/compiler.c`'s own `builtins[DIAMOND_BUILTIN_CLASS_COUNT]`
+`ThreadError`, and `NoMethodError` (`src/compiler.c`'s own `builtins[DIAMOND_BUILTIN_CLASS_COUNT]`
 table is authoritative if this list and that table ever disagree again).
 Rescuable VM failures are materialized as instances of these
 classes, so nominal matching and the ordinary exception unwind path handle both

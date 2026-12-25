@@ -1260,7 +1260,7 @@ static DiamondVmStatus ffi_rows_run(DiamondVm *vm,const DiamondChunk *chunk,size
     status=ffi_rows_bind_all(vm,table,statement,parameters,&bound);
     if(status==DIAMOND_VM_OK&&bound!=0)code=bound;
     else while(status==DIAMOND_VM_OK) {
-        if(!vm_blocking_call_begin(vm,DIAMOND_BLOCKING_FFI,&interrupt)) {
+        if(!vm_blocking_call_begin(vm,&interrupt)) {
             status=DIAMOND_VM_INTERRUPTED;
             break;
         }

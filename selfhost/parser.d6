@@ -92,7 +92,6 @@ module Opcode
   SECURE_RANDOM_HEX = 115
   BCRYPT_HASH = 112
   BCRYPT_VERIFY = 113
-  SQLITE3_OPEN = 94
   THREAD_NEW = 91
   CHANNEL_NEW = 169
   CHANNEL_SELECT = 179
@@ -394,15 +393,12 @@ def find_builtin_class(name)
   # directly (plain sequential enum, no gaps), not counted by hand.
   return ["WouldBlockError", 12, 1, []] if name == "WouldBlockError"
   return ["ThreadError", 13, 1, []] if name == "ThreadError"
-  return ["SQLite3Error", 14, 1, []] if name == "SQLite3Error"
-  return ["PostgreSQLError", 15, 1, []] if name == "PostgreSQLError"
-  return ["MySQLError", 16, 1, []] if name == "MySQLError"
-  return ["NoMethodError", 17, 1, []] if name == "NoMethodError"
-  return ["JSONError", 18, 1, []] if name == "JSONError"
-  return ["SupervisorError", 19, 1, []] if name == "SupervisorError"
-  return ["SandboxError", 20, 1, []] if name == "SandboxError"
-  return ["ResourceLimitError", 21, 1, []] if name == "ResourceLimitError"
-  return ["FrozenError", 22, 1, []] if name == "FrozenError"
+  return ["NoMethodError", 14, 1, []] if name == "NoMethodError"
+  return ["JSONError", 15, 1, []] if name == "JSONError"
+  return ["SupervisorError", 16, 1, []] if name == "SupervisorError"
+  return ["SandboxError", 17, 1, []] if name == "SandboxError"
+  return ["ResourceLimitError", 18, 1, []] if name == "ResourceLimitError"
+  return ["FrozenError", 19, 1, []] if name == "FrozenError"
   nil
 end
 
@@ -505,9 +501,26 @@ def class_value_method?(name)
   name == "name" || name == "superclass" || name == "to_s" || name == "inspect"
 end
 
+# What to add for a name the built-in database drivers had until 3.0, or nil.
+def database_cut_hint(name)
+  databases = {"SQLite3" => "sqlite3", "SQLite3Error" => "sqlite3", "PostgreSQL" => "postgresql",
+    "PostgreSQLError" => "postgresql", "MySQL" => "mysql", "MySQLError" => "mysql"}
+  cut = databases[name]
+  return nil if cut == nil
+  "add `require_cut \"#{cut}\"`, after `facet add #{cut}`"
+end
+
 def undefined_name_message(name)
   return "undefined namespaced class" if name.include?("::")
+  hint = database_cut_hint(name)
+  return "undefined constant '#{name}': #{hint}" if hint != nil
   "undefined constant '" + name + "'"
+end
+
+def unknown_type_message(name)
+  hint = database_cut_hint(name)
+  return "unknown type annotation '#{name}': #{hint}" if hint != nil
+  "unknown type annotation"
 end
 
 def operator_method_token?(kind)
@@ -2740,7 +2753,7 @@ class Parser
 
   def resolve_type_name(name)
     type_id = self.find_type_name(name)
-    self.fail("unknown type annotation") if type_id == nil
+    self.fail(unknown_type_message(name)) if type_id == nil
     type_id || 0
   end
 
@@ -2804,7 +2817,7 @@ class Parser
       end
       if type_id == nil
         token = @type_name_tokens[name]
-        self.fail_at(token.start(), token.line(), token.column(), "unknown type annotation")
+        self.fail_at(token.start(), token.line(), token.column(), unknown_type_message(name))
       else
         self.check_class_type_arguments(entry[4], entry[5]) if entry[4][1] != nil
         @builder.patch_type_set_member(entry[0], entry[1], entry[2], type_id) unless @failed
@@ -4525,7 +4538,7 @@ class Parser
         self.patch_index(entry[0], entry[1], Type::CLASS_BASE + class_entry[1])
       else
         token = entry[3]
-        self.fail_at(token.start(), token.line(), token.column(), "unknown type annotation")
+        self.fail_at(token.start(), token.line(), token.column(), unknown_type_message(entry[2]))
       end
       index = index + 1
     end
@@ -11059,13 +11072,13 @@ class Parser
     return self.parse_diamond_terminal_call() if name == "__diamond_terminal" && self.find_function(name) == nil
     return self.parse_diamond_ffi_call() if name == "__diamond_ffi" && self.find_function(name) == nil
     if name == "__diamond_mysql_rows" && self.find_function(name) == nil
-      return self.parse_shaped_builtin_arguments(name, [name, 209, 4, 0, 0, Type::INT, nil])
+      return self.parse_shaped_builtin_arguments(name, [name, 108, 4, 0, 0, Type::INT, nil])
     end
     if name == "__diamond_postgres_rows" && self.find_function(name) == nil
-      return self.parse_shaped_builtin_arguments(name, [name, 207, 4, 0, 0, Type::INT, nil])
+      return self.parse_shaped_builtin_arguments(name, [name, 107, 4, 0, 0, Type::INT, nil])
     end
     if name == "__diamond_statement_release" && self.find_function(name) == nil
-      return self.parse_shaped_builtin_arguments(name, [name, 208, 2, 0, 0, nil, nil])
+      return self.parse_shaped_builtin_arguments(name, [name, 94, 2, 0, 0, nil, nil])
     end
     if name == "__diamond_rsa_encrypt" && self.find_function(name) == nil
       return self.parse_shaped_builtin_arguments(name, [name, 206, 2, 0, 0, Type::STRING, nil])
@@ -12263,7 +12276,6 @@ class Parser
     return 5 if name == "Time"
     return 6 if name == "SecureRandom"
     return 7 if name == "BCrypt"
-    return 8 if name == "SQLite3"
     return 9 if name == "Thread"
     return 10 if name == "Channel"
     return 11 if name == "Supervisor"
@@ -12281,7 +12293,6 @@ class Parser
     return self.parse_time_call() if id == 5
     return self.parse_secure_random_call() if id == 6
     return self.parse_bcrypt_call() if id == 7
-    return self.parse_sqlite3_open_call() if id == 8
     return self.parse_thread_new_call() if id == 9
     return self.parse_channel_call() if id == 10
     return self.parse_supervisor_new_call() if id == 11
@@ -12496,42 +12507,6 @@ class Parser
     destination = self.allocate_register()
     self.emit_instruction3(if method == "hash" then Opcode::BCRYPT_HASH else Opcode::BCRYPT_VERIFY end,
       destination, password, second)
-    destination
-  end
-
-  # `SQLite3.open(path, mode = nil)`.
-  def parse_sqlite3_open_call()
-    self.advance_token()
-    if @current.kind() != :identifier || self.token_text(@current) != "open"
-      self.fail("expected 'open' after 'SQLite3'")
-      return 0
-    end
-    self.advance_token()
-    if @current.kind() != :left_paren
-      self.fail("expected '(' after 'SQLite3.open'")
-      return 0
-    end
-    self.advance_token()
-    self.skip_newlines()
-    path = self.parse_expression()
-    self.skip_newlines()
-    mode = 0
-    if @current.kind() == :comma
-      self.advance_token()
-      self.skip_newlines()
-      mode = self.parse_expression()
-      self.skip_newlines()
-    else
-      mode = self.allocate_register()
-      self.emit_instruction1(Opcode::NIL, mode)
-    end
-    if @current.kind() != :right_paren
-      self.fail("expected ')' after SQLite3.open arguments")
-      return 0
-    end
-    self.advance_token()
-    destination = self.allocate_register()
-    self.emit_instruction3(Opcode::SQLITE3_OPEN, destination, path, mode)
     destination
   end
 
@@ -12849,8 +12824,6 @@ class Parser
   # the required ones (nil when left out), `padding` nil registers always
   # follow, and the opcode takes dest then every argument register.
   def shaped_builtins() = {
-    "PostgreSQL" => [["open", 107, 1, 0, 0, nil, nil]],
-    "MySQL" => [["open", 108, 5, 0, 0, nil, nil]],
     "TLSSocket" => [["connect", 81, 2, 1, 0, nil, nil], ["start_handshake", 177, 2, 1, 0, nil, nil]],
     "TLSServer" => [["listen", 82, 3, 1, 0, nil, nil]],
     "DNS" => [["resolve", 176, 3, 0, 0, nil, nil]],

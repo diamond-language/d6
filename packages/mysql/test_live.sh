@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Opt-in: the cut against live MySQL and MariaDB servers in throwaway podman containers (or docker's,
-# through a `podman` on PATH). While the core still has its own driver, both run the same script and
-# must print the same; then the older MySQL suites run on the cut.
+# through a `podman` on PATH). `test/expected` is what d6 2.5.2's built-in driver printed for the
+# behaviour script on the same servers, and the cut must print the same.
 #   make test-database-dialects
 #   (or DIAMOND_BIN=../../build/d6 bash test_live.sh)
 d6="$(realpath "$(command -v "${DIAMOND_BIN:-d6}")")"
@@ -20,20 +20,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$project/built-in" "$project/cut/cuts" "$project/cut/packages" "$project/cut/tests"
+mkdir -p "$project/cut/cuts" "$project/cut/packages" "$project/cut/tests"
 cd "$project"
-cp "$root"/packages/mysql/test/{behaviour,run}.d6 built-in
-cp "$root"/packages/mysql/test/{behaviour,cut_only,dropped,logins}.d6 cut
-cp -r "$root/packages/mysql" "$root/packages/arel" cut/cuts/
+cp "$root"/packages/mysql/test/{run,behaviour,cut_only,dropped,logins}.d6 cut
+cp -r "$root"/packages/{mysql,postgresql,arel} cut/cuts/
 cp -r "$root/packages/arel" cut/packages/
 cp -r "$root/lib" cut/
-# The cut goes in front of each program that knows only the driver's names.
-with_cut() { { echo 'require_cut "mysql"'; cat "$1"; } > "$2"; }
-with_cut built-in/run.d6 cut/run.d6
-with_cut "$root/tests/database_prepared.d6" cut/tests/database_prepared.d6
-for dialect in mysql mariadb; do
-    with_cut "$root/packages/arel/test_${dialect}_dialect.d6" "cut/packages/arel/test_${dialect}_dialect.d6"
-done
+cp "$root/tests/database_prepared.d6" cut/tests/
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj "/CN=localhost" \
     -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
 
@@ -87,15 +80,14 @@ SQL
     echo "GRANT ALL ON *.* TO $([[ "$dialect" == mysql ]] && echo d6_sha2, d6_sha256, || echo d6_ed25519,) d6_native, d6_open, d6_tls;" | client
 
     echo "== $server"
-    (cd built-in && "$d6" run.d6 127.0.0.1 "$port" diamondtest) > built-in.out 2>&1 || true
-    (cd cut && "$d6" run.d6 127.0.0.1 "$port" diamondtest) > cut.out 2>&1 || true
-    if ! diff built-in.out cut.out; then
-        echo "mysql: the built-in driver (<) and the cut (>) differ on $server" >&2
+    (cd cut && "$d6" run.d6 127.0.0.1 "$port" diamondtest) > cut.all 2>&1 || true
+    # Whether 2,000 parameters overrun MariaDB's stack depends on the machine.
+    grep -av '^many parameters: ' cut.all > cut.out
+    if ! diff -a "$root/packages/mysql/test/expected/$dialect.txt" cut.out; then
+        echo "mysql: expected (<) and actual (>) output differ on $server" >&2
         exit 1
     fi
-    grep -q '^statement of a closed connection: ' cut.out
-    grep -q '^several results: \[\[{"a": 1}\], -1, \[{"n": 7}\]\]$' cut.out
-    echo "mysql: both drivers print the same $(wc -l < cut.out) lines"
+    echo "mysql: $(wc -l < cut.out) lines as the built-in driver printed them"
     cd cut
     "$d6" logins.d6 127.0.0.1 "$port" "$dialect" "$project/cert.pem"
     "$d6" cut_only.d6 127.0.0.1 "$port" diamondtest

@@ -2767,7 +2767,7 @@ static bool builtin_operand_layout(DiamondOpCode opcode, bool *writes_dest, uint
         case DIAMOND_OP_TENSOR_FROM_ARRAY: case DIAMOND_OP_TIME_AT: case DIAMOND_OP_TIME_PARSE:
         case DIAMOND_OP_TO_FLOAT: case DIAMOND_OP_TO_INT: case DIAMOND_OP_TO_SYMBOL:
         case DIAMOND_OP_YIELD: case DIAMOND_OP_CHANNEL_NEW: case DIAMOND_OP_SUPERVISOR_NEW:
-        case DIAMOND_OP_DIR_ENTRIES: case DIAMOND_OP_POSTGRES_OPEN:
+        case DIAMOND_OP_DIR_ENTRIES:
             *shorts = 1; return true;
         case DIAMOND_OP_FILE_JOIN:      /* dest, base, argc: reads base..base+argc-1 */
         case DIAMOND_OP_TIME_BUILD:     /* dest, base, mode */
@@ -2783,7 +2783,7 @@ static bool builtin_operand_layout(DiamondOpCode opcode, bool *writes_dest, uint
         case DIAMOND_OP_HMAC_SHA1: case DIAMOND_OP_HMAC_SHA256: case DIAMOND_OP_JSON_STRINGIFY_OPTIONS:
         case DIAMOND_OP_PROCESS_RUN_OPTIONS: case DIAMOND_OP_PROCESS_SPAWN_OPTIONS:
         case DIAMOND_OP_REGEXP_NEW: case DIAMOND_OP_SHIFT_LEFT: case DIAMOND_OP_SHIFT_RIGHT:
-        case DIAMOND_OP_SIGNAL_TRAP: case DIAMOND_OP_SQLITE3_OPEN: case DIAMOND_OP_TCP_CONNECT_NONBLOCK:
+        case DIAMOND_OP_SIGNAL_TRAP: case DIAMOND_OP_TCP_CONNECT_NONBLOCK:
         case DIAMOND_OP_TENSOR_ZEROS: case DIAMOND_OP_UDP_BIND: case DIAMOND_OP_CHANNEL_SELECT:
         case DIAMOND_OP_TCP_LISTEN: case DIAMOND_OP_TCP_LISTEN_NONBLOCK:
             *shorts = 2; return true;
@@ -2799,7 +2799,6 @@ static bool builtin_operand_layout(DiamondOpCode opcode, bool *writes_dest, uint
         case DIAMOND_OP_TLS_LISTEN: case DIAMOND_OP_PBKDF2: case DIAMOND_OP_POSTGRES_ROWS: case DIAMOND_OP_MYSQL_ROWS:
             *shorts = 4; return true;
         case DIAMOND_OP_COMPILE_METHOD:
-        case DIAMOND_OP_MYSQL_OPEN:
             *shorts = 5; return true;
         case DIAMOND_OP_EXIT:
             *writes_dest = false; *shorts = 0; return true;

@@ -10,3 +10,13 @@ mkdir "$project/cuts"
 cp -r "$root/packages/mysql" "$root/packages/minitest" "$project/cuts/"
 cd "$project"
 "$d6" "$root/packages/mysql/test/mysql_test.d6"
+
+# A server that stops answering must not hold up Supervisor#stop.
+for case in "$root"/packages/mysql/test/cases/*.d6; do
+    cp "$case" .
+    output="$(DIAMOND_PRINT_RESULT=1 timeout 60 "$d6" "$(basename "$case")" 2>&1)" || true
+    if [[ "$output" != "$(cat "${case%.d6}.expected")" ]]; then
+        printf 'FAIL %s\n%s\n' "$case" "$output" >&2
+        exit 1
+    fi
+done

@@ -334,8 +334,8 @@ jobs:
           ! unzip -l /tmp/d6-vscode.vsix | grep -q DEVELOPMENT.md
 
   # A build with every optional native library compiled out, on a machine that does not have
-  # their headers: proves MINIMAL=1 really drops them (SQLite, PostgreSQL, MySQL/MariaDB, zlib,
-  # OpenSSL).
+  # their headers: proves MINIMAL=1 really drops them (zlib,
+  # OpenSSL, libffi).
   test-minimal:
     needs: ci-images
     # Pulling the image from ghcr.io needs packages: read while it is private.
@@ -669,9 +669,9 @@ jobs:
 
   # A static musl kit (make aot-kit-cross STATIC=1) against the sysroot tools/musl_sysroot.sh
   # exports from the portable builder image, which holds every library as a static archive,
-  # MariaDB Connector/C and libxcrypt included. Kits for x86-64 and arm64 are built with clang
+  # libxcrypt included. Kits for x86-64 and arm64 are built with clang
   # in the fedora_cross image, and the static binaries they link run on the runner (arm64
-  # under qemu): MySQL and BCrypt must work in them.
+  # under qemu): SQLite and BCrypt must work in them.
   test-static-kit:
     needs: ci-images
     runs-on: ubuntu-latest
@@ -934,7 +934,7 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y gmake bash ripgrep gsed sqlite3 openssl postgresql16-client mariadb-connector-c libffi
+            pkg install -y gmake bash ripgrep gsed sqlite3 openssl libffi
           # FreeBSD's base `make` is BSD make (pmake), not GNU Make -- this
           # Makefile uses GNU-only syntax throughout (ifeq, $(wildcard ...),
           # $(shell ...)), so it needs invoking as `gmake` specifically, the
@@ -942,19 +942,6 @@ jobs:
           # base BSD one). Confirmed directly: the first real run here
           # failed immediately with pmake's own "Invalid character" parse
           # errors on every GNU Make construct in the file.
-          # CPPFLAGS_EXTRA/LDFLAGS_EXTRA are each one quoted argument per
-          # invocation below, not a $VAR-expanded, word-split string: both
-          # carry two paths -- mariadb-connector-c's FreeBSD port namespaces
-          # its own mysql.h under /usr/local/include/mariadb/ and
-          # libmariadb.so under /usr/local/lib/mariadb/, on top of the
-          # plain /usr/local prefix everything else (sqlite3, libpq) needs
-          # (confirmed directly via a diagnostic `find` in an earlier
-          # iteration -- same split Debian/Ubuntu's libmariadb-dev needs on
-          # Linux, see Makefile's own CPPFLAGS comment). An unquoted
-          # multi-word value here would fall apart into separate shell
-          # words, one of which (a bare -I.../mariadb or -L.../mariadb has
-          # no `=`) make would misparse as its own flag rather than part of
-          # the variable.
           # tests/collection_relay_contracts.sh (run by tests/run.sh) uses a
           # GNU sed extension (a :label/n/p/b loop) FreeBSD's base BSD sed
           # rejects outright ("unexpected EOF (pending }'s)") -- confirmed
@@ -1015,14 +1002,14 @@ jobs:
             mkdir -p /tmp/gnubin
             ln -sf "$(which gsed)" /tmp/gnubin/sed
             export PATH="/tmp/gnubin:$PATH"
-            DIAMOND_CASE_RUNNER=subprocess gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb' test
-            gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb' test-api
-            gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb' test-incremental-compile
-            gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb' test-compiled-prelude
-            gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb' test-fibers
-            gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb' test-fiber-run
-            gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb' test-lsp
-            gmake CC=clang CPPFLAGS_EXTRA='-I/usr/local/include -I/usr/local/include/mariadb' LDFLAGS_EXTRA='-L/usr/local/lib -L/usr/local/lib/mariadb' test-repl
+            DIAMOND_CASE_RUNNER=subprocess gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib test
+            gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib test-api
+            gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib test-incremental-compile
+            gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib test-compiled-prelude
+            gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib test-fibers
+            gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib test-fiber-run
+            gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib test-lsp
+            gmake CC=clang CPPFLAGS_EXTRA=-I/usr/local/include LDFLAGS_EXTRA=-L/usr/local/lib test-repl
 
   # A fifth genuinely different target -- macOS/Darwin, not a Linux or
   # BSD kernel/libc at all. Confirmed viable first via real hardware
@@ -1048,7 +1035,7 @@ jobs:
         with:
           fetch-depth: 1
       - name: Install dependencies (Homebrew)
-        run: brew install coreutils gnu-sed bash ripgrep openssl@3 sqlite postgresql@16 mariadb-connector-c libffi
+        run: brew install coreutils gnu-sed bash ripgrep openssl@3 sqlite libffi
       # BCrypt.hash needs libxcrypt's crypt_gensalt_rn/
       # CRYPT_GENSALT_IMPLEMENTS_AUTO_ENTROPY, unavailable with no
       # <crypt.h> at all on macOS (same as FreeBSD, confirmed directly) --
@@ -1092,11 +1079,7 @@ jobs:
           echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
           echo "$(brew --prefix bash)/bin" >> "$GITHUB_PATH"
       # CPPFLAGS_EXTRA/LDFLAGS_EXTRA carry each keg-only Homebrew
-      # package's own include/lib path (OpenSSL/sqlite/libpq directly,
-      # MariaDB Connector's mysql.h/libmariadb.dylib both further
-      # namespaced under its own include/mariadb the same way FreeBSD's
-      # port is) -- see Makefile's own CPPFLAGS comment for the Linux
-      # distro version of this same split. LDLIBS_CRYPT= (empty): macOS's
+      # package's own include/lib path. LDLIBS_CRYPT= (empty): macOS's
       # libSystem provides crypt() directly with no matching libcrypt
       # .dylib to link against, confirmed directly ("library 'crypt' not
       # found") -- LDLIBS_DL stays default, -ldl links fine on macOS
@@ -1105,13 +1088,13 @@ jobs:
       # knowledge rather than a real check.
       - name: make test (macOS)
         run: |
-          CPPFLAGS_EXTRA="-I$(brew --prefix openssl@3)/include -I$(brew --prefix sqlite)/include -I$(brew --prefix postgresql@16)/include -I$(brew --prefix mariadb-connector-c)/include -I$(brew --prefix mariadb-connector-c)/include/mariadb -I$(brew --prefix libffi)/include"
-          LDFLAGS_EXTRA="-L$(brew --prefix openssl@3)/lib -L$(brew --prefix sqlite)/lib -L$(brew --prefix postgresql@16)/lib -L$(brew --prefix mariadb-connector-c)/lib -L$(brew --prefix mariadb-connector-c)/lib/mariadb -L$(brew --prefix libffi)/lib"
+          CPPFLAGS_EXTRA="-I$(brew --prefix openssl@3)/include -I$(brew --prefix sqlite)/include -I$(brew --prefix libffi)/include"
+          LDFLAGS_EXTRA="-L$(brew --prefix openssl@3)/lib -L$(brew --prefix sqlite)/lib -L$(brew --prefix libffi)/lib"
           DIAMOND_CASE_RUNNER=subprocess bash tools/ci_watchdog.sh 12 make CC=clang LDLIBS_CRYPT= CPPFLAGS_EXTRA="$CPPFLAGS_EXTRA" LDFLAGS_EXTRA="$LDFLAGS_EXTRA" test
       - name: Focused test targets (macOS)
         run: |
-          CPPFLAGS_EXTRA="-I$(brew --prefix openssl@3)/include -I$(brew --prefix sqlite)/include -I$(brew --prefix postgresql@16)/include -I$(brew --prefix mariadb-connector-c)/include -I$(brew --prefix mariadb-connector-c)/include/mariadb -I$(brew --prefix libffi)/include"
-          LDFLAGS_EXTRA="-L$(brew --prefix openssl@3)/lib -L$(brew --prefix sqlite)/lib -L$(brew --prefix postgresql@16)/lib -L$(brew --prefix mariadb-connector-c)/lib -L$(brew --prefix mariadb-connector-c)/lib/mariadb -L$(brew --prefix libffi)/lib"
+          CPPFLAGS_EXTRA="-I$(brew --prefix openssl@3)/include -I$(brew --prefix sqlite)/include -I$(brew --prefix libffi)/include"
+          LDFLAGS_EXTRA="-L$(brew --prefix openssl@3)/lib -L$(brew --prefix sqlite)/lib -L$(brew --prefix libffi)/lib"
           make CC=clang LDLIBS_CRYPT= CPPFLAGS_EXTRA="$CPPFLAGS_EXTRA" LDFLAGS_EXTRA="$LDFLAGS_EXTRA" test-api
           make CC=clang LDLIBS_CRYPT= CPPFLAGS_EXTRA="$CPPFLAGS_EXTRA" LDFLAGS_EXTRA="$LDFLAGS_EXTRA" test-incremental-compile
           make CC=clang LDLIBS_CRYPT= CPPFLAGS_EXTRA="$CPPFLAGS_EXTRA" LDFLAGS_EXTRA="$LDFLAGS_EXTRA" test-compiled-prelude

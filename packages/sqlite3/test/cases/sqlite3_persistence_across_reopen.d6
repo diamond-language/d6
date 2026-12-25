@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+
 path = "/tmp/diamond_sqlite3_persistence_test.db"
 
 first = SQLite3.open(path)

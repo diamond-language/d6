@@ -1,0 +1,1 @@
+unknown type annotation 'MySQLError': add `require_cut "mysql"`, after `facet add mysql`

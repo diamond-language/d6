@@ -56,25 +56,23 @@ ALLOW` (only consulted once `DIAMOND_SANDBOX` is already set) names categories t
 through instead:
 
 ```sh
-DIAMOND_SANDBOX=1 DIAMOND_SANDBOX_ALLOW=network d6 app.d6   # filesystem/database/subprocess still denied
+DIAMOND_SANDBOX=1 DIAMOND_SANDBOX_ALLOW=network d6 app.d6   # filesystem/subprocess still denied
 ```
 
-Six categories, comma-separated when combining more than one:
+Five categories, comma-separated when combining more than one:
 
 - `filesystem` -- `File.open`/`.publish`/`.sync`/`.delete`/`.directory?`/`.expand_path`, every `Dir` function
 - `network` -- `TCPSocket.connect`, `TCPServer.listen`/`listen_nonblocking`,
   `UNIXSocket.connect`, `UNIXServer.listen`/`listen_nonblocking`,
-  `UDPSocket.bind`/`.open`, `TLSSocket.connect`, `TLSServer.listen`
-- `database` -- `SQLite3.open`, `PostgreSQL.open`, `MySQL.open` (kept separate from
-  `filesystem`/`network` even though SQLite3 technically opens a file and Postgres/MySQL
-  are technically network -- "allow DB access but not raw sockets/files" is a real,
-  distinct policy shape)
+  `UDPSocket.bind`/`.open`, `TLSSocket.connect`, `TLSServer.listen`. The `postgresql` and
+  `mysql` cuts connect through these.
 - `subprocess` -- `Process.run`, `Process.spawn`
 - `signals` -- `Signal.trap`. A handler is a process-wide side effect: it can redirect what
   `SIGINT` or `SIGTERM` does to the whole process, which is why it is not on by default
   under `--sandbox`. A program that has to run a shutdown handler needs
   `DIAMOND_SANDBOX_ALLOW=signals`.
-- `ffi` -- calling C libraries, through the experimental `ffi` cut. Calling C can do anything
+- `ffi` -- calling C libraries, through the experimental `ffi` cut. The `sqlite3` cut
+  uses it. Calling C can do anything
   the process can, so allowing it gives up the sandbox entirely; it exists so a trusted program
   can still be run with `--sandbox` for its other limits.
 

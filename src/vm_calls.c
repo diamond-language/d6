@@ -3125,8 +3125,6 @@ DiamondVmStatus diamond_jit_outlined(DiamondVm *vm,const DiamondChunk *chunk,
             return outlined_dns_resolve(vm,chunk,registers,depth,&ip);
         case DIAMOND_OP_PROGRAM_BUILDER_NEW:
             return outlined_program_builder_new(vm,chunk,registers,depth,&ip);
-        case DIAMOND_OP_SQLITE3_OPEN:
-            return outlined_sqlite3_open(vm,chunk,registers,depth,&ip);
         case DIAMOND_OP_REGEXP_NEW:
             return outlined_regexp_new(vm,chunk,registers,depth,&ip);
         case DIAMOND_OP_FILE_JOIN:
@@ -3251,8 +3249,6 @@ DiamondVmStatus diamond_jit_outlined(DiamondVm *vm,const DiamondChunk *chunk,
         case DIAMOND_OP_MYSQL_ROWS: return outlined_database_rows(vm,true,chunk,registers,&ip);
         case DIAMOND_OP_STATEMENT_RELEASE: return outlined_statement_release(vm,chunk,registers,&ip);
         case DIAMOND_OP_FILE_PATH: return outlined_file_path(vm,chunk,registers,&ip);
-        case DIAMOND_OP_POSTGRES_OPEN: return outlined_postgres_open(vm,chunk,registers,&ip);
-        case DIAMOND_OP_MYSQL_OPEN: return outlined_mysql_open(vm,chunk,registers,&ip);
         case DIAMOND_OP_TCP_LISTEN: case DIAMOND_OP_TCP_LISTEN_NONBLOCK:
             return outlined_tcp_listen_nonblock(vm,chunk,registers,chunk->code[offset],&ip);
         case DIAMOND_OP_TLS_CONNECT: case DIAMOND_OP_TLS_START_HANDSHAKE:

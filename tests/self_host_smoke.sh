@@ -26,7 +26,7 @@ while read -r builtin_name; do
     fi
     builtin_index=$((builtin_index + 1))
 done < <(sed -n 's/^ *\[DIAMOND_CLASS_[A-Z0-9_]*\]={"\([A-Za-z0-9]*\)".*/\1/p' src/compiler_program.c)
-if [[ "$builtin_index" -lt 23 ]]; then
+if [[ "$builtin_index" -lt 20 ]]; then
     echo "found only $builtin_index builtin classes in src/compiler_program.c" >&2
     exit 1
 fi

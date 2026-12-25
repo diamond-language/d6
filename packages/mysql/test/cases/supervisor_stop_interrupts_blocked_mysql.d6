@@ -1,3 +1,5 @@
+require_cut "mysql"
+
 # A MySQL query waiting on a server that never answers is interrupted. The
 # server is a stub in this script: it sends a handshake, accepts any login and
 # then reads without replying.

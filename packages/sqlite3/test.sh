@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Requires d6 on PATH, or DIAMOND_BIN pointing at one.
-# The built-in driver's own test cases (tests/cases/sqlite3_*) run unchanged against this
-# cut, which defines the same names, and then this cut's tests.
+# test/cases were the built-in driver's own test cases until 3.0; their expected output has not
+# changed.
 d6="${DIAMOND_BIN:-d6}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 project="$(mktemp -d)"
@@ -14,10 +14,10 @@ cd "$project"
 
 failed=0
 count=0
-for case in "$root"/tests/cases/sqlite3_*.d6 "$root"/tests/cases/supervisor_stop_interrupts_blocked_sqlite.d6; do
+for case in "$root"/packages/sqlite3/test/cases/*.d6; do
   base="${case%.d6}"
   name="${base##*/}"
-  { echo 'require_cut "sqlite3"'; cat "$case"; } > "$name.d6"
+  cp "$case" "$name.d6"
   settings=(DIAMOND_PRINT_RESULT=1)
   if [[ -f "$base.env" ]]; then
     while IFS= read -r line; do
@@ -39,7 +39,15 @@ for case in "$root"/tests/cases/sqlite3_*.d6 "$root"/tests/cases/supervisor_stop
   fi
 done
 [[ $failed == 0 ]]
-echo "sqlite3: $count built-in driver cases passed"
+echo "sqlite3: $count cases passed"
 
 "$d6" "$root/packages/sqlite3/test/sqlite3_test.d6"
 DIAMOND_STRESS_GC=1 DIAMOND_STRESS_MINOR_GC=1 "$d6" "$root/packages/sqlite3/test/sqlite3_test.d6"
+
+# Statement reuse after failed bindings and rollbacks, under both collectors and compiled code.
+for mode in DIAMOND_STRESS_GC=1 DIAMOND_STRESS_MINOR_GC=1 'DIAMOND_JIT=1 DIAMOND_JIT_THRESHOLD=1'; do
+  # shellcheck disable=SC2086
+  env DIAMOND_PRINT_RESULT=1 $mode "$d6" sqlite3_workflow_recovery.d6 |
+    diff "$root/packages/sqlite3/test/cases/sqlite3_workflow_recovery.expected" -
+done
+echo "sqlite3: statement recovery passed"

@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+
 # Reuse the same prepared statement after bind and uniqueness errors, and the
 # connection after rollback; failures must not leak bindings or partial rows.
 db = SQLite3.open(":memory:")

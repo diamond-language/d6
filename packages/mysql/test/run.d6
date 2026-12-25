@@ -1,2 +1,3 @@
+require_cut "mysql"
 require "behaviour"
 exercise(MySQL.open(ARGV[0], "root", ARGV[2], "d6_test", ARGV[1].to_i()))

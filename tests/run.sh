@@ -355,8 +355,8 @@ head_dump="$(sed -n '/^== head ==$/,$p' <<<"$actual")"
 grep -q 'INDEX_GET' <<<"$head_dump"
 
 # A native type in an annotation has to pass validation, or a cached program recompiles every run.
-actual="$("$diamond" --dump-bytecode -e $'def take(statement: Statement | Nil) = statement\ntake(nil)')"
-grep -q 'CHECK_TYPE.*Statement | Nil' <<<"$actual"
+actual="$("$diamond" --dump-bytecode -e $'def take(result: ProcessResult | Nil) = result\ntake(nil)')"
+grep -q 'CHECK_TYPE.*ProcessResult | Nil' <<<"$actual"
 if grep -q 'invalid type' <<<"$actual"; then exit 1; fi
 
 actual="$("$diamond" --dump-bytecode -e $'def nested(values: Array[Array[Int]]) -> Array[Int]\n values[0]\nend\nnested([[42]])')"

@@ -1,3 +1,6 @@
+require_cut "mysql"
+require_cut "postgresql"
+
 # Run against the disposable databases from packages/arel/test_*_dialect.sh.
 def connect(postgres)
   if postgres then return PostgreSQL.open(ENV["DIAMOND_PG_TEST_CONNINFO"]) end

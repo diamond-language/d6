@@ -19,9 +19,13 @@
 5. **Write the three cuts. Done.** Run the existing driver tests against old and new side by side, plus live PostgreSQL, MySQL and MariaDB.
 6. **Prepare users in 2.x. Cuts published, warning to come.** `sqlite3`, `postgresql` and `mysql` 1.0.0 (d6 `>=2.0.0 <3.0.0`) use the built-in drivers; the ones here are 1.1.0 (d6 `>=3.0.0`), so `^1.0.0` works on both. The last 2.x release before 3.0 will warn when a program opens a database without its cut.
 7. **Move our own code. Done.** `database_config` depends on the three cuts and mjolnir on `sqlite3`. mjolnir, live and calls tell databases apart by the connection's class name, so a program loads only the drivers it uses. Goblin, Pheint and Skindicate load the `sqlite3` cut on their `main` branches; Summit gets it through mjolnir. In a build without the built-in names, the four apps' tests pass, and here only the built-in drivers' own tests need those names.
-8. **Remove the core drivers** last: their opcodes, object types, compiler and language server entries, and the `libpq` and MariaDB dependencies. The type name `Statement` goes with them: a prepared statement is then the cut's own class, such as `SQLite3Statement`. List that as a breaking change.
+8. **Remove the core drivers. Done on this branch.** Their opcodes, object types, compiler and language server entries, and the `libpq` and MariaDB dependencies are gone. SQLite's library is linked only into builds that can't load one; elsewhere the cut loads it when a program first opens a database, so the packages recommend it. Using one of the old names without its cut is a compile error that says which cut to add. The live tests compare the cuts with output recorded from d6 2.5.2's built-in drivers. The type name `Statement` went too: a prepared statement is the cut's own class, such as `SQLite3Statement`.
 
-## Limits before step 8
+## Left for the 3.0 release
+- The website's browser REPL must add the `ffi` and `sqlite3` cuts to its page files, or `SQLite3` stops working there.
+- Hosts that run standalone backends need SQLite's library (`libsqlite3-0`).
+
+## Limits set for step 8
 - SQLite point reads at most 2x today's time; PostgreSQL and MySQL within 25% on the database benchmark.
 - SQLite meets its limit: a prepared point read takes 1.27x today's time on a file and 1.36x in memory. One-off queries, ranges and full scans are faster than today.
 - PostgreSQL meets its limit: small queries take 1.08x to 1.13x today's time over TCP and 1.13x to 1.20x over a Unix socket. 5,000 rows take half the time.

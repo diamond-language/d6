@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Opt-in: the cut against a live PostgreSQL in a throwaway podman container (or docker's, through a
-# `podman` on PATH). While the core still has its own driver, both run the same scripts and must
-# print the same; then the older PostgreSQL suites run on the cut.
+# `podman` on PATH). `test/expected` is what d6 2.5.2's built-in driver printed for the behaviour and
+# login scripts, and the cut must print the same.
 #   make test-database-dialects
 #   (or DIAMOND_BIN=../../build/d6 bash test_live.sh)
 d6="$(realpath "$(command -v "${DIAMOND_BIN:-d6}")")"
@@ -20,22 +20,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$project/built-in" "$project/cut/cuts" "$project/cut/packages" "$project/cut/tests"
-cp "$root"/packages/postgresql/test/{behaviour,logins}.d6 "$project/built-in"
-echo 'require "behaviour"
-exercise(ARGV[0])' > "$project/built-in/run.d6"
+mkdir -p "$project/cut/cuts" "$project/cut/packages" "$project/cut/tests"
 cd "$project"
-cp built-in/behaviour.d6 "$root/packages/postgresql/test/setup.d6" cut
-cp -r "$root/packages/postgresql" "$root/packages/arel" cut/cuts/
+cp "$root"/packages/postgresql/test/{behaviour,setup}.d6 cut
+cp -r "$root"/packages/{postgresql,mysql,arel} cut/cuts/
 cp -r "$root/packages/arel" "$root/packages/active_record" cut/packages/
 cp -r "$root/lib" cut/
-# The cut goes in front of each program that knows only the driver's names.
-with_cut() { { echo 'require_cut "postgresql"'; cat "$1"; } > "$2"; }
-with_cut built-in/run.d6 cut/run.d6
-with_cut built-in/logins.d6 cut/logins.d6
-with_cut "$root/tests/database_prepared.d6" cut/tests/database_prepared.d6
-with_cut "$root/packages/arel/test_postgres_dialect.d6" cut/packages/arel/test_postgres_dialect.d6
-with_cut "$root/packages/active_record/test_postgres.d6" cut/packages/active_record/test_postgres.d6
+printf 'require_cut "postgresql"\nrequire "behaviour"\nexercise(ARGV[0])\n' > cut/run.d6
+{ echo 'require_cut "postgresql"'; cat "$root/packages/postgresql/test/logins.d6"; } > cut/logins.d6
+cp "$root/tests/database_prepared.d6" cut/tests/
 
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj "/CN=localhost" \
     -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
@@ -67,18 +60,15 @@ sleep 1
 compare() {
     local name="$1"
     shift
-    (cd built-in && "$d6" "$@") > "$name.built-in" 2>&1 || true
-    (cd cut && "$d6" "$@") > "$name.cut" 2>&1 || true
-    if ! diff "$name.built-in" "$name.cut"; then
-        echo "postgresql: $name differs between the built-in driver (<) and the cut (>)" >&2
+    (cd cut && "$d6" "$@") 2>&1 | sed -E 's/port [0-9]+ failed/port PORT failed/; s/for host "[0-9.]+"/for host "CLIENT"/' > "$name.cut" || true
+    if ! diff -a "$root/packages/postgresql/test/expected/$name.txt" "$name.cut"; then
+        echo "postgresql: expected (<) and actual (>) output of $name differ" >&2
         exit 1
     fi
-    echo "postgresql: $name is the same through both drivers ($(wc -l < "$name.cut") lines)"
+    echo "postgresql: $name prints what the built-in driver printed ($(wc -l < "$name.cut") lines)"
 }
 compare behaviour run.d6 "$conninfo sslmode=disable"
 compare logins logins.d6 "127.0.0.1:$port" "$project/cert.pem"
-grep -q '^verify-full: .*"tls": true' logins.cut
-grep -q '^statement of a closed connection: ' behaviour.cut
 
 cd cut
 echo "== the behaviour script over TLS"

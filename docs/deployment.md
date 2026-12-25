@@ -193,8 +193,10 @@ program in `ARGV` like any other argument.
 
 ### Shared libraries
 
-The binary links the same libraries as the `d6` that built it: OpenSSL, SQLite3, `libpq`, the
-MariaDB client, zlib, `libcrypt`, libffi and their dependencies. An appended binary is a copy of that
+The binary links the same libraries as the `d6` that built it: OpenSSL,
+zlib, `libcrypt`, libffi and their dependencies. A program that uses the `sqlite3` cut also needs
+SQLite's library where it runs (`libsqlite3-0` on Debian and Ubuntu, `sqlite-libs` on Fedora);
+the `postgresql` and `mysql` cuts need no library. An appended binary is a copy of that
 `d6`, and a linked one links the build machine's copies. Either way it is exactly as portable
 as `d6` itself, built there. The [portable d6](#the-portable-d6) and a static musl kit (see
 [Static musl binaries](#static-musl-binaries)) make fully static binaries instead.
@@ -234,7 +236,7 @@ d6 build app.d6 -o app-arm64 --runtime=d6-2.3.0-linux-aarch64/bin/d6
 The compiled program moves between targets with the same word size and byte order (the
 program image records both, and a mismatch is refused when it loads). What changes is the
 runtime, which has to be compiled and linked for the target, with the target's own OpenSSL,
-SQLite3, `libpq`, MariaDB client, zlib, `libcrypt` and libffi. A *cross kit* holds that runtime, built
+zlib, `libcrypt` and libffi. A *cross kit* holds that runtime, built
 once per target:
 
 ```sh
@@ -266,13 +268,12 @@ as that sysroot's libraries.
 ### Static musl binaries
 
 A musl target with `STATIC=1` produces a fully static executable that doesn't depend on the
-target's libc, OpenSSL, SQLite, `libpq`, MariaDB client or zlib. It runs on any Linux of that
+target's libc, OpenSSL, SQLite or zlib. It runs on any Linux of that
 architecture, including a `FROM scratch` container.
 
 `tools/musl_sysroot.sh` writes a sysroot with everything the kit links: the file tree of the
 [portable d6](#the-portable-d6)'s builder image, an Alpine root with each library as a static
-archive, plus MariaDB Connector/C (its authentication plugins linked in) and libxcrypt built
-from pinned sources. It needs podman or docker. `--arch aarch64` (or `x86_64`) exports the
+archive, plus libxcrypt built from a pinned source release. It needs podman or docker. `--arch aarch64` (or `x86_64`) exports the
 image for another architecture without running anything in it, so an x86-64 machine can build
 a static arm64 kit; that image is pulled from ghcr.io, never built here.
 
@@ -287,29 +288,24 @@ For arm64, export with `--arch aarch64` and use `TARGET_TRIPLE=aarch64-alpine-li
 that sysroot's `usr/lib/gcc/aarch64-alpine-linux-musl/...` directory. Linking another
 architecture needs a linker for it, such as `-fuse-ld=lld` in `CROSS_FLAGS_EXTRA`.
 
-- **Every built-in library works**, MySQL and MariaDB included. `BCrypt` works too: the kit
-  links libxcrypt, since musl's own `crypt()` has no bcrypt. CI builds this kit and runs what
+- **Every built-in library works**, and so does the `sqlite3` cut, which uses the SQLite linked
+  in. `BCrypt` works too: the kit links libxcrypt, since musl's own `crypt()` has no bcrypt. CI builds this kit and runs what
   it links, for x86-64 and arm64, on every pull request (`test-static-kit`).
 - **Another sysroot** works if it holds the static archives: `libc.a`, `libssl.a` and
-  `libcrypto.a`, `libsqlite3.a`, `libz.a`, `libpq.a` with `libpgcommon_shlib.a` and
-  `libpgport_shlib.a`, `libmariadb.a`, `libucontext.a` (musl has no `ucontext`) and `libgcc.a`.
-  `STATIC_PREFIXES` (default `/opt/xcrypt /opt/mariadb`) names directories inside the sysroot
+  `libcrypto.a`, `libsqlite3.a`, `libz.a`, `libucontext.a` (musl has no `ucontext`) and `libgcc.a`.
+  `STATIC_PREFIXES` (default `/opt/xcrypt`) names directories inside the sysroot
   searched first for headers and libraries; `STATIC_LDLIBS` overrides the extra archives for a
   sysroot that names them differently.
-- **A sysroot without MariaDB Connector/C**, such as a plain Alpine root (Alpine packages it
-  only as a shared library): add `NO_MYSQL=1`, and `MySQL.open` raises `MySQLError` ("MySQL
-  support is not compiled into this build").
-- **Leaving out other libraries:** `NO_POSTGRES`, `NO_SQLITE`, `NO_ZLIB`, `NO_TLS` and
-  `NO_CRYPTO` do the same for theirs, `NO_FFI` leaves out calls into C libraries (a static kit has them
-  for the SQLite inside it only), and `MINIMAL=1` sets all seven. They work for ordinary
-  builds too.
+- **Leaving libraries out:** `NO_ZLIB`, `NO_TLS` and `NO_CRYPTO` leave out zlib and OpenSSL, and
+  what needs them raises an error saying so. `NO_FFI` leaves out calls into C libraries, and with
+  them the SQLite inside a static kit. `MINIMAL=1` sets all four. They work for ordinary builds
+  too.
 - **TLS** reads the host's CA certificates (`/etc/ssl`), so a minimal image still needs a
   certificate bundle for outbound HTTPS.
 - **Static means musl on Linux.** glibc can't be static: its name lookups load shared
   libraries at run time. macOS has no static executables at all (Apple supports only linking
   its system library dynamically). FreeBSD could, but its packages lack the archives a static
-  kit needs (no `libsqlite3.a`, no `libpgcommon_shlib.a` for `libpq.a`, and Connector/C's
-  authentication plugins only as shared objects), so its builds link dynamically.
+  kit needs (no `libsqlite3.a`), so its builds link dynamically.
 - **Without a compiler:** `d6 build --runtime=PATH` appends a program to the portable `d6`,
   which is static in the same way, and needs no kit or sysroot at all.
 
@@ -334,20 +330,16 @@ How it is built:
 - Inside an Alpine container (podman or docker), from the checkout's tracked files, so the
   host needs neither musl nor static libraries.
 - The container is a builder image from `tools/ci_images/portable_builder/`: Alpine's
-  packages, plus libxcrypt (for `BCrypt`) and MariaDB Connector/C built from pinned,
-  checksummed source releases.
+  packages, plus libxcrypt (for `BCrypt`) built from a pinned, checksummed source release.
 - The script pulls the image from `ghcr.io/diamond-language/d6-portable-builder`, tagged with a
   hash of the recipe, and builds it only when no image has that tag yet (the only time a
   portable build downloads anything). CI pushes the images it builds. `PORTABLE_BUILDER` names
   another image.
-- Connector/C's authentication plugins are linked in (`caching_sha2_password`,
-  `sha256_password`, `client_ed25519`, `parsec`, `dialog`, clear password), since a static
-  binary can't load them later. Kerberos (`auth_gssapi`) is left out.
 
 What works and what doesn't:
 
-- Every built-in library works: SQLite, PostgreSQL, MySQL and MariaDB, TLS, zlib and the
-  crypto calls. The Arel dialect tests pass against live MySQL 8, MariaDB 11 and PostgreSQL 16.
+- Every built-in library works: TLS, zlib and the crypto calls. So do the three database cuts;
+  `sqlite3` uses the SQLite linked in. No other C library can be loaded.
 - The host still provides CA certificates in `/etc/ssl` (`cert.pem` or `certs/`) for TLS, and
   `curl` (plus `git` for Git sources) for `facet`.
 - Compared with the packages:
@@ -360,7 +352,7 @@ What works and what doesn't:
 
 ## Building for another distribution
 
-A binary links the build machine's OpenSSL, SQLite3, `libpq`, MariaDB client and glibc, so one
+A binary links the build machine's OpenSSL and glibc, so one
 built on one distribution isn't guaranteed to run on another. glibc in particular is backward
 but not forward compatible: a binary built against a newer glibc can need symbol versions an
 older one lacks.

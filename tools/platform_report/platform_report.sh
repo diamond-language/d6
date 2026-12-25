@@ -13,7 +13,7 @@
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IS_MAC=0
 [ "$(uname -s)" = "Darwin" ] && IS_MAC=1
-BREW_PACKAGES="coreutils gnu-sed bash ripgrep openssl@3 sqlite postgresql@16 mariadb-connector-c libffi"
+BREW_PACKAGES="coreutils gnu-sed bash ripgrep openssl@3 sqlite libffi"
 # "benchmark:in-process repeats", a representative slice of bench/*.d6.
 BENCHMARKS="fibonacci:15 int_arithmetic:15 dispatch_monomorphic:15 dispatch_polymorphic:12
 closures:25 array_ops:30 hash_ops:40 string_ops:40 struct_field_access:15 regexp_match:15
@@ -216,12 +216,10 @@ build_environment() {
         p() { brew --prefix "$1"; }
         PATH="$(p coreutils)/libexec/gnubin:$(p gnu-sed)/libexec/gnubin:$(p bash)/bin:$PATH"
         export PATH
-        for pkg in openssl@3 sqlite postgresql@16 mariadb-connector-c libffi; do
+        for pkg in openssl@3 sqlite libffi; do
             includes="$includes -I$(p "$pkg")/include"
             libs="$libs -L$(p "$pkg")/lib"
         done
-        includes="$includes -I$(p mariadb-connector-c)/include/mariadb"
-        libs="$libs -L$(p mariadb-connector-c)/lib/mariadb"
         MAKE_ARGS=(CC=clang LDLIBS_CRYPT= "CPPFLAGS_EXTRA=${includes# }" "LDFLAGS_EXTRA=${libs# }")
     fi
     TIMEOUT_CMD=""

@@ -5,7 +5,7 @@
       "code_sha256": "00a8620f49843c70dc11c58a14f145a61192b33d8e05127f1b8cf1f6fa0bc610",
       "dependencies": {},
       "name": "arel",
-      "sha256": "acfddcfe75cea3c892cf887f01ae231beb098a27cc81059394654bbc9a0c6116",
+      "sha256": "d348de42ba6434840f4577dac6d0c8ffaaa766094d168eb111c73190b010d3e7",
       "size": 220160,
       "version": "0.35.14"
     },
@@ -124,7 +124,7 @@
         "ffi": "^0.1.2"
       },
       "name": "sqlite3",
-      "sha256": "ec4fcebc3901459ef8d6509ad7d3fcab9dc453a0d2101a451387a935f1922e89",
+      "sha256": "548a867128298f18e8f8069c9911d5a80cc70ff73d228639a941048774bf2ce7",
       "size": 15360,
       "version": "1.1.0"
     },

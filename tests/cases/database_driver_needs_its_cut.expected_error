@@ -1,0 +1,1 @@
+undefined constant 'SQLite3': add `require_cut "sqlite3"`, after `facet add sqlite3`

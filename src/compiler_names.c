@@ -75,8 +75,7 @@ static const struct { const char *name; BuiltinCallParser parse; }
 builtin_namespace_calls[]={
     {"Fiber",parse_fiber_call},{"File",parse_file_call},
     {"Dir",parse_dir_entries_call},{"Regexp",parse_regexp_new_call},
-    {"SQLite3",parse_sqlite3_open_call},{"Tensor",parse_tensor_call},
-    {"PostgreSQL",parse_postgres_open_call},{"MySQL",parse_mysql_open_call},
+    {"Tensor",parse_tensor_call},
     {"Time",parse_time_call},{"Process",parse_process_call},
     {"BCrypt",parse_bcrypt_call},{"Cipher",parse_cipher_call},
     {"Gzip",parse_gzip_call},{"Zlib",parse_zlib_call},{"Base64",parse_base64_call},

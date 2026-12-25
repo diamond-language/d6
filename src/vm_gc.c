@@ -17,15 +17,6 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#ifndef DIAMOND_NO_SQLITE
-#include <sqlite3.h>
-#endif
-#ifndef DIAMOND_NO_POSTGRES
-#include <libpq-fe.h>
-#endif
-#ifndef DIAMOND_NO_MYSQL
-#include <mysql.h>
-#endif
 #ifndef DIAMOND_NO_ZLIB
 #include <zlib.h>
 #endif
@@ -48,9 +39,7 @@ static_assert((int)DIAMOND_GC_CARD_SIZE == (int)DIAMOND_JIT_GC_CARD_SIZE, "jit.c
  * many sessions already has to be listed once here; a second copy
  * would just be one more place for a future kind to be missed from). */
 static void mark_object_children(DiamondObject *object, bool minor) {
-    if (object->kind == DIAMOND_OBJECT_STATEMENT) {
-        mark_object(((DiamondStatementHandle *)object)->owner,minor);
-    } else if (object->kind == DIAMOND_OBJECT_INSTANCE) {
+    if (object->kind == DIAMOND_OBJECT_INSTANCE) {
         DiamondInstance *instance=(DiamondInstance *)object;
         for(size_t i=0;i<instance->field_count;i++) mark_value(instance->fields[i],minor);
     } else if(object->kind==DIAMOND_OBJECT_ARRAY) {
@@ -535,36 +524,6 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
             size=sizeof(DiamondSupervisorHandle);
             defer_supervisor_reap(vm,
                 ((DiamondSupervisorHandle *)unreached)->supervisor);
-        } else if(unreached->kind==DIAMOND_OBJECT_SQLITE3) {
-            size=sizeof(DiamondSqlite3Handle);
-            sqlite3 *db=((DiamondSqlite3Handle *)unreached)->db;
-            /* _v2, not plain sqlite3_close: a Statement prepared from this
-             * connection (SQLite3#prepare) can outlive the connection's own
-             * Diamond-level reachability -- an independent GC object with no
-             * back-reference forcing sweep order between the two. Plain
-             * sqlite3_close fails (SQLITE_BUSY, unclosed) with any
-             * unfinalized statement still outstanding, and this call site
-             * never checked that return code, so it would silently leak the
-             * real OS-level connection. _v2 never fails: it closes
-             * immediately if nothing is outstanding, or defers the actual
-             * close until every associated statement is itself finalized
-             * (already guaranteed by the SQLITE3_STATEMENT branch just
-             * below, and by Statement#close) -- sqlite3's own documented
-             * idiom for exactly this ownership shape. */
-#ifndef DIAMOND_NO_SQLITE
-            if(db!=nullptr)sqlite3_close_v2(db);
-#else
-            (void)db;
-#endif
-        } else if(unreached->kind==DIAMOND_OBJECT_STATEMENT) {
-            size=sizeof(DiamondStatementHandle);
-            database_statement_close((DiamondStatementHandle *)unreached);
-        } else if(unreached->kind==DIAMOND_OBJECT_POSTGRES) {
-            size=sizeof(DiamondPostgresHandle);
-            database_postgres_close((DiamondPostgresHandle *)unreached);
-        } else if(unreached->kind==DIAMOND_OBJECT_MYSQL) {
-            size=sizeof(DiamondMysqlHandle);
-            database_mysql_close((DiamondMysqlHandle *)unreached);
         } else if(unreached->kind==DIAMOND_OBJECT_TIME) {
             /* No owned resource, no separate allocation -- free(unreached)
              * below is all that's needed; this branch exists only for

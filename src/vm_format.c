@@ -120,9 +120,8 @@ static const struct {const char *name;DiamondObjectKind kind;} native_type_names
     {"Listener",DIAMOND_OBJECT_LISTENER},{"Socket",DIAMOND_OBJECT_SOCKET},
     {"UDPSocket",DIAMOND_OBJECT_UDP_SOCKET},{"TLSSocket",DIAMOND_OBJECT_TLS_SOCKET},
     {"Regexp",DIAMOND_OBJECT_REGEXP},{"ProgramBuilder",DIAMOND_OBJECT_PROGRAM_BUILDER},
-    {"Thread",DIAMOND_OBJECT_THREAD},{"SQLite3",DIAMOND_OBJECT_SQLITE3},
-    {"Statement",DIAMOND_OBJECT_STATEMENT},{"PostgreSQL",DIAMOND_OBJECT_POSTGRES},
-    {"MySQL",DIAMOND_OBJECT_MYSQL},{"Time",DIAMOND_OBJECT_TIME},
+    {"Thread",DIAMOND_OBJECT_THREAD},
+    {"Time",DIAMOND_OBJECT_TIME},
     {"ProcessResult",DIAMOND_OBJECT_PROCESS_RESULT},
     {"ProcessHandle",DIAMOND_OBJECT_PROCESS_HANDLE},
     {"ProcessStream",DIAMOND_OBJECT_PROCESS_STREAM},{"Tensor",DIAMOND_OBJECT_TENSOR},
@@ -284,10 +283,6 @@ void diamond_format_value_type(char *buffer, size_t capacity,
         case DIAMOND_OBJECT_REGEXP: name="Regexp"; break;
         case DIAMOND_OBJECT_PROGRAM_BUILDER: name="ProgramBuilder"; break;
         case DIAMOND_OBJECT_THREAD: name="Thread"; break;
-        case DIAMOND_OBJECT_SQLITE3: name="SQLite3"; break;
-        case DIAMOND_OBJECT_STATEMENT: name="Statement"; break;
-        case DIAMOND_OBJECT_POSTGRES: name="PostgreSQL"; break;
-        case DIAMOND_OBJECT_MYSQL: name="MySQL"; break;
         case DIAMOND_OBJECT_TIME: name="Time"; break;
         case DIAMOND_OBJECT_PROCESS_RESULT: name="ProcessResult"; break;
         case DIAMOND_OBJECT_PROCESS_HANDLE: name="ProcessHandle"; break;
@@ -687,7 +682,7 @@ bool builder_format_value(StringBuilder *builder,DiamondValue value) {
         return appended;
     }
     /* Every other object kind (Fiber, File, Thread, Tensor, Channel,
-     * Supervisor, Regexp, SQLite3, ...) used to fall through to a single
+     * Supervisor, Regexp, ...) used to fall through to a single
      * hardcoded "#<Closure>" literal here -- correct only for a real
      * DIAMOND_OBJECT_CLOSURE (see format_operator_type_error's own
      * comment on why that exact string matters for the bare-method-

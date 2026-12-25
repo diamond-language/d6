@@ -187,7 +187,7 @@ waiting for exit:
 - **File mode validation**: `File.open` passes `mode` straight through
   to `fopen` with no d6-level checking.
 - **Transactions as a dedicated *native* API**: no `.transaction { ... }`-
-  style block helper built into `SQLite3`/`PostgreSQL`/`MySQL` themselves
+  style block helper in the `sqlite3`, `postgresql` and `mysql` cuts themselves
   — `db.execute("BEGIN")`/`"COMMIT"`/`"ROLLBACK"` already work today
   through plain SQL, and `packages/active_record`'s
   `ActiveRecord::Transaction.run`/`.run_nested` already builds exactly

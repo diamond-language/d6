@@ -2,9 +2,10 @@
 
 [I/O and native services](io.md) · Previous: [Networking and signals](networking.md) · Next: [Time](time.md)
 
-d6 has three native database drivers: `SQLite3`, `PostgreSQL`, and `MySQL` (which also
-talks to MariaDB). They share one shape: `open`, then `execute`, `query`, `prepare`,
-`last_insert_row_id` and `close`, with `?` placeholders in every driver.
+d6 reaches databases through three cuts: `sqlite3`, `postgresql`, and `mysql` (which also
+talks to MariaDB). Their classes, `SQLite3`, `PostgreSQL` and `MySQL`, share one shape:
+`open`, then `execute`, `query`, `prepare`, `last_insert_row_id` and `close`, with `?`
+placeholders in every driver.
 
 - The [`database_config` package](../packages/database_config/README.md) opens any of them
   from a JSON configuration.
@@ -15,16 +16,14 @@ talks to MariaDB). They share one shape: `open`, then `execute`, `query`, `prepa
 | | SQLite3 | PostgreSQL | MySQL / MariaDB |
 |---|---|---|---|
 | Opened with | a file path | a libpq conninfo String | five positional arguments |
-| C library | system `libsqlite3` | system `libpq` | MariaDB Connector/C |
+| C library | system `libsqlite3`, through FFI | none | none |
 | Placeholders | `?` or `:name` | `?` (translated to `$1`, `$2`...) | `?` |
 | Errors | `SQLite3Error` | `PostgreSQLError` | `MySQLError` |
-| `last_insert_row_id` | `sqlite3_last_insert_rowid` | `SELECT lastval()` | `mysql_insert_id` |
+| `last_insert_row_id` | `sqlite3_last_insert_rowid` | `SELECT lastval()` | the last `AUTO_INCREMENT` value |
 
 ## The database cuts
 
-d6 3.0 moves these drivers out of the language and into three cuts: `sqlite3`, `postgresql`
-and `mysql`. The same cuts exist for d6 2.x, where they use the built-in drivers, so one
-program runs on both:
+Add the cut for your database and require it before you open one:
 
 ```sh
 facet add sqlite3
@@ -37,8 +36,20 @@ require_cut "sqlite3"
 db = SQLite3.open("data.db")
 ```
 
-On 2.x the cuts are optional. After moving a project from 2.x to 3.0, run `facet update` to
-fetch the release that brings the driver.
+`facet new <kind> <path> -d <adapter>` creates a project with both in place.
+
+### Moving from d6 2.x
+
+The drivers were built into d6 until 3.0. The same cuts exist for d6 2.x, where they use the
+built-in drivers, so a program can load them first and move to 3.0 later:
+
+1. On 2.x, run `facet add sqlite3` (or `postgresql`, `mysql`) and add the `require_cut` line.
+2. On 3.0, run `facet update` to fetch the release that brings the driver.
+
+Method names, results and error classes are the same. Each cut's README lists what differs:
+[sqlite3](../packages/sqlite3/README.md#differences-from-the-built-in-driver),
+[postgresql](../packages/postgresql/README.md#differences-from-the-built-in-driver) and
+[mysql](../packages/mysql/README.md#differences-from-the-built-in-driver).
 
 ## SQLite3
 
@@ -68,7 +79,8 @@ db.close()
 ### Opening
 
 `SQLite3.open(path)` opens the file, creating it if it is missing (sqlite3's default). The
-driver links the system `libsqlite3`; unlike `Regexp`'s engine, it is not bundled.
+cut loads the system's `libsqlite3` when the program first uses it. The static tarball, which
+can't load libraries, has SQLite inside.
 
 `SQLite3.open(path, mode)` takes a `mode` String instead:
 
@@ -141,9 +153,10 @@ to close the real connection until its last statement is finalized.
 
 ### How it works
 
-A `SQLite3` value is a garbage-collected wrapper around a `sqlite3 *`, built like `File`'s
-handle: a closed connection rejects every other call, and the collector closes a handle
-that is unreachable but still open. A `Statement` holds no reference to its connection.
+The cut calls SQLite through [FFI](../packages/ffi/README.md), so `--sandbox` counts it as `ffi`.
+A closed connection rejects every other call, and the collector closes one that is unreachable
+but still open. A connection keeps its last 64 statements compiled, so repeating the same SQL
+is fast.
 
 ## Reusable PostgreSQL and MySQL statements
 
@@ -215,16 +228,18 @@ db.close()
 
 ### Opening
 
-`PostgreSQL.open(conninfo)` connects through the system `libpq` (`PQconnectdb`). The
-conninfo String goes to libpq unchanged, so its keyword form
+`PostgreSQL.open(conninfo)` connects over TCP, TLS or a Unix socket. It takes libpq's
+connection strings: the keyword form
 (`"host=... port=... dbname=... user=... password=..."`) and
-`postgresql://user:pass@host:port/dbname` URIs both work. A failed connection raises
+`postgresql://user:pass@host:port/dbname` URIs. The
+[cut's README](../packages/postgresql/README.md#connecting) covers `sslmode`, the `PG...`
+environment variables and what isn't supported. A failed connection raises
 `PostgreSQLError`, as does every other failure in this driver.
 
 ### Methods
 
-- `.execute(sql, params = nil)` runs one statement through `PQexecParams` and returns the
-  number of rows it affected. A statement that reports no count (`CREATE TABLE`) returns
+- `.execute(sql, params = nil)` runs one statement and returns the number of rows it
+  affected. A statement that reports no count (`CREATE TABLE`) returns
   `0`.
 - `.query(sql, params = nil)` returns every row as an `Array` of Hashes, like
   `SQLite3#query`.
@@ -235,12 +250,12 @@ conninfo String goes to libpq unchanged, so its keyword form
   `INSERT ... RETURNING id` through `.query()`.
 - `.close()` can be called more than once.
 
-`PQexecParams` refuses more than one SQL command per call, and that refusal surfaces as a
+PostgreSQL refuses more than one SQL command per call, and that refusal surfaces as a
 `PostgreSQLError`.
 
 ### Parameters
 
-`params` is an `Array` bound by position. PostgreSQL's C API wants `$1`, `$2`...
+`params` is an `Array` bound by position. PostgreSQL wants `$1`, `$2`...
 placeholders, but d6 keeps `?` so the same SQL works in every driver (the
 [`arel` package](../packages/arel/README.md) relies on that). The driver rewrites each `?`
 to `$N` before sending:
@@ -259,18 +274,17 @@ as in SQLite3.
 | `Float` → `%.17g`, or `Infinity`/`-Infinity`/`NaN` | `float4`/`float8`/`numeric` → `Float` (lossy for a `numeric` outside `Float` precision) |
 | `String` → passed through unchanged | `text`/`varchar`/`bpchar` → `String` |
 | `Bool` → `"true"`/`"false"` | `bool` → `Bool` |
-| `Nil` → SQL `NULL` (a null `paramValues` entry) | `NULL` → `Nil` |
-| | any other type (`date`/`timestamp`/`json`/`jsonb`/`uuid`/`bytea`/arrays/...) → the raw `String` libpq's text format already returns |
+| `Nil` → SQL `NULL` | `NULL` → `Nil` |
+| | any other type (`date`/`timestamp`/`json`/`jsonb`/`uuid`/`bytea`/arrays/...) → PostgreSQL's text form, as a `String` |
 
-Other types arrive as libpq's text on purpose. `bytea`, for example, stays in
+Other types arrive as text on purpose. `bytea`, for example, stays in
 PostgreSQL's hex spelling (`\x...`) rather than raw bytes.
 
 ### How it works
 
-Connections are synchronous, parameters positional, and results decoded from text. A
-`PostgreSQL` value wraps a `PGconn *` the way `SQLite3` wraps its handle: a closed
-connection rejects other calls, and the collector closes one left open. Arel's PostgreSQL
-visitor uses this driver and its statement cache.
+The cut speaks PostgreSQL's protocol itself, in d6. Connections are synchronous, parameters
+positional, and results decoded from text. A closed connection rejects other calls. Arel's
+PostgreSQL visitor uses this driver and its statement cache.
 
 ## MySQL
 
@@ -290,11 +304,13 @@ db.close()
 
 ### Opening
 
-`MySQL.open(host, user, password, database, port)` connects through MariaDB Connector/C
-(`mysql_real_connect`), which speaks the libmysqlclient API to both MySQL and MariaDB.
+`MySQL.open(host, user, password, database, port, options = nil)` connects to MySQL or MariaDB
+over TCP, TLS or a Unix socket.
 
-- The five arguments are all required. The C library takes separate fields, not a
-  connection string, so the driver does too rather than inventing a DSN format.
+- The first five arguments are all required, as separate fields rather than a connection
+  string.
+- `options` turns on TLS and sets timeouts; see the
+  [cut's README](../packages/mysql/README.md#connecting).
 - `port` has no default, because `3306` versus a nonstandard port is an easy choice to get
   wrong silently.
 - A failed connection raises `MySQLError`, as does every other failure in this driver
@@ -303,16 +319,16 @@ db.close()
 ### Methods
 
 - `.execute(sql, params = nil)` prepares and runs one statement with real binary parameter
-  binding (`mysql_stmt_*`, not string escaping), and returns the affected row count.
+  binding (not string escaping), and returns the affected row count.
 - `.query(sql, params = nil)` returns every row as an `Array` of Hashes, like the other
   drivers.
 - `.prepare(sql)` returns a [reusable statement](#reusable-postgresql-and-mysql-statements).
-- `.last_insert_row_id()` returns the connection's last `AUTO_INCREMENT` value
-  (`mysql_insert_id`). On a connection that hasn't inserted anything it returns `0`
+- `.last_insert_row_id()` returns the connection's last `AUTO_INCREMENT` value.
+  On a connection that hasn't inserted anything it returns `0`
   rather than raising.
 - `.close()` can be called more than once.
 
-The connection never sets `CLIENT_MULTI_STATEMENTS`, so a second statement after a
+The connection never turns on multiple statements, so a second statement after a
 semicolon is a syntax error, raised as `MySQLError`.
 
 ### Parameters
@@ -336,9 +352,8 @@ other than `Int`, `Float`, `String`, `Bool` or `Nil` raises `TypeError`.
 
 ### How it works
 
-A `MySQL` value wraps a `MYSQL *` the same way as the other drivers. Arel has two
+The cut speaks the MySQL protocol itself, in d6. Arel has two
 visitors on this driver: `Arel::MySQLVisitor`, checked against a live MySQL 8 server, and
 `Arel::MariaDBVisitor`, checked against MariaDB 11. MariaDB gets its own visitor because
 it differs enough (MariaDB-only `RETURNING`, different upsert and pagination) to need its
-own rendering. Connection pooling and the `unix_socket` and `CLIENT_MULTI_STATEMENTS`
-connection options are out of scope.
+own rendering. Connection pooling is out of scope.

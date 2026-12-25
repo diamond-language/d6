@@ -2,7 +2,7 @@
 
 [API reference](index.md) · Previous: [Networking](network.md) · Next: [Crypto and encoding](crypto.md)
 
-Three drivers share one shape: `execute` runs a statement that changes data
+The cuts `sqlite3`, `postgresql` and `mysql` bring a class each, with one shape: `execute` runs a statement that changes data
 and returns the number of rows changed, and `query` returns the rows as an
 Array of Hashes from column name to value. Pass values as `params`, never by
 interpolating them into the SQL. A placeholder is `?` in all three drivers;
@@ -25,8 +25,8 @@ db.close()
 
 ## SQLite3
 
-Errors raise `SQLite3Error`. Opening a file needs the `filesystem` sandbox
-capability.
+From the `sqlite3` cut. Errors raise `SQLite3Error`. Opening a database needs the `ffi`
+sandbox capability.
 
 ### `SQLite3.open(path, mode = nil) -> SQLite3`
 
@@ -58,8 +58,8 @@ Closes the connection. Closing again does nothing.
 
 ## Statement
 
-A statement prepared by `SQLite3#prepare`, `PostgreSQL#prepare`, or
-`MySQL#prepare`. PostgreSQL and MySQL statements keep their connection
+What `SQLite3#prepare`, `PostgreSQL#prepare` and `MySQL#prepare` return. Each cut has its own
+class for it (`SQLite3Statement`, `PostgreSQLStatement`, `MySQLStatement`). PostgreSQL and MySQL statements keep their connection
 reachable and become invalid when it is explicitly closed. SQLite
 statements stay usable after closing their connection.
 
@@ -91,7 +91,8 @@ db.query("SELECT SUM(n) AS total FROM t")   # => [{"total": 6}]
 
 ## PostgreSQL
 
-Errors raise `PostgreSQLError`.
+From the `postgresql` cut. Errors raise `PostgreSQLError`. Connecting needs the `network`
+sandbox capability.
 
 <!-- doc-check: skip -->
 ```ruby
@@ -104,7 +105,7 @@ rows[0]["id"]
 
 ### `PostgreSQL.open(conninfo) -> PostgreSQL`
 
-Connects with a libpq connection string: `"host=... dbname=... user=..."` or
+Connects with a libpq-style connection string: `"host=... dbname=... user=..."` or
 a `postgresql://` URI.
 
 ### `execute(sql, params = nil) -> Int`
@@ -132,7 +133,8 @@ Closes the connection and invalidates its prepared statements.
 
 ## MySQL
 
-Works with MySQL and MariaDB. Errors raise `MySQLError`.
+From the `mysql` cut, for MySQL and MariaDB. Errors raise `MySQLError`. Connecting needs the
+`network` sandbox capability.
 
 <!-- doc-check: skip -->
 ```ruby
@@ -142,9 +144,10 @@ db = MySQL.open("localhost", "app", "secret", "app", 3306)
 db.execute("UPDATE people SET age = age + 1 WHERE id = ?", [1])
 ```
 
-### `MySQL.open(host, user, password, database, port) -> MySQL`
+### `MySQL.open(host, user, password, database, port, options = nil) -> MySQL`
 
-Connects; every argument is required.
+Connects. `options` is a Hash with TLS settings and timeouts; the
+[cut's README](../../packages/mysql/README.md#connecting) lists them.
 
 ### `execute(sql, params = nil) -> Int`
 

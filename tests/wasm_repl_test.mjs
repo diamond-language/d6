@@ -59,8 +59,6 @@ expect('base64 decode', 'Base64.decode("aGVsbG8=")', equals('hello'));
 expect('secure random', 'SecureRandom.hex(8).length()', equals('16'));
 
 for (const [name, snippet, fragment] of [
-  ['postgres', 'PostgreSQL.open("host=x")', 'not compiled into this build'],
-  ['mysql', 'MySQL.open("h", "u", "p", "d", 3306)', 'not compiled into this build'],
   ['gzip', 'Gzip.compress("x")', 'not compiled into this build'],
   ['cipher', 'Cipher.encrypt("01234567890123456789012345678901", "x")', 'not compiled into this build'],
   ['tls', 'TLSServer.listen(8443, "c", "k")', 'not available in the browser'],
@@ -69,8 +67,14 @@ for (const [name, snippet, fragment] of [
 ]) expect(`${name} fails as an ordinary error`, snippet, (r) =>
   r.kind === 'error' && r.text.includes(fragment));
 
-// SQLite runs in the module: in-memory databases only.
+expect('a database without its cut', 'PostgreSQL.open("host=x")', errorContaining('require_cut "postgresql"'));
+
+// SQLite runs in the module, in memory only: the sqlite3 cut reaches it through FFI's built-in
+// table (src/ffi_builtin.h).
+await mountCut('ffi');
+await mountCut('sqlite3');
 expect('sqlite in memory', [
+  'require_cut "sqlite3"',
   'db = SQLite3.open(":memory:")',
   'db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")',
   'db.execute("INSERT INTO people (name, age) VALUES (?, ?)", ["Ada", 36])',
@@ -78,12 +82,13 @@ expect('sqlite in memory', [
   'db.query("SELECT name FROM people ORDER BY age DESC")',
 ], equals('[{name: Grace}, {name: Ada}]'));
 expect('sqlite aggregate', [
+  'require_cut "sqlite3"',
   'db = SQLite3.open(":memory:")',
   'db.execute("CREATE TABLE n (v INTEGER)")',
   'db.execute("INSERT INTO n VALUES (1), (2), (3)")',
   'db.query("SELECT sum(v) AS total FROM n")',
 ], equals('[{total: 6}]'));
-expect('sqlite file is refused cleanly', 'SQLite3.open("/tmp/diamond-test.db")',
+expect('sqlite file is refused cleanly', ['require_cut "sqlite3"', 'SQLite3.open("/tmp/diamond-test.db")'],
   errorContaining('cannot open'));
 
 // Completion: the engine behind the terminal REPL's Tab key, driven through the page's API.
@@ -127,8 +132,6 @@ async function mountCut(name) {
 }
 await mountCut('mjolnir');
 await mountCut('arel');
-await mountCut('ffi');
-await mountCut('sqlite3');
 repl.addFile('/helper.d6', 'def helper() = 41\n');
 repl.addFile('/broken.d6', 'def broken(\n');
 expect('require a page file', ['require "./helper"', 'helper() + 1'], equals('42'));
@@ -153,8 +156,7 @@ expect('File.read sees page files', 'File.read("/helper.d6")', equals('def helpe
   expect('Mjolnir through require_cut', mjolnir, equals('[Ada]'));
 }
 
-// The sqlite3 cut reaches the same SQLite through FFI's built-in table (src/ffi_builtin.h).
-expect('the sqlite3 cut', [
+expect('sqlite values', [
   'require_cut "sqlite3"',
   'db = SQLite3.open(":memory:")',
   'db.execute("CREATE TABLE t (n INTEGER, r REAL, s TEXT, z TEXT)")',

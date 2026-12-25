@@ -36,15 +36,6 @@
 #include <signal.h>
 #include <stdatomic.h>
 #include <spawn.h>
-#ifndef DIAMOND_NO_SQLITE
-#include <sqlite3.h>
-#endif
-#ifndef DIAMOND_NO_POSTGRES
-#include <libpq-fe.h>
-#endif
-#ifndef DIAMOND_NO_MYSQL
-#include <mysql.h>
-#endif
 #ifndef DIAMOND_NO_ZLIB
 #include <zlib.h>
 #endif
@@ -192,19 +183,6 @@ static void populate_default_argv_env(DiamondVm *vm);
 
 
 
-/* mysql_init() -- called per-connection from MySQL.open's dispatch --
- * implicitly runs mysql_library_init() the first time it's ever called
- * in the process if nothing already called it explicitly. That implicit
- * path is documented by the MySQL/MariaDB client library as unsafe under
- * concurrent first use: two threads racing their first MySQL.open at once
- * can corrupt the client library's own one-time setup. Diamond threads are
- * independent OS threads with isolated heaps (see docs/threads.md) that can
- * each reach MySQL.open before any other thread has, so an explicit,
- * pthread_once-guarded call here -- once per process, from every VM's own
- * init, the same "once per VM, idempotent" shape as the SIGPIPE handling
- * below -- removes the race instead of relying on the implicit path. */
-static pthread_once_t mysql_library_init_once = PTHREAD_ONCE_INIT;
-
 void diamond_vm_init(DiamondVm *vm) {
     *vm = (DiamondVm){.next_gc = 2048,.range_class_index=DIAMOND_NO_CLASS,
         .minor_gc_threshold_bytes = 1048576,.debug_fd=-1,
@@ -310,7 +288,6 @@ void diamond_vm_init(DiamondVm *vm) {
     vm->resource_limits_active=vm->max_instructions!=0||vm->max_wall_nanoseconds!=0||
         vm->max_memory_bytes!=0;
     if(vm->resource_limits_active)budget_register(vm);
-    pthread_once(&mysql_library_init_once,mysql_library_init_once_fn);
     /* A write(2)/SSL_write to a TCP connection the peer has already reset
      * (not just cleanly closed) raises SIGPIPE, whose default disposition
      * is to kill the whole process outright -- surfaced by TLS in
@@ -433,21 +410,6 @@ static void free_object_list(const DiamondVm *vm,DiamondObject *object) {
             ffi_memory_release((DiamondFfiMemory *)object);
         } else if(object->kind==DIAMOND_OBJECT_STATEMENT_RELEASE) {
             statement_release_drop((DiamondStatementRelease *)object);
-        } else if(object->kind==DIAMOND_OBJECT_SQLITE3) {
-            sqlite3 *db=((DiamondSqlite3Handle *)object)->db;
-            /* _v2 -- see the matching branch in diamond_vm_collect_impl
-             * above for why. */
-#ifndef DIAMOND_NO_SQLITE
-            if(db!=nullptr)sqlite3_close_v2(db);
-#else
-            (void)db;
-#endif
-        } else if(object->kind==DIAMOND_OBJECT_STATEMENT) {
-            database_statement_close((DiamondStatementHandle *)object);
-        } else if(object->kind==DIAMOND_OBJECT_POSTGRES) {
-            database_postgres_close((DiamondPostgresHandle *)object);
-        } else if(object->kind==DIAMOND_OBJECT_MYSQL) {
-            database_mysql_close((DiamondMysqlHandle *)object);
         }
         free(object);
         object = next;
@@ -1340,45 +1302,6 @@ DiamondTlsSocketHandle *allocate_tls_socket_handle(DiamondVm *vm,SSL *ssl,int fd
     vm->young_objects=&handle->object;vm->bytes_allocated+=sizeof(DiamondTlsSocketHandle);return handle;
 }
 
-
-DiamondSqlite3Handle *allocate_sqlite3_handle(DiamondVm *vm,sqlite3 *db) {
-    if (!maybe_collect(vm)) return nullptr;
-    DiamondSqlite3Handle *handle=malloc(sizeof(DiamondSqlite3Handle));
-    if(handle==nullptr)return nullptr;
-    *handle=(DiamondSqlite3Handle){.object={.next=vm->young_objects,.kind=DIAMOND_OBJECT_SQLITE3},
-        .db=db};
-    vm->young_objects=&handle->object;vm->bytes_allocated+=sizeof(DiamondSqlite3Handle);return handle;
-}
-
-DiamondStatementHandle *allocate_statement_handle(
-        DiamondVm *vm,DiamondObjectKind backend) {
-    if (!maybe_collect(vm)) return nullptr;
-    DiamondStatementHandle *handle=malloc(sizeof(DiamondStatementHandle));
-    if(handle==nullptr)return nullptr;
-    *handle=(DiamondStatementHandle){
-        .object={.next=vm->young_objects,.kind=DIAMOND_OBJECT_STATEMENT},.backend=backend};
-    vm->young_objects=&handle->object;
-    vm->bytes_allocated+=sizeof(DiamondStatementHandle);
-    return handle;
-}
-
-DiamondPostgresHandle *allocate_postgres_handle(DiamondVm *vm,PGconn *conn) {
-    if (!maybe_collect(vm)) return nullptr;
-    DiamondPostgresHandle *handle=malloc(sizeof(DiamondPostgresHandle));
-    if(handle==nullptr)return nullptr;
-    *handle=(DiamondPostgresHandle){.object={.next=vm->young_objects,.kind=DIAMOND_OBJECT_POSTGRES},
-        .conn=conn};
-    vm->young_objects=&handle->object;vm->bytes_allocated+=sizeof(DiamondPostgresHandle);return handle;
-}
-
-DiamondMysqlHandle *allocate_mysql_handle(DiamondVm *vm,MYSQL *conn) {
-    if (!maybe_collect(vm)) return nullptr;
-    DiamondMysqlHandle *handle=malloc(sizeof(DiamondMysqlHandle));
-    if(handle==nullptr)return nullptr;
-    *handle=(DiamondMysqlHandle){.object={.next=vm->young_objects,.kind=DIAMOND_OBJECT_MYSQL},
-        .conn=conn};
-    vm->young_objects=&handle->object;vm->bytes_allocated+=sizeof(DiamondMysqlHandle);return handle;
-}
 
 DiamondTime *allocate_time(DiamondVm *vm,double epoch,uint8_t zone_mode,
         int32_t utc_offset) {
@@ -2427,12 +2350,6 @@ const char *diamond_vm_status_name(DiamondVmStatus status) {
             return "constructed program failed";
         case DIAMOND_VM_THREAD_ERROR:
             return "thread error";
-        case DIAMOND_VM_SQLITE3_ERROR:
-            return "sqlite3 error";
-        case DIAMOND_VM_POSTGRES_ERROR:
-            return "postgres error";
-        case DIAMOND_VM_MYSQL_ERROR:
-            return "mysql error";
         case DIAMOND_VM_NO_METHOD_ERROR:
             return "undefined method";
         case DIAMOND_VM_JSON_ERROR:

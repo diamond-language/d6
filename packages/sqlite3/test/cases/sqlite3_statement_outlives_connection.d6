@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+
 # A Statement's lifetime is independent of its owning connection's own
 # Diamond-level reachability -- #close on the connection while a Statement
 # prepared from it is still open must defer the real close (sqlite3_close_v2)

@@ -7,6 +7,24 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Removed
+
+- **Breaking:** the built-in database drivers. `SQLite3`, `PostgreSQL` and `MySQL` now come from
+  the `sqlite3`, `postgresql` and `mysql` cuts, with the same methods, results and error classes.
+  - Run `facet add sqlite3` (or `postgresql`, `mysql`) and add `require_cut "sqlite3"`. The
+    compiler says so when it meets one of the names. A project that already lists the cut for
+    2.x runs `facet update`.
+  - SQLite's library is loaded when a program first uses the cut, so the machine it runs on needs
+    it. The static tarball has it inside. PostgreSQL and MySQL need no client library.
+  - The type name `Statement` is gone. A prepared statement is a `SQLite3Statement`,
+    `PostgreSQLStatement` or `MySQLStatement`.
+  - PostgreSQL logins through Kerberos, `~/.pgpass` or a service file no longer work, and
+    `sslmode=require` checks the server's certificate (`sslrootcert` names a private one).
+    MariaDB's `ed25519` and `parsec` logins no longer work.
+  - The sandbox category `database` is gone: SQLite counts as `ffi`, the others as `network`.
+  - The build options `NO_SQLITE`, `NO_POSTGRES` and `NO_MYSQL` are gone, and building d6 needs
+    no database library.
+
 ### Added
 
 - `facet new <kind> <path> -d <adapter>` (or `--database`) makes a project that connects to

@@ -1,5 +1,5 @@
-# What a program sees of a PostgreSQL driver. test_live.sh runs this through the built-in driver
-# and through the cut, and the output must be the same.
+# What a program sees of a PostgreSQL driver. test_live.sh compares the output with
+# test/expected/behaviour.txt.
 def attempt(label, &block)
   begin
     puts("#{label}: #{yield().inspect()}")

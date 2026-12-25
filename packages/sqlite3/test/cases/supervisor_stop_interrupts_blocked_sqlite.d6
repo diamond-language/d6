@@ -1,3 +1,5 @@
+require_cut "sqlite3"
+
 # A long SQLite query is cancelled with sqlite3_interrupt.
 def crunch()
   db = SQLite3.open(":memory:")

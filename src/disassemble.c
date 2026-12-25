@@ -249,31 +249,6 @@ static size_t five_registers(FILE *stream, const DiamondChunk *chunk,
     return offset + 11;
 }
 
-/* Only MYSQL_OPEN needs more than five register operands (dest plus
- * host/user/password/database/port), so this is a one-off rather than a
- * generalized n_registers helper -- same shape as two_registers/
- * three_registers above, just six wide. */
-static size_t six_registers(FILE *stream, const DiamondChunk *chunk,
-                            const char *name, size_t offset, bool *valid) {
-    if (!require_bytes(stream, chunk, offset, 13)) return chunk->code_count;
-    const uint16_t first = checked_register(chunk, stream,
-        read_operand(chunk, offset + 1), valid);
-    const uint16_t second = checked_register(chunk, stream,
-        read_operand(chunk, offset + 3), valid);
-    const uint16_t third = checked_register(chunk, stream,
-        read_operand(chunk, offset + 5), valid);
-    const uint16_t fourth = checked_register(chunk, stream,
-        read_operand(chunk, offset + 7), valid);
-    const uint16_t fifth = checked_register(chunk, stream,
-        read_operand(chunk, offset + 9), valid);
-    const uint16_t sixth = checked_register(chunk, stream,
-        read_operand(chunk, offset + 11), valid);
-    out_printf(stream, "%-18s r%u, r%u, r%u, r%u, r%u, r%u", name,
-        first, second, third, fourth, fifth, sixth);
-    out_putc('\n', stream);
-    return offset + 13;
-}
-
 static bool print_type_set(FILE *stream,const DiamondChunk *chunk,
                            uint16_t set_index) {
     if((size_t)set_index>=chunk->type_set_count) {
@@ -1606,8 +1581,6 @@ static bool disassemble_natives_and_debugging(DisassemblyWalk *walk) {
     bool valid = walk->valid;
     const DiamondOpCode opcode = (DiamondOpCode)chunk->code[offset];
     switch (opcode) {
-        case DIAMOND_OP_SQLITE3_OPEN:
-            offset=three_registers(stream,chunk,"SQLITE3_OPEN",offset, &valid);break;
         case DIAMOND_OP_CHECK_DESTRUCTURE_COUNT:
             if(!require_bytes(stream,chunk,offset,5)){valid=false;offset=chunk->code_count;break;}
             out_printf(stream,"%-18s r%u, %u\n","CHECK_DESTRUCTURE_COUNT",
@@ -1821,10 +1794,6 @@ static bool disassemble_patterns_and_types(DisassemblyWalk *walk) {
                 read_operand(chunk,offset+5));offset+=7;break;
         case DIAMOND_OP_CHECK_HASH_KEY:
             offset=two_registers(stream,chunk,"CHECK_HASH_KEY",offset,&valid);break;
-        case DIAMOND_OP_POSTGRES_OPEN:
-            offset=two_registers(stream,chunk,"POSTGRES_OPEN",offset, &valid);break;
-        case DIAMOND_OP_MYSQL_OPEN:
-            offset=six_registers(stream,chunk,"MYSQL_OPEN",offset, &valid);break;
         case DIAMOND_OP_CHECK_TYPE:
             if(!require_bytes(stream,chunk,offset,5)){valid=false;offset=chunk->code_count;break;}
             out_printf(stream,"%-18s r%u, ","CHECK_TYPE",

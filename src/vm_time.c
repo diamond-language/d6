@@ -862,9 +862,7 @@ static DiamondVmStatus time_strftime_method(DiamondVm *vm,DiamondTime *target,Di
 
 /* #year/#month/#day/#hour/#min/#sec/#wday/#yday/#to_i/#to_f/#strftime/
  * #iso8601/calendar shifts/#to_s/#utc/#localtime/#utc? -- factored out of
- * the INVOKE case body
- * for the same stack-frame reason sqlite3_dispatch_helper's own comment
- * explains (immediately above). */
+ * the INVOKE case body, whose locals would otherwise grow every VM call's stack frame. */
 DiamondVmStatus time_dispatch_helper(DiamondVm *vm,DiamondTime *target,
         const DiamondStringConstant *method_name,DiamondValue *registers,uint16_t base,
         uint8_t argc,uint16_t dest) {

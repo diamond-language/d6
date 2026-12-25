@@ -11,9 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-#ifndef DIAMOND_NO_SQLITE
 #include <sqlite3.h>
-#endif
 
 typedef struct ffi_type {
     size_t size;
@@ -86,16 +84,13 @@ typedef struct {
     FfiShape shape;
 } FfiBuiltin;
 
-#ifndef DIAMOND_NO_SQLITE
 /* FFI::Pointer.owned calls its release function as returning nothing. WebAssembly traps when a
  * function is called as a type it isn't, so these two are. */
 static void ffi_sqlite3_close(void *connection) { (void)sqlite3_close_v2(connection); }
 static void ffi_sqlite3_finalize(void *statement) { (void)sqlite3_finalize(statement); }
-#endif
 
 /* What dlopen returned is a handle to this. */
 static const FfiBuiltin ffi_builtins[]={
-#ifndef DIAMOND_NO_SQLITE
 #define FFI_BUILTIN(name_,shape_) {#name_,__extension__ (void *)name_,shape_}
     FFI_BUILTIN(sqlite3_open_v2,FFI_SHAPE_I_PPIP),
     FFI_BUILTIN(sqlite3_prepare_v2,FFI_SHAPE_I_PPIPP),
@@ -122,7 +117,6 @@ static const FfiBuiltin ffi_builtins[]={
     FFI_BUILTIN(sqlite3_column_bytes,FFI_SHAPE_NONE),
     FFI_BUILTIN(sqlite3_interrupt,FFI_SHAPE_NONE),
 #undef FFI_BUILTIN
-#endif
     {nullptr,nullptr,FFI_SHAPE_NONE},
 };
 

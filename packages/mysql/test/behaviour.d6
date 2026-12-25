@@ -1,5 +1,5 @@
-# What a program sees of a MySQL driver. test_live.sh runs this through the built-in driver and
-# through the cut, on MySQL and on MariaDB, and the output must be the same.
+# What a program sees of a MySQL driver. test_live.sh runs this on MySQL and on MariaDB and compares
+# the output with test/expected.
 def attempt(label, &block)
   begin
     puts("#{label}: #{yield().inspect()}")

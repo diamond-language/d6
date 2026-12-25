@@ -7,7 +7,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cases=(runtime_workflow_json runtime_workflow_collections runtime_workflow_numbers
        runtime_workflow_control runtime_workflow_regex runtime_workflow_dispatch
-       sqlite3_workflow_recovery process_workflow_streams channel_workflow_payloads
+       process_workflow_streams channel_workflow_payloads
        file_workflow_atomic)
 count=0
 for mode in interpreter jit major-gc minor-gc; do
@@ -80,7 +80,7 @@ echo "runtime workflows: compiler capacity passed"
 # Compiled entry points must preserve the same semantics and native services.
 # AOT is part of the integration target, rather than every ordinary unit run.
 if [[ ${1:-} == --aot ]]; then
-    for name in runtime_workflow_control runtime_workflow_json sqlite3_workflow_recovery; do
+    for name in runtime_workflow_control runtime_workflow_json; do
         if ! "$diamond" build "tests/cases/$name.d6" -o "$work/app" > "$work/build.log" 2>&1; then
             echo "FAIL standalone build $name" >&2
             cat "$work/build.log" >&2
