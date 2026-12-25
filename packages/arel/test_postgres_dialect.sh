@@ -60,4 +60,4 @@ project="$(mktemp -d)"
 ../../tools/install_local_cuts.sh "$project" >/dev/null
 (cd "$project" && "$diamond" "$here/test_postgres_dialect.d6")
 
-"$diamond" ../../tests/database_prepared.d6 postgres
+(cd "$project" && "$diamond" "$here/../../tests/database_prepared.d6" postgres)

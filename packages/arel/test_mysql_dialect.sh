@@ -69,4 +69,4 @@ project="$(mktemp -d)"
 podman exec "$container_name" mysql -uroot -pdiamondtest diamond_arel_test --delimiter="//" -e \
     'CREATE PROCEDURE d6_prepared_results() BEGIN SELECT 10 AS n; SELECT 20 AS n; END//
      CREATE PROCEDURE d6_failing() BEGIN SELECT 1 AS a; SELECT nope FROM growing; END//'
-"$diamond" ../../tests/database_prepared.d6 mysql
+(cd "$project" && "$diamond" "$here/../../tests/database_prepared.d6" mysql)
