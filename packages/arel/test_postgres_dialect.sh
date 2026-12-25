@@ -12,8 +12,9 @@ set -euo pipefail
 # Usage: bash test_postgres_dialect.sh
 #   (or DIAMOND_BIN=../../build/d6 bash test_postgres_dialect.sh)
 
-diamond="${DIAMOND_BIN:-diamond}"
+diamond="$(realpath "$(command -v "${DIAMOND_BIN:-d6}")")"
 cd "$(dirname "$0")"
+here="$PWD"
 
 if ! command -v podman >/dev/null 2>&1; then
     echo "podman not found -- skipping ArelPostgreSQLVisitor conformance test" >&2
@@ -24,6 +25,7 @@ container_name="diamond-arel-postgres-dialect-test"
 
 cleanup() {
     podman stop "$container_name" >/dev/null 2>&1 || true
+    if [[ -n "${project:-}" ]]; then rm -rf -- "$project"; fi
 }
 trap cleanup EXIT
 
@@ -53,6 +55,9 @@ export DIAMOND_PG_TEST_CONNINFO="host=127.0.0.1 port=${port} dbname=diamond_arel
 export DIAMOND_STRESS_GC=1
 export DIAMOND_STRESS_MINOR_GC=1
 
-"$diamond" test_postgres_dialect.d6
+# The driver is a cut, so run from a project that has the local cuts installed.
+project="$(mktemp -d)"
+../../tools/install_local_cuts.sh "$project" >/dev/null
+(cd "$project" && "$diamond" "$here/test_postgres_dialect.d6")
 
-"$diamond" ../../tests/database_prepared.d6 postgres
+(cd "$project" && "$diamond" "$here/../../tests/database_prepared.d6" postgres)
