@@ -348,7 +348,12 @@ def run_tests()
     token = "INSERT INTO account_tokens (kind, account_id, purpose, token_digest, expires_at, created_at) VALUES ('player', 1, 'reset', ?, ?, 1)"
     db.execute(token, ["gone", now - 1])
     db.execute(token, ["kept", now + 600])
-    Minitest.assert_equal({"sessions": 0, "account_tokens": 1, "rate_limits": 1}, first.run())
+    # Taking the turn sweeps old rate limit rows itself about one time in 256, and `run` then
+    # has none left to count.
+    counts = first.run()
+    Minitest.assert_equal([0, 1], [counts["sessions"], counts["account_tokens"]])
+    Minitest.assert_equal(true, counts["rate_limits"] <= 1)
+    Minitest.assert_equal(0, db.query("SELECT COUNT(*) AS n FROM rate_limits WHERE bucket = 'ancient'")[0]["n"])
     Minitest.assert_equal("kept", db.query("SELECT token_digest FROM account_tokens")[0]["token_digest"])
     Minitest.assert_equal(1, db.query("SELECT COUNT(*) AS n FROM rate_limits WHERE bucket = 'recent'")[0]["n"])
 
