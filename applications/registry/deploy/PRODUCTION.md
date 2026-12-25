@@ -16,7 +16,16 @@ The trimmed seed contained websocket 0.2.10 (`cfe5ed1dcd6a6ea3`) and calls 0.1.0
 reinstalled with the same lock. Credential 94 was revoked and its local file deleted.
 
 
-Runtime: none on the host. Since 2026-12-21 05:06 UTC the release is standalone `d6 build` programs
+Runtime: none on the host. Since 2026-12-25 05:00 UTC the release is standalone `d6 build` programs
+(`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) plus `bin/facet`, built by the deploy cut's
+`[binary]` from `d6-lang_2.6.0-1_amd64.deb` (sha256 `3fed68c73e67d8fb98b1a3a95ba62caea13cd93652fef998b157514b1f3831f6`)
+in `ubuntu:26.04`, from main `1a26358b` (#839), in `/opt/diamond-registry/releases/1a26358bebe1-*`. The ship
+followed a verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-25-050012-pre-ship`); the cut backed
+up the host data (`20261225T050049Z-before-1a26358bebe1`). It came up healthy at 24 MB resident, the outside
+checks passed, and `verify_registry_launch.d6` passed for all 39 public cuts and both FFI cuts. Summit, Pheint,
+Goblin and Skindicate 4 moved to the same package on the same day.
+
+Previously, from 2026-12-21 05:06 UTC, the release was standalone `d6 build` programs
 (`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) plus `bin/facet`, built by deploy 0.5.1's
 `[binary]` from `d6-lang_2.5.2-1_amd64.deb` (sha256 `ace40b72165926f988f3c10f815c8c593030ea4fc4b5accf332483e9fca3bb00`)
 in `ubuntu:26.04`, from main `146e4812` (#814), in `/opt/diamond-registry/releases/146e481204a3-*`. The ship
