@@ -1,7 +1,6 @@
 ## Calls functions in C libraries from d6, without compiling anything.
 ##
-## Experimental: d6 2.x has it only when built with `make FFI=1`. A wrong
-## signature or a bad pointer crashes the process rather than raising.
+## A wrong signature or a bad pointer crashes the process rather than raising.
 ##
 ##     libm = FFI::Library.new("libm.so.6")
 ##     cos = libm.function("cos", ["double"], returns: "double")

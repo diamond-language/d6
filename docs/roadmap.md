@@ -19,9 +19,9 @@ for what each kind of release promises and the [changelog](../CHANGELOG.md) for 
 ### Desktop applications and C libraries
 
 [d6 2.5.0](release-2.5.0.md) shipped Linux webview windows, an optional
-`d6-lang-window` helper package, and experimental FFI, which d6 3.0 includes in every build.
+`d6-lang-window` helper package, and FFI, which d6 3.0 includes in every build.
 The webview bridge works with the standard runtime. Native widget bindings
-use FFI; the experimental `gtk4` cut is published.
+use FFI; the `gtk4` cut is published.
 
 - Evaluate application bundles and a macOS WebKit helper against real apps.
 

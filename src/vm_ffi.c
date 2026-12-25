@@ -8,7 +8,7 @@
  * a wrong signature or a bad pointer crashes the process. The sandbox denies
  * every kind unless DIAMOND_SANDBOX_ALLOW names `ffi`.
  *
- * Experimental. Built in unless NO_FFI, MINIMAL or STATIC is set (-DDIAMOND_FFI,
+ * Built in unless NO_FFI, MINIMAL or STATIC is set (-DDIAMOND_FFI,
  * -lffi); elsewhere every kind raises a RuntimeError saying so. */
 #include "vm_internal.h"
 

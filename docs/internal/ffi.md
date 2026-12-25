@@ -1,4 +1,4 @@
-# FFI (experimental)
+# FFI
 
 Calls from d6 into C libraries with no C to write: the `ffi` cut on top of one opcode.
 From d6 3.0 every build has it except `MINIMAL` ones; 2.x needs `make FFI=1`. This note
@@ -185,5 +185,3 @@ to a d6 callback by C.
    Apple silicon (`test-ffi-macos` in `ffi-macos.yml`, Homebrew libffi: on pull requests that
    touch FFI, weekly and by hand, since macOS runners are scarce). The WebAssembly and static musl
    builds have no working dlopen, so they would keep it off; FreeBSD is untried.
-4. **Safety story.** FFI turns any bug into a crash. Whether cuts on the registry may use it,
-   and how a program shows that it does, is a policy question, not a technical one.

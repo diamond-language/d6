@@ -1,10 +1,10 @@
 # gtk4
 
-Experimental Linux GTK 4 forms for d6 3.0, or d6 2.5.0 built with `FFI=1`. Install GTK 4
-and libffi development headers, then run from the d6 source tree.
+Linux GTK 4 forms for d6 3.0. Install GTK 4, and libffi's development headers to build d6, then
+run from the d6 source tree. On d6 2.x, `facet` installs 0.3.0, which needs a d6 built with `FFI=1`.
 
 ```sh
-make release facet      # on d6 2.x, add FFI=1
+make release facet
 FACET_BIN="$PWD/build/facet" bash tools/install_local_cuts.sh .
 build/d6 packages/gtk4/example/greet.d6
 ```

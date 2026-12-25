@@ -399,7 +399,7 @@ jobs:
           id tester >/dev/null 2>&1 || useradd -m tester
           runuser -u tester -- dbus-run-session -- xvfb-run -a tools/window_diagnose.sh
 
-  # Experimental FFI (make FFI=1, packages/ffi): the window image already has libffi's
+  # FFI (packages/ffi): the window image already has libffi's
   # headers (through GLib), GTK 4 and xvfb. Runs the cut's tests interpreted and with the
   # JIT, a GTK 4 window written in d6 whose button is clicked through callbacks, then the
   # tests again under AddressSanitizer and UndefinedBehaviorSanitizer.

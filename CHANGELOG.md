@@ -43,7 +43,9 @@ come only in minor releases, marked **Breaking** here.
   waiting for more. `STDIN` already had it.
 - `TLSSocket.start_handshake` also takes the File that `TCPSocket.connect` returns, for protocols
   that switch to TLS partway through a connection.
-- ffi 0.1.2 (experimental): `FFI::Rows` reads a whole result set from a SQLite-style C library
+- ffi 1.0.0, sqlite3, postgresql, mysql and gtk4 0.4.0 are no longer marked experimental: d6 3.0 has
+  FFI in every ordinary build, and their APIs now change only as SemVer allows.
+- ffi 1.0.0: `FFI::Rows` reads a whole result set from a SQLite-style C library
   in one call, and `FFI::Pointer.owned` ties something C made to the function that releases it.
 - arel 0.35.14, calls 0.2.2, database_config 0.2.7, live 0.2.1 and mjolnir 0.7.6 no longer need the built-in
   database drivers. `database_config` brings the three database cuts with it, and mjolnir brings `sqlite3`.

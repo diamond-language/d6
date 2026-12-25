@@ -92,39 +92,39 @@
     },
     {
       "archive": "mysql.tar",
-      "code_sha256": "62994dfbadf540b7eccdb0f3a3a084445b544bc8f24113f5d0bfe06329c42ace",
+      "code_sha256": "ed57f7bf9a0481b2e22aa608db9bd3e531287481a664670a85e703e74a0c1f9c",
       "dependencies": {},
       "name": "mysql",
-      "sha256": "84be522af330235087acb2624f2b9b556a61f38839ac88841deae0c1e3747d4b",
+      "sha256": "17a3328ed0ad83e079d0ad4a545da3afd7b41aa0001219f61de3974f1289e9c2",
       "size": 36352,
       "version": "1.1.0"
     },
     {
       "archive": "postgresql.tar",
-      "code_sha256": "ffd84cee2fc4a912788e3c69878da527e4a345c6f4cee3ca999521c11d1bc557",
+      "code_sha256": "b67b858d2107e2b4b7bc462179fca4cefb7356fd8e763ef934edd5c2d43e2fae",
       "dependencies": {},
       "name": "postgresql",
-      "sha256": "905e5c367989ea7ede003e36dd7f3e7b0ef5982b29a6a160778c5e3f78fb8068",
+      "sha256": "161e16f77f2c8e1f4f537bcaf604ae525b7088a45c0cf63a286bb682efe45c82",
       "size": 44544,
       "version": "1.1.0"
     },
     {
       "archive": "ffi.tar",
-      "code_sha256": "208b05b7787b41c59f34d205274fe45083a6df18fd7ecffbe7500096bb6ed9a9",
+      "code_sha256": "5a9c75d90fdd2308c8d0b0a97e7cc6100ddc860a13130bc17709232c8302f3a0",
       "dependencies": {},
       "name": "ffi",
-      "sha256": "136954ba673986a5abc2a5c1214205e3c29b3029694626c46d1774b11056f6ed",
+      "sha256": "d6a43e2b7e1986769b8336480e3b5b1b544cbaa76ed5d60a04028992c13306e4",
       "size": 47104,
-      "version": "0.1.2"
+      "version": "1.0.0"
     },
     {
       "archive": "sqlite3.tar",
-      "code_sha256": "f09f76b8f90bcb8ee88ed51da0651bc0d03beb88669a37fb0ffbb10da0ff6558",
+      "code_sha256": "065e2ba0919747dd29d3af7c03f593b8e743c0f3ac439e1721bb76cd27034c05",
       "dependencies": {
-        "ffi": "^0.1.2"
+        "ffi": "^1.0.0"
       },
       "name": "sqlite3",
-      "sha256": "548a867128298f18e8f8069c9911d5a80cc70ff73d228639a941048774bf2ce7",
+      "sha256": "b7b901f54eba24d35b629a624eeedf23d752c88fda11e25bc8a6e05951cfeed1",
       "size": 15360,
       "version": "1.1.0"
     },
@@ -220,16 +220,14 @@
     },
     {
       "archive": "gtk4.tar",
-      "code_sha256": "ff72d0abdcf8156f3cf57defccea5c7ea648a6126cf138324b3889f0190370e1",
+      "code_sha256": "ad80588637fc7c67ce23330c82fd8c63b752d897d9e3e672cd06da78e3d30b97",
       "dependencies": {
-        "ffi": "^0.1.0"
+        "ffi": "^1.0.0"
       },
       "name": "gtk4",
-      "published_sha256": "ec4d34cfa15c858cb1f33ff402bad180df0bd74e994e3e9985e148be8ab46d51",
-      "published_size": 34816,
-      "sha256": "7fe7047e95047e07cfcf3b396ef68676e46e9a606e8ebc0f8a047a2129169588",
+      "sha256": "035c2173426b6ff348745ab5c7b3bb3db7f7343dc344de20e0e9ea713e911f8e",
       "size": 34816,
-      "version": "0.3.0"
+      "version": "0.4.0"
     },
     {
       "archive": "mjolnir.tar",

@@ -2,10 +2,9 @@
 
 Call functions in C libraries from d6, without writing or compiling any C.
 
-**Experimental.** Its API may change in any release. d6 3.0 has it in every build, though
-the static tarball and the browser one can reach only the SQLite inside them.
-On d6 2.x, `facet` installs an earlier release, and d6 must be built with FFI=1. For local
-development use `tools/install_local_cuts.sh your-project` in a d6 checkout. A
+d6 3.0 has it in every ordinary build, and its API is stable from 1.0.0. The static tarball and
+the browser build can reach only the SQLite inside them.
+On d6 2.x, `facet` installs an earlier, experimental release, and d6 must be built with FFI=1. A
 wrong signature or a bad pointer crashes the process instead of raising, as
 FFI does in every language. The `--sandbox` mode refuses it unless
 `DIAMOND_SANDBOX_ALLOW` names `ffi`.
