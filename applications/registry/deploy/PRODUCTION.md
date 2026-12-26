@@ -1344,3 +1344,9 @@ verification (`~/diamond-registry-backups/cutbackup-2026-12-26-020410-pre-ui`). 
 credential 117 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
 upload, and a clean `facet install` of it matched. `tools/verify_registry_launch.d6` still stops at `arel` when run from
 `main`, for the reason above.
+
+On 2026-12-26 UTC we published `calls` 0.3.0 from d6 `3.0-prep` `1f4a7212` (#843). The archive SHA-256 is
+`79073a11ccbdd256229072dc0acd1e63e6a3ec52f00ee47652724ea92fbf9c16`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-033356-pre-calls`). We shredded the local file and
+revoked credential 118 (30 minutes, publishing only this cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified the 41 public cuts `3.0-prep` lists, including a locked reinstall.
