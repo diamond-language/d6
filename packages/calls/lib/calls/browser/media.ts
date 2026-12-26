@@ -22,6 +22,13 @@ const QUALITY = { low: 0, medium: 1, high: 2 };
 
 const SCREEN_BITRATE = 8_000_000;
 const PERMISSION_WAIT_MS = 10_000;
+// Stereo at a good bitrate, without the tricks that only suit speech.
+const MUSIC = {
+  audioPreset: { maxBitrate: 128_000 },
+  forceStereo: true,
+  dtx: false,
+  red: false,
+};
 
 export class MediaServer {
   private room?: Room;
@@ -36,6 +43,8 @@ export class MediaServer {
     private onChange: () => void,
     // The connection is gone and the client gave up on it.
     private onLost: () => void,
+    // The microphone carries music, so it gets the bitrate for it.
+    private music = false,
   ) {}
 
   async connect(access: MediaAccess, iceServers: RTCIceServer[]) {
@@ -119,7 +128,11 @@ export class MediaServer {
     const { Track, VideoPreset } = await import("livekit-client");
     const video = stream.getVideoTracks()[0];
     const audio = stream.getAudioTracks()[0];
-    if (kind === "microphone" && audio) await this.send(audio, { source: Track.Source.Microphone });
+    if (kind === "microphone" && audio)
+      await this.send(audio, {
+        source: Track.Source.Microphone,
+        ...(this.music ? MUSIC : {}),
+      });
     if (kind === "camera" && video) await this.send(video, { source: Track.Source.Camera });
     if (kind !== "screen") return;
     if (video) {
@@ -137,10 +150,7 @@ export class MediaServer {
     if (audio) {
       await this.send(audio, {
         source: Track.Source.ScreenShareAudio,
-        audioPreset: { maxBitrate: 128_000 },
-        forceStereo: true,
-        dtx: false,
-        red: false,
+        ...MUSIC,
       });
     }
   }

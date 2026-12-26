@@ -13,6 +13,8 @@ come only in minor releases, marked **Breaking** here.
   screen. A LiveKit media server enforces them, and a change takes effect within a tick. Its
   browser client can also receive each picture small or large. The participants table has new
   columns; the cut's README has the steps.
+- `calls` 0.4.0: the browser client can open a phone's back camera first and turn it around, and
+  send a microphone as music, without the echo and noise removal that ruin a concert.
 
 ### Fixed
 

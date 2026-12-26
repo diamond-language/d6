@@ -47,7 +47,16 @@ export type CallOptions = {
   shareMode?: ShareMode;
   // The camera picture to ask for, as its height: 720 unless set.
   cameraHeight?: number;
+  // Which of a phone's cameras to open first: "user" (the front one) or
+  // "environment" (the back one). The browser picks unless set.
+  cameraFacing?: CameraFacing;
+  // What the microphone is for: "voice" unless set, which removes echo and
+  // background noise. "music" sends the sound of the room as it is.
+  microphoneSound?: MicrophoneSound;
 };
+
+export type CameraFacing = "user" | "environment";
+export type MicrophoneSound = "voice" | "music";
 
 // What the server lets this person send. Nothing means they only watch.
 export type Transmit = "microphone" | "camera" | "screen";
@@ -180,9 +189,11 @@ export class CallClient<Room extends CallRoom = CallRoom> {
   private videoSizes = new Map<string, VideoSize>();
   // Off for the next share after the browser failed to capture sound.
   private shareSound = true;
+  private facing?: CameraFacing;
   private awake = new ScreenAwake();
 
   constructor(private readonly options: CallOptions) {
+    this.facing = options.cameraFacing;
     this.silencedKey = `${options.storage}.silenced`;
     this.shareModeKey = `${options.storage}.share-mode`;
     this.state = {
@@ -404,7 +415,11 @@ export class CallClient<Room extends CallRoom = CallRoom> {
     const height = this.options.cameraHeight ?? 720;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: Math.round((height * 16) / 9) }, height: { ideal: height } },
+        video: {
+          width: { ideal: Math.round((height * 16) / 9) },
+          height: { ideal: height },
+          ...(this.facing ? { facingMode: { ideal: this.facing } } : {}),
+        },
       });
       this.watchTrack(stream.getVideoTracks()[0]);
       if (
@@ -424,6 +439,17 @@ export class CallClient<Room extends CallRoom = CallRoom> {
       if (generation === this.generation)
         this.set({ error: cameraProblem(error, this.options.appName) });
     }
+  }
+
+  // Turns a phone's camera around. Phones open one camera at a time, so the
+  // picture stops for a moment while the other one starts.
+  async switchCamera() {
+    const settings = this.state.camera?.getVideoTracks()[0]?.getSettings();
+    const now = settings?.facingMode ?? this.facing ?? "user";
+    this.facing = now === "environment" ? "user" : "environment";
+    if (!this.state.camera) return;
+    this.stopShare("camera");
+    await this.toggleCamera();
   }
 
   async toggleScreen() {
@@ -475,8 +501,14 @@ export class CallClient<Room extends CallRoom = CallRoom> {
   }
 
   private async openMicrophone() {
+    const voice = this.options.microphoneSound !== "music";
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: {
+        echoCancellation: voice,
+        noiseSuppression: voice,
+        autoGainControl: voice,
+        ...(voice ? {} : { channelCount: { ideal: 2 } }),
+      },
     });
     this.watchTrack(stream.getAudioTracks()[0]);
     return stream;
@@ -679,9 +711,13 @@ export class CallClient<Room extends CallRoom = CallRoom> {
     const lost = () => {
       if (this.media === media) socket?.close();
     };
-    const media: MediaServer = new MediaServer(() => {
-      if (this.media === media) this.publishPeers();
-    }, lost);
+    const media: MediaServer = new MediaServer(
+      () => {
+        if (this.media === media) this.publishPeers();
+      },
+      lost,
+      this.options.microphoneSound === "music",
+    );
     this.media = media;
     for (const [key, size] of this.videoSizes) {
       const [id = "", kind] = key.split(" ");
