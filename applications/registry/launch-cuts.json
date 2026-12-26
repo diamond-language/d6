@@ -2,7 +2,7 @@
   "active_record": "0.21.6",
   "arel": "0.35.14",
   "blobs": "0.1.1",
-  "calls": "0.3.0",
+  "calls": "0.4.0",
   "cancellation": "0.7.5",
   "cookies": "0.2.11",
   "csv": "0.1.3",

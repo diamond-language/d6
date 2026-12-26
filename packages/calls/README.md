@@ -201,6 +201,10 @@ picture arrives at `"high"`. It has no effect without a media server.
 More options:
 
 - `cameraHeight:` is the camera picture to ask for, 720 by default. Use 1080 for a main stage.
+- `cameraFacing:` opens a phone's `"environment"` (back) or `"user"` (front) camera first.
+  `switchCamera()` turns to the other one at any time.
+- `microphoneSound: "music"` sends the sound of a room as it is, in stereo through a media server.
+  The default, `"voice"`, removes echo and background noise, which ruins a concert.
 - `screenSound:` also offers the sound of a shared tab, window or computer. Off by default.
 - `shareMode:` is `"detail"` (sharp text, the default) or `"motion"` (smooth games and video)
   until the user picks one.
