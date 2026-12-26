@@ -55,7 +55,7 @@ def test_files()
   ["../x", "", "a/b"].each() do |name|
     refused = false
     begin
-      LogFile.in(name)
+      Logging::LogFile.in(name)
     rescue ArgumentError
       refused = true
     end
@@ -64,7 +64,7 @@ def test_files()
 
   # A log that can't be written is reported once and doesn't raise (LOG_LEVEL aside, its
   # lines go to standard output; "error" keeps this one quiet).
-  broken = LogFile.new("/dev/null/log/x.log")
+  broken = Logging::LogFile.new("/dev/null/log/x.log")
   broken.write("")
   broken.write("")
 end
@@ -78,7 +78,7 @@ end
 def test_queries()
   log = Logger.app("shop", "queries")
   RequestLogging.use(log)
-  context = {"query_timer": QueryTimer.new(TestConnection.new(), log, slow_ms: 10.0)}
+  context = {"query_timer": Logging::QueryTimer.new(TestConnection.new(), log, slow_ms: 10.0)}
   RequestLogging.call({"method": "POST", "path": "/graphql"}, context, handle)
   RequestLogging.call({"method": "GET", "path": "/health"}, context, idle)
   written = lines("log/queries.log")
@@ -89,7 +89,7 @@ def test_queries()
   check("no queries, no fields", false, written[2].has_key?("sql_queries"))
 
   # A query that fails is counted, and its error passes through.
-  timer = QueryTimer.new(TestConnection.new())
+  timer = Logging::QueryTimer.new(TestConnection.new())
   message = nil
   begin
     timer.execute("bad")

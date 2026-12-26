@@ -155,12 +155,10 @@
     },
     {
       "archive": "logger.tar",
-      "code_sha256": "f49234e172dea9dc38574eb5e76a5daa9dc761cde26291fa15f26433d649bb7d",
+      "code_sha256": "ee7a1c65c4458ed18db4025158ad607f42c716dd1ef8126b6c1ef55025d156c1",
       "dependencies": {},
       "name": "logger",
-      "published_sha256": "ac97cf6251e31fad396d4847a664298a77ec81b37b8d1c8db998e3e90e0e014b",
-      "published_size": 46080,
-      "sha256": "951dc64bcf12aac5f2f71d36f272465b172ecfe6b4b9adb59930e603cb6ee172",
+      "sha256": "85b2e97692f8b178b03d9a4a1e8a382d488e5d04f5443a5260016eb9941a765a",
       "size": 46080,
       "version": "0.6.4"
     },

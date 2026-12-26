@@ -74,7 +74,7 @@ removes old lines, so rotate the file where it will grow: the
 [`deploy`](https://github.com/diamond-language/d6/tree/main/packages/deploy) cut does. A
 rotation must copy and truncate (logrotate's `copytruncate`), since the program keeps the file
 open. To use the file with a logger of your own, pass
-`LogFile.in("production")` or `LogFile.new(path)` as the `output`.
+`Logging::LogFile.in("production")` or `Logging::LogFile.new(path)` as the `output`.
 
 ## Logging every request in a server
 
@@ -123,13 +123,13 @@ RequestLogging.annotate(request, {"operation": "Inbox", "query_fields": 12})
 
 ## Counting and timing database queries
 
-`QueryTimer` wraps a database connection and is used in its place. Put it in the worker's
+`Logging::QueryTimer` wraps a database connection and is used in its place. Put it in the worker's
 `context["query_timer"]`, and each request's closing line says how many queries it ran and how
 long they took. Give it a logger, and a query slower than `slow_ms` (100 by default) is logged
 as `query.slow` with its SQL, never its values:
 
 ```ruby
-context["query_timer"] ||= QueryTimer.new(SQLite3.open("shop.sqlite3"), log, slow_ms: 50.0)
+context["query_timer"] ||= Logging::QueryTimer.new(SQLite3.open("shop.sqlite3"), log, slow_ms: 50.0)
 db = context["query_timer"]
 db.query("SELECT * FROM dice WHERE sides = ?", [6])
 # request.completed method=GET path=/dice status=200 duration_ms=1.9 sql_queries=1 sql_ms=0.21 request_id=…

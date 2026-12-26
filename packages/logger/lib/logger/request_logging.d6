@@ -24,7 +24,7 @@
 ## | `request.upgraded` | info | adds `duration_ms`, for a handler that took over the connection (WebSocket) |
 ## | `request.failed` | error | adds `error_class`, `error_message`, `duration_ms`; the error is then re-raised |
 ##
-## With a `QueryTimer` in the worker's `context["query_timer"]`, the last three also carry
+## With a `Logging::QueryTimer` in the worker's `context["query_timer"]`, the last three also carry
 ## `sql_queries` and `sql_ms` for a request that used the database.
 ##
 ## Handlers log their own events through `RequestLogging.info` and friends, which attach

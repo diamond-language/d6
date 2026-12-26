@@ -13,7 +13,7 @@ come only in minor releases, marked **Breaking** here.
   fields, dialogs, notices, page parts and a sign-in frame. An app themes them with one set of CSS
   variables, and its own CSS always wins.
 - `Logger.app` in the `logger` cut 0.6.4 writes an app's log to a file named after its environment,
-  such as `log/production.log`, beside the program. `QueryTimer` adds each request's number of
+  such as `log/production.log`, beside the program. `Logging::QueryTimer` adds each request's number of
   database queries and their time to its log line, and logs slow queries.
 - `GraphQL::Endpoint.log_fields` in the `graphql` cut 0.4.3 adds where a request's time went, how many
   fields were resolved, the slowest one, the depth of the call stack, error codes, and the real
