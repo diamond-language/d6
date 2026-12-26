@@ -86,6 +86,16 @@ describe("Avatar", () => {
 });
 
 describe("Dialog", () => {
+  it("starts in the first field to type in, not on the close button", () => {
+    render(
+      <Dialog title="New" onClose={vi.fn()}>
+        <Checkbox label="Private" />
+        <TextField label="Name" />
+      </Dialog>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+  });
+
   it("tells the app once when its close button is pressed", async () => {
     const onClose = vi.fn();
     render(
