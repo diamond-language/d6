@@ -121,6 +121,11 @@ RequestLogging.annotate(request, {"operation": "Inbox", "query_fields": 12})
 # [2026-11-28 17:21:49] INFO app: request.completed method=POST path=/graphql status=200 duration_ms=3.1 operation=Inbox query_fields=12 request_id=ee756af0376266c2
 ```
 
+Pages that poll would fill the log with the same request. `RequestLogging.fold_repeats(600)`, next to
+`configure` or `use`, logs a request that a client keeps repeating once every 600 seconds, and
+that line's `repeats` says how many were left out since the one before. Requests that fail or
+take 250 ms or more (`slow_ms:`) are always logged, and `LOG_LEVEL=debug` shows every one.
+
 ## Counting and timing database queries
 
 `Logging::QueryTimer` wraps a database connection and is used in its place. Put it in the worker's

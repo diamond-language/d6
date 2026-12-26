@@ -74,6 +74,94 @@ class RequestLogging
     @@shared = logger
   end
 
+  ## Folds a client's repeated requests together, so pages that poll the server don't fill
+  ## the log. A request with the same method, path and body as one the same client had logged
+  ## in the last `seconds` is logged at debug level instead of info. Once `seconds` have
+  ## passed, the next one is logged again, with `repeats`: how many were left out.
+  ##
+  ## A request that failed (status 400 and up, or with `graphql_errors`), or that took
+  ## `slow_ms` or longer, always has its own line. Clients are told apart by their address,
+  ## cookie and `Authorization` headers; only a digest of those is kept, in memory. Each
+  ## worker counts for itself. Without this call, or with 0 seconds, every request is logged.
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "logger"
+  ##
+  ## class Status
+  ##   def self.show(request, context) = [200, {"Content-Type": "text/plain"}, "ok"]
+  ## end
+  ##
+  ## file = File.open("polls.log", "w")
+  ## RequestLogging.configure("shop", "info", file, "json")
+  ## RequestLogging.fold_repeats(600)
+  ## chain = rack_compose([RequestLogging.call], Status.show)
+  ## context = {}
+  ## 3.times() do |poll|
+  ##   rack_run_chain(chain, 0, {"method": "GET", "path": "/status", "headers": {}}, context)
+  ## end
+  ## file.close()
+  ##
+  ## File.read("polls.log").strip().split("\n").length()   # => 1
+  ## ```
+  def self.fold_repeats(seconds, slow_ms: Float = 250.0)
+    @@fold_seconds = seconds
+    @@fold_slow_ms = slow_ms
+  end
+
+  # Logs a finished request: at info, or at debug when it repeats one already logged.
+  def self.completed(request, context, fields: Hash)
+    repeats = RequestLogging.repeats(request, context, fields)
+    if repeats == nil
+      RequestLogging.debug(request, context, "request.completed", fields)
+    elsif repeats > 0
+      RequestLogging.info(request, context, "request.completed", fields.merge({"repeats": repeats}))
+    else
+      RequestLogging.info(request, context, "request.completed", fields)
+    end
+  end
+
+  # nil when this request should be folded into the last line logged for it; otherwise how
+  # many were folded since that line.
+  def self.repeats(request, context, fields: Hash)
+    seconds = @@fold_seconds || 0
+    if seconds <= 0 then return 0 end
+    if fields["status"] >= 400 || fields["duration_ms"] >= @@fold_slow_ms || (fields["graphql_errors"] || 0) > 0 then return 0 end
+    key = RequestLogging.repeat_key(request)
+    if key == nil then return 0 end
+
+    # Each entry is [when its last line was logged, how many were folded since].
+    seen = context["request_logging_seen"] || {}
+    now = Time.monotonic()
+    entry = seen[key]
+    if entry != nil && now - entry[0] < seconds
+      entry[1] += 1
+      return nil
+    end
+    # A thousand is far more than the requests a worker's clients poll. Past that, forget the
+    # old ones, and if none are old, log new requests without remembering them.
+    if entry == nil && seen.length() >= 1000
+      recent = {}
+      seen.each() do |known, value|
+        if now - value[0] < seconds then recent[known] = value end
+      end
+      seen = recent
+    end
+    if entry != nil || seen.length() < 1000 then seen[key] = [now, 0] end
+    context["request_logging_seen"] = seen
+    if entry == nil then 0 else entry[1] end
+  end
+
+  # Identifies a client and what it asked for. nil for a large body, which isn't a poll and
+  # would take time to digest.
+  def self.repeat_key(request)
+    body = request["body"] || ""
+    if !(body is String) || body.bytesize() > 16384 then return nil end
+    headers = request["headers"] || {}
+    client = ["x-forwarded-for", "x-real-ip", "user-agent", "cookie", "authorization"].map() do |name| headers[name] end
+    Digest.sha256(JSON.stringify([request["method"], request["path"], request["peer_address"], client]) + body)
+  end
+
   # The memoized, per-context Logger -- every method below goes through
   # this rather than constructing its own, and app code wanting the
   # same Logger for a one-off log call outside a request (e.g. at
@@ -290,7 +378,7 @@ class RequestLogging
       if response == nil
         RequestLogging.info(request, context, "request.upgraded", RequestLogging.closing(request, {"duration_ms": duration_ms}.merge(RequestLogging.query_fields(context, queries_before))))
       else
-        RequestLogging.info(request, context, "request.completed", RequestLogging.closing(request, {"status": response[0], "duration_ms": duration_ms}.merge(RequestLogging.query_fields(context, queries_before))))
+        RequestLogging.completed(request, context, RequestLogging.closing(request, {"status": response[0], "duration_ms": duration_ms}.merge(RequestLogging.query_fields(context, queries_before))))
       end
       context["log_context"] = nil
       response

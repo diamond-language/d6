@@ -203,6 +203,7 @@ Each table and its keys:
     links to it as `log`, beside the `exec` program (or in `directory` for a `command`), so an
     app that logs with the `logger` cut's `Logger.app` writes `log/production.log` there and
     the file outlives the release. `logrotate` starts a new file each day and keeps two weeks.
+    It also starts one past 50 MB, but only looks when it runs, so make `logrotate.timer` hourly on a busy host.
     What the service prints still goes to the journal (`journalctl -u NAME`).
   - `credentials` maps systemd credential names to root-owned files. The service reads
     them from `$CREDENTIALS_DIRECTORY`; the `resend` cut's sendmail reads

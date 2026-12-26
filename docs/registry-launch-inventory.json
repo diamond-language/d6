@@ -117,8 +117,10 @@
         "toml": "^0.1.4"
       },
       "name": "deploy",
-      "sha256": "0983d431bff4ccfc9cb2a7de875cc077ecf5b2393740ce66237083a5fbf92aea",
-      "size": 92672,
+      "published_sha256": "0983d431bff4ccfc9cb2a7de875cc077ecf5b2393740ce66237083a5fbf92aea",
+      "published_size": 92672,
+      "sha256": "25ad122a256de7491cb826f8041341e8ead8d5100f9153f40ce1d241f6b8c812",
+      "size": 93184,
       "version": "0.5.2"
     },
     {
@@ -155,12 +157,12 @@
     },
     {
       "archive": "logger.tar",
-      "code_sha256": "ee7a1c65c4458ed18db4025158ad607f42c716dd1ef8126b6c1ef55025d156c1",
+      "code_sha256": "b96f23df06c988a8fa3ed79cf20474cc4ed6e2eb5dd89d0063483fc5d20e46eb",
       "dependencies": {},
       "name": "logger",
-      "sha256": "85b2e97692f8b178b03d9a4a1e8a382d488e5d04f5443a5260016eb9941a765a",
-      "size": 46080,
-      "version": "0.6.4"
+      "sha256": "a87bbee88b7890c6e3de131e70ce0e1ae27890f137ad0252add6b74025544f87",
+      "size": 50688,
+      "version": "0.6.5"
     },
     {
       "archive": "gremlin.tar",

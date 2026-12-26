@@ -99,7 +99,69 @@ def test_queries()
   check("failure", ["syntax error", 1], [message, timer.count()])
 end
 
+# Answers as the body says to.
+def answer(request, context)
+  case request["body"]
+  when "missing" then [404, {}, ""]
+  when "graphql"
+    RequestLogging.annotate(request, {"graphql_errors": 1})
+    [200, {}, ""]
+  when "slow"
+    sleep(0.03)
+    [200, {}, ""]
+  else [200, {}, ""]
+  end
+end
+
+def poll(context, body: String, cookie: String = "session=1")
+  RequestLogging.call({"method": "POST", "path": "/graphql", "headers": {"cookie": cookie}, "body": body}, context, answer)
+end
+
+def repeats_logged() -> Int
+  if File.exist?("log/repeats.log") then lines("log/repeats.log").length() else 0 end
+end
+
+# How many lines sending `body` a number of times adds to the log.
+def polls(context, body: String, times: Int, cookie: String = "session=1") -> Int
+  before = repeats_logged()
+  times.times() do |n| poll(context, body, cookie) end
+  repeats_logged() - before
+end
+
+def test_repeats()
+  RequestLogging.use(Logger.app("shop", "repeats"))
+  context = {}
+  check("off by default", 3, polls(context, "a", 3))
+
+  RequestLogging.fold_repeats(0.5, slow_ms: 20.0)
+  check("folded", 1, polls(context, "a", 5))
+  check("another body", 1, polls(context, "b", 1))
+  check("another client", 1, polls(context, "a", 1, "session=2"))
+  check("errors always logged", 2, polls(context, "missing", 2))
+  check("GraphQL errors always logged", 2, polls(context, "graphql", 2))
+  check("slow requests always logged", 2, polls(context, "slow", 2))
+  check("large bodies always logged", 2, polls(context, "x" * 20000, 2))
+
+  sleep(0.6)
+  poll(context, "a")
+  check("counted", 4, lines("log/repeats.log").last()["repeats"])
+  sleep(0.6)
+  poll(context, "a")
+  check("count starts again", false, lines("log/repeats.log").last().has_key?("repeats"))
+  check("no cookie in memory", false, JSON.stringify(context["request_logging_seen"]).include?("session"))
+
+  # The memory of past requests has a limit, and requests past it are still logged.
+  RequestLogging.fold_repeats(60)
+  crowd = {}
+  before = repeats_logged()
+  1200.times() do |n| poll(crowd, "n#{n}") end
+  check("many requests", 1200, repeats_logged() - before)
+  check("remembered", 1000, crowd["request_logging_seen"].length())
+  RequestLogging.fold_repeats(0)
+end
+
 test_files()
+test_repeats()
 test_workers()
 test_queries()
 puts("log file ok")
