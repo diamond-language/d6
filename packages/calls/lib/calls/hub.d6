@@ -12,6 +12,8 @@ module Calls
   ## - `source.authorize(token, room)`: a Hash with the caller's `"user_id"` and `"name"`
   ##   (both Strings), or a String saying why they may not join. It is asked again every
   ##   `recheck_seconds`, so a connection ends soon after its session ends or its access goes.
+  ##   With a media server, the Hash may also list what they may send as `"transmit"`: any of
+  ##   `"microphone"`, `"camera"` and `"screen"`. An empty list lets them only watch.
   ## - `source.changed(room)`, if the source has it, hears each time this worker changes
   ##   who is in `room` or their state, so the app can update a sidebar.
   ##
@@ -28,6 +30,9 @@ module Calls
   ##
   ## gremlin_serve(port, App.call, tick_interval: 0.5, on_tick: App.tick)   # App.tick calls calls.tick()
   ## ```
+  ##
+  ## People who only watch aren't in the list everyone gets, only counted, and `max_viewers`
+  ## limits them instead of `max_participants`.
   ##
   ## `stun_urls` and `turn_urls` list the ICE servers sent to browsers. With `turn_secret`,
   ## each browser gets a TURN username and credential that expire in a day, in the form
@@ -46,16 +51,19 @@ module Calls
     SWEEP_SECONDS = 30
     TURN_CREDENTIAL_SECONDS = 86400
     MAX_SIGNAL_BYTES = 65536
+    # Every bit in Rooms::TRANSMIT.
+    EVERYTHING = 7
     STREAM_ID = Regexp.new("^[A-Za-z0-9{}_-]{1,64}$")
     CONNECTION_ID = Regexp.new("^[a-f0-9]{32}$")
 
-    def initialize(db, source, max_participants: Int = 8, max_connections: Int = 256, recheck_seconds: Int = 10,
-      prefix: String = "call", stun_urls: Array = [], turn_urls: Array = [], turn_secret = nil, allowed_origins = nil,
+    def initialize(db, source, max_participants: Int = 8, max_viewers: Int = 100, max_connections: Int = 256,
+      recheck_seconds: Int = 10, prefix: String = "call", stun_urls: Array = [], turn_urls: Array = [], turn_secret = nil, allowed_origins = nil,
       media: Calls::LiveKit | Nil = nil)
       Rooms.check_prefix!(prefix)
       @db = db
       @source = source
       @max_participants = max_participants
+      @max_viewers = max_viewers
       @max_connections = max_connections
       @recheck_seconds = recheck_seconds
       @prefix = prefix
@@ -115,15 +123,21 @@ module Calls
         entry["room"] = room
         entry["token"] = input["token"]
         entry["user_id"] = identity["user_id"]
+        entry["transmit"] = identity["transmit"]
         now = Time.monotonic()
         entry["renew_at"] = now + RENEW_SECONDS
         entry["recheck_at"] = now + @recheck_seconds
         entry["heartbeat"] = now + HEARTBEAT_SECONDS
         entry["heard_at"] = now
-        ready = {"type": "ready", "id": id, "iceServers": ice_servers(identity["user_id"])}
-        if @media != nil then ready["media"] = @media.access(room, id, identity["name"]) end
+        transmit = Rooms.transmit_names(identity["transmit"])
+        ready = {"type": "ready", "id": id, "iceServers": ice_servers(identity["user_id"]), "transmit": transmit}
+        if @media != nil then ready["media"] = @media.access(room, id, identity["name"], transmit) end
+        # Until this token expires, a browser could still connect with what it allows.
+        entry["token_until"] = now + LiveKit::TOKEN_SECONDS
         if !websocket_try_send_text(ws, JSON.stringify(ready)) then return nil end
-        announce(room)
+        # Viewers change only a count, which goes out with the next tick, so a crowd arriving
+        # at once doesn't send everyone a message for each of them.
+        if entry["transmit"] != 0 then announce(room) end
         while (frame = ws.receive()) != nil
           entry["heard_at"] = Time.monotonic()
           message = parse(frame, MAX_SIGNAL_BYTES)
@@ -139,20 +153,25 @@ module Calls
         ws.force_close()
         if entry["room"] != nil
           if @media != nil then @media.remove(entry["room"], id) end
-          leave(id, entry["room"])
+          leave(id, entry["room"], entry["transmit"] == 0)
         end
       end
       nil
     end
 
-    ## The source's answer, checked: an identity Hash, or a String reason.
+    ## The source's answer, checked: an identity Hash with `transmit` as bits, or a String reason.
     def identify(token: String, room: String)
       answer = @source.authorize(token, room)
       if answer is String then return answer end
       if !(answer is Hash) || !(answer["user_id"] is String) || !(answer["name"] is String)
         return "You cannot join this call"
       end
-      answer
+      names = answer["transmit"]
+      if names == nil then return answer.merge({"transmit": EVERYTHING}) end
+      # Browsers that connect to each other can send what they like, so a limit needs a server
+      # in between.
+      if @media == nil then raise ArgumentError.new("limiting who may transmit needs a media server") end
+      answer.merge({"transmit": Rooms.transmit_bits(names)})
     end
 
     def parse(frame: Hash, limit: Int)
@@ -206,15 +225,17 @@ module Calls
           @db.query("SELECT id FROM #{table("admission")} WHERE id = 1 FOR UPDATE")
         end
         Rooms.sweep(@db, @prefix)
-        others = @db.query("SELECT COUNT(*) AS n FROM #{participants} WHERE room = ? AND user_id <> ?", [room, user_id])
-        if others[0]["n"] < @max_participants
+        transmit = identity.fetch("transmit", EVERYTHING)
+        if room_for?(room, user_id, transmit)
           replaced = @db.query("SELECT id, room FROM #{participants} WHERE user_id = ?", [user_id])
           @db.execute("DELETE FROM #{participants} WHERE user_id = ?", [user_id])
           now = Rooms.now()
           joined = (Time.now().to_f() * 1000).to_i()
           @db.execute("INSERT INTO #{participants} (id, room, user_id, name, muted, deafened, video, screen, " +
-            "camera_stream, screen_stream, joined_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?)",
-            [id, room, user_id, identity["name"], flag(input["muted"]), flag(input["deafened"]), joined, now + LEASE_SECONDS])
+            "camera_stream, screen_stream, joined_at, expires_at, transmit, recheck) " +
+            "VALUES (?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?, ?, 0)",
+            [id, room, user_id, identity["name"], flag(input["muted"]), flag(input["deafened"]), joined,
+              now + LEASE_SECONDS, transmit])
         end
         close_transaction("COMMIT")
       rescue error: StandardError
@@ -228,6 +249,44 @@ module Calls
         if row["room"] != room then announce(row["room"]) end
       end
       true
+    end
+
+    # Whether one more person fits, counting those who take part and those who watch apart.
+    def room_for?(room: String, user_id: String, transmit: Int) -> Bool
+      kind = if transmit == 0 then "transmit = 0" else "transmit <> 0" end
+      limit = if transmit == 0 then @max_viewers else @max_participants end
+      others = @db.query("SELECT COUNT(*) AS n FROM #{table("participants")} WHERE room = ? AND user_id <> ? AND #{kind}",
+        [room, user_id])
+      others[0]["n"] < limit
+    end
+
+    # Applies a new answer from the source to someone already in the call. Whatever they may
+    # no longer send stops at once. Someone who may now take part in a call that is full goes
+    # on watching, and is tried again at the next recheck.
+    def permit(id: String, entry: Hash, transmit: Int)
+      before = entry["transmit"]
+      if transmit != before
+        if before == 0 && !room_for?(entry["room"], entry["user_id"], transmit) then return nil end
+        store_transmit(id, transmit)
+        entry["transmit"] = transmit
+        entry["permitted"] = true
+        names = Rooms.transmit_names(transmit)
+        websocket_try_send_text(entry["ws"], JSON.stringify({"type": "transmit", "transmit": names}))
+        @media.permit(entry["room"], id, names)
+        announce(entry["room"])
+      elsif entry["permitted"] == true && Time.monotonic() < entry["token_until"] + @recheck_seconds
+        # The browser may have connected since, with a token from before the change.
+        @media.permit(entry["room"], id, Rooms.transmit_names(transmit))
+      end
+    end
+
+    # What someone may no longer send also stops showing as on.
+    def store_transmit(id: String, transmit: Int)
+      changes = ["transmit = ?"]
+      if (transmit & 1) == 0 then changes.push("muted = 1") end
+      if (transmit & 2) == 0 then changes.push("video = 0") end
+      if (transmit & 4) == 0 then changes.push("screen = 0") end
+      @db.execute("UPDATE #{table("participants")} SET #{changes.join(", ")} WHERE id = ?", [transmit, id])
     end
 
     # One client message. False ends the connection.
@@ -248,6 +307,8 @@ module Calls
     # peer that left a moment ago is not an error.
     def relay(id: String, entry: Hash, to, data) -> Bool
       if !(to is String) || !CONNECTION_ID.match?(to) || !(data is Hash) then return false end
+      # Nobody signals through the hub when a media server carries the call.
+      if @media != nil then return true end
       # Another worker may have replaced this sender since our last tick.
       rows = @db.query("SELECT id, room FROM #{table("participants")} WHERE id IN (?, ?) AND expires_at > ?",
         [id, to, Rooms.now()])
@@ -278,17 +339,21 @@ module Calls
       streams = [message["cameraStream"], message["screenStream"]]
       valid = streams.all?() do |value| value == nil || (value is String && STREAM_ID.match?(value)) end
       if !valid then return false end
+      transmit = entry.fetch("transmit", EVERYTHING)
+      muted = message["muted"] == true || (transmit & 1) == 0
+      video = message["video"] == true && (transmit & 2) != 0
+      screen = message["screen"] == true && (transmit & 4) != 0
       @db.execute("UPDATE #{table("participants")} SET muted = ?, deafened = ?, video = ?, screen = ?, " +
         "camera_stream = ?, screen_stream = ? WHERE id = ?",
-        [flag(message["muted"]), flag(message["deafened"]), flag(message["video"]), flag(message["screen"]),
-          streams[0], streams[1], id])
-      announce(entry["room"])
+        [flag(muted), flag(message["deafened"]), flag(video), flag(screen), streams[0], streams[1], id])
+      if transmit != 0 then announce(entry["room"]) end
       true
     end
 
-    def leave(id: String, room: String)
+    def leave(id: String, room: String, watching: Bool = false)
       @db.execute("DELETE FROM #{table("participants")} WHERE id = ?", [id])
       @db.execute("DELETE FROM #{table("signals")} WHERE recipient_id = ?", [id])
+      if watching then return nil end
       announce(room)
     rescue error: StandardError
       puts("calls: leaving failed: #{error.class()}")
@@ -305,7 +370,8 @@ module Calls
       listeners = @connections.values().select() do |entry| entry["room"] == room end
       if listeners.empty?() then return nil end
       list = Rooms.participants(@db, [room], @prefix)[room]
-      text = JSON.stringify({"type": "participants", "participants": list})
+      viewers = Rooms.viewers(@db, [room], @prefix)[room]
+      text = JSON.stringify({"type": "participants", "participants": list, "viewers": viewers})
       listeners.each() do |entry|
         if entry["published"] != text && websocket_try_send_text(entry["ws"], text)
           entry["published"] = text
@@ -350,8 +416,15 @@ module Calls
       # closed the room.
       participants = table("participants")
       present = {}
-      @db.query("SELECT id FROM #{participants} WHERE id IN (#{Rooms.marks(joined)})", joined).each() do |row|
+      hurried = []
+      @db.query("SELECT id, recheck FROM #{participants} WHERE id IN (#{Rooms.marks(joined)})", joined).each() do |row|
         present[row["id"]] = true
+        if row["recheck"] != 0 then hurried.push(row["id"]) end
+      end
+      # Cleared before the source is asked, so a change made meanwhile asks again.
+      if !hurried.empty?()
+        @db.execute("UPDATE #{participants} SET recheck = 0 WHERE id IN (#{Rooms.marks(hurried)})", hurried)
+        hurried.each() do |id| @connections[id]["recheck_at"] = now end
       end
       gone = joined.select() do |id| !present.key?(id) end
       if !gone.empty?()
@@ -398,6 +471,8 @@ module Calls
           if problem != nil
             @db.execute("DELETE FROM #{participants} WHERE id = ?", [id])
             drop(id, problem)
+          else
+            permit(id, entry, identity["transmit"])
           end
         end
       end

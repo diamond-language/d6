@@ -1,4 +1,10 @@
-import type { LocalTrack, RemoteTrack, Room, TrackPublishOptions } from "livekit-client";
+import type {
+  LocalTrack,
+  RemoteTrack,
+  RemoteTrackPublication,
+  Room,
+  TrackPublishOptions,
+} from "livekit-client";
 import type { ShareMode } from "./screen";
 
 // Audio and video through a media server: this browser sends each track once,
@@ -9,14 +15,21 @@ import type { ShareMode } from "./screen";
 export type MediaAccess = { url: string; token: string };
 type Kind = "microphone" | "camera" | "screen";
 export type RemoteStreams = Partial<Record<Kind, MediaStream>>;
+// Senders upload a picture in up to three sizes, and each viewer takes one.
+export type VideoSize = "off" | "low" | "medium" | "high";
+// LiveKit's VideoQuality, without loading the library for it.
+const QUALITY = { low: 0, medium: 1, high: 2 };
 
 const SCREEN_BITRATE = 8_000_000;
+const PERMISSION_WAIT_MS = 10_000;
 
 export class MediaServer {
   private room?: Room;
   private closed = false;
   private remote = new Map<string, RemoteStreams>();
   private published = new Map<MediaStreamTrack, Promise<LocalTrack | undefined>>();
+  private sizes = new Map<string, VideoSize>();
+  private kinds: Partial<Record<string, Kind>> = {};
 
   constructor(
     // Someone's streams changed.
@@ -37,6 +50,7 @@ export class MediaServer {
       [Track.Source.ScreenShare]: "screen",
       [Track.Source.ScreenShareAudio]: "screen",
     };
+    this.kinds = kinds;
     room
       .on(RoomEvent.TrackSubscribed, (track: RemoteTrack, publication, person) => {
         const kind = kinds[publication.source];
@@ -45,6 +59,7 @@ export class MediaServer {
         const stream = streams[kind] ?? new MediaStream();
         stream.addTrack(track.mediaStreamTrack);
         this.remote.set(person.identity, { ...streams, [kind]: stream });
+        this.applySize(person.identity, publication);
         this.onChange();
       })
       .on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack, publication, person) => {
@@ -83,6 +98,23 @@ export class MediaServer {
     return !!this.room?.remoteParticipants.has(id);
   }
 
+  // Remembered, so it also holds for a picture that starts later.
+  setVideoSize(id: string, kind: "camera" | "screen", size: VideoSize) {
+    this.sizes.set(`${id} ${kind}`, size);
+    const person = this.room?.remoteParticipants.get(id);
+    for (const publication of person?.trackPublications.values() ?? []) {
+      if (this.kinds[publication.source] === kind)
+        this.applySize(id, publication as RemoteTrackPublication);
+    }
+  }
+
+  private applySize(id: string, publication: RemoteTrackPublication) {
+    const size = this.sizes.get(`${id} ${this.kinds[publication.source]}`);
+    if (!size || publication.kind !== "video") return;
+    publication.setEnabled(size !== "off");
+    if (size !== "off") publication.setVideoQuality(QUALITY[size]);
+  }
+
   async publish(kind: Kind, stream: MediaStream, mode: ShareMode) {
     const { Track, VideoPreset } = await import("livekit-client");
     const video = stream.getVideoTracks()[0];
@@ -116,14 +148,40 @@ export class MediaServer {
   private async send(track: MediaStreamTrack, options: TrackPublishOptions) {
     const room = this.room;
     if (!room || this.closed || this.published.has(track)) return;
-    const publishing = room.localParticipant
-      .publishTrack(track, options)
-      .then((publication) => publication.track);
+    const publishing = this.allowed(room, options.source).then(async () => {
+      if (!this.published.has(track)) return undefined;
+      return (await room.localParticipant.publishTrack(track, options)).track;
+    });
     this.published.set(
       track,
       publishing.catch(() => undefined),
     );
     await publishing.catch(() => this.published.delete(track));
+  }
+
+  // The calls socket can bring a new permission before the media server has
+  // heard of it, and until then it refuses the track.
+  private async allowed(room: Room, source: TrackPublishOptions["source"]) {
+    const { ParticipantEvent, Track } = await import("livekit-client");
+    const me = room.localParticipant;
+    const ready = () =>
+      !!source &&
+      me.permissions?.canPublish !== false &&
+      (!me.permissions?.canPublishSources.length ||
+        me.permissions.canPublishSources.includes(Track.sourceToProto(source)));
+    if (ready()) return;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        me.off(ParticipantEvent.ParticipantPermissionsChanged, check);
+        resolve();
+      };
+      const check = () => {
+        if (ready()) done();
+      };
+      const timer = setTimeout(done, PERMISSION_WAIT_MS);
+      me.on(ParticipantEvent.ParticipantPermissionsChanged, check);
+    });
   }
 
   async unpublish(stream: MediaStream | undefined) {

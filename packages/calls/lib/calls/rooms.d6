@@ -8,6 +8,7 @@ module Calls
   ## the worker holding the connection renews it, so a crashed worker's participants
   ## disappear on their own. `<prefix>_signals` holds an offer, answer or ICE candidate for
   ## a connection on another gremlin worker until that worker's tick delivers it.
+  ## `transmit` says what a connection may send, and is 0 for someone who only watches.
   ##
   ## Rooms and user ids are Strings the app chooses, such as `"channel:41"` or `"7"`. The SQL
   ## uses `?` placeholders and works on SQLite, PostgreSQL, MySQL and MariaDB connections.
@@ -21,6 +22,9 @@ module Calls
   ## Calls::Rooms.participants(db, ["project:1"])   # => {"project:1": []}
   ## ```
   class Rooms
+    # What someone may send, and each one's bit in the `transmit` column.
+    TRANSMIT = {"microphone": 1, "camera": 2, "screen": 4}
+
     def self.check_prefix!(prefix: String)
       unless prefix.match?("^[A-Za-z_][A-Za-z0-9_]{0,40}$")
         raise ArgumentError.new("a table prefix is letters, digits and underscores, not #{prefix}")
@@ -35,6 +39,7 @@ module Calls
         "room VARCHAR(191) NOT NULL, user_id VARCHAR(191) NOT NULL, name VARCHAR(255) NOT NULL, " +
         "muted INT NOT NULL, deafened INT NOT NULL, video INT NOT NULL, screen INT NOT NULL, " +
         "camera_stream VARCHAR(64), screen_stream VARCHAR(64), joined_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, " +
+        "transmit INT NOT NULL DEFAULT 7, recheck INT NOT NULL DEFAULT 0, " +
         "UNIQUE (room, joined_at, id), UNIQUE (user_id))"
       signals = "CREATE TABLE IF NOT EXISTS #{prefix}_signals (id VARCHAR(32) PRIMARY KEY, " +
         "recipient_id VARCHAR(32) NOT NULL, sender_id VARCHAR(32) NOT NULL, payload TEXT NOT NULL, " +
@@ -50,22 +55,57 @@ module Calls
 
     ## `{room => [participant, ...]}` for every room given, oldest connection first. A room
     ## nobody is in maps to `[]`. Each participant is the Hash the browser receives:
-    ## `id`, `userId`, `name`, `muted`, `deafened`, `video`, `screen`, `cameraStream` and
-    ## `screenStream`.
+    ## `id`, `userId`, `name`, `muted`, `deafened`, `video`, `screen`, `cameraStream`,
+    ## `screenStream` and `transmit`. People who only watch are not listed; `viewers` counts them.
     def self.participants(db, rooms: Array, prefix: String = "call") -> Hash
       Rooms.check_prefix!(prefix)
       result = {}
       rooms.each() do |room| result[room] = [] end
       if rooms.empty?() then return result end
       sql = "SELECT * FROM #{prefix}_participants WHERE room IN (#{Rooms.marks(rooms)}) AND expires_at > ? " +
-        "ORDER BY joined_at, id"
+        "AND transmit <> 0 ORDER BY joined_at, id"
       db.query(sql, rooms + [Rooms.now()]).each() do |row|
         result[row["room"]].push(Rooms.describe(row))
       end
       result
     end
 
-    ## The rooms among those given that have someone in them.
+    ## `{room => count}` of the people only watching each room given.
+    def self.viewers(db, rooms: Array, prefix: String = "call") -> Hash
+      Rooms.check_prefix!(prefix)
+      result = {}
+      rooms.each() do |room| result[room] = 0 end
+      if rooms.empty?() then return result end
+      sql = "SELECT room, COUNT(*) AS n FROM #{prefix}_participants WHERE room IN (#{Rooms.marks(rooms)}) " +
+        "AND expires_at > ? AND transmit = 0 GROUP BY room"
+      db.query(sql, rooms + [Rooms.now()]).each() do |row| result[row["room"]] = row["n"] end
+      result
+    end
+
+    ## Asks the source about everyone in `room` again at each worker's next tick, instead of
+    ## within `recheck_seconds`. Call it after changing who may join or transmit.
+    def self.recheck(db, room: String, prefix: String = "call")
+      Rooms.check_prefix!(prefix)
+      db.execute("UPDATE #{prefix}_participants SET recheck = 1 WHERE room = ?", [room])
+      nil
+    end
+
+    # The names in a `transmit` value, and the value for a list of names.
+    def self.transmit_names(bits: Int) -> Array
+      Rooms::TRANSMIT.keys().select() do |name| (bits & Rooms::TRANSMIT[name]) != 0 end
+    end
+
+    def self.transmit_bits(names: Array) -> Int
+      bits = 0
+      names.each() do |name|
+        bit = Rooms::TRANSMIT[name]
+        if bit == nil then raise ArgumentError.new("transmit lists microphone, camera or screen, not #{name}") end
+        bits = bits | bit
+      end
+      bits
+    end
+
+    ## The rooms among those given that have someone taking part, not only watching.
     def self.active(db, rooms: Array, prefix: String = "call") -> Array
       lists = Rooms.participants(db, rooms, prefix)
       rooms.select() do |room| !lists[room].empty?() end
@@ -75,7 +115,8 @@ module Calls
       {"id": row["id"], "userId": row["user_id"], "name": row["name"],
         "muted": row["muted"] == 1, "deafened": row["deafened"] == 1,
         "video": row["video"] == 1, "screen": row["screen"] == 1,
-        "cameraStream": row["camera_stream"], "screenStream": row["screen_stream"]}
+        "cameraStream": row["camera_stream"], "screenStream": row["screen_stream"],
+        "transmit": Rooms.transmit_names(row["transmit"])}
     end
 
     ## Ends every connection in `room`, for an app deleting the thing the room belongs to.

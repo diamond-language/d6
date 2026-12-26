@@ -51,15 +51,15 @@
     },
     {
       "archive": "calls.tar",
-      "code_sha256": "d491e61833174be7629d9f0f3de2aa0465c4964858c49f46a59a3c80df1b11c5",
+      "code_sha256": "6dd3087a88116a3a6babd69884e46da715960a1e8901810c2e12ea420ffb103c",
       "dependencies": {
         "http": "^0.2.14",
         "websocket": "^0.2.8"
       },
       "name": "calls",
-      "sha256": "3be0e66ea69e83516547cd3c9b91aee43ee92cf84406d5a87a2681bbf73d4d6b",
-      "size": 89600,
-      "version": "0.2.2"
+      "sha256": "79073a11ccbdd256229072dc0acd1e63e6a3ec52f00ee47652724ea92fbf9c16",
+      "size": 108032,
+      "version": "0.3.0"
     },
     {
       "archive": "cancellation.tar",
