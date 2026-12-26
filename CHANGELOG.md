@@ -7,6 +7,12 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- The new `ui` cut 0.1.0 holds React components and a stylesheet for a web app to copy: buttons,
+  fields, dialogs, notices, page parts and a sign-in frame. An app themes them with one set of CSS
+  variables, and its own CSS always wins.
+
 ### Fixed
 
 - A finished thread frees its memory when it's joined, and drops everything but its result as it

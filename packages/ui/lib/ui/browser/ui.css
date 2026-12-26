@@ -1,0 +1,576 @@
+/* The shared look, from the d6 `ui` cut: copy it, don't edit it here. An app sets the variables below in
+   its own stylesheet, and that is its theme.
+
+   Everything is in the "ui" cascade layer, so any rule in the app's own (unlayered) CSS wins. */
+
+@layer ui {
+  :root {
+    /* An app must set these; the README says what each is for.
+       --bg --surface --sunken --text --muted --line
+       --accent --accent-ink --accent-soft
+       --good --good-soft --warn --warn-soft --info --info-soft
+       --danger --danger-ink --danger-soft */
+
+    /* These have defaults, which an app may change. */
+    --accent-hover: color-mix(in oklab, var(--accent) 88%, var(--text));
+    --field: var(--surface);
+    --focus: var(--accent);
+    --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --radius-small: 8px;
+    --radius: 14px;
+    --control-height: 40px;
+    --control-weight: 600;
+    --shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 4px 16px rgb(0 0 0 / 8%);
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 40px;
+  }
+
+  /* Elements */
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  h1 {
+    font-size: 1.7rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+  h2 {
+    font-size: 1.2rem;
+    line-height: 1.3;
+  }
+  h3 {
+    font-size: 1.04rem;
+    line-height: 1.3;
+  }
+  a {
+    color: var(--accent);
+  }
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* Text for screen readers only */
+  .ui-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Buttons */
+  .ui-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: var(--control-height);
+    padding: 7px 15px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-small);
+    font-weight: var(--control-weight);
+    line-height: 1.3;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background-color 0.15s,
+      border-color 0.15s,
+      color 0.15s;
+  }
+  .ui-button svg {
+    flex: none;
+  }
+  /* A label around a hidden file input shows the focus the input has. */
+  .ui-button:has(:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .ui-button:disabled,
+  .ui-button[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .ui-button[aria-disabled="true"] {
+    pointer-events: none;
+  }
+  .ui-button-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .ui-button-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+  .ui-button-secondary {
+    background: var(--surface);
+    border-color: var(--line);
+    color: var(--text);
+  }
+  .ui-button-secondary:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .ui-button-danger {
+    background: var(--danger);
+    color: var(--danger-ink);
+  }
+  .ui-button-danger:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--danger) 88%, var(--text));
+  }
+  .ui-button-plain {
+    background: transparent;
+    color: var(--muted);
+  }
+  .ui-button-plain:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .ui-button-small {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 0.88rem;
+  }
+  .ui-icon-button {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .ui-icon-button:hover:not(:disabled),
+  .ui-icon-button[aria-expanded="true"] {
+    background: var(--sunken);
+    color: var(--text);
+  }
+  .ui-icon-button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .ui-icon-button-small {
+    width: 30px;
+    height: 30px;
+  }
+
+  /* Fields */
+  .ui-field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+  .ui-field > label {
+    font-size: 0.92rem;
+    font-weight: 600;
+  }
+  .ui-input {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-small);
+    background: var(--field);
+  }
+  .ui-input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  .ui-input:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
+    border-color: transparent;
+  }
+  .ui-input:disabled {
+    opacity: 0.6;
+  }
+  .ui-input[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+  textarea.ui-input {
+    min-height: 110px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+  .ui-hint {
+    color: var(--muted);
+    font-size: 0.85rem;
+    line-height: 1.45;
+  }
+  .ui-field-error {
+    color: var(--danger);
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+  .ui-check {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .ui-check input {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+    accent-color: var(--accent);
+  }
+  .ui-check label {
+    font-weight: 600;
+  }
+  .ui-check .ui-hint {
+    display: block;
+    font-weight: 400;
+  }
+
+  /* Notices and badges. A tone sets the two colors the rest is drawn with. */
+  .ui-tone-neutral {
+    --tone: var(--muted);
+    --tone-soft: var(--sunken);
+  }
+  .ui-tone-info {
+    --tone: var(--info);
+    --tone-soft: var(--info-soft);
+  }
+  .ui-tone-success {
+    --tone: var(--good);
+    --tone-soft: var(--good-soft);
+  }
+  .ui-tone-warning {
+    --tone: var(--warn);
+    --tone-soft: var(--warn-soft);
+  }
+  .ui-tone-error {
+    --tone: var(--danger);
+    --tone-soft: var(--danger-soft);
+  }
+  .ui-notice {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 10px 12px;
+    border-radius: var(--radius-small);
+    background: var(--tone-soft);
+    color: var(--tone);
+    font-size: 0.92rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .ui-notice > div {
+    min-width: 0;
+  }
+  .ui-notice-dismiss {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: -1px -3px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .ui-notice-dismiss:hover {
+    background: color-mix(in srgb, var(--tone) 16%, transparent);
+  }
+  .ui-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 99px;
+    background: var(--tone-soft);
+    color: var(--tone);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+
+  /* People. The color follows the name, through twelve classes, since a strict CSP refuses style attributes. */
+  .ui-avatar {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: light-dark(hsl(var(--hue) 45% 86%), hsl(var(--hue) 28% 27%));
+    color: light-dark(hsl(var(--hue) 45% 28%), hsl(var(--hue) 58% 81%));
+    font-size: 0.85rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .ui-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .ui-avatar-square {
+    border-radius: 28%;
+  }
+  .ui-avatar-small {
+    width: 28px;
+    height: 28px;
+    font-size: 0.72rem;
+  }
+  .ui-avatar-large {
+    width: 52px;
+    height: 52px;
+    font-size: 1.1rem;
+  }
+  .ui-hue-0 {
+    --hue: 5;
+  }
+  .ui-hue-1 {
+    --hue: 28;
+  }
+  .ui-hue-2 {
+    --hue: 46;
+  }
+  .ui-hue-3 {
+    --hue: 78;
+  }
+  .ui-hue-4 {
+    --hue: 140;
+  }
+  .ui-hue-5 {
+    --hue: 172;
+  }
+  .ui-hue-6 {
+    --hue: 196;
+  }
+  .ui-hue-7 {
+    --hue: 214;
+  }
+  .ui-hue-8 {
+    --hue: 238;
+  }
+  .ui-hue-9 {
+    --hue: 264;
+  }
+  .ui-hue-10 {
+    --hue: 292;
+  }
+  .ui-hue-11 {
+    --hue: 330;
+  }
+
+  /* Loading */
+  .ui-spinner {
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    height: 1em;
+    border: 2px solid currentcolor;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: ui-spin 0.8s linear infinite;
+  }
+  .ui-loading {
+    display: grid;
+    place-items: center;
+    padding: 48px 0;
+    color: var(--accent);
+    font-size: 1.6rem;
+  }
+  @keyframes ui-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* Page pieces */
+  .ui-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin-bottom: 26px;
+  }
+  .ui-page-header > div {
+    min-width: 0;
+  }
+  .ui-page-header h1 {
+    overflow-wrap: anywhere;
+  }
+  .ui-subtitle {
+    margin-top: 6px;
+    color: var(--muted);
+  }
+  .ui-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .ui-actions-end {
+    justify-content: flex-end;
+  }
+  .ui-card {
+    min-width: 0;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .ui-card-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: 14px;
+  }
+  .ui-empty {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 48px 20px;
+    border: 1px dashed var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    text-align: center;
+  }
+  .ui-empty > p {
+    max-width: 42ch;
+    color: var(--muted);
+  }
+  .ui-footer {
+    margin-top: auto;
+    padding: 18px 16px 24px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: center;
+  }
+  .ui-footer a {
+    color: inherit;
+    text-decoration: underline;
+  }
+  .ui-footer a:hover {
+    color: var(--text);
+  }
+
+  /* Dialogs */
+  .ui-dialog {
+    width: min(calc(100% - 32px), 480px);
+    max-height: calc(100dvh - 32px);
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow);
+  }
+  .ui-dialog-wide {
+    width: min(calc(100% - 32px), 760px);
+  }
+  .ui-dialog::backdrop {
+    background: rgb(12 12 14 / 55%);
+  }
+  .ui-dialog-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+  .ui-confirm {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  /* Signed-out pages: the app's own picture beside the form, or above nothing at all on a phone */
+  .ui-auth {
+    display: grid;
+    grid-template-columns: minmax(300px, 0.9fr) 1.1fr;
+    min-height: 100dvh;
+  }
+  .ui-auth-art {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+    padding: 36px 40px;
+    overflow: hidden;
+    border-right: 1px solid var(--line);
+    background: var(--accent-soft);
+  }
+  .ui-auth-content {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    padding: 32px 18px;
+  }
+  .ui-auth-card {
+    width: min(100%, 400px);
+  }
+  .ui-auth-card > .ui-subtitle {
+    margin-top: 8px;
+  }
+  .ui-auth-brand {
+    display: none;
+    margin-bottom: 26px;
+  }
+  .ui-auth-card .ui-footer {
+    margin-top: 28px;
+    padding: 0;
+  }
+  @media (max-width: 760px) {
+    .ui-auth {
+      grid-template-columns: 1fr;
+    }
+    .ui-auth-art {
+      display: none;
+    }
+    .ui-auth-brand {
+      display: block;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-button {
+      transition: none;
+    }
+    .ui-spinner {
+      animation-duration: 2.4s;
+    }
+  }
+}

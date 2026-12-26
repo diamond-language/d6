@@ -333,6 +333,21 @@ jobs:
           unzip -l /tmp/d6-vscode.vsix | grep -q extension/extension.js
           ! unzip -l /tmp/d6-vscode.vsix | grep -q DEVELOPMENT.md
 
+  # The ui cut: its components, the contrast of every theme, and the gallery that shows them.
+  test-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: packages/ui/.nvmrc
+          cache: npm
+          cache-dependency-path: packages/ui/package-lock.json
+      - run: make test-ui-package
+
   # A build with every optional native library compiled out, on a machine that does not have
   # their headers: proves MINIMAL=1 really drops them (SQLite, PostgreSQL, MySQL/MariaDB, zlib,
   # OpenSSL).

@@ -1,0 +1,24 @@
+:root[data-theme="goblin"] {
+  color-scheme: dark;
+  --bg: #191c18;
+  --surface: #2d3128;
+  --sunken: #151713;
+  --text: #f1f2e9;
+  --muted: #afb4a5;
+  --line: #444a3d;
+  --accent: #d2f776;
+  --accent-ink: #222d10;
+  --accent-soft: #303b24;
+  --good: #b5eb9a;
+  --good-soft: #243b22;
+  --warn: #ffd58a;
+  --warn-soft: #43351a;
+  --info: #e3f4c1;
+  --info-soft: #303b24;
+  --danger: #ffb4a6;
+  --danger-ink: #3d1710;
+  --danger-soft: #3d2b27;
+  --font: "Geist", Inter, system-ui, sans-serif;
+  --radius-small: 9px;
+  --radius: 12px;
+}
