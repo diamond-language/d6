@@ -1370,3 +1370,9 @@ SHA-256s are `85b2e97692f8b178b03d9a4a1e8a382d488e5d04f5443a5260016eb9941a765a`,
 verification (`~/diamond-registry-backups/cutbackup-2026-12-26-145017-pre-logger-graphql-deploy`). We shredded the local file and revoked credential 121
 (30 minutes, publishing only these cuts) immediately after publication. The archives were verified after upload.
 `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-26 UTC we published `logger` 0.6.5 from d6 main `c61bb97c` (#847). The archive SHA-256 is
+`a87bbee88b7890c6e3de131e70ce0e1ae27890f137ad0252add6b74025544f87`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-211346-pre-logger`). We shredded the local file and revoked
+credential 122 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
+upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
