@@ -1350,3 +1350,9 @@ On 2026-12-26 UTC we published `calls` 0.3.0 from d6 `3.0-prep` `1f4a7212` (#843
 verification (`~/diamond-registry-backups/cutbackup-2026-12-26-033356-pre-calls`). We shredded the local file and
 revoked credential 118 (30 minutes, publishing only this cut) immediately after publication.
 `tools/verify_registry_launch.d6` verified the 41 public cuts `3.0-prep` lists, including a locked reinstall.
+
+On 2026-12-26 UTC we published `calls` 0.4.0 from d6 `3.0-prep` `93ab17ad` (#844). The archive SHA-256 is
+`162bc41c0eedc7b5c3fddfabc8aec06e545f004291e2bdd22e03e5295a4fd3d9`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-041241-pre-calls`). We shredded the local file and
+revoked credential 119 (30 minutes, publishing only this cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified the 41 public cuts `3.0-prep` lists, including a locked reinstall.
