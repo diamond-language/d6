@@ -770,6 +770,11 @@ test-heimdall-package: $(TARGET)
 test-logger-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/logger/test.sh
 
+# Needs Node and npm rather than d6, so test-integration leaves it to its own CI job.
+.PHONY: test-ui-package
+test-ui-package:
+	bash packages/ui/test.sh
+
 .PHONY: test-stealth-package
 test-stealth-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/stealth/test.sh

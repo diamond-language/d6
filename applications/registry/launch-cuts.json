@@ -36,6 +36,7 @@
   "stealth": "0.1.0",
   "terminal": "0.3.1",
   "toml": "0.1.5",
+  "ui": "0.1.0",
   "websocket": "0.2.10",
   "window": "0.1.0"
 }

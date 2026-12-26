@@ -452,6 +452,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `stealth` | A coming-soon page in front of an unreleased app, with beta keys and invite requests |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |
+| `ui` | React components and a stylesheet to copy into a web app, themed by CSS variables |
 | `websocket` | WebSocket handshake and framing with [custom client transports](networking.md#http-and-websocket-client-transports) |
 | `window` | Desktop windows showing a web page that can call d6 functions (needs the `d6-window` helper, Linux for now) |
 

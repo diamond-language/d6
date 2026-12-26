@@ -1,0 +1,25 @@
+:root[data-theme="skindicate"] {
+  color-scheme: dark;
+  --bg: #0d0d0f;
+  --surface: #161618;
+  --sunken: #1e1e22;
+  --text: #e8e8ec;
+  --muted: #9a9aa6;
+  --line: #3a3a42;
+  --accent: #e8671a;
+  --accent-ink: #1d0b02;
+  --accent-soft: #3b1f10;
+  --good: #6fd09b;
+  --good-soft: #1a3a28;
+  --warn: #f5b066;
+  --warn-soft: #3f2a12;
+  --info: #e8e8ec;
+  --info-soft: #1e1e22;
+  --danger: #ff8f8f;
+  --danger-ink: #3a0a0a;
+  --danger-soft: #4a1818;
+  --field: var(--sunken);
+  --control-weight: 500;
+  --radius-small: 6px;
+  --radius: 12px;
+}

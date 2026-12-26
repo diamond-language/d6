@@ -386,6 +386,15 @@
       "version": "0.3.1"
     },
     {
+      "archive": "ui.tar",
+      "code_sha256": "a7d7f670f77df95788ab07b23150379396cfc96459fd53c7b9cef0adf174e28a",
+      "dependencies": {},
+      "name": "ui",
+      "sha256": "82d63d32a9562e3657cbf0ace305433304bd7e0ba2c578f08b412feb28aa0589",
+      "size": 38912,
+      "version": "0.1.0"
+    },
+    {
       "archive": "window.tar",
       "code_sha256": "8701100e016cc66e03c077a8bcaa2124af542853cc640c2bbcf399fca8291d1a",
       "dependencies": {},
