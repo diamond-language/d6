@@ -1337,3 +1337,10 @@ and revoked credential 116 (30 minutes, publishing only this cut) immediately af
 `tools/verify_registry_launch.d6` verified legbracelet's 9 public cuts, including a locked reinstall. It fails for d6's
 own cuts from `main`, whose inventory has the versions before the ones published from `3.0-prep` (`arel` 0.35.13, with
 0.35.14 public).
+
+On 2026-12-26 UTC we published `ui` 0.1.0 from d6 main `afdfe778` (#842), its first release. The archive SHA-256 is
+`82d63d32a9562e3657cbf0ace305433304bd7e0ba2c578f08b412feb28aa0589`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-020410-pre-ui`). We shredded the local file and revoked
+credential 117 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
+upload, and a clean `facet install` of it matched. `tools/verify_registry_launch.d6` still stops at `arel` when run from
+`main`, for the reason above.
