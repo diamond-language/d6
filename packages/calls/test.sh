@@ -58,7 +58,7 @@ for _ in $(seq 1 100); do
     sleep 0.1
 done
 if ! actual="$(timeout 60 "$diamond" "$package_root/test/client.d6" 2>&1)" ||
-    [[ "$actual" == *FAIL* || "$(grep -c '^ok ' <<<"$actual")" -ne 23 ]]; then
+    [[ "$actual" == *FAIL* || "$(grep -c '^ok ' <<<"$actual")" -ne 39 ]]; then
     echo "calls server: got"; echo "$actual"; echo "--- server log"; cat "$test_project/server.log"; exit 1
 fi
-echo "calls: rooms, SQL and 23 server checks passed"
+echo "calls: rooms, SQL and 39 server checks passed"

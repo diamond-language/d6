@@ -89,6 +89,7 @@ A user is in one call at a time: joining a second room ends their first connecti
 `Calls::Hub.new` also takes:
 
 - `max_participants:`: people per room, default 8.
+- `max_viewers:`: people per room who [only watch](#watching-and-transmitting), default 100.
 - `max_connections:`: sockets per worker, default 256.
 - `recheck_seconds:`: how often `authorize` is asked again, default 10.
 - `prefix:`: the table prefix, default `"call"` (tables `call_admission`, `call_participants` and `call_signals`).
@@ -126,6 +127,34 @@ reason, the hub also removes that browser from LiveKit. LiveKit renews the token
 connected browsers, so set `token_revocation: {enabled: true}` in its configuration to stop
 a removed one from coming back with a renewed token.
 
+## Watching and transmitting
+
+With a media server, `authorize` can also say what each person may send. Leave `"transmit"`
+out and they may send everything. List some of `"microphone"`, `"camera"` and `"screen"` to
+allow only those, or give an empty list to let them only watch:
+
+<!-- doc-check: skip -->
+```ruby
+def authorize(token, room)
+  # ...
+  {"user_id": user["id"].to_s(), "name": user["name"], "transmit": @state.stage_permissions(room, user)}
+end
+```
+
+After changing someone's permission, call `Calls::Rooms.recheck(db, room)`. Every worker then
+asks `authorize` about the people in that room at its next tick, instead of within
+`recheck_seconds`. LiveKit enforces the answer: it refuses tracks a person may not send, and
+stops the ones they're already sending, whatever their browser does. Browsers that connect
+straight to each other can't be held to a limit, so without a media server the hub raises an
+error when `authorize` returns one.
+
+People who only watch are counted, not listed. They have their own limit, `max_viewers`, and
+don't take a place from those who take part. When someone watching gets a permission but the
+call already has `max_participants`, they go on watching until there's room.
+
+Each viewer costs the media server's upload, so set the limit for your machine, and
+LiveKit's own `room.max_participants` above both limits together.
+
 ## The browser
 
 `lib/calls/browser/` holds the other half in TypeScript: `CallClient` joins, reconnects, sends the
@@ -160,8 +189,18 @@ state holds `status`, `room`, `error`, your own `muted`, `deafened`, `camera`, `
 `toggleCamera`, `toggleScreen`, `toggleSilenced(userId)`, `toggleShareSound(userId)`,
 `setShareMode`, `level(id)` and `dismissError`.
 
+To let people watch without the browser asking for their microphone, join with
+`calls.join(token, room, { watch: true })`. The state's `transmit` lists what this person may
+send now, so show only those buttons, and `viewers` counts the people watching. A new permission
+turns nothing on by itself. One taken away turns off the camera, screen or microphone it covered.
+
+With several pictures on the page, `setVideoSize(peer.id, "camera", "low")` receives a small
+copy for a tile; `"medium"`, `"high"` and `"off"` are the others. Without a call to it, each
+picture arrives at `"high"`. It has no effect without a media server.
+
 More options:
 
+- `cameraHeight:` is the camera picture to ask for, 720 by default. Use 1080 for a main stage.
 - `screenSound:` also offers the sound of a shared tab, window or computer. Off by default.
 - `shareMode:` is `"detail"` (sharp text, the default) or `"motion"` (smooth games and video)
   until the user picks one.
@@ -173,7 +212,9 @@ A browser gives out the microphone and camera only on HTTPS or localhost.
 
 
 - `Calls::Rooms.participants(db, rooms)` returns who is in each room, for a sidebar.
-- `Calls::Rooms.active(db, rooms)` lists the rooms with someone in them.
+- `Calls::Rooms.viewers(db, rooms)` counts the people only watching each room.
+- `Calls::Rooms.recheck(db, room)` applies changed permissions at once.
+- `Calls::Rooms.active(db, rooms)` lists the rooms with someone taking part.
 - `Calls::Rooms.close(db, room)` ends a room's calls, for when the thing it belongs to is
   deleted.
 - `Calls::Rooms.reset(db)` clears participants and signals, for a server starting with no sockets open.
@@ -183,13 +224,14 @@ A browser gives out the microphone and camera only on HTTPS or localhost.
 1. The browser opens the socket and sends
    `{"type": "join", "token": ..., "room": ..., "muted": false, "deafened": false}` as its
    first message. It has 5 seconds to send it.
-2. The server answers `{"type": "ready", "id": ..., "iceServers": [...]}`, with `"media"` too when there is
-   a media server. `id` names this
+2. The server answers `{"type": "ready", "id": ..., "iceServers": [...], "transmit": [...]}`, with `"media"`
+   too when there is a media server. `transmit` lists what this browser may send. `id` names this
    connection to the others, and `iceServers` goes straight into `new RTCPeerConnection`.
    A refused join is closed with code 1008 and a reason, such as `"This call is full"`.
-3. The server then sends `{"type": "participants", "participants": [...]}` whenever the
+3. The server then sends `{"type": "participants", "participants": [...], "viewers": 0}` whenever the
    room changes. Each participant has `id`, `userId`, `name`, `muted`, `deafened`, `video`,
-   `screen`, `cameraStream` and `screenStream`, oldest connection first.
+   `screen`, `cameraStream`, `screenStream` and `transmit`, oldest connection first. When this
+   browser's permissions change, it sends `{"type": "transmit", "transmit": [...]}`.
 4. The browser sends:
    - `{"type": "signal", "to": id, "data": {...}}` to pass an offer, answer or ICE
      candidate. It arrives as `{"type": "signal", "from": id, "data": {...}}`. Signals
@@ -204,6 +246,13 @@ A browser gives out the microphone and camera only on HTTPS or localhost.
 
 The browser decides who makes the offer between two peers. The usual way is WebRTC's
 "perfect negotiation": the peer with the smaller `id` is polite.
+
+## Upgrading from 0.2
+
+`call_participants` has two new columns. Its rows only last as long as a call, so replace the
+table in a migration: run `DROP TABLE call_participants`, then `Calls::Rooms.statements()`
+again. Copy the browser files again too. An app that reads `call_participants` itself should skip rows
+with `transmit = 0`, the people who only watch.
 
 ## Notes
 

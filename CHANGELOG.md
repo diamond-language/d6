@@ -7,6 +7,13 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- `calls` 0.3.0: people who only watch, and permissions for who may send a microphone, camera or
+  screen. A LiveKit media server enforces them, and a change takes effect within a tick. Its
+  browser client can also receive each picture small or large. The participants table has new
+  columns; the cut's README has the steps.
+
 ### Fixed
 
 - A finished thread frees its memory when it's joined, and drops everything but its result as it

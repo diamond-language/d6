@@ -6,6 +6,11 @@ false
 [true,"cam-1",true]
 1
 true
+false
+[["Ann","Ben"],{"r":1,"s":0}]
+[["microphone"],false]
+3
+true
 [["Ben"],["Ann"]]
 ["r","s"]
 []

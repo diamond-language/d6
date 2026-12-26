@@ -1,5 +1,5 @@
 import { ScreenAwake } from "./awake";
-import { type MediaAccess, MediaServer } from "./media";
+import { type MediaAccess, MediaServer, type VideoSize } from "./media";
 import {
   browserCanLeaveOutCall,
   loadShareMode,
@@ -45,6 +45,18 @@ export type CallOptions = {
   screenSound?: boolean;
   // How to share a screen until the user picks: "detail" unless set.
   shareMode?: ShareMode;
+  // The camera picture to ask for, as its height: 720 unless set.
+  cameraHeight?: number;
+};
+
+// What the server lets this person send. Nothing means they only watch.
+export type Transmit = "microphone" | "camera" | "screen";
+const EVERYTHING: Transmit[] = ["microphone", "camera", "screen"];
+
+export type JoinOptions = {
+  // Join without asking for the microphone, for someone who came to watch.
+  // toggleMute() asks for it if they may talk later on.
+  watch?: boolean;
 };
 
 type Participant = {
@@ -57,6 +69,7 @@ type Participant = {
   screen: boolean;
   cameraStream: string | null;
   screenStream: string | null;
+  transmit: Transmit[];
 };
 
 export type CallPeer = Participant & {
@@ -76,6 +89,10 @@ export type CallState<Room extends CallRoom = CallRoom> = {
   deafened: boolean;
   // True when the browser gave no microphone, so the user can only listen.
   listenOnly: boolean;
+  // What this user may send now. It can change during the call.
+  transmit: Transmit[];
+  // How many people only watch. They aren't among the peers.
+  viewers: number;
   camera?: MediaStream;
   screen?: MediaStream;
   speaking: boolean;
@@ -121,6 +138,8 @@ const idle: Omit<CallState<never>, "silenced" | "shareMode"> = {
   muted: false,
   deafened: false,
   listenOnly: false,
+  transmit: EVERYTHING,
+  viewers: 0,
   speaking: false,
   peers: [],
   silencedShares: [],
@@ -157,6 +176,8 @@ export class CallClient<Room extends CallRoom = CallRoom> {
   // Each join gets a number, so callbacks from an older join do nothing.
   private generation = 0;
   private refreshing = false;
+  private openingMicrophone = false;
+  private videoSizes = new Map<string, VideoSize>();
   // Off for the next share after the browser failed to capture sound.
   private shareSound = true;
   private awake = new ScreenAwake();
@@ -232,7 +253,7 @@ export class CallClient<Room extends CallRoom = CallRoom> {
     for (const listener of this.listeners) listener();
   }
 
-  async join(token: string, room: Room) {
+  async join(token: string, room: Room, { watch = false }: JoinOptions = {}) {
     if (this.state.room?.id === room.id && this.state.status !== "idle") return;
     this.leave();
     const generation = ++this.generation;
@@ -246,17 +267,19 @@ export class CallClient<Room extends CallRoom = CallRoom> {
     if (typeof AudioContext !== "undefined") this.audioContext = new AudioContext();
     let microphone: MediaStream | undefined;
     let listenOnly = false;
-    try {
-      microphone = await this.openMicrophone();
-    } catch {
-      listenOnly = true;
+    if (!watch) {
+      try {
+        microphone = await this.openMicrophone();
+      } catch {
+        listenOnly = true;
+      }
     }
     if (generation !== this.generation) {
       stopTracks(microphone);
       return;
     }
     this.microphone = microphone;
-    this.set({ listenOnly, muted: listenOnly });
+    this.set({ listenOnly, muted: !microphone });
     this.applyMute();
     this.startMeters();
     this.connect(generation);
@@ -279,6 +302,7 @@ export class CallClient<Room extends CallRoom = CallRoom> {
     this.microphone = undefined;
     this.meters.clear();
     this.levels.clear();
+    this.videoSizes.clear();
     void this.audioContext?.close();
     this.audioContext = undefined;
     this.delay = 1_000;
@@ -291,7 +315,11 @@ export class CallClient<Room extends CallRoom = CallRoom> {
   }
 
   toggleMute() {
-    if (this.state.listenOnly) return;
+    if (this.state.listenOnly || !this.may("microphone")) return;
+    if (!this.microphone) {
+      void this.startMicrophone();
+      return;
+    }
     // Unmuting while deafened undeafens too, the way people expect.
     const muted = !this.state.muted;
     this.set({ muted, deafened: muted ? this.state.deafened : false });
@@ -301,9 +329,67 @@ export class CallClient<Room extends CallRoom = CallRoom> {
 
   toggleDeafen() {
     const deafened = !this.state.deafened;
-    this.set({ deafened, muted: deafened || this.state.listenOnly ? true : this.state.muted });
+    this.set({ deafened, muted: deafened || !this.microphone ? true : this.state.muted });
     this.applyMute();
     this.sendState();
+  }
+
+  private may(kind: Transmit) {
+    return this.state.transmit.includes(kind);
+  }
+
+  // How big a picture to receive from someone, when a media server carries the
+  // call: "low" for a small tile, "high" for the main one, "off" for one that
+  // isn't on the page. "high" until set.
+  setVideoSize(id: string, kind: "camera" | "screen", size: VideoSize) {
+    this.videoSizes.set(`${id} ${kind}`, size);
+    this.media?.setVideoSize(id, kind, size);
+  }
+
+  // The first unmute of someone who joined to watch.
+  private async startMicrophone() {
+    if (this.openingMicrophone) return;
+    this.openingMicrophone = true;
+    const generation = this.generation;
+    try {
+      const microphone = await this.openMicrophone();
+      if (generation !== this.generation || !this.may("microphone")) {
+        stopTracks(microphone);
+        return;
+      }
+      this.microphone = microphone;
+      this.meter(microphone);
+      this.set({ muted: false, deafened: false });
+      this.applyMute();
+      void this.media?.publish("microphone", microphone, this.state.shareMode);
+      const track = microphone.getAudioTracks()[0];
+      for (const { pc } of this.links.values()) if (track) pc?.addTrack(track, microphone);
+      this.sendState();
+    } catch {
+      if (generation === this.generation)
+        this.set({
+          error:
+            "Your browser didn’t give access to a microphone. Allow it in the site permissions, then try again.",
+        });
+    } finally {
+      this.openingMicrophone = false;
+    }
+  }
+
+  // Turns off whatever this user may no longer send. Nothing ever turns on by
+  // itself: a new permission only lets them press the button.
+  private applyTransmit(transmit: Transmit[]) {
+    this.set({ transmit });
+    if (!this.may("microphone") && this.microphone) {
+      void this.media?.unpublish(this.microphone);
+      this.meters.delete(this.microphone);
+      stopTracks(this.microphone);
+      this.microphone = undefined;
+      this.set({ muted: true, speaking: false });
+      this.sendState();
+    }
+    if (!this.may("camera") && this.state.camera) this.stopShare("camera");
+    if (!this.may("screen") && this.state.screen) this.stopShare("screen");
   }
 
   // The browser may still be asking for permission when the user leaves this
@@ -314,12 +400,19 @@ export class CallClient<Room extends CallRoom = CallRoom> {
       this.stopShare("camera");
       return;
     }
+    if (!this.may("camera")) return;
+    const height = this.options.cameraHeight ?? 720;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: { width: { ideal: Math.round((height * 16) / 9) }, height: { ideal: height } },
       });
       this.watchTrack(stream.getVideoTracks()[0]);
-      if (generation !== this.generation || this.state.camera || this.state.status === "idle") {
+      if (
+        generation !== this.generation ||
+        this.state.camera ||
+        this.state.status === "idle" ||
+        !this.may("camera")
+      ) {
         stopTracks(stream);
         return;
       }
@@ -339,12 +432,18 @@ export class CallClient<Room extends CallRoom = CallRoom> {
       this.stopShare("screen");
       return;
     }
+    if (!this.may("screen")) return;
     const sound = !!this.options.screenSound && this.shareSound;
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia(
         shareOptions(this.state.shareMode, browserCanLeaveOutCall(), sound),
       );
-      if (generation !== this.generation || this.state.screen || this.state.status === "idle") {
+      if (
+        generation !== this.generation ||
+        this.state.screen ||
+        this.state.status === "idle" ||
+        !this.may("screen")
+      ) {
         stopTracks(stream);
         return;
       }
@@ -403,7 +502,7 @@ export class CallClient<Room extends CallRoom = CallRoom> {
       if (this.microphone && mic?.readyState === "ended") {
         try {
           const fresh = await this.openMicrophone();
-          if (generation !== this.generation) {
+          if (generation !== this.generation || !this.may("microphone")) {
             stopTracks(fresh);
             return;
           }
@@ -533,13 +632,19 @@ export class CallClient<Room extends CallRoom = CallRoom> {
       if (message.type === "ready") {
         this.delay = 1_000;
         this.iceServers = (message.iceServers as RTCIceServer[]) ?? [];
+        // A reconnect may come back with less than before.
+        this.applyTransmit((message.transmit as Transmit[]) ?? EVERYTHING);
         if (message.media) this.joinMedia(message.media as MediaAccess);
         this.set({ status: "connected", selfId: message.id as string });
         // After a reconnect, tracks may have died while the socket was down.
         void this.refreshMedia();
         this.sendState();
       } else if (message.type === "participants") {
+        const viewers = (message.viewers as number) ?? 0;
+        if (viewers !== this.state.viewers) this.set({ viewers });
         this.syncParticipants(message.participants as Participant[]);
+      } else if (message.type === "transmit") {
+        this.applyTransmit(message.transmit as Transmit[]);
       } else if (message.type === "signal") {
         void this.receiveSignal(message.from as string, message.data as Signal);
       }
@@ -578,6 +683,10 @@ export class CallClient<Room extends CallRoom = CallRoom> {
       if (this.media === media) this.publishPeers();
     }, lost);
     this.media = media;
+    for (const [key, size] of this.videoSizes) {
+      const [id = "", kind] = key.split(" ");
+      media.setVideoSize(id, kind as "camera" | "screen", size);
+    }
     media
       .connect(access, this.iceServers)
       .then(async () => {
@@ -637,6 +746,8 @@ export class CallClient<Room extends CallRoom = CallRoom> {
       if (!present.has(id)) {
         link.pc?.close();
         this.links.delete(id);
+        this.videoSizes.delete(`${id} camera`);
+        this.videoSizes.delete(`${id} screen`);
       }
     }
     this.tuneShares();
@@ -663,6 +774,7 @@ export class CallClient<Room extends CallRoom = CallRoom> {
         screen: false,
         cameraStream: null,
         screenStream: null,
+        transmit: EVERYTHING,
       },
     };
     this.links.set(peerId, link);
