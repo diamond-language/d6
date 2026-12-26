@@ -58,13 +58,19 @@ module GraphQL
         @type_meta_type = meta_types["__Type"]
         @type_name_argument = [GraphQL::Argument.new("name", GraphQL::ScalarType.string().non_null())]
         @dataloader = GraphQL::Execution::Dataloader.new()
+        @trace = nil
       end
 
       # `raw_variables`/`context`/`root_value` all default to the "nothing
       # given" shape a caller with no need for them can ignore entirely.
       # `operation_name` is required only when `query_string` defines more
       # than one operation.
+      #
+      # `context["graphql_trace"]`, a Trace, records timings and counts when the caller
+      # (Endpoint) put one there.
       def execute(query_string, raw_variables = {}, context = {}, root_value = nil, operation_name = nil)
+        @trace = context["graphql_trace"]
+        started = Time.monotonic()
         begin
           document = GraphQL::Language::Parser.parse(query_string)
         rescue e: GraphQL::Language::ParseError
@@ -73,7 +79,10 @@ module GraphQL
           return {"errors": [{"message": e.message()}]}
         end
 
+        if @trace != nil then @trace.parsed(started) end
+        started = Time.monotonic()
         validation_errors = GraphQL::Validation::Validator.validate(document, @schema)
+        if @trace != nil then @trace.validated(started) end
         if validation_errors.length() > 0
           errors = []
           index = 0
@@ -106,12 +115,14 @@ module GraphQL
         end
 
         data = nil
+        started = Time.monotonic()
         begin
           data = self.execute_selection_set(operation.selection_set(), root_type, root_value,
             context, coerced_variables, fragments, [])
         rescue e: NullBubbleError
           data = nil
         end
+        if @trace != nil then @trace.executed(started) end
 
         if @errors.length() > 0
           {"data": data, "errors": @errors}
@@ -327,6 +338,7 @@ module GraphQL
           resolved_value = @type_map[args["name"]]
         else
           schema_field = object_type.field_named(field_name)
+          started = nil
           if schema_field == nil
             @errors.push({"message": "field \"#{field_name}\" not found on type \"#{object_type.name()}\"", "path": path})
             return nil
@@ -345,6 +357,10 @@ module GraphQL
             context["lookahead"] = GraphQL::Execution::Lookahead.new(
               self.merged_selection_set(fields), fragments, coerced_variables)
             resolver = schema_field.resolve()
+            if @trace != nil
+              @trace.entering(path)
+              started = Time.monotonic()
+            end
             resolved_value = if resolver == nil
               if schema_field.arguments().length() != 0
                 raise GraphQL::ExecutionError.new(
@@ -354,7 +370,9 @@ module GraphQL
             else
               resolver(object_value, args, context)
             end
+            if @trace != nil then @trace.resolved(object_type.name(), field_name, started) end
           rescue e: StandardError
+            if started != nil then @trace.resolved(object_type.name(), field_name, started) end
             @errors.push(self.error_entry(e, path))
             if schema_field.type().kind() == "NON_NULL"
               raise NullBubbleError.new(e.message())
@@ -384,7 +402,9 @@ module GraphQL
       # exception contributes only its message and path.
       def error_entry(e, path)
         message = e.message()
-        if @schema.mask_errors?() && !e.is_a?(GraphQL::ExecutionError) && !e.is_a?(GraphQL::RequestError)
+        internal = !e.is_a?(GraphQL::ExecutionError) && !e.is_a?(GraphQL::RequestError)
+        if internal && @trace != nil then @trace.failed(e, path) end
+        if internal && @schema.mask_errors?()
           warn("graphql: #{e.message()} at #{path.join("/")}")
           message = "Internal server error"
         end

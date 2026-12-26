@@ -1,0 +1,70 @@
+module GraphQL
+  module Execution
+
+    # What one request cost, for the log: Endpoint reads it after the Executor has run.
+    # Sampled as the query runs, so everything here has to be cheap.
+    class Trace
+      attr_reader resolvers: Int, call_depth: Int, slowest_ms: Float
+      attr_reader slowest_field, internal_error, internal_error_at, parse_ms, validate_ms, execute_ms
+
+      def initialize()
+        @resolvers = 0
+        @call_depth = 0
+        @deepest_path = 0
+        @slowest_ms = 0.0
+      end
+
+      def self.since(started) -> Float = (Time.monotonic() - started) * 1000.0
+
+      def parsed(started)
+        @parse_ms = Trace.since(started)
+      end
+
+      def validated(started)
+        @validate_ms = Trace.since(started)
+      end
+
+      def executed(started)
+        @execute_ms = Trace.since(started)
+      end
+
+      # A field is about to be resolved at `path`. The call stack only grows with the path, so
+      # it is measured when a path is longer than any before it: a few times a request.
+      def entering(path: Array)
+        if path.length() > @deepest_path
+          @deepest_path = path.length()
+          depth = Trace.stack_depth()
+          if depth > @call_depth then @call_depth = depth end
+        end
+      end
+
+      def resolved(type_name: String, field_name: String, started: Float)
+        @resolvers += 1
+        elapsed = Trace.since(started)
+        if elapsed > @slowest_ms
+          @slowest_ms = elapsed
+          @slowest_field = "#{type_name}.#{field_name}"
+        end
+      end
+
+      # An error the client is not shown (Schema#mask_errors). The first one is kept.
+      def failed(error, path: Array)
+        if @internal_error != nil then return nil end
+        @internal_error = "#{error.class()} at #{path.join("/")}: #{error.message()}"
+        backtrace = error.backtrace()
+        if backtrace != nil && !backtrace.empty?() then @internal_error_at = "#{backtrace[0]}" end
+        nil
+      end
+
+      # How many d6 calls deep the caller is. A backtrace has one line per call.
+      def self.stack_depth() -> Int
+        begin
+          raise RuntimeError.new("depth")
+        rescue error: RuntimeError
+          return error.backtrace().length() - 2
+        end
+      end
+    end
+
+  end
+end

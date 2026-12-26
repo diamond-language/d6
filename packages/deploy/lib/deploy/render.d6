@@ -19,14 +19,15 @@ module Deploy
 
     def self.upgrade_variable(config) = "$#{config["name"].gsub("-", "_")}_connection_upgrade"
 
-    ## The service unit. It runs as a dynamic user that owns only /var/lib/NAME, with
-    ## the rest of the system read-only.
+    ## The service unit. It runs as a dynamic user that owns only /var/lib/NAME and
+    ## /var/log/NAME, with the rest of the system read-only.
     def self.unit(config)
       service = config["service"]
       name = config["name"]
       lines = ["# Written by the deploy cut from deploy.toml; change that file, not this one.",
                "[Unit]", "Description=#{name}", "After=network.target", "",
                "[Service]", "DynamicUser=yes", "User=#{name}", "StateDirectory=#{name}", "StateDirectoryMode=0700",
+               "LogsDirectory=#{name}", "LogsDirectoryMode=0700",
                "WorkingDirectory=#{service["directory"]}"]
       env = {"DIAMOND_NO_CACHE": "1"}.merge(service["env"])
       env.each() do |key, value|
@@ -49,6 +50,21 @@ module Deploy
                     "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "",
                     "[Install]", "WantedBy=multi-user.target"])
       lines.join("\n") + "\n"
+    end
+
+    # Where the program looks for its log directory: beside an `exec` program, or in a
+    # `command`'s working directory. host.sh links it to /var/log/NAME.
+    def self.log_link(config) -> String
+      service = config["service"]
+      beside = if service["script"] then service["directory"] else File.dirname(service["start"]) end
+      File.join(beside, "log")
+    end
+
+    ## Two weeks of the service's log files, a day in each. copytruncate, because the service
+    ## keeps its file open.
+    def self.logrotate(config)
+      ["# Written by the deploy cut from deploy.toml.", "/var/log/#{config["name"]}/*.log {", "    daily", "    maxsize 50M",
+       "    rotate 14", "    missingok", "    notifempty", "    compress", "    delaycompress", "    copytruncate", "}", ""].join("\n")
     end
 
     def self.backup_unit(config)
@@ -182,6 +198,7 @@ module Deploy
        "DOMAIN=#{Render.shell_quote(config["domain"])}",
        "ALIASES=#{Render.shell_array(config["aliases"])}",
        "PORT=#{config["port"]}",
+       "LOG_LINK=#{Render.shell_quote(Render.log_link(config))}",
        "HEALTH=#{Render.shell_quote(config["service"]["health"])}",
        "ACME_WEBROOT=#{Render.shell_quote(config["acme_webroot"])}",
        "CREDENTIAL_FILES=#{Render.shell_array(config["service"]["credentials"].values())}",
@@ -194,7 +211,8 @@ module Deploy
     ## Every generated file, by its path inside the release's deploy/ directory.
     def self.files(config)
       name = config["name"]
-      files = {"#{name}.service": Render.unit(config), "nginx.conf": Render.nginx(config), "settings.sh": Render.settings(config)}
+      files = {"#{name}.service": Render.unit(config), "nginx.conf": Render.nginx(config), "settings.sh": Render.settings(config),
+               "logrotate.conf": Render.logrotate(config)}
       if config["backup"]["daily"]
         files["#{name}-backup.service"] = Render.backup_unit(config)
         files["#{name}-backup.timer"] = Render.backup_timer(config)

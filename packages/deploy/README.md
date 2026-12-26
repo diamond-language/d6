@@ -9,7 +9,8 @@ The host needs systemd, nginx reading `/etc/nginx/conf.d`, certbot, `sqlite3` fo
 and root over ssh. Each app gets:
 
 - its own releases in `/opt/NAME/releases`, with `current` and `previous` links;
-- a systemd unit with a dynamic user, owning only its state directory `/var/lib/NAME`;
+- a systemd unit with a dynamic user, owning only its state directory `/var/lib/NAME` and
+  its log directory `/var/log/NAME`;
 - an nginx site with a Let's Encrypt certificate;
 - nightly backups of its SQLite databases and any directories you list, in `/var/backups/NAME`.
 
@@ -193,10 +194,16 @@ Each table and its keys:
   - `health` is a path that must answer 2xx on the loopback port after a restart.
   - `env` sets environment variables. `DIAMOND_NO_CACHE=1` is always set.
   - The unit runs as a dynamic user (systemd uses an existing system user of the same name
-    instead). The file system is read-only apart from its state directory; there are no
+    instead). The file system is read-only apart from its state and log
+    directories; there are no
     device nodes but the null, zero and random ones, no kernel tuning, modules or cgroup
     changes, and sockets only for local and IP traffic. Code may still be written and run,
     as the JIT needs.
+  - Log files go in `/var/log/NAME`, which only root and the service can read. Each release
+    links to it as `log`, beside the `exec` program (or in `directory` for a `command`), so an
+    app that logs with the `logger` cut's `Logger.app` writes `log/production.log` there and
+    the file outlives the release. `logrotate` starts a new file each day and keeps two weeks.
+    What the service prints still goes to the journal (`journalctl -u NAME`).
   - `credentials` maps systemd credential names to root-owned files. The service reads
     them from `$CREDENTIALS_DIRECTORY`; the `resend` cut's sendmail reads
     `resend-api-key` this way.

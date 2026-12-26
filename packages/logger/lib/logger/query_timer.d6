@@ -1,0 +1,114 @@
+## Counts and times what a program asks its database. It wraps a connection and is used in
+## its place: `query`, `execute`, `prepare`, `last_insert_row_id` and `close` work as before.
+##
+## Put one in a worker's `context["query_timer"]` and `RequestLogging` adds `sql_queries` and
+## `sql_ms` to the line of every request that used the database, which is how a request that
+## runs one query per row shows up. With a `logger`, each query slower than `slow_ms` is also
+## logged as `query.slow`, with its SQL and never its values.
+##
+## Code that asks which driver it has (`db is SQLite3`) needs the connection itself:
+## `timer.connection()`.
+class QueryTimer
+  ## Wraps `connection`. `logger` (a `Logger`) gets a `query.slow` warning for each query that
+  ## takes `slow_ms` milliseconds or more.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## class ShopConnection
+  ##   def query(sql, params = nil) = [{"id": 1}]
+  ##   def execute(sql, params = nil) = 1
+  ## end
+  ##
+  ## db = QueryTimer.new(ShopConnection.new())
+  ## db.query("SELECT * FROM dice WHERE sides = ?", [6])   # => [{"id": 1}]
+  ## db.execute("DELETE FROM dice")                        # => 1
+  ## db.count()                                            # => 2
+  ## ```
+  def initialize(connection, logger = nil, slow_ms: Float = 100.0)
+    @connection = connection
+    @logger = logger
+    @slow_ms = slow_ms
+    @count = 0
+    @milliseconds = 0.0
+    @request_id = nil
+  end
+
+  ## The wrapped connection.
+  def connection() = @connection
+
+  ## How many queries and statements have run.
+  def count() -> Int = @count
+
+  ## How long they took together, in milliseconds.
+  def milliseconds() -> Float = @milliseconds
+
+  # RequestLogging names the request being served, so a query.slow line can say whose it is.
+  def request_id=(id)
+    @request_id = id
+  end
+
+  def query(sql: String, params = nil)
+    started = Time.monotonic()
+    begin
+      if params == nil then @connection.query(sql) else @connection.query(sql, params) end
+    ensure
+      record(sql, started)
+    end
+  end
+
+  def execute(sql: String, params = nil)
+    started = Time.monotonic()
+    begin
+      if params == nil then @connection.execute(sql) else @connection.execute(sql, params) end
+    ensure
+      record(sql, started)
+    end
+  end
+
+  def prepare(sql: String) = TimedStatement.new(@connection.prepare(sql), self, sql)
+  def last_insert_row_id() = @connection.last_insert_row_id()
+  def close() = @connection.close()
+
+  # Counts one query that began at `started` (Time.monotonic). TimedStatement calls it too.
+  def record(sql: String, started: Float)
+    elapsed = (Time.monotonic() - started) * 1000.0
+    @count += 1
+    @milliseconds += elapsed
+    if @logger != nil && elapsed >= @slow_ms
+      fields = {"duration_ms": elapsed.round(2), "sql": sql}
+      if @request_id != nil then fields["request_id"] = @request_id end
+      @logger.warn("query.slow", fields)
+    end
+    nil
+  end
+end
+
+# A prepared statement from QueryTimer#prepare; each run is counted like a query.
+class TimedStatement
+  def initialize(statement, timer: QueryTimer, sql: String)
+    @statement = statement
+    @timer = timer
+    @sql = sql
+  end
+
+  def query(params = nil)
+    started = Time.monotonic()
+    begin
+      if params == nil then @statement.query() else @statement.query(params) end
+    ensure
+      @timer.record(@sql, started)
+    end
+  end
+
+  def execute(params = nil)
+    started = Time.monotonic()
+    begin
+      if params == nil then @statement.execute() else @statement.execute(params) end
+    ensure
+      @timer.record(@sql, started)
+    end
+  end
+
+  def close() = @statement.close()
+end

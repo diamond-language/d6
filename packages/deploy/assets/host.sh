@@ -7,7 +7,8 @@
 #   host.sh status            what runs, what it would roll back to, the newest backup
 #
 # Layout: releases in /opt/NAME/releases, /opt/NAME/current and /opt/NAME/previous link
-# to two of them, state in /var/lib/NAME (systemd's StateDirectory), backups in
+# to two of them, state in /var/lib/NAME (systemd's StateDirectory), log files in
+# /var/log/NAME (its LogsDirectory), which each release links to as log/, backups in
 # /var/backups/NAME, secrets in /etc/NAME. install stops before changing anything when a
 # check fails, backs up before switching, and puts the previous release back when the new
 # one doesn't pass its health check; nginx changes only after the service is healthy, and
@@ -26,6 +27,7 @@ load_settings() { # release directory
     [[ -f "$1/deploy/settings.sh" ]] || stop "$1 is not a release made by the deploy cut"
     BACKUP_DIRECTORIES=()   # absent from settings written by deploy 0.1
     ALIASES=()              # absent before deploy 0.3
+    LOG_LINK=""             # absent before deploy 0.5.2
     # shellcheck source=/dev/null
     . "$1/deploy/settings.sh"
     base=$R/opt/$NAME
@@ -56,6 +58,24 @@ secret_guarded() { # path
     mode=$(stat -c %a "$1")
     owner=$(stat -c %u "$1")
     (( (8#$mode & 8#027) == 0 )) && { [[ -n "$R" ]] || [[ "$owner" == 0 ]]; }
+}
+
+# Links the log directory beside the release's program to /var/log/NAME, so the log files
+# outlive the release. A release that ships its own log directory keeps it.
+link_logs() { # release
+    [[ -n "$LOG_LINK" ]] || return 0
+    local link=$1/${LOG_LINK#"/opt/$NAME/current/"}
+    [[ -e "$link" || -L "$link" ]] || ln -s "/var/log/$NAME" "$link"
+}
+
+# Rotates the service's log files, on a host that has logrotate.
+install_logrotate() { # release
+    [[ -f "$1/deploy/logrotate.conf" ]] || return 0
+    if [[ -d "$R/etc/logrotate.d" ]]; then
+        install -m 0644 "$1/deploy/logrotate.conf" "$R/etc/logrotate.d/$NAME"
+    else
+        echo "logrotate is not installed: the files in /var/log/$NAME will only grow"
+    fi
 }
 
 healthy() {
@@ -243,6 +263,7 @@ install_release() { # stage
     mv -T "$stage" "$release"
     if [[ $EUID == 0 ]]; then chown -R root:root "$release"; fi
     chmod -R u+rwX,go+rX,go-w "$release"
+    link_logs "$release"
     install -d -m 0755 "$R/etc/$NAME"
     saved=$work/units
     mkdir "$saved"
@@ -276,6 +297,8 @@ install_release() { # stage
             --register-unsafely-without-email --quiet
         [[ -f "$certificate" ]] || stop "certbot did not issue a certificate for $DOMAIN"
     fi
+
+    install_logrotate "$release"
 
     say "nginx"
     install_site "$release/deploy/nginx.conf"
