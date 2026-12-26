@@ -112,14 +112,14 @@
     },
     {
       "archive": "deploy.tar",
-      "code_sha256": "b77e6845f1356af90b7bd9268f65c7073d9d0fb6b706e5ef7a8d00c5f9b55f85",
+      "code_sha256": "950636a6ab12851921d3b87160ccd243f83f734b0446b61818e7e33c226ceefb",
       "dependencies": {
         "toml": "^0.1.4"
       },
       "name": "deploy",
-      "sha256": "984d66e44d74fe9ea4fb2b250c44d0b2037a53753fb31dbf310797bb79c4eb44",
-      "size": 90112,
-      "version": "0.5.1"
+      "sha256": "0983d431bff4ccfc9cb2a7de875cc077ecf5b2393740ce66237083a5fbf92aea",
+      "size": 92672,
+      "version": "0.5.2"
     },
     {
       "archive": "div.tar",
@@ -132,12 +132,12 @@
     },
     {
       "archive": "graphql.tar",
-      "code_sha256": "57546220a63e357c27ff222104b94c05cafb30d8d52438c8e3ee1a8e2eda5877",
+      "code_sha256": "2e0fd1a15ece7138f762249f733be0f0f1f4e7c80cfbca1abbcdd43cf6df4b01",
       "dependencies": {},
       "name": "graphql",
-      "sha256": "ec8792ecc6a30b2cd7c810eced65456ef27f3a8ac8ac1c29d3d691ab8d5b0445",
-      "size": 259072,
-      "version": "0.4.2"
+      "sha256": "7f720659c8ca3c8377d15bf46013d45f7d45e729dc52323ec38eb4f60cbf0589",
+      "size": 266752,
+      "version": "0.4.3"
     },
     {
       "archive": "graphsql.tar",
@@ -155,12 +155,12 @@
     },
     {
       "archive": "logger.tar",
-      "code_sha256": "4b82638504c921281779f8960562508a33b148101553687c1cf15a2f61cac214",
+      "code_sha256": "ee7a1c65c4458ed18db4025158ad607f42c716dd1ef8126b6c1ef55025d156c1",
       "dependencies": {},
       "name": "logger",
-      "sha256": "65d413e4970048782219b87f12dc78dd5a02e41d873751c4613bc41935fd1724",
-      "size": 31232,
-      "version": "0.6.3"
+      "sha256": "85b2e97692f8b178b03d9a4a1e8a382d488e5d04f5443a5260016eb9941a765a",
+      "size": 46080,
+      "version": "0.6.4"
     },
     {
       "archive": "gremlin.tar",

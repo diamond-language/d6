@@ -445,7 +445,7 @@ static const char *const WEB_RESERVED[] = {
     "gremlin", "rack", "http", "logger",
     "GremlinShutdown", "NonblockingConnection", "ContentNegotiation", "Cors",
     "RackChain", "RackHeaders", "RateLimit", "SecurityHeaders", "StaticFiles", "HeadAsGet",
-    "HttpRequestError", "HttpSession", "Logger", "RequestLogging", "Router", "Pages", nullptr,
+    "HttpRequestError", "HttpSession", "Logger", "Logging", "RequestLogging", "Router", "Pages", nullptr,
 };
 
 /* A GraphQL project adds the graphql cut and the classes its template
@@ -455,7 +455,7 @@ static const char *const GRAPHQL_RESERVED[] = {
     "gremlin", "rack", "http", "logger", "graphql",
     "GremlinShutdown", "NonblockingConnection", "ContentNegotiation", "Cors",
     "RackChain", "RackHeaders", "RateLimit", "SecurityHeaders", "StaticFiles", "HeadAsGet",
-    "HttpRequestError", "HttpSession", "Logger", "RequestLogging", "Router",
+    "HttpRequestError", "HttpSession", "Logger", "Logging", "RequestLogging", "Router",
     "GraphQL", "Note", "NoteStore", "QueryResolvers", "MutationResolvers",
     /* --auth adds heimdall, mjolnir, arel and the SQLite driver, and these classes of its own. */
     "heimdall", "mjolnir", "arel", "sqlite3", "ffi", "Heimdall", "Mjolnir", "Arel",

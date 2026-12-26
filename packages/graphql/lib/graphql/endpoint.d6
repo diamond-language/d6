@@ -73,11 +73,28 @@ module GraphQL
       Endpoint.json(status, {"errors": [{"message": message, "extensions": {"code": code}}]})
     end
 
-    ## The fields for a request log line, from what `call` left in `context["graphql"]`:
-    ## `operation`, `operation_type` (`"query"` when it couldn't be told), `query_fields`,
-    ## `query_depth` and `graphql_errors`. `nil` when `call` didn't run, such as for a request
-    ## refused before it. Never the query text or variables. Hand it to the `logger` cut's
-    ## `RequestLogging.annotate`, or merge it into your own log line.
+    ## The fields for a request log line, from what `call` left in `context["graphql"]`, or
+    ## `nil` when `call` didn't run, such as for a request refused before it. Never the query
+    ## text or variables. Hand it to the `logger` cut's `RequestLogging.annotate`, or merge it
+    ## into your own log line. These are always there:
+    ##
+    ## | Field | What it says |
+    ## |---|---|
+    ## | `operation`, `operation_type` | which operation ran; the type is `"query"` when it couldn't be told |
+    ## | `query_fields`, `query_depth` | how many fields it selects and how deeply they nest, fragments included |
+    ## | `graphql_errors` | how many errors the answer has |
+    ##
+    ## And these when they apply:
+    ##
+    ## | Field | What it says |
+    ## |---|---|
+    ## | `error_codes` | the different `extensions.code`s among the errors |
+    ## | `internal_error`, `internal_error_at` | the first error the client saw only as "Internal server error": its class, path and message, and the line that raised it |
+    ## | `resolvers` | how many fields were resolved: far more than `query_fields` when lists are long |
+    ## | `call_depth` | the deepest stack of d6 calls the query's nesting reached |
+    ## | `parse_ms`, `prepare_ms`, `validate_ms`, `execute_ms` | time spent reading and measuring the query, in the `before` hook (sign-in and rate limits, say), checking the query against the schema, and running it |
+    ## | `slowest_field`, `slowest_ms` | the field whose own resolver took longest, not counting the fields under it |
+    ## | `response_bytes` | the size of the answer |
     ##
     ## ```ruby
     ## require_cut "graphql"
@@ -89,14 +106,58 @@ module GraphQL
     ## schema = GraphQL::App.new("type Query { hello: String! }").resolvers("Query", LogFieldResolvers.new()).build()
     ## context = {}
     ## GraphQL::Endpoint.call(schema, {"body": JSON.stringify({"query": "query Hi { hello }"})}, context)
-    ## GraphQL::Endpoint.log_fields(context)   # => {"operation": "Hi", "operation_type": "query", "query_fields": 1, "query_depth": 1, "graphql_errors": 0}
-    ## GraphQL::Endpoint.log_fields({})        # => nil
+    ## fields = GraphQL::Endpoint.log_fields(context)
+    ## fields["operation"]        # => "Hi"
+    ## fields["query_fields"]     # => 1
+    ## fields["resolvers"]        # => 1
+    ## fields["slowest_field"]    # => "Query.hello"
+    ## fields["execute_ms"] > 0   # => true
+    ## GraphQL::Endpoint.log_fields({})   # => nil
     ## ```
     def self.log_fields(context: Hash)
       info = context["graphql"]
       if info == nil then return nil end
-      {"operation": info["operation"], "operation_type": info["operation_type"] || "query",
+      fields = {"operation": info["operation"], "operation_type": info["operation_type"] || "query",
         "query_fields": info["fields"], "query_depth": info["depth"], "graphql_errors": info["errors"]}
+      ["error_codes", "internal_error", "internal_error_at", "resolvers", "call_depth", "parse_ms", "prepare_ms",
+          "validate_ms", "execute_ms", "slowest_field", "slowest_ms", "response_bytes"].each() do |name|
+        if info[name] != nil then fields[name] = info[name] end
+      end
+      fields
+    end
+
+    # Adds what the Executor's trace recorded to `info`.
+    def self.add_trace(info: Hash, trace: GraphQL::Execution::Trace, measure_ms: Float)
+      info["parse_ms"] = (measure_ms + (trace.parse_ms() || 0.0)).round(2)
+      if trace.validate_ms() != nil then info["validate_ms"] = trace.validate_ms().round(2) end
+      if trace.execute_ms() != nil then info["execute_ms"] = trace.execute_ms().round(2) end
+      if trace.resolvers() > 0
+        info["resolvers"] = trace.resolvers()
+        info["call_depth"] = trace.call_depth()
+        info["slowest_field"] = trace.slowest_field()
+        info["slowest_ms"] = trace.slowest_ms().round(2)
+      end
+      info["internal_error"] = trace.internal_error()
+      info["internal_error_at"] = trace.internal_error_at()
+    end
+
+    # A refusal before anything ran, noted for the log.
+    def self.refuse(context: Hash, info: Hash, status: Int, code: String, message: String) -> Array
+      info["errors"] = 1
+      info["error_codes"] = [code]
+      context["graphql"] = info
+      Endpoint.error(status, code, message)
+    end
+
+    # The different codes in a result's errors, in the order they appear.
+    def self.codes(errors: Array) -> Array
+      codes = []
+      errors.each() do |error|
+        extensions = error["extensions"]
+        code = if extensions == nil then nil else extensions["code"] end
+        if code != nil && !codes.include?(code) then codes.push(code) end
+      end
+      codes
     end
 
     ## Runs the JSON body of `request` (`{"query", "variables", "operationName"}`) against
@@ -112,7 +173,8 @@ module GraphQL
     ##
     ## `context["graphql"]` is set to the operation's name (cut to 100 characters, since the
     ## client chooses it), type, field count and depth, plus `"errors"`, the number of errors
-    ## in the result: what a request log wants, without the query text or variables.
+    ## in the result, timings and more: what a request log wants, without the query text or
+    ## variables. `log_fields` turns it into log fields and lists them.
     ##
     ## `before`, when given, is called as `before(cost, context)` once the query has passed
     ## the limits and before it runs; a response it returns is sent instead. Use it for
@@ -140,28 +202,33 @@ module GraphQL
     ## JSON.parse(bad[2])["errors"][0]["extensions"]["code"]   # => "BAD_REQUEST"
     ## ```
     def self.call(schema, request: Hash, context: Hash, max_body_bytes: Int = 1048576, before = nil) -> Array
+      info = {"operation": nil, "operation_type": nil, "fields": 0, "depth": 0, "errors": 0}
       body = request["body"] || ""
       if body.bytesize() > max_body_bytes
-        return Endpoint.error(413, "BAD_REQUEST", "the request body is larger than #{max_body_bytes} bytes")
+        return Endpoint.refuse(context, info, 413, "BAD_REQUEST", "the request body is larger than #{max_body_bytes} bytes")
       end
       payload = nil
       begin
         payload = JSON.parse(body)
       rescue error: StandardError
-        return Endpoint.error(400, "BAD_REQUEST", "the body must be JSON")
+        return Endpoint.refuse(context, info, 400, "BAD_REQUEST", "the body must be JSON")
       end
       if !(payload is Hash) || !(payload["query"] is String)
-        return Endpoint.error(400, "BAD_REQUEST", "the body needs a \"query\" string")
+        return Endpoint.refuse(context, info, 400, "BAD_REQUEST", "the body needs a \"query\" string")
       end
       variables = payload["variables"]
       if variables == nil then variables = {} end
-      if !(variables is Hash) then return Endpoint.error(400, "BAD_REQUEST", "\"variables\" must be an object") end
+      if !(variables is Hash)
+        return Endpoint.refuse(context, info, 400, "BAD_REQUEST", "\"variables\" must be an object")
+      end
       name = payload["operationName"]
       if !(name is String) then name = nil end
       query = payload["query"]
 
+      started = Time.monotonic()
       cost = QueryCost.measure(query, name, schema)
-      info = {"operation": name, "operation_type": nil, "fields": 0, "depth": 0, "errors": 0}
+      measure_ms = GraphQL::Execution::Trace.since(started)
+      info["operation"] = name
       if cost != nil
         info = {"operation": cost["operation"], "operation_type": cost["operation_type"],
           "fields": cost["fields"], "depth": cost["depth"], "errors": 0}
@@ -169,18 +236,27 @@ module GraphQL
       if info["operation"] != nil && info["operation"].length() > 100 then info["operation"] = info["operation"][0, 100] end
       context["graphql"] = info
       if cost != nil && cost["too_large"] != nil
-        info["errors"] = 1
-        return Endpoint.error(400, "QUERY_TOO_COMPLEX", "query is too large: #{cost["too_large"]}")
+        return Endpoint.refuse(context, info, 400, "QUERY_TOO_COMPLEX", "query is too large: #{cost["too_large"]}")
       end
       if before != nil
+        started = Time.monotonic()
         refusal = before(cost, context)
+        info["prepare_ms"] = GraphQL::Execution::Trace.since(started).round(2)
         if refusal != nil then return refusal end
       end
 
-      result = schema.execute(query, variables, context, nil, name)
+      trace = GraphQL::Execution::Trace.new()
+      context["graphql_trace"] = trace
+      result = GraphQL::Fail.annotate(schema.execute(query, variables, context, nil, name))
+      Endpoint.add_trace(info, trace, measure_ms)
       errors = result["errors"]
-      info["errors"] = if errors is Array then errors.length() else 0 end
-      Endpoint.json(200, GraphQL::Fail.annotate(result))
+      if errors is Array && !errors.empty?()
+        info["errors"] = errors.length()
+        info["error_codes"] = Endpoint.codes(errors)
+      end
+      response = Endpoint.json(200, result)
+      info["response_bytes"] = response[2].bytesize()
+      response
     end
   end
 end

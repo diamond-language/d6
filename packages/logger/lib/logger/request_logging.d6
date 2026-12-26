@@ -24,6 +24,9 @@
 ## | `request.upgraded` | info | adds `duration_ms`, for a handler that took over the connection (WebSocket) |
 ## | `request.failed` | error | adds `error_class`, `error_message`, `duration_ms`; the error is then re-raised |
 ##
+## With a `Logging::QueryTimer` in the worker's `context["query_timer"]`, the last three also carry
+## `sql_queries` and `sql_ms` for a request that used the database.
+##
 ## Handlers log their own events through `RequestLogging.info` and friends, which attach
 ## the same `request_id`, so you can grep one id and see everything a request did.
 class RequestLogging
@@ -49,6 +52,26 @@ class RequestLogging
     @@level = level
     @@output = output
     @@format = format
+    @@shared = nil
+  end
+
+  ## Logs requests to `logger`, one you already have, instead of the one `configure` describes:
+  ##
+  ## ```ruby
+  ## require_cut "rack"
+  ## require_cut "logger"
+  ##
+  ## class Shop
+  ##   def self.route(request, context) = [200, {"Content-Type": "text/plain"}, "ok"]
+  ##
+  ##   def self.chain()
+  ##     RequestLogging.use(Logger.app("shop", ENV["SHOP_ENV"] || "development"))
+  ##     rack_compose([RequestLogging.call], Shop.route)
+  ##   end
+  ## end
+  ## ```
+  def self.use(logger: Logger)
+    @@shared = logger
   end
 
   # The memoized, per-context Logger -- every method below goes through
@@ -58,7 +81,7 @@ class RequestLogging
   def self.get(context)
     logger = context["request_logging_logger"]
     if logger == nil
-      logger = Logger.new(@@tag, @@level, @@output, @@format)
+      logger = @@shared || Logger.new(@@tag, @@level, @@output, @@format)
       context["request_logging_logger"] = logger
     end
     logger
@@ -171,6 +194,35 @@ class RequestLogging
   ## ```
   def self.warn(request, context, event, fields: Hash = {}) = RequestLogging.get(context).warn(event, RequestLogging.fields(request, fields))
 
+  ## Logs `event` at error level from inside a handler, with `fields` plus the request's
+  ## `request_id`, `method` and `path`, for a failure the handler dealt with itself. One it
+  ## raises is logged as `request.failed` already.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## class Checkout
+  ##   def self.pay(request, context)
+  ##     RequestLogging.error(request, context, "payment.failed", {"provider": "stripe", "error": "timed out"})
+  ##     [502, {"Content-Type": "text/plain"}, "payment failed; try again"]
+  ##   end
+  ## end
+  ## ```
+  def self.error(request, context, event, fields: Hash = {}) = RequestLogging.get(context).error(event, RequestLogging.fields(request, fields))
+
+  # What the worker's QueryTimer has counted so far, as [queries, milliseconds].
+  def self.query_totals(context) -> Array
+    timer = context["query_timer"]
+    if timer == nil then [0, 0.0] else [timer.count(), timer.milliseconds()] end
+  end
+
+  # What this request added to `before`, or {} when it ran no queries.
+  def self.query_fields(context, before: Array) -> Hash
+    after = RequestLogging.query_totals(context)
+    if after[0] == before[0] then return {} end
+    {"sql_queries": after[0] - before[0], "sql_ms": (after[1] - before[1]).round(2)}
+  end
+
   # The correlation Hash the current request's own `.call` (below)
   # stashed on context["log_context"] -- {} if `.call` was never in the
   # chain, or hasn't run yet. Handy for code that wants to tag its own
@@ -221,6 +273,8 @@ class RequestLogging
   def self.call(request, context, forward)
     request["request_id"] = SecureRandom.hex(8)
     context["log_context"] = RequestLogging.fields(request)
+    queries_before = RequestLogging.query_totals(context)
+    if context["query_timer"] != nil then context["query_timer"].request_id = request["request_id"] end
     started_at = Time.monotonic()
     RequestLogging.debug(request, context, "request.started")
     begin
@@ -234,15 +288,15 @@ class RequestLogging
       # otherwise crash on it, so it gets its own distinct event instead
       # of a fabricated status.
       if response == nil
-        RequestLogging.info(request, context, "request.upgraded", RequestLogging.closing(request, {"duration_ms": duration_ms}))
+        RequestLogging.info(request, context, "request.upgraded", RequestLogging.closing(request, {"duration_ms": duration_ms}.merge(RequestLogging.query_fields(context, queries_before))))
       else
-        RequestLogging.info(request, context, "request.completed", RequestLogging.closing(request, {"status": response[0], "duration_ms": duration_ms}))
+        RequestLogging.info(request, context, "request.completed", RequestLogging.closing(request, {"status": response[0], "duration_ms": duration_ms}.merge(RequestLogging.query_fields(context, queries_before))))
       end
       context["log_context"] = nil
       response
     rescue error: StandardError
       duration_ms = ((Time.monotonic() - started_at) * 1000.0).round(2)
-      failure = {"error_class": error.class().to_s(), "error_message": error.message(), "duration_ms": duration_ms}
+      failure = {"error_class": error.class().to_s(), "error_message": error.message(), "duration_ms": duration_ms}.merge(RequestLogging.query_fields(context, queries_before))
       RequestLogging.get(context).error("request.failed", RequestLogging.fields(request, RequestLogging.closing(request, failure)))
       context["log_context"] = nil
       raise error

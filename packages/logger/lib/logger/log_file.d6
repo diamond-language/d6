@@ -1,0 +1,95 @@
+module Logging
+  ## A log file named after the environment the program runs in, such as `log/production.log`,
+  ## in a `log` directory beside the program. Give one to `Logger.new` as its `output`, or let
+  ## `Logger.app` make it.
+  ##
+  ## The file is opened by the first line written, so a program that logs nothing leaves no
+  ## file. Lines are appended and flushed one at a time, so several workers can share the file.
+  ## If it can't be opened or written, that is reported once on standard error and the lines go
+  ## to standard output: a full disk or a wrong permission never stops the program.
+  class LogFile
+    # The `log` directory for the running program: beside it when `d6 build` made it, and in
+    # the working directory when an interpreter runs a script.
+    def self.directory() -> String
+      program = Process.executable()
+      if program == nil then return "log" end
+      name = File.basename(program)
+      if name == "d6" || name == "diamond" then return "log" end
+      File.join(File.dirname(program), "log")
+    end
+
+    ## The log file for `environment` (`"development"`, `"test"`, `"production"` or any other
+    ## name made of letters, digits, `_` and `-`).
+    ##
+    ## It goes in `directory`, or else the directory the `LOG_DIR` environment variable names,
+    ## or else `log` beside the program: next to the executable for one `d6 build` made, and in
+    ## the working directory for `d6 main.d6`.
+    ##
+    ## ```ruby
+    ## require_cut "logger"
+    ##
+    ## file = Logging::LogFile.in("test", "logs")
+    ## file.path()   # => "logs/test.log"
+    ## log = Logger.new("shop", "info", file, "json")
+    ## log.info("ready", {"port": 8080})
+    ## JSON.parse(File.read("logs/test.log"))["port"]   # => 8080
+    ## ```
+    def self.in(environment: String, directory = nil) -> LogFile
+      unless environment.match?("^[A-Za-z0-9_-]+$")
+        raise ArgumentError.new("LogFile: '#{environment}' can't name a log file -- use letters, digits, _ and -")
+      end
+      LogFile.new(File.join(directory || ENV["LOG_DIR"] || LogFile.directory(), "#{environment}.log"))
+    end
+
+    ## A log file at `path`. Its directory is created when the first line is written.
+    def initialize(path: String)
+      @path = path
+      @file = nil
+      @failed = false
+    end
+
+    ## Where the lines go.
+    def path() -> String = @path
+
+    ## Appends `text`, opening the file first if need be. A file that was deleted or moved away
+    ## while open is started afresh.
+    def write(text)
+      if @failed
+        print(text)
+        return nil
+      end
+      begin
+        if @file != nil && !File.exist?(@path) then close() end
+        if @file == nil then open() end
+        @file.write(text)
+        @file.flush()
+      rescue error: StandardError
+        @failed = true
+        warn("logger: can't write #{@path} (#{error.message()}); logging to standard output")
+        print(text)
+      end
+      nil
+    end
+
+    ## Closes the file. A later `write` opens it again.
+    def close()
+      if @file != nil then @file.close() end
+      @file = nil
+    end
+
+    private
+
+    def open()
+      directory = File.dirname(@path)
+      # Another worker may create the directory in between.
+      unless File.directory?(directory)
+        begin
+          Dir.mkdir(directory)
+        rescue error: StandardError
+          unless File.directory?(directory) then raise error end
+        end
+      end
+      @file = File.open(@path, "a")
+    end
+  end
+end

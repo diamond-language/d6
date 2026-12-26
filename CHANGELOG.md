@@ -12,6 +12,14 @@ come only in minor releases, marked **Breaking** here.
 - The new `ui` cut 0.1.1 holds React components and a stylesheet for a web app to copy: buttons,
   fields, dialogs, notices, page parts and a sign-in frame. An app themes them with one set of CSS
   variables, and its own CSS always wins.
+- `Logger.app` in the `logger` cut 0.6.4 writes an app's log to a file named after its environment,
+  such as `log/production.log`, beside the program. `Logging::QueryTimer` adds each request's number of
+  database queries and their time to its log line, and logs slow queries.
+- `GraphQL::Endpoint.log_fields` in the `graphql` cut 0.4.3 adds where a request's time went, how many
+  fields were resolved, the slowest one, the depth of the call stack, error codes, and the real
+  error behind an "Internal server error".
+- The `deploy` cut 0.5.2 gives each service a log directory that outlives its releases, linked
+  beside the program, with two weeks of rotated files.
 
 ### Fixed
 

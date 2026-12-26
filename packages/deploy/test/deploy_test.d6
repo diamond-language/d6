@@ -92,6 +92,7 @@ def run_tests()
     Minitest.assert(unit.include?("LoadCredential=key:/etc/shop/key\n"))
     Minitest.assert(unit.include?("MemoryHigh=200M\nMemoryMax=300M\n"))
     Minitest.assert(unit.include?("EnvironmentFile=-/etc/shop/shop.env\n"))
+    Minitest.assert(unit.include?("LogsDirectory=shop\nLogsDirectoryMode=0700\n"))
   end
 
   suite.test("nginx proxies the listed paths and maps upgrades only for websockets") do
@@ -120,7 +121,16 @@ def run_tests()
     Minitest.assert(settings.include?("BACKUP_KEEP=3\nBACKUP_DAILY=1\n"))
     Minitest.assert(settings.include?("CREDENTIAL_FILES=()\n"))
     files = Deploy::Render.files(config)
-    Minitest.assert_equal(["shop.service", "nginx.conf", "settings.sh", "shop-backup.service", "shop-backup.timer"], files.keys())
+    Minitest.assert_equal(["shop.service", "nginx.conf", "settings.sh", "logrotate.conf", "shop-backup.service", "shop-backup.timer"], files.keys())
+  end
+
+  suite.test("logs go beside the program and are rotated") do
+    source = minimal()
+    Minitest.assert(Deploy::Render.settings(Deploy::Config.parse(source)).include?("LOG_LINK='/opt/shop/current/log'\n"))
+    program = source.gsub("command = \"main.d6\"", "exec = \"bin/server\"")
+    Minitest.assert(Deploy::Render.settings(Deploy::Config.parse(program)).include?("LOG_LINK='/opt/shop/current/bin/log'\n"))
+    files = Deploy::Render.files(Deploy::Config.parse(source))
+    Minitest.assert(files["logrotate.conf"].include?("/var/log/shop/*.log {\n"))
   end
 
   suite.test("the unit hardens the service but leaves room for the JIT") do

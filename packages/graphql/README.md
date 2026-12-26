@@ -201,7 +201,7 @@ end
 - A body over `max_body_bytes:` (default 1 MiB) is answered 413, and one that isn't a JSON object with a `"query"` String 400, both with the code `BAD_REQUEST`.
 - A query past the schema's limits is answered 400 `QUERY_TOO_COMPLEX` before it is validated or run.
 - Otherwise the answer is 200, with every error given a code (`GraphQL::Fail.annotate`).
-- `context["graphql"]` then holds the operation's name (cut to 100 characters), type, field count, depth and number of errors: what a request log needs, without the query text or variables.
+- `context["graphql"]` then holds the operation's name (cut to 100 characters), type, field count, depth and number of errors, plus where the time went. `GraphQL::Endpoint.log_fields(context)` turns it into the fields of a request log line: timings for reading, checking and running the query, resolvers run, the slowest field, call depth, error codes and the real error behind an "Internal server error". Never the query text or variables.
 - `before: fn` is called as `fn(cost, context)` once the query passes the limits; a response it returns is sent instead. Use it for checks that depend on the operation, such as a tighter rate limit on mutations.
 
 ### Errors

@@ -97,6 +97,9 @@ class Logger
   ##   a pipe, systemd's journal). This lets one setting read well in development and parse
   ##   well in production.
   ##
+  ## With `console: true`, each line is also written to standard output as text, which suits
+  ## a program started by hand that logs to a file.
+  ##
   ## An unknown level or format raises `ArgumentError`.
   ##
   ## Text in development, JSON in production, chosen by the environment:
@@ -124,14 +127,33 @@ class Logger
   ## entry["customer"]   # => "cus_42"
   ## entry["level"]      # => "warn"
   ## ```
-  def initialize(tag: String, level: String = "info", output = nil, format: String = "text")
+  def initialize(tag: String, level: String = "info", output = nil, format: String = "text", console: Bool = false)
     @tag = tag
+    @console = console && output != nil
     @level = Logger.level_rank(level)
     @output = output
     if format != "text" && format != "json" && format != "auto"
       raise ArgumentError.new("Logger: unknown format '#{format}' -- expected text, json or auto")
     end
     @format = Logger.resolve_format(format, output)
+  end
+
+  ## The logger for an app running in `environment` (`"development"`, `"test"`,
+  ## `"production"`), writing to that environment's log file: `log/production.log` beside a
+  ## program `d6 build` made, `log/development.log` in the working directory for `d6 main.d6`
+  ## (see `Logging::LogFile.in`). Started from a terminal, it shows each line there too, as text.
+  ##
+  ## Three environment variables adjust it: `LOG_LEVEL` (`level` when unset), `LOG_FORMAT`
+  ## (`"auto"` when unset, which is JSON in a file) and `LOG_DIR`.
+  ##
+  ## ```ruby
+  ## require_cut "logger"
+  ##
+  ## log = Logger.app("shop", ENV["SHOP_ENV"] || "development")
+  ## log.info("server.starting", {"port": 8080})
+  ## ```
+  def self.app(tag: String, environment: String, level: String = "info") -> Logger
+    Logger.new(tag, ENV["LOG_LEVEL"] || level, Logging::LogFile.in(environment), ENV["LOG_FORMAT"] || "auto", console: IO.tty?(:stdout))
   end
 
   ## The format lines are written in, `"text"` or `"json"`, with `"auto"` already resolved.
@@ -207,14 +229,19 @@ class Logger
         timestamp = Time.now().strftime("%Y-%m-%dT%H:%M:%S%z")
         JSON.stringify(fields.merge({"timestamp": timestamp, "level": label.downcase(), "tag": @tag, "message": "#{message}"}))
       else
-        "[#{Time.now().strftime("%Y-%m-%d %H:%M:%S")}] #{label} #{@tag}: #{message}#{Logger.text_fields(fields)}"
+        text_line(label, message, fields)
       end
+      if @console then puts(text_line(label, message, fields)) end
       if @output == nil
         puts(line)
       else
         @output.write(line + "\n")
       end
     end
+  end
+
+  def text_line(label: String, message, fields: Hash) -> String
+    "[#{Time.now().strftime("%Y-%m-%d %H:%M:%S")}] #{label} #{@tag}: #{message}#{Logger.text_fields(fields)}"
   end
 end
 

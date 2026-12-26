@@ -9,6 +9,15 @@ end
 class EndpointTestQuery
   def hello(_, args, ctx) = "Hello, #{args["name"]}"
   def boom(_, args, ctx) = GraphQL::Fail.signal("NOT_FOUND", "nothing here")
+  def broken(_, args, ctx) = nil.length()
+  def slow(_, args, ctx)
+    sleep(0.02)
+    [{"id": 1}, {"id": 2}, {"id": 3}]
+  end
+end
+
+class EndpointTestDie
+  def label(die, args, ctx) = "d#{die["id"]}"
 end
 
 class EndpointTestMutation
@@ -16,8 +25,8 @@ class EndpointTestMutation
 end
 
 def endpoint_schema()
-  sdl = "type Query { hello(name: String!): String! boom: String }\ntype Mutation { poke: Boolean! }"
-  GraphQL::App.new(sdl).resolvers("Query", EndpointTestQuery.new()).resolvers("Mutation", EndpointTestMutation.new()).build()
+  sdl = "type Query { hello(name: String!): String! boom: String broken: String slow: [Die!]! }\ntype Die { id: Int! label: String! }\ntype Mutation { poke: Boolean! }"
+  GraphQL::App.new(sdl).resolvers("Query", EndpointTestQuery.new()).resolvers("Die", EndpointTestDie.new()).resolvers("Mutation", EndpointTestMutation.new()).build()
 end
 
 def post(schema, body, context = {}, before = nil)
@@ -36,7 +45,8 @@ def run_endpoint_tests()
   ok = post(schema, JSON.stringify({"query": "query Greet { hello(name: \"Ada\") }"}), context)
   check("status", 200, ok[0])
   check("data", {"hello": "Hello, Ada"}, ok[1]["data"])
-  check("info", {"operation": "Greet", "operation_type": "query", "fields": 1, "depth": 1, "errors": 0}, context["graphql"])
+  info = context["graphql"]
+  check("info", ["Greet", "query", 1, 1, 0], [info["operation"], info["operation_type"], info["fields"], info["depth"], info["errors"]])
 
   # Field errors keep their codes and are counted.
   context = {}
@@ -44,6 +54,42 @@ def run_endpoint_tests()
   check("field error status", 200, failed[0])
   check("field error code", "NOT_FOUND", code(failed[1]))
   check("field error count", 1, context["graphql"]["errors"])
+  check("field error logged", [["NOT_FOUND"], nil], [context["graphql"]["error_codes"], context["graphql"]["internal_error"]])
+  check("failed resolver counted", ["Query.boom", 1], [context["graphql"]["slowest_field"], context["graphql"]["resolvers"]])
+
+  # What a request cost. `prepare_ms` is there only with a before hook.
+  def admit(cost, context)
+    sleep(0.01)
+    nil
+  end
+  context = {}
+  post(schema, JSON.stringify({"query": "query Dice { slow { id label } hello(name: \"Bo\") }"}), context, admit)
+  logged = GraphQL::Endpoint.log_fields(context)
+  check("resolvers", 8, logged["resolvers"])
+  check("query size", [4, 2], [logged["query_fields"], logged["query_depth"]])
+  check("slowest", ["Query.slow", true], [logged["slowest_field"], logged["slowest_ms"] >= 20.0])
+  check("execute time", true, logged["execute_ms"] >= logged["slowest_ms"])
+  check("prepare time", true, logged["prepare_ms"] >= 10.0)
+  check("other times", [true, true], [logged["parse_ms"] is Float, logged["validate_ms"] is Float])
+  check("call depth", true, logged["call_depth"] > 3 && logged["call_depth"] < 60)
+  check("response size", true, logged["response_bytes"] > 50)
+  check("no errors, no codes", [false, false], [logged.has_key?("error_codes"), logged.has_key?("internal_error")])
+
+  # An error the client sees masked is in the log with its class, path and line.
+  schema.mask_errors(false)
+  context = {}
+  post(schema, JSON.stringify({"query": "{ broken }"}), context)
+  logged = GraphQL::Endpoint.log_fields(context)
+  check("internal code", ["INTERNAL"], logged["error_codes"])
+  check("internal error", true, logged["internal_error"].start_with?("TypeError at broken: "))
+  check("internal line", true, logged["internal_error_at"].length() > 0)
+  schema.mask_errors(true)
+
+  # A refused request is logged too.
+  context = {}
+  post(schema, "{", context)
+  check("refused", [1, ["BAD_REQUEST"], false], [GraphQL::Endpoint.log_fields(context)["graphql_errors"],
+    GraphQL::Endpoint.log_fields(context)["error_codes"], GraphQL::Endpoint.log_fields(context).has_key?("execute_ms")])
 
   # Bodies that aren't a GraphQL request.
   check("not json", [400, "BAD_REQUEST"], [post(schema, "{")[0], code(post(schema, "{")[1])])

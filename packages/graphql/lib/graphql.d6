@@ -25,6 +25,7 @@ require "./graphql/execution/lookahead"
 require "./graphql/execution/dataloader"
 require "./graphql/validation/validator"
 require "./graphql/introspection"
+require "./graphql/execution/trace"
 require "./graphql/execution/executor"
 
 require "./graphql/sdl"
