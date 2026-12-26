@@ -1356,3 +1356,9 @@ On 2026-12-26 UTC we published `calls` 0.4.0 from d6 `3.0-prep` `93ab17ad` (#844
 verification (`~/diamond-registry-backups/cutbackup-2026-12-26-041241-pre-calls`). We shredded the local file and
 revoked credential 119 (30 minutes, publishing only this cut) immediately after publication.
 `tools/verify_registry_launch.d6` verified the 41 public cuts `3.0-prep` lists, including a locked reinstall.
+
+On 2026-12-26 UTC we published `ui` 0.1.1 from d6 main `ab1f88a0` (#845). The archive SHA-256 is
+`12b15e7ad12f6a340fcac7165a9e4b322badaecbdf5a46806995484aca5e19f4`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-131743-pre-ui`). We shredded the local file and revoked
+credential 120 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
+upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
