@@ -1362,3 +1362,11 @@ On 2026-12-26 UTC we published `ui` 0.1.1 from d6 main `ab1f88a0` (#845). The ar
 verification (`~/diamond-registry-backups/cutbackup-2026-12-26-131743-pre-ui`). We shredded the local file and revoked
 credential 120 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
 upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-26 UTC we published `logger` 0.6.4, `graphql` 0.4.3 and `deploy` 0.5.2 from d6 main `010ba39b` (#846). The archive
+SHA-256s are `85b2e97692f8b178b03d9a4a1e8a382d488e5d04f5443a5260016eb9941a765a`,
+`7f720659c8ca3c8377d15bf46013d45f7d45e729dc52323ec38eb4f60cbf0589` and
+`0983d431bff4ccfc9cb2a7de875cc077ecf5b2393740ce66237083a5fbf92aea`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-145017-pre-logger-graphql-deploy`). We shredded the local file and revoked credential 121
+(30 minutes, publishing only these cuts) immediately after publication. The archives were verified after upload.
+`tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
