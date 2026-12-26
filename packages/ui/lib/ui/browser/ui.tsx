@@ -402,6 +402,10 @@ export function AuthLayout({
 
 // ---- Dialogs
 
+/** The fields a dialog starts in: text and choices, not checkboxes or files. */
+const TYPED_IN =
+  "input:not([type=hidden], [type=checkbox], [type=radio], [type=file], [readonly], :disabled), textarea:not([readonly], :disabled), select:not(:disabled)";
+
 /**
  * A modal on the native <dialog>, which keeps the focus inside, closes on Escape and gives the focus back.
  * Clicking outside closes it too. Either keep it mounted and set `open`, or mount it only while it is open.
@@ -426,7 +430,11 @@ export function Dialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // The browser would start on the close button. Start where the typing goes, if there is any.
+      dialog.querySelector<HTMLElement>(TYPED_IN)?.focus({ preventScroll: true });
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   function isOutside(event: { target: EventTarget; clientX: number; clientY: number }) {
