@@ -434,7 +434,9 @@ function currentTheme(): Theme {
 }
 
 function showTheme() {
-  document.documentElement.style.colorScheme = chosenTheme() ?? "";
+  const chosen = chosenTheme();
+  if (chosen) document.documentElement.dataset.colorScheme = chosen;
+  else delete document.documentElement.dataset.colorScheme;
   // A phone colors the bar around the page by these.
   const page = getComputedStyle(document.body).backgroundColor;
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {

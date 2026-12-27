@@ -30,6 +30,17 @@
     --space-6: 40px;
   }
 
+  /* The theme chosen with ThemeToggle, over the app's own color-scheme. These have to be rules here:
+     build tools rewrite light-dark() for older browsers, and don't see a style set by a script. */
+  :root[data-color-scheme="light"] {
+    /* biome-ignore lint/complexity/noImportantStyles: it has to win over the app's own rule. */
+    color-scheme: light !important;
+  }
+  :root[data-color-scheme="dark"] {
+    /* biome-ignore lint/complexity/noImportantStyles: it has to win over the app's own rule. */
+    color-scheme: dark !important;
+  }
+
   /* Elements */
   *,
   *::before,

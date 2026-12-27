@@ -177,7 +177,7 @@ it("sets no style attributes, which a strict CSP would refuse", () => {
 });
 
 describe("ThemeToggle", () => {
-  const shown = () => document.documentElement.style.colorScheme;
+  const shown = () => document.documentElement.dataset.colorScheme;
   const toggle = () => screen.getByRole("button", { name: /^Switch to the/ });
 
   afterEach(() => {
@@ -189,7 +189,7 @@ describe("ThemeToggle", () => {
     system.matches = true;
     startTheme();
     render(<ThemeToggle />);
-    expect(shown()).toBe("");
+    expect(shown()).toBeUndefined();
     expect(toggle()).toHaveAccessibleName("Switch to the light theme");
 
     await userEvent.click(toggle());
@@ -198,7 +198,7 @@ describe("ThemeToggle", () => {
     expect(toggle()).toHaveAccessibleName("Switch to the dark theme");
 
     await userEvent.click(toggle());
-    expect(shown()).toBe("");
+    expect(shown()).toBeUndefined();
     expect(localStorage.getItem("theme")).toBeNull();
   });
 
