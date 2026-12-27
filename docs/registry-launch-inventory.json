@@ -398,12 +398,12 @@
     },
     {
       "archive": "ui.tar",
-      "code_sha256": "155c89e1a6a0ba264a435b32d887e4c85cdc0553f41a4e5f19d7610fd08e5ea9",
+      "code_sha256": "92e8fde0ab6fc59a924c19df01ebf9ea4d169b7dade59105ffd851544dddaee9",
       "dependencies": {},
       "name": "ui",
-      "sha256": "12b15e7ad12f6a340fcac7165a9e4b322badaecbdf5a46806995484aca5e19f4",
-      "size": 39424,
-      "version": "0.1.1"
+      "sha256": "ef79e8b7517dde9ecb99839ecdc45da5f11ac10bc02d8d360b40341167a76aa8",
+      "size": 44032,
+      "version": "0.2.0"
     },
     {
       "archive": "window.tar",
