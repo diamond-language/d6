@@ -93,18 +93,19 @@ gremlin_serve(8080, Shop.call, tick_interval: 1.0, on_tick: Shop.tick)
 | `OpenTelemetry::GraphQL.measure(request, context) do ... end`, around `GraphQL::Endpoint.call` | `graphql.stage.duration`, `graphql.request.queries`, `graphql.request.sql_time` and `graphql.response.size` by root field |
 | `OpenTelemetry::Workers.event`, gremlin's `on_event` | `worker.delay`: how long a busy worker kept others waiting |
 | `OpenTelemetry::MailLog.new(log)`, a heimdall mailer's logger | `mail.messages` by `result`: `sent`, `retried` or `dropped` |
-| `OpenTelemetry::Totals.new(db)` | gauges from your own `COUNT(*)` queries, a mail outbox and a SQLite file's size || `OpenTelemetry::ProcessMetrics.start()` | `process.memory.usage`, `process.cpu.time`, `process.thread.count`, `process.uptime` (Linux) |
+| `OpenTelemetry::Totals.new(db)` | gauges from your own `COUNT(*)` queries, a mail outbox and a SQLite file's size |
+| `OpenTelemetry::ProcessMetrics.start()` | `process.memory.usage`, `process.cpu.time`, `process.thread.count`, `process.uptime` (Linux) |
 
 These are OpenTelemetry's standard names, which services know how to chart. The database timer
 plugs into the [`logger`](https://github.com/diamond-language/d6/tree/main/packages/logger) cut:
 
-A proxy's `X-Request-Start` header, such as nginx's `proxy_set_header X-Request-Start "t=$msec";`, adds
-`http.server.queue.duration`: how long the request waited for a free worker after the proxy passed it on.
-WebSockets are not timed or traced, since their handler runs for as long as the socket is open.
-
 ```ruby
 db = Logging::QueryTimer.new(SQLite3.open("shop.sqlite3"), log, observer: OpenTelemetry::Database.new("sqlite"))
 ```
+
+A proxy's `X-Request-Start` header, such as nginx's `proxy_set_header X-Request-Start "t=$msec";`, adds
+`http.server.queue.duration`: how long the request waited for a free worker after the proxy passed it on.
+WebSockets are not timed or traced, since their handler runs for as long as the socket is open.
 
 For your own numbers that are only worth reading at each send, such as a queue's length, use
 `meter.observe() do ... end` and set gauges in the block. In a server with several workers each one

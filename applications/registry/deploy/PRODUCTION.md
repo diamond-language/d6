@@ -695,6 +695,31 @@ on port 18120 and Skindicate on 18110; the host firewall allows only SSH, 80, an
 443. Caddy is installed but stopped and disabled; its last configuration and the
 pre-migration nginx/Caddy configs are in `/root/proxy-migration-20260925T050335Z`.
 
+## Monitoring
+
+Goblin, Pheint, Skindicate 4 and Summit send metrics and request traces to New Relic with the `opentelemetry` cut. The
+license key and the other `OTEL_*` settings are in each one's `/etc/NAME/NAME.env` (root, 0600).
+
+nginx traces the requests it passes to the apps with its own [OpenTelemetry module](https://nginx.org/en/docs/ngx_otel_module.html),
+so one trace shows both parts. Ubuntu doesn't package the module. `nginx-otel/build.sh` builds it from nginx's 0.1.2 source
+for Ubuntu 26.04's nginx 1.28.3, with a patch: the module always sends each visitor's address, browser and full URL, and its
+settings can't turn that off. The apps also report `http.server.queue.duration`, the wait between nginx and a free worker, from
+the `X-Request-Start` header the deploy cut's nginx sites send.
+
+| File on the host | What it is |
+|---|---|
+| `/usr/lib/nginx/modules/ngx_otel_module.so` | the module |
+| `/etc/nginx/modules-enabled/50-otel.conf` | `load_module modules/ngx_otel_module.so;` |
+| `/etc/nginx/conf.d/01-otel.conf` | the settings, from `nginx-otel/01-otel.conf.example` with the license key; root, 0600 |
+
+To switch nginx's part off, delete the two `.conf` files, run `nginx -t` and reload. Ubuntu's security updates keep nginx at
+1.28.3, so they need nothing. **Before upgrading the host to another Ubuntu release, switch it off**: nginx refuses to start with
+a module made for a different version. Then build the module for the new version (its number is in `build.sh`).
+
+
+`newrelic_dashboard.sh` makes or updates the New Relic dashboard, its alerts and the alert email. Run it in your own terminal;
+it asks for a New Relic user key, which it doesn't store.
+
 ## Remaining inputs and checks
 
 - Launch publisher policy is confirmed: operator-approved maintainers with

@@ -1,0 +1,25 @@
+# Traces of the requests nginx passes to the apps, sent to New Relic. Installed as /etc/nginx/conf.d/01-otel.conf,
+# owned by root with mode 0600, since it holds the license key. The module is loaded by
+# /etc/nginx/modules-enabled/50-otel.conf; to switch all of it off, delete both files and reload nginx.
+
+# Only what an app answers. Pages are left out because their addresses can hold a password-reset token, sockets
+# because they last for hours, and health checks because nobody reads them.
+map $uri $otel_wanted {
+    default off;
+    ~^/(graphql|uploads|replays|files|photos)$ on;
+    ~^/(uploads|replays|files|photos|media)/ on;
+    ~^/skins/[0-9]+/download$ on;
+}
+otel_exporter {
+    endpoint https://otlp.nr-data.net:4317;
+    header api-key LICENSE_KEY;
+}
+otel_service_name nginx;
+otel_resource_attr deployment.environment.name production;
+otel_trace $otel_wanted;
+# Starts the trace here and tells the app, replacing whatever a client sent. The apps have
+# OTEL_PROPAGATORS=tracecontext, so both parts are one trace.
+otel_trace_context inject;
+otel_span_name "$request_method $server_name";
+otel_span_attr upstream.connect_time $upstream_connect_time;
+otel_span_attr upstream.response_time $upstream_response_time;
