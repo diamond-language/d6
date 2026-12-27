@@ -94,6 +94,16 @@ come only in minor releases, marked **Breaking** here.
   Ubuntu); `make NO_FFI=1` does without. The static
   tarball and the browser build can't load libraries, so there FFI reaches only the SQLite inside d6.
 
+## 2.6.1
+
+Released 2026-12-27. See the [release notes](docs/release-2.6.1.md) and
+[download packages](https://github.com/diamond-language/d6/releases/tag/v2.6.1).
+
+### Fixed
+
+- With the JIT on (`DIAMOND_JIT=1`), a method called on the result of `text[0, 40]` could fail with "undefined method
+  'strip' for String" once the code around it had run a few dozen times.
+
 ## 2.6.0
 
 Released 2026-12-25. See the [release notes](docs/release-2.6.0.md) and
