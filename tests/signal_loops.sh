@@ -4,7 +4,7 @@
 # d6 runs directly, not under timeout(1), which forwards only the first TERM.
 set -euo pipefail
 diamond="${DIAMOND_BIN:-./build/d6}"
-export DIAMOND_NO_CACHE=1
+export DIAMOND_NO_CACHE=1 DIAMOND_PRINT_RESULT=0
 work="$(mktemp -d)"
 trap 'kill -KILL $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 
