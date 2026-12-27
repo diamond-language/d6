@@ -97,8 +97,10 @@
       "code_sha256": "4b306364f9d3ad97025798de7f58508808fcb6c1eb8632099247918d3d85c355",
       "dependencies": {},
       "name": "database_config",
-      "sha256": "e96acc8c1dc4ba5ca33755cb8487f8626b6678983a2aafcc5e7f005d5193356a",
-      "size": 16896,
+      "published_sha256": "e96acc8c1dc4ba5ca33755cb8487f8626b6678983a2aafcc5e7f005d5193356a",
+      "published_size": 16896,
+      "sha256": "ab5b804aca03f0ebafa2e0cf5f995bd06dd9f2441ba6ac29675c6fc0f9e804a9",
+      "size": 16384,
       "version": "0.2.6"
     },
     {
@@ -135,7 +137,9 @@
       "code_sha256": "57546220a63e357c27ff222104b94c05cafb30d8d52438c8e3ee1a8e2eda5877",
       "dependencies": {},
       "name": "graphql",
-      "sha256": "ec8792ecc6a30b2cd7c810eced65456ef27f3a8ac8ac1c29d3d691ab8d5b0445",
+      "published_sha256": "ec8792ecc6a30b2cd7c810eced65456ef27f3a8ac8ac1c29d3d691ab8d5b0445",
+      "published_size": 259072,
+      "sha256": "e9de2c14118e161cde9388b67041929b608acb2ee74b9b7990d1e0ec8be9a01a",
       "size": 259072,
       "version": "0.4.2"
     },
@@ -213,7 +217,7 @@
       "name": "jobs",
       "published_sha256": "1d682a28110134b5d00f4114de7bfb048475e9f797c2e0e1694bddf069e2ad6d",
       "published_size": 32768,
-      "sha256": "d1ddc139033393dcd475a22f95638e963d6dedcecffb19e992aeb8fbecc7361e",
+      "sha256": "646ad352481f862a8a951a19b1b1c2800b06139998f0a944ed09cd5120471bef",
       "size": 32768,
       "version": "0.2.6"
     },
