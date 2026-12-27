@@ -2,7 +2,7 @@
 # Every cut's tests with each function compiled on its first call, four cuts at a time. The JIT is
 # off by default and a function normally compiles after 50 calls, so the ordinary runs barely reach
 # compiled code. Usage: DIAMOND_BIN=build/d6 FACET_BIN=build/facet tests/packages_jit.sh [CUT...]
-# The cuts that open windows (gtk4, window) have their own CI job.
+# The cuts that open windows (gtk4, window) and the browser components (ui, no d6 code) have their own CI jobs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DIAMOND_BIN="${DIAMOND_BIN:-$PWD/build/d6}" FACET_BIN="${FACET_BIN:-$PWD/build/facet}"
@@ -27,7 +27,7 @@ if [[ ${#cuts[@]} == 0 ]]; then
     for script in packages/*/test.sh; do
         cut="$(basename "$(dirname "$script")")"
         case "$cut" in
-            gtk4 | window) ;;
+            gtk4 | window | ui) ;;
             *) cuts+=("$cut") ;;
         esac
     done
