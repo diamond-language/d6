@@ -1,4 +1,4 @@
-# SecureRandom.bytes/.hex -- OpenSSL RAND_bytes (src/vm.c), already linked
+# SecureRandom.bytes/.hex -- OpenSSL RAND_bytes (src/vm_crypto.c), already linked
 # for TLS. Output is non-deterministic by design, so every assertion here
 # checks a property (length, distinctness, hex format) rather than exact
 # bytes.

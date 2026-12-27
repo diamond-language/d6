@@ -1,12 +1,8 @@
 # Graceful-shutdown state for one gremlin_worker's own accept/poll/resume
 # loop, backed by class variables (@@cvar) rather than locals closed over
-# by a nested def. gremlin_worker's loop already has several nested defs
-# (collect_interest, resume_if_ready) that each capture every enclosing
-# local/def regardless of whether they actually use it -- a hard
-# 16-binding cap this codebase enforces (src/compiler.c) -- and the loop
-# was already right at that limit before any of this existed, confirmed
-# empirically (adding even one more captured local broke it). Class
-# variables sidestep the lexical-capture mechanism entirely.
+# by a nested def. A nested def captures every enclosing local, whether it
+# uses it or not, and gremlin_worker's loop already has many; the signal
+# handlers would need still more. Class variables need no capturing.
 #
 # Per-VM storage (docs/object-model.md's "Class variables") is exactly
 # the isolation this needs anyway: each `gremlin_serve(threads: N)`
@@ -129,8 +125,7 @@ class GremlinShutdown
 
   # gremlin_worker calls this once, right after creating its own
   # listener, purely so `request` below has something to close. Not
-  # captured as a gremlin_worker local for the same 16-binding-cap
-  # reason everything else here isn't.
+  # a gremlin_worker local, for the reason at the top of this file.
   def self.register_listener(listener)
     @@requested = false
     @@deadline = nil
@@ -157,13 +152,12 @@ class GremlinShutdown
   # synchronously inside the handler itself, rather than requiring
   # gremlin_worker's loop to notice anything. Safe to do from here:
   # exit() is an immediate, unconditional process termination (flushes
-  # stdout/stderr first, src/vm.c's own exit_helper) with nothing after
+  # stdout/stderr first, exit's own cleanup) with nothing after
   # it that depends on returning normally, unlike closing the listener
   # above -- there's no equivalent "something else needs to observe
   # this cleanly" concern the way there was for that. A fresh
   # Logger.new(...) here (rather than the one gremlin_worker's own
-  # scope already has) is the same 16-binding-cap reason as everything
-  # else in this file -- this handler can't reach gremlin_worker's
+  # scope already has) because this handler can't reach gremlin_worker's
   # locals at all, only what it's given (@@listener) or constructs
   # itself.
   def self.request()

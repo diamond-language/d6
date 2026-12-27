@@ -2088,7 +2088,7 @@ response="$(read_message)"
 count=$((count + 1))
 
 # No source annotation, but the body is a single unambiguous
-# `Branch.new()` -- compile_definition's own inference (src/compiler.c,
+# `Branch.new()` -- compile_definition's own inference (src/compiler_definitions.c,
 # mirroring compile_block's identical fallback) now populates
 # inferred_return_type_set for exactly this case, so the call-chain
 # resolves the same as an explicitly-annotated one; lsp/receiver.c's own
@@ -2112,7 +2112,7 @@ count=$((count + 1))
 
 # No source annotation, and the body uses `return` across two separate
 # branches instead of a bare trailing expression -- compile_return's own
-# return_flow accumulation (src/compiler.c) unions every explicit `return
+# return_flow accumulation (src/compiler_control.c) unions every explicit `return
 # value`'s own type into inferred_return_type_set, closing the real gap
 # a bare-trailing-if/case expression didn't have (that already got a
 # union for free via merge_flow_types writing straight onto its own

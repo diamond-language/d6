@@ -4,7 +4,7 @@ module Dials
   # one Rails-style path helper function per named route -- the offline
   # codegen counterpart to Router's own runtime dispatch, needed because
   # Diamond's compile_method/define_method only attach instance methods
-  # (docs/design.md's own scoping note on runtime method synthesis) and
+  # (docs/internal/design.md's own scoping note on runtime method synthesis) and
   # there is no self.method_missing, so a genuine top-level `skin_path
   # (id)` call site can't be synthesized at runtime the way Rails does
   # it. A consuming app runs this offline (see skindicate.dia's own

@@ -19,7 +19,7 @@ DiamondProgramBuilder *allocate_program_builder(DiamondVm *vm) {
     /* _fresh, not diamond_program_init: `built` is freshly calloc'd right
      * above and never reused -- each ProgramBuilder gets its own new
      * DiamondProgram. See diamond_program_init_fresh's own comment
-     * (src/compiler.c). */
+     * (src/compiler_program.c). */
     diamond_program_init_fresh(built);
     DiamondProgramBuilder *handle=malloc(sizeof(DiamondProgramBuilder));
     if(handle==nullptr){diamond_program_free(built);free(built);return nullptr;}
@@ -50,7 +50,7 @@ static DiamondClass *program_builder_class(DiamondProgram *program,
 
 /* Recomputes shapes[0..field_count] for a class -- mirrors the loop
  * diamond_compile itself runs once, over every class, right after
- * compilation finishes (src/compiler.c). ProgramBuilder#declare_field
+ * compilation finishes (src/compiler_program.c). ProgramBuilder#declare_field
  * needs the same recomputation done incrementally, since a
  * ProgramBuilder-built program never goes through diamond_compile at
  * all. */
@@ -94,7 +94,7 @@ DiamondVmStatus program_builder_run_helper(DiamondVm *vm,
         return DIAMOND_VM_PROGRAM_ERROR;
     }
     /* Mirrors diamond_compile's own post-compile-pass finalization
-     * (src/compiler.c, end of run_compile_pass's caller) -- every
+     * (src/compiler_program.c, end of run_compile_pass's caller) -- every
      * declare_interface/declare_interface_method call earlier left this
      * interface's type_sets pointer null (a ProgramBuilder-built
      * DiamondInterface is calloc-zeroed and there is no per-interface
@@ -406,7 +406,7 @@ static DiamondVmStatus program_builder_set_register_count(DiamondVm *vm, Diamond
 
 /* Phase 3 sub-phase 3 (classes): declare_class/declare_field/
  * declare_method mirror compile_class/field_index/compile_definition's
- * own class-registration side effects in compiler.c -- fields not
+ * own class-registration side effects in the compiler -- fields not
  * needed by any sub-phase before this one (Phase 1's own design note
  * flagged them as deferred until class-compiling logic actually
  * needed them). */
@@ -750,8 +750,8 @@ static DiamondVmStatus program_builder_declare_module_method(DiamondVm *vm, Diam
     method->is_private=registers[(size_t)base+5].as.boolean;
     method->is_protected=false;
     /* Same owner_class fix as declare_method just above, using
-     * diamond_compile's own module-method sentinel (UINT8_MAX-1,
-     * distinct from UINT8_MAX's "not a method at all" so the private-
+     * diamond_compile's own module-method sentinel (DIAMOND_OWNER_MODULE,
+     * distinct from DIAMOND_OWNER_NONE's "not a method at all" so the private-
      * bypass's parameter_offset==1 check still fires for module
      * methods too). */
     built->functions[function_index]->owner_class=DIAMOND_OWNER_MODULE;
@@ -763,7 +763,7 @@ static DiamondVmStatus program_builder_declare_module_method(DiamondVm *vm, Diam
  * which instead re-exports an *already-declared* regular method
  * (the `module_function :name` syntax). Neither has a needs_receiver
  * counterpart here: diamond_compile's own module_singleton branch
- * (src/compiler.c's compile_definition) never sets it either, since
+ * (src/compiler_definitions.c's compile_definition) never sets it either, since
  * a directly-declared singleton never reserves register 0 for an
  * implicit self the way an ordinary method does. */
 static DiamondVmStatus program_builder_declare_class_singleton_method(DiamondVm *vm,
@@ -811,7 +811,7 @@ static DiamondVmStatus program_builder_declare_class_singleton_method(DiamondVm 
         return DIAMOND_VM_TYPE_ERROR;
     }
     /* A class's `def self.foo` reserves register 0 for the class it is
-     * called on, as compiler.c's direct_class_singleton_member does: the
+     * called on, as compiler_definitions.c's direct_class_singleton_member does: the
      * function takes one more argument than the method's arity, and
      * needs_receiver makes callers (INVOKE_SELF_METHOD included) fill that
      * slot. Its owner_class is the class too, so typed parameters skip
@@ -1077,7 +1077,7 @@ static DiamondVmStatus program_builder_set_class_method_visibility(DiamondVm *vm
     *result=DIAMOND_NIL;return DIAMOND_VM_OK;
 }
 
-/* `alias_method new_name, existing_name` (compiler.c's
+/* `alias_method new_name, existing_name` (compiler_classes.c's
  * compile_alias_method): copies an already-declared method's
  * DiamondMethod struct verbatim under a new name -- same
  * function_index/arity/required_arity/is_private, just re-registered
@@ -1400,7 +1400,7 @@ static DiamondVmStatus program_builder_declare_type_set(DiamondVm *vm, DiamondPr
             (const DiamondArray *)type_ids->values[index].as.object;
         /* An optional seventh field says the parameter list was written out,
          * so `Callable[[], T]` (typed, no parameters) differs from
-         * `Callable[0, T]`, as in compiler.c. */
+         * `Callable[0, T]`, as in the compiler. */
         if((descriptor->count!=6&&descriptor->count!=7)||
            (descriptor->count==7&&descriptor->values[6].kind!=DIAMOND_VALUE_BOOL)||
            descriptor->values[0].kind!=DIAMOND_VALUE_INT||
@@ -1609,7 +1609,7 @@ static DiamondVmStatus program_builder_set_parameter_flags(DiamondVm *vm, Diamon
 
 /* A `break` or `return` in a block lands in this function's frame, which
  * keeps it out of the JIT -- compile_block/compile_block_return set the same
- * flag in compiler.c. */
+ * flag in the compiler. */
 static DiamondVmStatus program_builder_set_nonlocal_landing(DiamondVm *vm, DiamondProgram *built,
         DiamondValue *registers, uint16_t base, uint8_t argc, DiamondValue *result) {
     if(argc!=1)return DIAMOND_VM_ARITY_ERROR;
@@ -2163,7 +2163,7 @@ DiamondVmStatus program_builder_invoke_helper(DiamondVm *vm,
 }
 
 /* ClassName.compile_method(name, params, body_source) -- see
- * docs/design.md's "Runtime method synthesis" section for the full
+ * docs/internal/design.md's "Runtime method synthesis" section for the full
  * design. Validates every identifier that gets spliced into the
  * synthesized source itself (name, each param); body_source is not
  * restricted, since letting it be arbitrary Diamond source is the whole

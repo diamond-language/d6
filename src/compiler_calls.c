@@ -1946,7 +1946,7 @@ bool infer_reference_type_arguments(Compiler *compiler,
  * parameters into method via emit_singleton_call, the exact same call
  * shape parse_singleton_call itself would compile -- so the resulting
  * value is exactly as correct as any hand-written `Namespace.method
- * (args)` call site already is (see docs/design.md's "Bare singleton
+ * (args)` call site already is (see docs/internal/design.md's "Bare singleton
  * method references" section for why: this call is already resolved
  * fully at compile time, never re-dispatched at runtime, so a wrapper
  * reusing this same compiled shape has nothing dynamic left to get

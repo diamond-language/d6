@@ -1,7 +1,7 @@
 # Long-running gremlin_serve burn-in target -- see bench/burn_in/README.md.
 #
 # This is the workload docs/roadmap.md's "Generational or incremental GC"
-# entry and docs/gc-generational-design.md both point at: a real,
+# entry and docs/internal/gc-generational-design.md both point at: a real,
 # sustained-load, multi-threaded gremlin server, standing in for the
 # fiber-per-connection HTTP server shape the roadmap flags as the actual
 # motivating case for a generational collector. `threads: N` (see
@@ -36,7 +36,7 @@ end
 # `context` (gremlin_worker's per-worker Hash, see packages/gremlin's own
 # "Per-worker context" section) holds `sessions`, a Hash of up to
 # MAX_SESSIONS entries that lives for this worker's entire lifetime --
-# the large, mostly-stable live set docs/gc-generational-design.md's
+# the large, mostly-stable live set docs/internal/gc-generational-design.md's
 # minor-collection section is written against, as opposed to
 # build_payload's own pure request-scoped churn above.
 #

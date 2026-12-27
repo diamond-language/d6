@@ -1571,7 +1571,7 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
             case DIAMOND_OP_TAIL_CALL: op_TAIL_CALL: {
                 /* Produced only by the compiler rewriting a plain CALL in
                  * tail position (maybe_rewrite_self_tail_call and
-                 * rewrite_cyclic_tail_calls, src/compiler.c), whose result
+                 * rewrite_cyclic_tail_calls, src/compiler_assignment.c), whose result
                  * was already checked to be the RETURN's value. Either the
                  * function's own call to itself, which reuses the chunk and
                  * registers as they are, or a call to a different function
@@ -2097,7 +2097,7 @@ DiamondVmStatus run_chunk(const DiamondChunk *chunk,
                 break;
             }
             /* Multi-value destructuring assignment (`a, b = expr`,
-             * src/compiler.c's compile_multi_assignment) always emits a
+             * src/compiler_assignment.c's compile_multi_assignment) always emits a
              * DIAMOND_OP_CHECK_TYPE against an Array-only type set
              * immediately before this opcode, so ordinary compiler-emitted
              * bytecode never reaches here with anything but a genuine

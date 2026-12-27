@@ -511,7 +511,7 @@ static bool is_blank_or_comment_line(const char *line) {
  * error elsewhere -- the caller prompts for another line in the former
  * case, reports the error and discards the attempt in the latter. This
  * is a heuristic, not a real "unexpected EOF" signal from the parser
- * (compiler.c has no such distinct diagnostic kind); it covers the
+ * (the compiler has no such distinct diagnostic kind); it covers the
  * common block-not-closed cases well but can't be perfect over every
  * possible trailing syntax error. */
 static bool try_compile(const char *source, DiamondProgram *program,

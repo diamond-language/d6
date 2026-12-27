@@ -91,7 +91,7 @@ static JsonValue *build_diagnostic(int severity,const char *text,size_t text_len
         return nullptr;
     }
     /* Diamond's own line/column are 1-based; LSP positions are 0-based.
-     * There's no end position in a DiamondDiagnostic (compiler.c reports
+     * There's no end position in a DiamondDiagnostic (the compiler reports
      * a span's start, not a resolved end line/column), so the end
      * position highlights the span's own byte length on the same line --
      * exactly right for the common case (a single token), an

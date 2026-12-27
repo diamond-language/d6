@@ -1,7 +1,8 @@
 require "lexer"
 
-# Self-hosting Phase 3: a Diamond-language port of src/compiler.c's
-# single-pass parser. Uses selfhost/lexer.d6 for tokenizing and the
+# Self-hosting Phase 3: a d6 port of the native compiler's single-pass
+# parser. "compiler.c" in the comments below means that compiler as a whole:
+# src/compiler.c and the src/compiler_*.c files split out of it. Uses selfhost/lexer.d6 for tokenizing and the
 # native ProgramBuilder bridge to emit and run real bytecode. Built incrementally, sub-phase by
 # sub-phase:
 #
@@ -28,7 +29,7 @@ require "lexer"
 #
 # The opcode constants below must exactly match src/vm.h's DiamondOpCode
 # enum ordinals -- this file and the VM only ever need to agree the same
-# way compiler.c and vm.c already implicitly do. Verified against a
+# way the native compiler and VM already implicitly do. Verified against a
 # real `sizeof`/enum-dump each time this file is touched, not hand-counted.
 # Opcode constants are grouped in a namespace and read as `Opcode::NAME`.
 module Opcode
@@ -1088,7 +1089,7 @@ class Parser
   # many registers") -- not a wire-format limit (registers are 16-bit
   # operands now, see emit_register above) but a deliberate cap on the
   # native VM's per-call register array (a VLA sized to each function's
-  # own register count, see run_chunk in vm.c).
+  # own register count, see run_chunk in vm_run_chunk.c).
   def allocate_register()
     if @next_register >= 12288
       self.fail("program needs too many registers")
@@ -1217,7 +1218,7 @@ class Parser
         # into the next slot over, leaving slot 0 permanently UINT8_MAX
         # ("untyped") for any single-parameter method -- and an untyped
         # actual parameter is deliberately compatible with *any* required
-        # interface type (see the interface-satisfies check in vm.c), so
+        # interface type (see the interface-satisfies check in vm_types.c), so
         # this silently accepted parameter types that should have been
         # rejected. Found via legacy_0121.d6/legacy_0122.d6 once
         # ProgramBuilder#run could return their Array results to expose

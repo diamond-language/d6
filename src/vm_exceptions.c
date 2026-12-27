@@ -40,7 +40,7 @@ bool catch_exception(DiamondVm *vm,const DiamondChunk *chunk,
  * allocate, starting with the exception instance this function's own
  * caller constructs) risks cascading rather than actually recovering.
  * The one exception (so to speak): vm->memory_limit_tripped is set only
- * by maybe_collect's own configured-budget check (src/vm.c, "Resource
+ * by maybe_collect's own configured-budget check (src/vm_limits.c, "Resource
  * limits" section), never by a real malloc/calloc/realloc failure --
  * when it's set, THIS specific OOM is known to be an artificial, self-
  * imposed cap with plenty of real host memory still available, not a

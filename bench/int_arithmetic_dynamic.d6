@@ -1,6 +1,6 @@
 # Same arithmetic as int_arithmetic.d6, but routed through an untyped
 # function parameter so the compiler's static known_types inference
-# (src/compiler.c ~2217-2260, which already specializes ADD/SUBTRACT/
+# (src/compiler_expressions.c, which already specializes ADD/SUBTRACT/
 # MULTIPLY/DIVIDE to their _INT forms at compile time whenever both
 # operands are locally known to be Int) cannot prove the type ahead of
 # time. This is the case the *runtime* quickening tier (DIAMOND_QUICKEN)

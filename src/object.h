@@ -67,13 +67,13 @@ typedef struct DiamondObject {
      * an object is promoted (list-spliced from young_objects onto
      * old_objects, this bit flipped true) the moment it survives one
      * minor collection -- no age counter, since promotion is free for a
-     * non-moving collector (see docs/design.md's "Generational garbage
+     * non-moving collector (see docs/internal/design.md's "Generational garbage
      * collection" section). */
     bool old;
     /* True once this (necessarily old) object is already present in
      * vm->remembered_set -- an old object gaining a reference to a young
      * one is exactly the case a minor collection's own root walk
-     * wouldn't otherwise see, so the write barrier (src/vm.c's
+     * wouldn't otherwise see, so the write barrier (src/vm_gc.c's
      * gc_write_barrier) adds it to the remembered set and sets this the
      * first time that happens, so later writes to the same object don't
      * add duplicate entries. Sticky for the object's whole lifetime as
@@ -191,7 +191,7 @@ typedef struct DiamondInstance {
      * are stack-local to one run_chunk call), always carries the same
      * underlying functions/classes table pointers. Only ever non-null for
      * an instance that crossed a ProgramBuilder#run boundary
-     * (copy_value_into_vm, src/vm.c): its class lives in a separately
+     * (copy_value_into_vm, src/vm_values.c): its class lives in a separately
      * adopted foreign DiamondProgram, so dispatch needs a *stable*
      * pointer to that program's own chunk (DiamondVm.adopted_programs,
      * src/vm.h) instead of the ambient one, which by then belongs to a
@@ -228,7 +228,7 @@ typedef struct DiamondArray {
      * index inside that card is written while this array is old, and
      * cleared again once a minor collection has scanned it. nullptr
      * until this array's first index write after promotion (see
-     * mark_card_dirty, src/vm.c) -- most arrays are never promoted, and
+     * mark_card_dirty, src/vm_gc.c) -- most arrays are never promoted, and
      * of those that are, most are never mutated again, so this stays
      * unallocated in the common case. dirty_card_capacity is the number
      * of bytes currently backing dirty_cards (grown in lockstep with
@@ -304,7 +304,7 @@ typedef struct DiamondClosure {
      * for: the one place its `break` can land. */
     uint32_t break_call_offset;
     /* Non-null only for a value returned by ClassName.compile_method
-     * (src/vm.c's DIAMOND_OP_COMPILE_METHOD) -- function_index above is
+     * (src/vm_run_chunk.c's DIAMOND_OP_COMPILE_METHOD) -- function_index above is
      * relative to *this* chunk, not whichever chunk is ambient when the
      * closure is later consumed (e.g. by ClassName.define_method). A
      * non-owning reference: lifetime is held by vm->adopted_programs
@@ -327,9 +327,9 @@ typedef struct DiamondClosure {
      * extra trailing parameters of the synthesized method, so body_source
      * can reference them as ordinary local names without needing to name
      * another class itself (which the synthesized source's own isolated
-     * compile can never resolve -- see docs/design.md's "Runtime method
+     * compile can never resolve -- see docs/internal/design.md's "Runtime method
      * synthesis" section). Points into the owning DiamondAdoptedProgram's
-     * own bound_values array (src/vm.c) -- permanent, vm-lifetime storage
+     * own bound_values array (src/vm_internal.h) -- permanent, vm-lifetime storage
      * this closure doesn't own, same non-owning-reference shape as
      * foreign_chunk above, but unlike foreign_chunk this one *does* need
      * GC tracing (diamond_vm_collect walks vm->adopted_programs directly
@@ -361,7 +361,7 @@ typedef struct DiamondFiberHandle {
 /* Split the same way DiamondFiberHandle/DiamondFiber are: a thin GC handle
  * wrapping a heavier native struct (real OS thread handle, its own fully
  * isolated DiamondVm + cloned DiamondProgram, pthread synchronization) --
- * see docs/threads.md. DiamondThread itself is defined in src/vm.c, where
+ * see docs/threads.md. DiamondThread itself is defined in src/vm_internal.h, where
  * pthread.h is already reachable and the rest of its native-resource
  * cousins (DiamondFiber, DiamondRegexp's handle) already live. */
 typedef struct DiamondThread DiamondThread;
@@ -373,7 +373,7 @@ typedef struct DiamondThreadHandle {
 
 /* Same thin-handle/heavy-struct split as DiamondThreadHandle/DiamondThread
  * just above, for the same reason (pthread mutex/condvar fields, defined
- * in src/vm.c where pthread.h is already reachable) -- but unlike every
+ * in src/vm_internal.h where pthread.h is already reachable) -- but unlike every
  * other native handle in this file, a Channel's underlying DiamondChannel
  * is genuinely *shared*: one live per referencing DiamondChannelHandle,
  * possibly across several independent VM heaps at once (passed as a
@@ -396,7 +396,7 @@ typedef struct DiamondChannelHandle {
  * for why a Supervisor never actually ends up with more than one live
  * handle in practice: it is deliberately not one of copy_value_into_vm's
  * handled kinds, so it can never cross a Thread.new/Channel boundary the
- * way a Channel itself can. DiamondSupervisor is defined in src/vm.c,
+ * way a Channel itself can. DiamondSupervisor is defined in src/vm_internal.h,
  * alongside DiamondThread/DiamondChannel. */
 typedef struct DiamondSupervisor DiamondSupervisor;
 
@@ -503,7 +503,7 @@ bool nonblocking;
 bool accepting;
 SSL *ssl;
     int fd;
-    /* Set by tls_new_session_callback (vm.c), registered on every
+    /* Set by tls_new_session_callback (vm_network.c), registered on every
      * connection's own SSL_CTX (a fresh, private context per connection
      * -- see DIAMOND_OP_TLS_CONNECT) via SSL_CTX_sess_set_new_cb. This is
      * the one reliable way to capture a resumable session under TLS 1.3,
@@ -620,7 +620,7 @@ static inline void ffi_memory_release(DiamondFfiMemory *handle) {
  * the single source of truth; `zone_mode` chooses UTC, process-local, or
  * a fixed UTC offset, or a named IANA zone, for component accessors/strftime -- it never affects equality,
  * ordering, or arithmetic (see values_equal/hash_value and the ADD/
- * SUBTRACT/comparison opcode handlers in vm.c). */
+ * SUBTRACT/comparison opcode handlers in vm_run_chunk.c). */
 typedef struct DiamondTime {
     DiamondObject object;
     double epoch;
@@ -633,7 +633,7 @@ typedef struct DiamondTime {
 /* Process.run(argv)'s result: captured stdout/stderr (as real DiamondValue
  * Strings, so they're ordinary GC-managed objects mark_object already
  * knows how to trace once DIAMOND_OBJECT_PROCESS_RESULT has its own
- * branch there -- see vm.c) plus the child's exit code. No owned OS
+ * branch there -- see vm_gc.c) plus the child's exit code. No owned OS
  * resource by the time this exists: the pipes are fully drained and
  * closed and the child already reaped (waitpid) before
  * process_run_helper ever returns one, so freeing this is just
@@ -652,7 +652,7 @@ typedef struct DiamondProcessResult {
  * silently be swallowed by libc stdio buffering), so this is a raw fd
  * with its own read(2)/close(2) dispatch, not DiamondFileHandle's
  * buffered FILE*. Also why this can be an IO.poll target the same way a
- * DiamondSocketHandle already is (see pollable_fd, vm.c) -- polling
+ * DiamondSocketHandle already is (see pollable_fd, vm_signals.c) -- polling
  * genuinely needs the same fd-level readiness poll(2) itself checks. */
 typedef struct DiamondProcessStream {
     DiamondObject object;

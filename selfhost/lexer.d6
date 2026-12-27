@@ -210,7 +210,7 @@ class Lexer
 
   # Split out of next_token() itself, not just for readability: register
   # allocation is monotonic per function body and never recycled (see
-  # Compiler.next_register in src/compiler.c), so one function covering
+  # Compiler.next_register in src/compiler_internal.h), so one function covering
   # every branch of next_token() -- whitespace/comment skipping, number/
   # string/identifier/instance-variable dispatch, *and* the full
   # punctuation chain -- exhausted the 256-register budget outright

@@ -1,5 +1,5 @@
 # Hash insert/lookup in a loop -- exercises INDEX_GET/INDEX_SET's Hash
-# branch. hash_find (src/vm.c) is a real open-addressing hash table
+# branch. hash_find (src/vm_values.c) is a real open-addressing hash table
 # (hash_value + a separate buckets[] index array, linear probing,
 # rehashed at a 0.75 load factor, entries[] itself never reordered so
 # insertion order and "update doesn't move position" both hold across

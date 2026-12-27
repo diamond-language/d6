@@ -18,7 +18,7 @@ typedef enum DiamondValueKind : uint8_t {
      * growth (fits in the union alongside `bool`). Deliberately narrow:
      * this can only appear in register 0 (`self`) inside a class-owned
      * singleton method and as the receiver of `self.foo(...)` dispatch
-     * there -- see docs/design.md's "classes are not first-class runtime
+     * there -- see docs/internal/design.md's "classes are not first-class runtime
      * values" section for the full scope of what this does and doesn't
      * enable. class_index is only meaningful relative to the chunk it
      * came from, the same caveat NEW/REDEFINE_METHOD/DEFINE_METHOD's own

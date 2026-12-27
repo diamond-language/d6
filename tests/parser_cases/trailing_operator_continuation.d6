@@ -1,5 +1,5 @@
 # Regression fixture for a self-hosted-parser-only bug found while
-# implementing compound assignment: src/compiler.c's parse_precedence
+# implementing compound assignment: src/compiler_expressions.c's parse_precedence
 # skips a newline right after an infix operator (fixes `x = 1 +\n 2`),
 # but selfhost/parser.d6's own mirror never got that fix -- latent until
 # something (here, compound_assignment_token?'s own multi-line || chain)

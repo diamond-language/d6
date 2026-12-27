@@ -1,6 +1,6 @@
 # `closure name() ... end` -- a nested closure that also captures `self`,
 # unlike a plain nested `def` (which never does; see docs/syntax.md and
-# docs/design.md's own "closure" sections). Called immediately, in place
+# docs/internal/design.md's own "closure" sections). Called immediately, in place
 # -- not a define_method/redefine_method patch factory.
 
 class Widget

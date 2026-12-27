@@ -5,7 +5,7 @@
  *
  * vm.c grew past 26,000 lines, one function (run_chunk) of them over 8,000, and an edit anywhere
  * recompiled all of it: about six minutes under clang's ASan+UBSan. The subsystems that run_chunk
- * reaches only through out-of-line helpers (ProgramBuilder, the database drivers, network, time,
+ * reaches only through out-of-line helpers (ProgramBuilder, network, time,
  * tensors, JSON, regexps, processes and files) moved into their own files, and so did run_chunk
  * itself (vm_run_chunk.c). What they share with the interpreter is declared here.
  *

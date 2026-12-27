@@ -26,7 +26,7 @@
  * Allocation-failure convention: any function below that can allocate
  * and might fail returns DIAMOND_NIL as a sentinel -- arithmetic can
  * never legitimately produce NIL, so this is unambiguous. Callers in
- * vm.c check for it exactly the way every other allocation site in
+ * the VM check for it exactly the way every other allocation site in
  * this codebase checks a `nullptr` return, just adapted to a
  * DiamondValue-returning API. */
 
@@ -390,7 +390,7 @@ DiamondValue diamond_bignum_from_double(DiamondVm *vm, double value) {
     enum { MAX_LIMBS = 50 }; /* comfortably covers any finite double's ~309 decimal digits */
     uint32_t current[MAX_LIMBS];
     size_t count = int64_to_magnitude(scaled_mantissa, current);
-    /* Only called (see vm.c's DIAMOND_OP_TO_INT) once the caller has
+    /* Only called (see vm_run_chunk.c's DIAMOND_OP_TO_INT) once the caller has
      * already confirmed the value doesn't fit int64_t, i.e. magnitude
      * >= 2^63, so exponent >= 63 and this shift is always positive in
      * practice -- repeated doubling rather than a smarter shift
@@ -406,7 +406,7 @@ DiamondValue diamond_bignum_from_double(DiamondVm *vm, double value) {
 
 uint64_t diamond_bignum_hash(const DiamondBignum *value) {
     /* Same mixing shape as the rest of the VM's hash_mix64 (see
-     * hash_value in vm.c) -- not exposed as a shared helper there, so
+     * hash_value in vm_values.c) -- not exposed as a shared helper there, so
      * this is a self-contained equivalent rather than a new header
      * dependency for one function. */
     uint64_t hash = value->negative ? 0x9E3779B97F4A7C15ULL : 0xD6E8FEB86659FD93ULL;

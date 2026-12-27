@@ -1,6 +1,6 @@
 /* DiamondFiber is part of this header's public data model and contains
  * ucontext_t by value, so every translation unit including vm.h needs the
- * feature-test contract required by <ucontext.h> -- not only vm.c itself.
+ * feature-test contract required by <ucontext.h> -- not only the VM's own.
  * Darwin diagnoses the missing _XOPEN_SOURCE explicitly; musl's libucontext
  * headers otherwise leave ucontext_t undeclared. Keep these before every
  * system header this file includes, as feature-test macros require. */
@@ -107,8 +107,8 @@ enum {
      * the bytecode itself can carry -- this was previously an arbitrary
      * compile-time/runtime 16 short of that, not a real representation
      * limit. Used both for compile-time parameter/argument-list parsing
-     * buffers (src/compiler.c) and for the runtime argument-marshaling
-     * buffers this same call ultimately flows through (src/vm.c) -- one
+     * buffers (the compiler) and for the runtime argument-marshaling
+     * buffers this same call ultimately flows through (the VM) -- one
      * shared cap so the two sides can't drift out of sync with each other. */
     DIAMOND_MAX_ARGUMENTS = 255,
     /* ARRAY and HASH encode the literal count as a uint16_t. Keep parser
@@ -159,7 +159,7 @@ enum {
      * more registers gets a heap register file and calls itself through
      * the trampoline. Lives here (not src/jit.h) because
      * DiamondFunction.register_known_class below is sized by it and
-     * src/compiler.c, which doesn't include jit.h, fills it. */
+     * the compiler, which doesn't include jit.h, fills it. */
     DIAMOND_JIT_MAX_REGISTERS = 256,
     /* Every namespace constant in a program, prelude and packages
      * included: the 16-bit GET/SET_NAMESPACE_CONSTANT operand's range.
@@ -187,11 +187,11 @@ enum {
      * compilation. */
     DIAMOND_MAX_SCOPE_TYPE_FACTS = 128,
     /* How many locals (parameters plus ordinary declarations) can be in
-     * scope at once at compile time, src/compiler.c's Compiler.locals[].
-     * Lives here rather than staying compiler.c-local: DIAMOND_OP_DEBUGGER
+     * scope at once at compile time, src/compiler_internal.h's Compiler.locals[].
+     * Lives here rather than staying local to the compiler: DIAMOND_OP_DEBUGGER
      * (below) bakes each in-scope local's (name, register) pair into its
      * own bytecode operand data at debugger()/breakpoint() call sites --
-     * see parse_debugger_call in compiler.c and the DEBUGGER case in
+     * see parse_debugger_call in compiler_builtins.c and the DEBUGGER case in
      * run_chunk -- so both sides need to agree on the same fixed-size
      * table cap. */
     DIAMOND_MAX_LOCALS = 128,
@@ -334,7 +334,7 @@ typedef enum DiamondOpCode : uint8_t {
     DIAMOND_OP_MODULO,
     /* `<=>` -- unlike LESS/LESS_EQUAL/GREATER/GREATER_EQUAL/EQUAL, the
      * result is an Int (-1/0/1) or Nil, never a Bool, and an unorderable
-     * pair returns Nil rather than raising -- see vm.c's own handler
+     * pair returns Nil rather than raising -- see vm_run_chunk.c's own handler
      * comment. Deliberately no _INT quickening variant (see the
      * Comparable/`<=>` design doc): not a hot inner-loop operator the
      * way `<`/`==` are. */
@@ -351,7 +351,7 @@ typedef enum DiamondOpCode : uint8_t {
      * existing entry's function_index). Same four safety checks as REDEFINE_METHOD
      * (String name, Callable value, zero captures, owner_class matches),
      * minus the arity-must-match check (nothing to match against yet) --
-     * see vm.c's own handler comment. */
+     * see vm_run_chunk.c's own handler comment. */
     DIAMOND_OP_DEFINE_METHOD,
     /* Loads a DIAMOND_VALUE_CLASS literal (a compile-time-known class
      * index, not a heap object) into a register -- used only to populate
@@ -374,14 +374,14 @@ typedef enum DiamondOpCode : uint8_t {
      * Model. Bare (non-self.) calls to a sibling singleton method are
      * deliberately NOT changed by this -- they keep resolving statically,
      * exactly as before; only the explicit self.foo(...) form is virtual.
-     * See docs/design.md for the full scope (module namespace singletons
+     * See docs/internal/design.md for the full scope (module namespace singletons
      * and bare calls are unaffected; Class values aren't general-purpose
      * runtime values). */
     DIAMOND_OP_INVOKE_SELF_METHOD,
     /* BCrypt.hash(password, cost) / BCrypt.verify(password, digest) --
      * both fixed-arity (no optional-argument support at this hand-rolled
      * class-call parse layer, see parse_bcrypt_call's own comment), backed
-     * by libxcrypt's crypt_gensalt_rn/crypt_r (src/vm.c is the only file
+     * by libxcrypt's crypt_gensalt_rn/crypt_r (src/vm_crypto.c is the only file
      * allowed to include <crypt.h>, same confinement rule object.h already
      * documents for OpenSSL). */
     DIAMOND_OP_BCRYPT_HASH,
@@ -434,7 +434,7 @@ typedef enum DiamondOpCode : uint8_t {
      * new method body from a source string at runtime and returns a
      * Callable, meant to be installed via the existing
      * DIAMOND_OP_DEFINE_METHOD (ClassName.define_method(name, callable)).
-     * See docs/design.md's "Runtime method synthesis" section. */
+     * See docs/internal/design.md's "Runtime method synthesis" section. */
     DIAMOND_OP_COMPILE_METHOD,
     /* exit(code = 0) -- an immediate, whole-process libc exit(), not a
      * raised/rescuable Diamond exception: no `ensure` block anywhere on
@@ -442,7 +442,7 @@ typedef enum DiamondOpCode : uint8_t {
      * sharing one process, per docs/threads.md) every other thread stops
      * too. A validation failure (non-Int, or outside 0..255) still raises
      * an ordinary rescuable TypeError/ArgumentError first -- only a valid
-     * code actually terminates. See docs/design.md's "exit()" section. */
+     * code actually terminates. See docs/internal/design.md's "exit()" section. */
     DIAMOND_OP_EXIT,
     /* Prologue of a `*name` (variadic) parameter's owning function/
      * method/closure -- collects every argument beyond the fixed
@@ -452,7 +452,7 @@ typedef enum DiamondOpCode : uint8_t {
      * variadic slot, allowing `*arguments, &block` to keep the block out of
      * the collected Array. Reads the call's original,
      * un-clamped `arguments`/`argument_count` (still live in run_chunk's
-     * own scope, see docs/design.md's "Splat/variadic parameters"
+     * own scope, see docs/internal/design.md's "Splat/variadic parameters"
      * section), not the callee's registers -- those only ever receive
      * up to `register_count` copied values now (see run_chunk's own
      * bounds fix, same section). */
@@ -465,7 +465,7 @@ typedef enum DiamondOpCode : uint8_t {
      * normal in-memory shape) is passed straight to run_chunk as
      * `arguments`, no copy needed. Deliberately narrow first slice: only
      * a bare top-level function call, and only when the spread argument
-     * is the call's *sole* argument -- see docs/design.md's "Call-site
+     * is the call's *sole* argument -- see docs/internal/design.md's "Call-site
      * spread" section. */
     DIAMOND_OP_CALL_SPREAD,
     /* `case subject; when pattern` matching. Range patterns test inclusion,
@@ -552,10 +552,10 @@ typedef enum DiamondOpCode : uint8_t {
     DIAMOND_OP_BITWISE_XOR,
     /* `value.class()` -- dest, source. Returns a String naming
      * `source`'s own runtime type (format_value_type's own output,
-     * src/vm.c -- the exact bare name already used in every "expected
+     * src/vm_format.c -- the exact bare name already used in every "expected
      * X, got Y" type-error message, e.g. "String", "Int",
      * "RuntimeError" for a user class instance). Compiler-recognized
-     * (src/compiler.c's own parse_invoke), not a real method on any
+     * (src/compiler_names.c's own parse_invoke), not a real method on any
      * class -- works uniformly on every value, including native kinds
      * with no DiamondClass of their own at all. */
     DIAMOND_OP_CLASS_NAME,
@@ -589,7 +589,7 @@ typedef enum DiamondOpCode : uint8_t {
      * jump-offset arithmetic elsewhere in the function has to change.
      * Targets either the function currently executing itself (self-
      * recursion in tail position, no enclosing begin/rescue/ensure --
-     * see maybe_rewrite_self_tail_call's own comment in src/compiler.c
+     * see maybe_rewrite_self_tail_call's own comment in src/compiler_assignment.c
      * for the exact eligibility rule) or, when the compiler found the
      * call on a cycle of tail calls between functions (mutual recursion,
      * rewrite_cyclic_tail_calls), a different function. run_chunk replaces
@@ -614,7 +614,7 @@ typedef enum DiamondOpCode : uint8_t {
      * of lines -- see docs/debugging.md's "live breakpoints" section.
      * Reads the exact same baked-in (name,register) locals-table
      * operand shape emit_debugger_pause already writes (see
-     * emit_breakpoint_check, src/compiler.c), then checks the
+     * emit_breakpoint_check, src/compiler_builtins.c), then checks the
      * *current*, runtime-mutable DiamondVm.debug_active_lines set for
      * its own source line before deciding whether to actually pause --
      * this indirection (checked at runtime, not baked in as "pause
@@ -1127,7 +1127,7 @@ typedef struct DiamondMethod {
     bool is_protected;
     bool needs_receiver;
     /* Non-null only for a method installed by ClassName.compile_method +
-     * .define_method (src/vm.c's DIAMOND_OP_COMPILE_METHOD/
+     * .define_method (src/vm_run_chunk.c's DIAMOND_OP_COMPILE_METHOD/
      * DIAMOND_OP_DEFINE_METHOD): function_index above is meaningful only
      * relative to *this* chunk, not the chunk the receiving instance's
      * own class lives in -- the same "function_index is only meaningful
@@ -1168,7 +1168,7 @@ typedef struct DiamondInterface {
     const DiamondTypeSet *type_sets;
     /* True only for an entry seeded by diamond_compile's own throwaway
      * discovery pass and not yet "claimed" by the real second pass --
-     * compile_interface's own name-collision check (src/compiler.c) reads
+     * compile_interface's own name-collision check (src/compiler_classes.c) reads
      * this to tell "this is my own pre-registered slot, reuse it" apart
      * from a genuine duplicate declaration. Never true outside that one
      * seeding window; a normal single compile (the discovery pass
@@ -1190,7 +1190,7 @@ typedef struct DiamondModule {
     DiamondMethod *singleton_methods;
     size_t singleton_method_count;
     size_t singleton_method_capacity;
-    /* Mirrors Compiler's own next_function_claim (src/compiler.c), scoped
+    /* Mirrors Compiler's own next_function_claim (src/compiler_internal.h), scoped
      * per-module instead of program-wide: how many of this module's
      * discovery-pass-populated singleton_methods[] entries (module_
      * function's exported form, and `def self.x` inside a module) the
@@ -1256,10 +1256,10 @@ struct DiamondClass {
     size_t declaration_start;
     uint16_t superclass;
     /* `sealed class Name ... end` -- rejects `Name.new(...)` at compile
-     * time (see src/compiler.c's own `.new`-dispatch site) and makes a
+     * time (see src/compiler_names.c's own `.new`-dispatch site) and makes a
      * `case` subject whose plain (non-union) type names this class
      * eligible for exhaustiveness checking over its own direct
-     * subclasses (see CaseExhaustiveness in src/compiler.c). Diamond has
+     * subclasses (see CaseExhaustiveness in src/compiler_internal.h). Diamond has
      * no per-file/module compile boundary that survives into the
      * compiler (see docs/classes-and-modules.md's own "Sealed classes"
      * section for why), so this is deliberately not an enforcement
@@ -1472,7 +1472,7 @@ struct DiamondChunk {
      * variadic user function/method dispatch (Fiber/Thread bootstrap,
      * ProgramBuilder-adopted programs, the top-level program entry,
      * etc.), which is every construction site except the handful of
-     * actual call/invoke opcode handlers in src/vm.c. */
+     * actual call/invoke opcode handlers in the VM. */
     bool has_variadic;
     /* Index into `classes` of the class named "Range" (lib/core.d6),
      * resolved once at the end of diamond_compile (by name, never
@@ -1505,7 +1505,7 @@ typedef struct DiamondFunction {
      * foo()=expr` or the top-level program itself, the equivalent point
      * with no `end` token at all) -- record_scope_locals's own
      * `valid_end` argument at every one of its call sites (src/
-     * compiler.c), copied here too so a function's body extent is known
+     * compiler_definitions.c), copied here too so a function's body extent is known
      * even when it has zero parameters and zero locals (so
      * scope_locals itself is empty and can't answer "does this function
      * contain byte offset X" on its own). lsp/receiver.c's only reason
@@ -1531,7 +1531,7 @@ typedef struct DiamondFunction {
      * Immutable clones carry characters and members in their combined buffer. */
     struct DiamondMetadataBlock *metadata;
     /* True only for a function built by diamond_function_copy (src/
-     * compiler.c) -- code/lines/columns/constants/strings/type_sets
+     * compiler_program.c) -- code/lines/columns/constants/strings/type_sets
      * above all point into ONE combined malloc'd block instead of 6
      * separate ones (that function's own comment explains why: cuts a
      * clone from 6 small allocations to 1, which matters wherever many
@@ -1570,7 +1570,7 @@ typedef struct DiamondFunction {
     uint16_t self_return_others;
     /* LSP-only best-effort return type, inferred from an unannotated
      * function/method's own body_result (compile_definition, src/
-     * compiler.c) the same way compile_block already infers a block's
+     * compiler_definitions.c) the same way compile_block already infers a block's
      * return_type_set when it has no explicit `-> Type` annotation.
      * Deliberately a *separate* field rather than folding into
      * return_type_set itself: that field is load-bearing for real
@@ -1593,7 +1593,7 @@ typedef struct DiamondFunction {
      * (or F itself is out of range). Only valid for this method's own self,
      * not captured-self blocks or another instance. Snapshotted once, at the
      * end of compiling the owning DiamondClass's body (compile_class_body,
-     * src/compiler.c) --
+     * src/compiler_classes.c) --
      * *after* every SET_IVAR site for that class has run, so it reflects
      * DiamondClass.field_known_class's own final, whole-class-exhaustive
      * answer, not a partial one from mid-compile. Deliberately a snapshot
@@ -1607,7 +1607,7 @@ typedef struct DiamondFunction {
      * in Phase 10 for being provably non-exhaustive), DiamondClass.field_
      * known_class/field_type_status is exhaustive by construction across
      * every SET_IVAR-emitting site for that field -- see record_field_
-     * known_type's own comment (src/compiler.c) for the three sites (an
+     * known_type's own comment (src/compiler_classes.c) for the three sites (an
      * ordinary `self.field = value` assignment, an attr_accessor-generated
      * writer, and a struct-generated initialize) that all feed it now.
      * Never mutated after this snapshot; diamond_function_copy's whole-
@@ -1621,7 +1621,7 @@ typedef struct DiamondFunction {
      * already proved (real semantics, not LSP heuristics) holds a single
      * concrete class, register_known_class[dest] is that class, else
      * UINT8_MAX. Populated by publish_instance_return_type (src/
-     * compiler.c) immediately after it sets known_types[dest] via the
+     * compiler_names.c) immediately after it sets known_types[dest] via the
      * *declared* (never inferred-only) return-type path -- see that
      * function's own comment for why the inferred-only path must never
      * feed this. Sized DIAMOND_JIT_MAX_REGISTERS, not a function's real
@@ -1646,7 +1646,7 @@ typedef struct DiamondFunction {
      * DiamondProgram" shape ivar_known_class already uses per-class.
      * `redefine_method` replaces a class's own method dispatch entry at
      * runtime with no return-type compatibility check at all (confirmed
-     * directly against its own DIAMOND_OP_REDEFINE_METHOD case, src/vm.c:
+     * directly against its own DIAMOND_OP_REDEFINE_METHOD case, src/vm_run_chunk.c:
      * only arity/variadic must match) -- so a register_known_class fact
      * derived from a method's *declared* return type can go stale after
      * such a call, in a way Phase 10's NEW-based fact (an object's class
@@ -1667,7 +1667,7 @@ typedef struct DiamondFunction {
      * cover -- a receiver narrowed by `is` to a single class at *this*
      * specific DIAMOND_OP_INVOKE site, which may differ from what the
      * same register is narrowed to at another call site elsewhere in the
-     * function. Populated by emit_invoke_call (src/compiler.c) -- the one
+     * function. Populated by emit_invoke_call (src/compiler_names.c) -- the one
      * shared funnel every plain (non-_TYPED/_SPREAD/_KEYWORDS/
      * _SELF_METHOD) DIAMOND_OP_INVOKE emission goes through -- whenever
      * compiler->known_types[receiver] is already a genuine single
@@ -1750,7 +1750,7 @@ typedef struct DiamondFunction {
      * and its own scope_locals), see DiamondScopeLocal above. Also
      * covers the top-level program's own locals: top-level code
      * compiles into program->entry, a DiamondFunction like any other
-     * (compile_definition's own at_top_level check, src/compiler.c).
+     * (compile_definition's own at_top_level check, src/compiler_definitions.c).
      * Both tables are heap arrays sized to what the function records (at
      * most DIAMOND_MAX_SCOPE_LOCALS / DIAMOND_MAX_SCOPE_TYPE_FACTS); held
      * inline they were 7 KB of every function, and only the LSP reads them.
@@ -1801,19 +1801,19 @@ static inline const char *diamond_function_parameter_name(const DiamondFunction 
 }
 
 /* arity/required_arity above count an implicit self slot for a genuine
- * class/module method -- compile_definition (src/compiler.c) reserves
+ * class/module method -- compile_definition (src/compiler_definitions.c) reserves
  * register 0 for self and folds it into both counts for any owner_class
- * that is a real class index or the UINT8_MAX-1 module-method sentinel
+ * that is a real class index or the DIAMOND_OWNER_MODULE sentinel
  * (search that function for "direct_class_member" and "nested_in_
  * singleton_method"); the caller-visible parameter_type_sets/parameter_
  * names arrays are still indexed from the first *declared* parameter, 0,
  * with no such offset (their own comment: "Hidden self slots are
  * deliberately excluded"). A `closure` (captures_self, owner_class==
- * UINT8_MAX-2) also reserves register 0 for self but does NOT fold it
+ * DIAMOND_OWNER_CAPTURED_SELF) also reserves register 0 for self but does NOT fold it
  * into arity -- self arrives via capture, not an implicit call-time
  * argument, so its arity already means exactly what a caller sees. An
  * ordinary function/nested def with no self at all (owner_class==
- * UINT8_MAX) has nothing to subtract either. Any code that treats
+ * DIAMOND_OWNER_NONE) has nothing to subtract either. Any code that treats
  * arity/required_arity as "how many arguments does a generic Callable
  * *value* holding this function actually take" -- as opposed to code
  * that already knows it's dispatching a real method and supplies self
@@ -1870,7 +1870,7 @@ typedef enum DiamondVmStatus : uint8_t {
     DIAMOND_VM_PROGRAM_ERROR,
     /* Thread.new/.join failures that aren't the spawned thread's own
      * Diamond-level exception re-raised (see run_chunk's THREAD_NEW case
-     * and .join()'s dispatch, src/vm.c): pthread_create failure, the
+     * and .join()'s dispatch, src/vm_run_chunk.c): pthread_create failure, the
      * DIAMOND_MAX_THREADS cap, or a child thread that hit an internal VM
      * failure rather than a clean, re-raisable exception. See
      * docs/threads.md. */
@@ -1878,13 +1878,13 @@ typedef enum DiamondVmStatus : uint8_t {
     /* An ordinary instance method call found no method of that name on
      * the receiver's class (superclass chain included) and the class has
      * no method_missing of its own either -- see method_missing_helper's
-     * own comment (src/vm.c) for the full fallback shape and its
+     * own comment (src/vm_operators.c) for the full fallback shape and its
      * deliberately narrow scope (this one dispatch site only). Surfaced
      * as NoMethodError, a real descriptive exception instead of the bare
      * generic TypeError this replaced. */
     DIAMOND_VM_NO_METHOD_ERROR,
     /* String#parse_json failures: malformed input at the native JSON
-     * parser (src/vm.c's json_parse_value and friends), replacing
+     * parser (src/vm_json.c's json_parse_value and friends), replacing
      * lib/core/json_codec.d6's own pure-Diamond JSONCodec#parse for
      * JSON.parse's hot path. Message is always a specific parse-position
      * diagnostic, surfaced as JSONError -- see exception_class_for_status.
@@ -1901,7 +1901,7 @@ typedef enum DiamondVmStatus : uint8_t {
     DIAMOND_VM_SUPERVISOR_ERROR,
     /* A native opcode that opens a real filesystem/network/subprocess
      * resource was reached with DIAMOND_SANDBOX set -- see docs/sandbox.md.
-     * VM_SANDBOX_GUARD (src/vm.c) is the single macro every gated opcode
+     * VM_SANDBOX_GUARD (src/vm_outlined.c) is the single macro every gated opcode
      * uses to raise this; vm->error already carries "sandbox denies X"
      * by the time this is returned. */
     DIAMOND_VM_SANDBOX_ERROR,
@@ -1911,7 +1911,7 @@ typedef enum DiamondVmStatus : uint8_t {
      * vm->resource_limits_active so there's no cost when neither is
      * configured. A configured DIAMOND_MAX_MEMORY_BYTES budget is instead
      * reported as DIAMOND_VM_OUT_OF_MEMORY -- but see exception_class_
-     * for_status's own comment (src/vm.c): unlike a genuine allocator
+     * for_status's own comment (src/vm_exceptions.c): unlike a genuine allocator
      * failure (deliberately uncatchable), that specific case is also
      * matched to this same DIAMOND_CLASS_RESOURCE_LIMIT_ERROR when vm->
      * memory_limit_tripped is set, so all three budget kinds end up
@@ -2116,7 +2116,7 @@ struct DiamondVm {
      * (DiamondObject.remembered tracks membership to avoid duplicates --
      * see that field's own comment). A minor collection's root set is
      * the ordinary root walk *plus* every entry here; see
-     * gc_write_barrier and diamond_vm_collect_minor (src/vm.c). Grows
+     * gc_write_barrier and diamond_vm_collect_minor (src/vm_gc.c). Grows
      * like any other dynamic array in this codebase (gc_protected is
      * the closest existing precedent) -- entries are removed only when
      * their own object dies (filtered by `marked` during a major
@@ -2156,7 +2156,7 @@ struct DiamondVm {
      * from inside that method's body, against a receiver whose real
      * class lives in root_chunk, must fall back to root_chunk, not the
      * foreign chunk that merely happens to be executing at that moment.
-     * See the DIAMOND_OP_INVOKE_TYPED-family dispatch sites (src/vm.c)
+     * See the DIAMOND_OP_INVOKE_TYPED-family dispatch sites (src/vm_run_chunk.c)
      * that read this. */
     const DiamondChunk *root_chunk;
     /* Direct GC-cost evidence (DIAMOND_TRACE_GC, src/run_source.c) --
@@ -2264,7 +2264,7 @@ struct DiamondVm {
      * so `threads: N` gives each worker independent class variables
      * (see docs/threads.md).
      * A pointer, allocated lazily (get_cvar_helper/set_cvar_helper,
-     * src/vm.c) on first actual GET_CVAR/SET_CVAR rather than embedded
+     * src/vm_calls.c) on first actual GET_CVAR/SET_CVAR rather than embedded
      * inline here, deliberately: DIAMOND_MAX_CLASSES * DIAMOND_MAX_FIELDS
      * DiamondValues is 128KB, and DiamondVm is stack-allocated at the top
      * of every entry point (run_source.c, repl.c) underneath run_chunk's
@@ -2312,7 +2312,7 @@ struct DiamondVm {
     DiamondFiber *running_fiber;
     /* Signal.trap(name, handler) stores handler here, indexed the same
      * way as the file-scope diamond_signal_numbers/diamond_signal_names
-     * tables in vm.c. Zero-initialized to DIAMOND_NIL (kind 0) by
+     * tables in vm_signals.c. Zero-initialized to DIAMOND_NIL (kind 0) by
      * diamond_vm_init's own compound-literal init, same as every other
      * DiamondValue field here -- no explicit "unset" flag needed, a
      * closure check at dispatch time is enough. Marked as a GC root in
@@ -2323,7 +2323,7 @@ struct DiamondVm {
      * collected the moment nothing else referenced it. */
     DiamondValue trapped_signal_handlers[DIAMOND_SIGNAL_COUNT];
     /* Singly linked list of DiamondAdoptedProgram nodes (private type,
-     * src/vm.c), same opaque-pointer-in-the-public-header pattern as
+     * src/vm_internal.h), same opaque-pointer-in-the-public-header pattern as
      * `frames` above. Populated only when an Instance result crosses a
      * ProgramBuilder#run boundary into this vm (copy_value_into_vm):
      * rather than deep-copying the source DiamondProgram's classes and
@@ -2351,7 +2351,7 @@ struct DiamondVm {
     DiamondValue argv_value;
     DiamondValue env_value;
     /* GC root stack for values under construction outside of any register
-     * -- copy_value_into_vm (src/vm.c) is the one user: it deep-copies a
+     * -- copy_value_into_vm (src/vm_values.c) is the one user: it deep-copies a
      * value across a VM boundary (ProgramBuilder#run's result, Thread
      * arguments/join results) by recursively calling allocate_string/
      * allocate_array/etc, and unlike ordinary bytecode execution has no
@@ -2374,7 +2374,7 @@ struct DiamondVm {
     /* DIAMOND_DEBUG_FD (see docs/debugging.md), read once here by
      * diamond_vm_init rather than re-reading getenv on every
      * DIAMOND_OP_DEBUGGER pause -- -1 (the ordinary case: no DAP client
-     * attached) means debugger_helper (src/vm.c) takes its original
+     * attached) means debugger_helper (src/vm_debugger.c) takes its original
      * print-to-stdout/getchar() path unchanged; a value >=0 is an
      * already-open fd (a dedicated pipe end wired up by whatever spawned
      * this process, e.g. dap/main.c's launch handling) that
@@ -2382,9 +2382,9 @@ struct DiamondVm {
      * payload to and blocks reading one framed command back from. */
     int debug_fd;
     /* The live, runtime-mutable set of source positions currently armed as a
-     * breakpoint -- consulted by DIAMOND_OP_BREAKPOINT_CHECK (src/vm.c),
+     * breakpoint -- consulted by DIAMOND_OP_BREAKPOINT_CHECK (src/vm_run_chunk.c),
      * emitted once per statement whenever the program was compiled with
-     * Compiler.debug_mode set (see src/compiler.c), unlike the fixed,
+     * Compiler.debug_mode set (see src/compiler_internal.h), unlike the fixed,
      * baked-in-at-compile-time DIAMOND_OP_DEBUGGER pauses above. Seeded
      * from DIAMOND_DEBUG_BREAKPOINT_OFFSETS (or legacy
      * DIAMOND_DEBUG_BREAKPOINTS) at diamond_vm_init (the initial
@@ -2404,7 +2404,7 @@ struct DiamondVm {
      * DIAMOND_STEP_NONE (the default) means DIAMOND_OP_BREAKPOINT_CHECK
      * only ever consults debug_active_lines above. A `next`/`stepIn`/
      * `stepOut` command received while paused (debugger_structured_
-     * helper's own resume loop, src/vm.c) sets this plus debug_step_
+     * helper's own resume loop, src/vm_debugger.c) sets this plus debug_step_
      * target_depth to that exact pause's own `depth` (the real, already-
      * tracked run_chunk recursion-depth parameter -- incremented on every
      * ordinary call, not by a self-recursive tail call), then resumes.
@@ -2468,7 +2468,7 @@ struct DiamondVm {
      * make a running attempt interruptible; every read is relaxed. */
     atomic_bool resource_limits_active;
     /* The grace allowance after a budget trips (see resource_limit_trip in
-     * src/vm.c): the catchable ResourceLimitError fires once and disarms
+     * src/vm_limits.c): the catchable ResourceLimitError fires once and disarms
      * max_instructions/max_wall_nanoseconds, so a rescue clause can run, but
      * these two absolute limits (0 = not configured) bound how much longer
      * the program may go on before DIAMOND_VM_RESOURCE_EXHAUSTED ends it.
@@ -2487,7 +2487,7 @@ struct DiamondVm {
     bool memory_hard_stopped;
     /* The budgets are one process-wide allowance, not one per VM: a VM that
      * has any DIAMOND_MAX_* budget configured registers itself (budget_
-     * register in src/vm.c) and adds to shared counters. instructions_flushed
+     * register in src/vm_limits.c) and adds to shared counters. instructions_flushed
      * is how much of this VM's instructions_executed it has added to the
      * shared instruction total (it flushes, and checks the total, every
      * DIAMOND_RESOURCE_LIMIT_CLOCK_CHECK_MASK + 1 instructions);
@@ -2525,7 +2525,7 @@ struct DiamondVm {
      * vm_blocking_call_begin. */
     pthread_mutex_t blocking_call_lock;
     const struct FfiInterrupt *blocking_call;
-    /* Set once, by maybe_collect (src/vm.c), the first time a configured
+    /* Set once, by maybe_collect (src/vm_limits.c), the first time a configured
      * DIAMOND_MAX_MEMORY_BYTES budget is actually exceeded -- lets
      * exception_class_for_status tell "the OOM this program is seeing was
      * my own configured budget" apart from a genuine host allocator
@@ -2540,10 +2540,10 @@ struct DiamondVm {
      * disabled once tripped, see its own comment) can never be the reason
      * for a later failure anyway. */
     bool memory_limit_tripped;
-    /* Extra GC roots beyond every field mark_roots (src/vm.c) already
+    /* Extra GC roots beyond every field mark_roots (src/vm_gc.c) already
      * walks -- null/0 (its zero-init default) for every ordinary VM.
      * The one user is a Channel's own private DiamondVm (see docs/
-     * threads.md's Channels section, DiamondChannel in src/vm.c): that
+     * threads.md's Channels section, DiamondChannel in src/vm_internal.h): that
      * VM never runs bytecode of its own (no frames, no running_fiber),
      * it exists purely as GC-managed storage for values queued between
      * send and receive, so its own queue array (not a field of DiamondVm
@@ -2605,7 +2605,7 @@ void diamond_vm_free(DiamondVm *vm);
 void diamond_vm_collect(DiamondVm *vm);
 void diamond_vm_collect_minor(DiamondVm *vm);
 /* The collection-trigger check every allocate_* helper makes before
- * actually allocating (src/vm.c) -- declared here, not static, so
+ * actually allocating (maybe_collect, src/vm_limits.c) -- declared here, not static, so
  * src/bignum.c's own bignum_alloc (a separate translation unit) can
  * share it too, instead of keeping a second copy of the same check out
  * of sync. Returns false once a configured DIAMOND_MAX_MEMORY_BYTES
@@ -2702,12 +2702,12 @@ bool diamond_native_method_satisfies(uint16_t receiver_type,const char *name,
 /* Writes `value`'s bare runtime type name ("String", "Int", "Tensor", a
  * user class's own name for an Instance, ...) into `buffer` -- the exact
  * name every "expected X, got Y" type-error message and `.class()`
- * already use (src/vm.c). Exported so src/value.c's own diamond_value_
+ * already use (src/vm_format.c). Exported so src/value.c's own diamond_value_
  * fprint can reuse this one canonical per-kind name table for its
  * fallback case instead of hand-duplicating it -- exactly that kind of
  * duplication (two independent copies of the same per-kind switch)
  * previously let src/value.c's own copy silently miss cases (Tensor,
- * Channel, Supervisor, Time, ...) that src/vm.c's copy already covered,
+ * Channel, Supervisor, Time, ...) that this function's copy already covered,
  * found the hard way while writing bench/tensor_matmul.d6. */
 void diamond_format_value_type(char *buffer, size_t capacity, DiamondValue value);
 bool diamond_bind_fixed_type(const DiamondTypeSet *sets,size_t count,uint16_t index,

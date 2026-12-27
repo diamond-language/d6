@@ -1,6 +1,6 @@
 # `recv.attr = value` -- sugar for the pre-existing writer-call syntax
 # `recv.attr=(value)`. Pure parse-time desugaring inside parse_invoke
-# (src/compiler.c): no new opcode, and the explicit parenthesized form
+# (src/compiler_names.c): no new opcode, and the explicit parenthesized form
 # keeps compiling to the exact same DIAMOND_OP_INVOKE call. The real risk
 # this suite exists to catch is the array-literal right-hand side: a `[`
 # right after the writer's `=` is ambiguous with parse_invoke's own (never

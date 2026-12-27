@@ -1,32 +1,18 @@
-/* Minimal x86-64 baseline JIT -- see jit.h for the full scope statement.
- * Phase 2 (register moves/constants/_INT arithmetic/comparisons/jumps/
- * return, zero-argument functions only) plus Phase 2b's extension: Hash
- * reads and typed-field writes via C trampolines (jit.h/vm.c), and
- * arguments/`self` (methods and functions, generic and variadic ones included).
- * Anything outside this whitelist (including any exceptional runtime
- * condition within a supported opcode -- overflow, division by zero,
- * INT64_MIN/-1, a trampoline reporting anything but DIAMOND_VM_OK) is a
- * bailout, not a partial compile: the caller falls back to the ordinary,
- * fully-correct run_chunk interpreter.
+/* The x86-64 baseline JIT: jit.h says what it does and when it gives up; this file emits the code.
  *
- * Register plan, persistent for a whole compiled function's execution
- * (pushed in the prologue, popped before every `ret`):
- *   RBX  - the registers array base pointer (2nd incoming argument)
- *   R12  - the DiamondVm pointer (1st incoming argument), only ever moved
- *          into RDI before a trampoline call, never used as a memory base
- *          itself (sidesteps the SIB-byte encoding RSP/R12's shared low-3-
- *          bits-100 rm encoding would otherwise force)
- *   R13  - the *result output pointer (3rd incoming argument), used as a
- *          memory base only at RETURN
- * Scratch (caller-saved, freely clobbered by any trampoline call, so never
- * relied on to survive one): RAX, RCX, RDX.
+ * Registers that keep their meaning through a compiled function (pushed in the prologue, popped
+ * before every `ret`):
+ *   RBX  - the register file, where the function's d6 values live
+ *   RBP  - this call's depth, passed on to the calls it makes
+ *   R12  - the DiamondVm. As a base it needs a SIB byte, so code copies it to a scratch register
+ *          to read a field with emit_load_r64.
+ *   R13  - where RETURN writes the result
+ *   R14  - the argument count
+ *   R15  - the DiamondChunk
+ * All others are scratch, and a trampoline call may change any of them.
  *
- * Encoding notes (all instructions below were hand-verified against the
- * Intel SDM, not assumed): every register reference goes through emit_rex,
- * which computes REX.W/R/B generically for any of the 16 GPRs -- Phase 2's
- * "never touch r8-r15" simplification no longer holds now that RBX/R12/R13
- * are persistent roles, so encoding is fully general instead.
- */
+ * emit_rex computes REX.W/R/B for any of the 16 registers. The encodings were checked against
+ * the Intel SDM. */
 
 /* vm.h reaches <ucontext.h>; expose its POSIX declarations consistently on
  * musl and Darwin before any project header can process libc feature guards.
@@ -1104,7 +1090,7 @@ static bool decode_u16(const DiamondFunction *fn, size_t *pc, uint16_t *out) {
 /* Phase 3: shared tail for every edge case compile_binary_int_op's
  * arithmetic branches (ADD_INT/SUBTRACT_INT/MULTIPLY_INT/DIVIDE_INT) can
  * hit -- a non-plain-int operand, overflow, or DIVIDE_INT's own zero/
- * INT64_MIN cases -- calling diamond_jit_arith_slow (src/vm.c) to
+ * INT64_MIN cases -- calling diamond_jit_arith_slow (src/vm_operators.c) to
  * recompute the fully correct answer (bignum promotion, Float/String/
  * Instance-override/Time handling, the same deopt-to-generic bytecode
  * rewrite the interpreter's own case already does) and either write it
@@ -1179,10 +1165,10 @@ static void emit_compare_slow_call(JitCompiler *jc, size_t instruction_start, ui
  * of these opcodes -- ADD/SUBTRACT/MULTIPLY/DIVIDE/LESS/LESS_EQUAL/
  * GREATER/GREATER_EQUAL -- plus the three `_INT` comparison forms that
  * were never added even for the typed case (LESS_EQUAL_INT/GREATER_INT/
- * GREATER_EQUAL_INT). This needed no new trampoline or vm.c change at
+ * GREATER_EQUAL_INT). This needed no new trampoline or VM change at
  * all: emit_arith_slow_call/emit_compare_slow_call already forward
  * whatever opcode was actually compiled, and int_arith_slow/compare_
- * int_slow (src/vm.c, Phase 3) already handle being called with an
+ * int_slow (src/vm_operators.c, Phase 3) already handle being called with an
  * already-generic opcode correctly -- they only attempt the deopt-to-
  * generic bytecode rewrite when the opcode passed in actually *is* one
  * of the `_INT` forms (`generic != opcode`), skipping that step and
@@ -2687,9 +2673,9 @@ static void compile_new(JitCompiler *jc, uint16_t dest, uint16_t class_index,
 
 /* Phase 9: true iff `recv_register` is a genuine declared-parameter home
  * register whose static type is a single concrete class (not a union, and
- * not DIAMOND_NO_TYPE_SET). compile_definition (src/compiler.c) always
+ * not DIAMOND_NO_TYPE_SET). compile_definition (src/compiler_definitions.c) always
  * allocates register 0 for self first for any owner_class!=DIAMOND_OWNER_NONE (real
- * class, module-method UINT8_MAX-1, and closure-capturing-self UINT8_MAX-2
+ * class, DIAMOND_OWNER_MODULE and DIAMOND_OWNER_CAPTURED_SELF
  * alike -- see DiamondFunction.owner_class's own comment, src/vm.h), then
  * allocates the declared parameters' own registers in source order right
  * after -- so parameter i's home register is always self_offset+i, and
@@ -2698,7 +2684,7 @@ static void compile_new(JitCompiler *jc, uint16_t dest, uint16_t class_index,
  * back to a parameter_type_sets index needs that offset; getting it wrong
  * silently mis-attributes a different parameter's type (or a plain local's
  * register) -- confirmed against the real allocation order at
- * src/compiler.c:13949-13953 before writing this. No DiamondChunk/class-
+ * parse_definition_parameters (src/compiler_definitions.c). No DiamondChunk/class-
  * table access needed: the encoded id range alone already proves "this is
  * definitely some Instance" (the compiler only ever writes a real,
  * already-resolved class's own id here -- same encoding lsp/receiver.c's
@@ -4483,7 +4469,7 @@ static bool compile_value_instruction(JitCompiler *jc, DiamondOpCode opcode, siz
          * comparison forms that were never added even for the typed
          * case -- see compile_binary_int_op's own updated comment.
          * Every one of these opcodes shares the identical dest/left/
-         * right decode shape (confirmed against src/vm.c's own
+         * right decode shape (confirmed against src/vm_run_chunk.c's own
          * interpreter case for this opcode family). */
         case DIAMOND_OP_ADD:
         case DIAMOND_OP_SUBTRACT:
@@ -5411,15 +5397,6 @@ static void emit_catch_stubs(JitCompiler *jc, size_t propagate_offset,
     buf->rsp_delta = saved_rsp_delta;
 }
 
-/* Prologue of a generic function, right after the frame link: binds this
- * call's type variables as run_chunk's entry does (diamond_jit_bind_generic,
- * into the reservation's DiamondJitGenericState) and runs the body in the
- * bound chunk: JIT_CHUNK and the frame's chunk both point at it, so type
- * checks, nested calls and closures read the bindings from there. A failed
- * binding retries the call in the interpreter before anything has run. The
- * prologue's pushes and reservation sit in rsp_delta; the body counts from
- * this RSP, as the calls below do. Non-generic functions never emit this,
- * so their calls pay nothing for it. */
 /* A variadic function's prologue: a call passing more arguments than the
  * function has registers, or an UNDEFINED placeholder (a keyword-path call
  * with a block), retries in the interpreter. jit_run_native copies only as
@@ -5437,6 +5414,15 @@ static void emit_variadic_guard(JitCompiler *jc) {
     record_global_patch(jc, emit_jcc_placeholder(buf, JCC_E), BAILOUT_RETRY_SENTINEL);
 }
 
+/* Prologue of a generic function, right after the frame link: binds this
+ * call's type variables as run_chunk's entry does (diamond_jit_bind_generic,
+ * into the reservation's DiamondJitGenericState) and runs the body in the
+ * bound chunk: JIT_CHUNK and the frame's chunk both point at it, so type
+ * checks, nested calls and closures read the bindings from there. A failed
+ * binding retries the call in the interpreter before anything has run. The
+ * prologue's pushes and reservation sit in rsp_delta; the body counts from
+ * this RSP, as the calls below do. Non-generic functions never emit this,
+ * so their calls pay nothing for it. */
 static void emit_generic_bind(JitCompiler *jc) {
     JitBuffer *buf = &jc->buf;
     buf->rsp_delta = 0;

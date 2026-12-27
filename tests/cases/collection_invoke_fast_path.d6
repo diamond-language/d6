@@ -1,6 +1,6 @@
 # Array#push and #length (and Hash/String#length) are answered at the
 # INVOKE_TYPED call site, without the call into collection_invoke_helper
-# (collection_invoke_fast in src/vm.c). The fast path must give the same
+# (collection_invoke_fast in src/vm_run_chunk.c). The fast path must give the same
 # results as the helper for the cases it takes and leave every other case --
 # an arity mismatch, a frozen array, a type-constrained array -- to the
 # helper's own errors.

@@ -15,7 +15,7 @@
  * self-goes-in-arguments[0] convention. A function compiled with
  * owner_class set reserves register 0 for self and folds an implicit
  * +1 into its own arity/required_arity (compile_definition's
- * nested_in_singleton_method handling, src/compiler.c) -- deliberate,
+ * nested_in_singleton_method handling, src/compiler_definitions.c) -- deliberate,
  * for redefine_method's patch-factory idiom (a closure meant to become
  * a real instance method later needs the same register/arity shape one
  * already has). But that flag also fires for *any* closure nested
@@ -45,14 +45,14 @@ DiamondVmStatus block_call_prepare(const DiamondChunk *chunk,
         DiamondBlockCall *call) {
     if(diamond_block_ignores_arguments(called,fn))argc=0;
     const bool needs_self_slot=fn->owner_class!=DIAMOND_OWNER_NONE;
-    /* A `closure` (compiler.c's UINT8_MAX-2 owner_class sentinel) also
+    /* A `closure` (DIAMOND_OWNER_CAPTURED_SELF) also
      * needs the phantom-slot-0 padding below -- it reserves register 0
      * for its own materialized captured self, so real arguments still
      * need to land starting at register 1, exactly like a genuine
      * method's implicit receiver. But unlike a genuine method, nothing
      * external ever supplies that slot's value, so fn->arity/
      * required_arity were never inflated to account for it (see
-     * compiler.c's owner_class comment) -- the arity-bounds check below
+     * definition_owner_class's comment) -- the arity-bounds check below
      * must compare against the real, un-inflated argc, not the padded
      * argument_count used only to place real arguments correctly. */
     const bool self_via_capture=fn->owner_class==DIAMOND_OWNER_CAPTURED_SELF;
@@ -766,7 +766,7 @@ static DiamondVmStatus invoke_resolved_method_general(DiamondVm *vm,
         const uint16_t *type_arguments,const DiamondChunk *caller_chunk,
         size_t depth,DiamondValue *result) {
     /* bound_value_count is set from an arbitrary compile_method() call's
-     * own bound-values Hash size (src/vm.c's compile_method_helper), with
+     * own bound-values Hash size (src/vm_program_builder.c's compile_method_helper), with
      * no independent cap of its own -- unlike argc, which is already
      * type-bounded to DIAMOND_MAX_ARGUMENTS by being a plain uint8_t, this
      * needs its own explicit guard against the shared buffer below. */
@@ -2143,7 +2143,7 @@ DiamondVmStatus bind_instance_constructor_type(DiamondVm *vm,
  * is already a real index into the same registers array both the
  * interpreter and the JIT's own JIT_REGISTERS_BASE share.
  * DIAMOND_OP_NEW_KEYWORDS/DIAMOND_OP_NEW_SPREAD (synthetic-chunk re-entry
- * into run_chunk, src/vm.c below) are deliberately NOT covered here --
+ * into run_chunk, src/vm_run_chunk.c below) are deliberately NOT covered here --
  * compile_body has no case for either, so a function containing one still
  * bails whole, same as any other unsupported construct. */
 DiamondVmStatus diamond_jit_new_instance(DiamondVm *vm, const DiamondChunk *chunk,
@@ -2477,7 +2477,7 @@ DiamondVmStatus merge_keyword_arguments(DiamondVm *vm,
      * variadic target reached via a large spread combined with keyword
      * overrides -- narrower than DIAMOND_MAX_ARGUMENTS's own general
      * ceiling in that one specific combination, a deliberate scope cut
-     * (see docs/design.md) rather than an oversight: keyword names only
+     * (see docs/internal/design.md) rather than an oversight: keyword names only
      * ever resolve against a *declared* parameter slot, so widening this
      * further would need a differently-shaped fix, not just a bigger
      * buffer. */
@@ -2797,7 +2797,7 @@ DiamondVmStatus diamond_invoke_general(DiamondVm *vm,const DiamondChunk *chunk,
          * `nil.foo()` (and, notably, `self.foo(...)` called
          * from inside a module_function method invoked via its
          * qualified form -- self's slot is always nil there,
-         * see emit_singleton_call's own comment, src/compiler.c
+         * see emit_singleton_call's own comment, src/compiler_calls.c
          * -- deliberately not given a `self` story) just said
          * "runtime error: type error" with no further detail. */
         char actual[80];

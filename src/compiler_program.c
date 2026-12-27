@@ -926,7 +926,7 @@ bool diamond_program_reserve_namespace_constants(DiamondProgram *program,size_t 
  * builtin exception classes and entry.name. Requires `program` to
  * already be all-zero -- diamond_program_init itself guarantees that
  * via its own memset just before calling this; diamond_compile_impl's
- * own `discovery` program (src/compiler.c) calls this directly instead,
+ * own `discovery` program calls this directly instead,
  * skipping that memset, because it's always a local `calloc(1, sizeof
  * *discovery)` created fresh for exactly one compile call and never
  * reused -- calloc's own zero-fill already satisfies this function's
@@ -1079,7 +1079,7 @@ void diamond_program_init(DiamondProgram *program) {
      * own comment and CHANGELOG.md's "Performance").
      * This is provably safe now, not merely fast: every place that
      * claims a genuinely new class/module/interface slot
-     * (compile_class/compile_module/compile_interface, src/compiler.c)
+     * (compile_class/compile_module/compile_interface, src/compiler_classes.c)
      * explicitly resets that exact slot's own methods/fields/counts
      * itself, rather than relying on ambient pre-zeroed memory --
      * verified directly for each, not assumed, since `program` here

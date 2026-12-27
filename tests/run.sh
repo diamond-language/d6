@@ -2112,7 +2112,7 @@ rm -f "$error_file"
 
 # UDPSocket#receive(0) is a real, distinct operation (consumes/discards a
 # queued datagram without copying any of it) rather than an error -- see
-# src/vm.c's own comment on why this used to be rejected outright and no
+# src/vm_network.c's own comment on why this used to be rejected outright and no
 # longer is, aligning with File#read/Socket#read/TLSSocket#read/
 # Process::Stream#read's own "0 means an immediate empty result" behavior.
 udp_zero_port=18749

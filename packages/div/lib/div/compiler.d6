@@ -172,7 +172,7 @@ module Div
 
   # Escapes raw template text so it's safe to embed as the content of a
   # Diamond string literal in the generated file. Diamond's only legal
-  # string escapes are \n \r \t \" \\ \# (src/compiler.c) -- every `#` is
+  # string escapes are \n \r \t \" \\ \# (src/compiler_expressions.c) -- every `#` is
   # always escaped here (not just ones followed by `{`), which is safe
   # (`\#` alone is already a legal escape) and avoids needing lookahead.
   def escape_di_string(raw)

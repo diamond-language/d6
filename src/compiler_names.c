@@ -27,7 +27,7 @@
  * constant table, and emits DIAMOND_OP_INVOKE (or DIAMOND_OP_INVOKE_TYPED
  * when `type_argument_count>0`). Originally inline at the end of
  * parse_invoke (this is that same code, unchanged); pulled out so
- * compile_delegate (src/compiler.c, `delegate name(params), to: @ivar`)
+ * compile_delegate (src/compiler_classes.c, `delegate name(params), to: @ivar`)
  * can reuse it directly with already-known registers instead of
  * re-parsing `@ivar.name(args)` from source tokens it doesn't have --
  * `delegate` always calls this with writer_name=false, type_arguments=
@@ -1604,7 +1604,7 @@ static void publish_collection_method_return_type(Compiler *compiler,
  * the receiver's own element type -- unlike publish_collection_method_
  * return_type just above, which exists specifically to preserve what a
  * transform's own *nested* element/value type sets are. Reuses
- * DIAMOND_NATIVE_METHODS (src/vm.c), the exact same table already
+ * DIAMOND_NATIVE_METHODS (src/vm_types.c), the exact same table already
  * exposed to this file for structural interface conformance checking
  * (see known_type_satisfies_one's own call to diamond_native_method_
  * satisfies above) -- one source of truth for "what does this native
@@ -3072,10 +3072,10 @@ static uint16_t parse_invoke_named_impl(Compiler *compiler, uint16_t receiver,
      * the exact same helper `rescue error: SomeClass` already uses, so
      * `is_a?` inherits that function's own class/interface/generic/
      * Sized handling for free (this is not merely a narrow "same
-     * class" check -- see value_matches_type, src/vm.c). DIAMOND_VALUE_
+     * class" check -- see value_matches_type, src/vm_types.c). DIAMOND_VALUE_
      * CLASS (value.h) does exist, but stays deliberately narrow (self
      * inside a class-owned singleton method, a bare class name as a
-     * `case`/`when` pattern -- see docs/design.md's own section on it)
+     * `case`/`when` pattern -- see docs/internal/design.md's own section on it)
      * and is never constructed here: there is no general first-class
      * Class value a program could pass as an ordinary runtime argument
      * instead, so this compile-time resolution is the only way `is_a?`
@@ -3251,7 +3251,7 @@ static uint16_t parse_invoke_named_impl(Compiler *compiler, uint16_t receiver,
         /* The receiver and every argument above were read before any of
          * this call's locals were necessarily marked `captured` yet, so
          * parse_identifier handed back their bare register directly
-         * (compiler.c:807-808), aliasing whatever local they came from.
+         * (compiler_names.c), aliasing whatever local they came from.
          * If the block below happens to eagerly capture that same local
          * (when its body reads it, or the discovery pass could not tell), compile_block's own
          * BOX_LOCAL turns that register into a Cell in place *after*

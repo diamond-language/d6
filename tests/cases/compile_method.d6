@@ -1,6 +1,6 @@
 # ClassName.compile_method(name, params, body_source, bound_values) --
 # compiles a method body from a source string at runtime and returns a
-# Callable meant for ClassName.define_method (see docs/design.md's
+# Callable meant for ClassName.define_method (see docs/internal/design.md's
 # "Runtime method synthesis" section). Deliberately exercises: an
 # already-existing instance (created before the method was installed)
 # calling it correctly; two different classes with a same-named method

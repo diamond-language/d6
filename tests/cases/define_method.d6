@@ -1,5 +1,5 @@
 # ClassName.define_method(name, callable) -- redefine_method's
-# add-a-new-slot counterpart, see docs/syntax.md and docs/design.md.
+# add-a-new-slot counterpart, see docs/syntax.md and docs/internal/design.md.
 require "../../lib/minitest"
 
 class Greeter

@@ -9,7 +9,7 @@ module ActiveRecord
   #
   # - Diamond classes have fixed, compile-time method tables, and there is
   #   still no `has_many :books`-style *class-body macro* -- but
-  #   `ClassName.compile_method` + `.define_method` (see docs/design.md's
+  #   `ClassName.compile_method` + `.define_method` (see docs/internal/design.md's
   #   "Runtime method synthesis" section) can now synthesize a real method
   #   body from a runtime string and attach it to an already-loaded class,
   #   which `self.configure` can use to build an association reader

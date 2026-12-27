@@ -2,9 +2,8 @@
 # response's Set-Cookie entry -- nil (nothing set yet), a single
 # String (one cookie already set), or an Array (several already set) --
 # returning the Array to store back. Kept as its own top-level function
-# rather than nested inside CookieSession.call: a nested `def` can only
-# close over a handful of outer locals (DIAMOND_MAX_BOUND_VALUES, see
-# src/vm.c), and .call already has too many in scope by this point.
+# rather than nested inside CookieSession.call: it uses none of that
+# method's locals, and a nested `def` would capture all of them.
 def cookie_session_merge_header(existing, value)
   merged = []
   unless existing == nil

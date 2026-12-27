@@ -489,7 +489,7 @@ int main(void) {
      * this -- mincore-after-munmap timing isn't something any header
      * exposes -- so this is the same class of gap __APPLE__ is already
      * the deliberate, narrow exception for elsewhere in this codebase
-     * (bcrypt_verify_helper, src/vm.c; see docs/portability.md). Skipped
+     * (bcrypt_verify_helper, src/vm_crypto.c; see docs/portability.md). Skipped
      * on Darwin rather than guessed at further without a real macOS box
      * to verify against. */
 #ifndef __APPLE__

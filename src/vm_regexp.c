@@ -25,7 +25,7 @@ DiamondRegexp *allocate_regexp_handle(DiamondVm *vm,reginold_regex *compiled,
  * which this project's debug/sanitize builds both are, does not reuse
  * stack slots across sibling blocks), and DIAMOND_MAX_CALL_DEPTH is
  * calibrated against that frame's worst-case size to stay safe under
- * AddressSanitizer's redzone-inflated frames (see docs/design.md). A
+ * AddressSanitizer's redzone-inflated frames (see docs/internal/design.md). A
  * reginold_error alone is ~112 bytes (its message buffer is
  * REGINOLD_ERROR_MSG_MAX=90); adding it and reginold_match's fields
  * directly into run_chunk's frame regressed depth(5000)-style recursion

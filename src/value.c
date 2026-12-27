@@ -169,7 +169,7 @@ static void fprint_in(FILE *stream, const DiamondChunk *chunk, DiamondValue valu
             } else if(value.as.object->kind==DIAMOND_OBJECT_TIME) {
                 /* Real formatting, not just a correctly-named placeholder
                  * -- shares #to_s/puts/string-interpolation's own exact
-                 * diamond_format_time_default (src/vm.c) rather than
+                 * diamond_format_time_default (src/vm_time.c) rather than
                  * falling through to the generic "#<Time>" the branch
                  * below would otherwise give it. */
                 const DiamondTime *time=(const DiamondTime *)value.as.object;
@@ -183,7 +183,7 @@ static void fprint_in(FILE *stream, const DiamondChunk *chunk, DiamondValue valu
                  * Channel, Supervisor, Regexp, ...) used to fall
                  * through to a hardcoded "#<Closure>" literal -- wrong
                  * for everything but a real Closure. diamond_format_
-                 * value_type (src/vm.c, exported via vm.h) is the one
+                 * value_type (src/vm_format.c, exported via vm.h) is the one
                  * canonical per-kind name table already used for
                  * type-error messages; reused here instead of
                  * hand-duplicating a second copy that could (and did)

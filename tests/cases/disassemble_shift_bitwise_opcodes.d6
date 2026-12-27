@@ -5,6 +5,6 @@
 # a `>>`/`&`/`|`/`^` expression). Each fell to the switch's own default
 # case, which has no idea how many operand bytes an unrecognized opcode
 # has and so leaves every instruction after it unreadable for the rest of
-# the dump -- a debug-tool-only bug (run_chunk's own dispatch, src/vm.c,
+# the dump -- a debug-tool-only bug (run_chunk's own dispatch, src/vm_run_chunk.c,
 # was never affected; program output was always correct regardless).
 puts((12 >> 1) & 15 | 0 ^ 0)

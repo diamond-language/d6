@@ -1433,7 +1433,7 @@ uint16_t compile_class(Compiler *compiler) {
          * compile of a reused DiamondProgram (tests/run_cases.c's own
          * batch loop). This is what makes diamond_program_init's own
          * memset(program,0,...) safe to skip for `classes[]` -- see
-         * that function's own comment (src/compiler.c). */
+         * that function's own comment (src/compiler_program.c). */
         zero_table(class->methods,class->method_capacity*sizeof class->methods[0]);
         zero_table(class->singleton_methods,class->singleton_method_capacity*sizeof class->singleton_methods[0]);
         zero_table(class->fields,class->field_capacity*sizeof class->fields[0]);
@@ -2791,7 +2791,7 @@ static DiamondModule *declare_module(Compiler *compiler,DiamondSpan name,
          * worth preserving, so everything resets here. This is what
          * makes diamond_program_init's own memset(program,0,...) safe to
          * skip for `modules[]` -- see that function's own comment
-         * (src/compiler.c) and CHANGELOG.md's "Performance". */
+         * (src/compiler_program.c) and CHANGELOG.md's "Performance". */
         zero_table(module->methods,module->method_capacity*sizeof module->methods[0]);
         zero_table(module->singleton_methods,module->singleton_method_capacity*sizeof module->singleton_methods[0]);
         zero_table(module->fields,module->field_capacity*sizeof module->fields[0]);

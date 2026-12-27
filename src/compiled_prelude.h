@@ -33,7 +33,7 @@ bool diamond_program_write_compiled(const DiamondProgram *program, FILE *file);
  * state diamond_compile itself expects to receive `program` in).
  * `out`'s own dynamic arrays end up genuinely, independently heap-
  * allocated (via the same diamond_function_copy every other program-
- * cloning path already uses -- see clone_program_from_chunk, src/vm.c),
+ * cloning path already uses -- see clone_program_from_chunk, src/vm_concurrency.c),
  * so `out` is a perfectly ordinary DiamondProgram afterward: safe to
  * pass to diamond_compile_incremental as a template, and safe to
  * diamond_program_free like any other, unlike a hypothetical zero-copy

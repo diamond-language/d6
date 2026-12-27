@@ -4,60 +4,36 @@
 #include "value.h"
 #include "vm.h"
 
-/* A minimal, narrowly-scoped baseline JIT -- Phases 2, 2b, and 2c of the
- * plan recorded in docs/internal/jit-design.md. Compiles functions built
- * entirely from a small whitelist of arithmetic/control-flow/Hash-read/
- * ivar-write/string-construction opcodes (see jit.c's diamond_jit_try_
- * compile for the exact list) straight to x86-64 machine code --
- * generic and variadic ones included, any arity (including instance methods,
- * `self` just being register 0 like any other argument). Any function
- * containing anything outside that whitelist is never compiled at all --
- * there is no partial/mixed-mode execution and no deopt needed for
- * *unsupported opcodes*, only for the runtime-exceptional cases within the
- * supported ones (integer overflow promoting to bignum, division by zero,
- * INT64_MIN/-1, a trampoline reporting anything but DIAMOND_VM_OK) that
- * this JIT deliberately doesn't handle inline: on any of those, the
- * compiled function returns false and the caller must fall back to the
- * ordinary run_chunk interpreter path, which remains fully correct and
- * unmodified. This is safe specifically BECAUSE the whitelist excludes
- * anything with an *uncontrolled* observable side effect (no arbitrary
- * method calls, no object construction, no raises) -- every side effect
- * that is possible (an ivar write, a string allocation) happens through a
- * real, correct C function call, not hand-rolled machine code, and
- * re-running the whole function via the interpreter after a bailout is
- * indistinguishable from having never attempted the JIT at all.
+/* The baseline JIT, on with DIAMOND_JIT=1 on glibc x86-64. It compiles one function at a time,
+ * straight from bytecode to machine code, with no intermediate form. docs/internal/jit-design.md
+ * is the design and its history; the "Phase" numbers in comments here refer to it.
  *
- * Phase 2c adds the first *allocating* opcode (STRING) and, with it, the
- * real DiamondFrame/GC-root contract docs/internal/jit-design.md
- * describes: a function that can allocate reserves stack space for an
- * opaque DiamondFrame (see the diamond_jit_frame_* trampolines below) at
- * entry and publishes it before doing anything that could trigger a
- * collection, so mark_frame_chain can still find every live register the
- * same way it already finds an interpreted frame's. This is decided per-
- * function at compile time (a cheap pre-scan for any allocating opcode
- * before the real compile pass) specifically so every allocation-free
- * function compiled under Phase 2/2b (arithmetic, Hash-read/ivar-write
- * with a non-literal key, ...) keeps paying nothing for a mechanism it
- * doesn't need -- see jit.c's own diamond_jit_try_compile for exactly how.
+ * What it compiles: arithmetic and comparisons, jumps and loops, calls of every kind, closures and
+ * blocks, exception handlers, fields, collections, and generic and variadic functions. Common cases
+ * (Int and Float arithmetic, field reads, array loops) are inline machine code. Everything else
+ * calls a C function, a trampoline, which usually shares its body with the interpreter's case. A
+ * function with an instruction the compiler refuses is never compiled; there is no mixed execution
+ * within one function.
  *
- * Phase 2d adds the first opcode that can run arbitrary interpreted
- * Diamond code with real, externally-visible side effects: SUPER (plus
- * HASH, needed for a `= {}` default argument, and a fix to EQUAL/NOT_EQUAL
- * so they never need to bail at all -- see jit.c's own compile_equal_op
- * comment). This breaks the invariant every prior phase relied on --
- * "any bailout is safe to handle by discarding the whole attempt and
- * re-running the entire function from scratch" -- since SUPER's callee can
- * raise a genuine exception, and if SUPER already succeeded before a
- * *later* opcode bails, restarting the whole function would invoke it a
- * second time. See DiamondJitFn's own updated comment below for how this
- * is resolved (a 3-way return convention) without needing full on-stack
- * replacement.
- */
+ * What happens when something can't be handled inline, or fails:
+ *   - Before the function has had any effect that can be seen, it gives up with DIAMOND_JIT_RETRY,
+ *     and the caller runs it from the start in the interpreter.
+ *   - After that (jc->has_called in jit.c) a second run would repeat the effect, so a failure goes
+ *     to the function's own rescue clauses, or returns to the caller as the status it is.
+ *
+ * Garbage collection: a function that can allocate or call out publishes a DiamondFrame, so a
+ * collection finds its registers as it finds an interpreted frame's. One whose fast path does
+ * neither links the frame only around its slow calls. A dry run of the compiler decides which,
+ * before the prologue is emitted.
+ *
+ * Compiled loops check for a supervisor's stop and for trapped signals on each iteration, which the
+ * interpreter does between instructions. Instruction, time and memory budgets keep a VM on the
+ * interpreter, which counts them. */
 
 /* DIAMOND_JIT_MAX_REGISTERS itself now lives in src/vm.h (see that file's
  * own comment on it) -- DiamondFunction.register_known_class (Phase 12,
  * docs/internal/jit-design.md) needed the same bound visible from
- * src/compiler.c, which doesn't include this header, so the canonical
+ * the compiler, which doesn't include this header, so the canonical
  * definition moved to the lower-level header both already include rather
  * than staying duplicated. jit.h's own #include "vm.h" above already
  * brings it in. */
@@ -84,12 +60,12 @@ static_assert((unsigned)DIAMOND_VM_SANDBOX_ERROR < (unsigned)DIAMOND_JIT_RETRY,
  * size_t argument_count, const DiamondChunk *chunk, size_t depth) --
  * `registers` is a zeroed, argument-populated array exactly like
  * run_chunk's own callee registers (see run_chunk's own entry setup in
- * vm.c for the shape this mirrors); `vm` and `chunk` are threaded through
+ * vm_run_chunk.c for the shape this mirrors); `vm` and `chunk` are threaded through
  * purely so generated code can pass them to a trampoline call (SET_IVAR/
  * INDEX_GET/CHECK_TYPE/STRING/ARRAY/HASH/SUPER), never dereferenced by
  * generated code itself -- `chunk` specifically is the same DiamondChunk
  * view the interpreter itself would have built for this exact call (see
- * both jit_call_or_interpret call sites in vm.c), needed because a type
+ * both jit_call_or_interpret call sites in vm_calls.c), needed because a type
  * set index (or, since Phase 2d, a SUPER call's own owner-class/method-
  * name indices) is only meaningful relative to it. `argument_count` is
  * the caller's own raw count (registers[] alone can't answer DIAMOND_OP_
@@ -101,7 +77,7 @@ static_assert((unsigned)DIAMOND_VM_SANDBOX_ERROR < (unsigned)DIAMOND_JIT_RETRY,
  * made from *inside* generated code can pass it on to invoke_resolved_
  * method_helper unchanged, keeping DIAMOND_MAX_CALL_DEPTH enforced
  * end-to-end even across a chain of calls that happen to all be compiled
- * (see jit_call_or_interpret's own depth check in vm.c, which is where
+ * (see jit_call_or_interpret's own depth check in vm_calls.c, which is where
  * the actual limit is enforced -- generated code never checks it itself).
  * Known, accepted gap: this doesn't account for DIAMOND_VALUE_UNDEFINED
  * sparse-keyword-call gaps (registers[] never receives an UNDEFINED slot
@@ -111,26 +87,22 @@ static_assert((unsigned)DIAMOND_VM_SANDBOX_ERROR < (unsigned)DIAMOND_JIT_RETRY,
  * helper), none of which are keyword calls; would need revisiting before
  * ever wiring a keyword-call site to this dispatch path.
  *
- * Returns one of three things (Phase 2d changed this from a plain bool):
+ * Returns one of these:
  *   DIAMOND_VM_OK (0)   -- success, *result holds the real return value.
  *   DIAMOND_JIT_RETRY   -- discard this attempt; the caller must fall
  *                          back to run_chunk for a fully correct
  *                          interpreted execution of the same function
- *                          from scratch. Safe exactly when nothing with
- *                          an externally-visible side effect has already
- *                          run on this attempt -- true for every bailout
- *                          in Phases 2/2b/2c, and for any bailout in a
- *                          Phase 2d function *before* its first SUPER call
- *                          (see jit.c's own jc->has_called).
+ *                          from scratch. Only used while nothing with a
+ *                          visible effect has run on this attempt (see
+ *                          jit.c's own jc->has_called).
+ *   DIAMOND_JIT_TAIL    -- a tail call to another function is staged in
+ *                          vm->jit_tail_*; the caller runs it.
  *   anything else        -- a real DiamondVmStatus (most notably
  *                          DIAMOND_VM_EXCEPTION) to return to the caller
  *                          of jit_call_or_interpret exactly as-is; *result
- *                          is NOT written and must not be read. This
- *                          happens once a SUPER call has already run in
- *                          this same attempt -- re-running the whole
- *                          function via run_chunk would invoke it again,
- *                          so every bail site from that point onward
- *                          propagates directly instead. */
+ *                          is NOT written and must not be read. Used once
+ *                          something with a visible effect has run, when
+ *                          a second run would repeat it. */
 typedef uint8_t (*DiamondJitFn)(DiamondVm *vm, DiamondValue *registers,
         DiamondValue *result, size_t argument_count, const DiamondChunk *chunk,
         size_t depth, const struct DiamondClosure *closure);
@@ -164,7 +136,7 @@ void diamond_jit_free(void *jit_code, size_t jit_code_size);
 /* Trampolines called *from* generated machine code for the operations too
  * risky to hand-roll directly in x86-64 (shape-transition
  * bookkeeping + the GC write barrier for SET_IVAR; the shape check for
- * GET_IVAR; Hash lookup for INDEX_GET) -- all defined in vm.c,
+ * GET_IVAR; Hash lookup for INDEX_GET) -- all defined in src/vm*.c,
  * where the internal helpers they
  * reuse (gc_write_barrier, hash_find) already live
  * with internal linkage. Every DiamondValue is passed by pointer, not by
@@ -180,12 +152,10 @@ void diamond_jit_free(void *jit_code, size_t jit_code_size);
  * a pure lookup; value_matches_set's structural/generic matching binds
  * type variables into a caller-owned stack array, same as invoke_
  * resolved_method_helper's own explicit_bindings, never the heap) -- so a
- * caller made entirely of these plus arithmetic/comparisons still needs
- * no DiamondFrame of its own, per docs/internal/jit-design.md's own
- * reasoning for why the call-free Phase 2 slice didn't need one either.
- * This stops being true the moment a future phase adds a trampoline that
- * *can* allocate (NEW, Hash/Array construction, string building) -- that
- * one will need the real frame contract the design doc describes. */
+ * caller made entirely of these plus arithmetic/comparisons needs no
+ * DiamondFrame of its own. The trampolines further down that can allocate
+ * do need one: their callers in jit.c set needs_frame, or link a frame
+ * around the call (emit_slow_frame_link). */
 DiamondVmStatus diamond_jit_set_ivar(DiamondVm *vm, const uint8_t *site,
         const DiamondValue *receiver, uint8_t field, const DiamondValue *value);
 /* GET_IVAR's counterpart -- unlike SET_IVAR, can never allocate or invoke
@@ -198,7 +168,7 @@ DiamondVmStatus diamond_jit_check_type(DiamondVm *vm, const DiamondChunk *chunk,
 /* IS_TYPE -- value_matches_type's own single-type-tag matching (unlike
  * CHECK_TYPE's value_matches_set, no union/interface/generic-binding
  * cases reachable here: the compiler hard-rejects `is` against a type
- * variable before this can ever be emitted with one, src/compiler.c's
+ * variable before this can ever be emitted with one, src/compiler_expressions.c's
  * own "generic type variables cannot be used with 'is'" check). Pure
  * value-kind/class-hierarchy inspection, no allocation or user-code
  * invocation, so -- like GET_IVAR -- needs neither jc->needs_frame nor
@@ -214,7 +184,7 @@ DiamondVmStatus diamond_jit_same_class(const DiamondValue *left,
 bool diamond_values_same_class(DiamondValue left, DiamondValue right);
 
 /* Phase 2e. JIT trampolines for DIAMOND_OP_INDEX_GET/INDEX_SET -- full
- * extractions of those opcodes' own real case bodies (src/vm.c), replacing
+ * extractions of those opcodes' own real case bodies (src/vm_run_chunk.c), replacing
  * Phase 2b's Hash-only diamond_jit_hash_get. That narrower trampoline
  * returned DIAMOND_VM_TYPE_ERROR for any non-Hash receiver, which was
  * *accidentally* safe before Phase 2d (every bailout retried via full
@@ -231,7 +201,7 @@ bool diamond_values_same_class(DiamondValue left, DiamondValue right);
  * own bytecode address, the same per-occurrence method-cache key
  * `diamond_jit_equal_general` and `diamond_jit_super_call` already use.
  * INDEX_SET has no `out` parameter -- see its own real case's comment in
- * vm.c for why (`x[i] = v` already evaluates to `v` itself, computed
+ * vm_run_chunk.c for why (`x[i] = v` already evaluates to `v` itself, computed
  * before this opcode runs, not a destination register it writes). */
 DiamondVmStatus diamond_jit_index_get(DiamondVm *vm, const DiamondChunk *chunk,
         size_t depth, const uint8_t *site, const DiamondValue *receiver,
@@ -376,7 +346,7 @@ DiamondVmStatus diamond_jit_new_array(DiamondVm *vm, DiamondValue *registers,
 
 /* Phase 2e. JIT trampoline for DIAMOND_OP_EQUAL/NOT_EQUAL's general case
  * (mismatched primitive kinds, or FLOAT/OBJECT operands) -- extracted
- * verbatim from that case's own real tail (src/vm.c), which checks for a
+ * verbatim from that case's own real tail (src/vm_run_chunk.c), which checks for a
  * user-defined `==` override on a DIAMOND_OBJECT_INSTANCE operand via
  * invoke_operator_method *before* falling back to values_equal. Replaces
  * Phase 2d's diamond_jit_values_equal, which called values_equal directly
@@ -394,7 +364,7 @@ DiamondVmStatus diamond_jit_equal_general(DiamondVm *vm, const DiamondChunk *chu
         const DiamondValue *right, bool negate, DiamondValue *out);
 
 /* Phase 2d. JIT trampoline for DIAMOND_OP_SUPER -- extracted from that
- * opcode's own interpreter case (src/vm.c) so the two share one
+ * opcode's own interpreter case (src/vm_run_chunk.c) so the two share one
  * implementation. Unlike every trampoline above, this one's own failure
  * can be a genuine, already-happened outcome (most notably
  * DIAMOND_VM_EXCEPTION, an uncaught exception raised somewhere inside the
@@ -413,7 +383,7 @@ DiamondVmStatus diamond_jit_super_call(DiamondVm *vm, const DiamondChunk *chunk,
  * DIVIDE_INT (diamond_jit_arith_slow) and LESS_INT/LESS_EQUAL_INT/
  * GREATER_INT/GREATER_EQUAL_INT (diamond_jit_compare_slow) -- full
  * extractions of those opcode families' own real slow-path handling
- * (src/vm.c's int_arith_slow/compare_int_slow, shared with the
+ * (src/vm_operators.c's int_arith_slow/compare_int_slow, shared with the
  * interpreter's own case so the two can never drift apart), covering
  * everything compile_binary_int_op's fast, purely-native path in
  * src/jit.c can't: a non-plain-int operand (deopts the opcode back to
@@ -466,14 +436,14 @@ DiamondVmStatus diamond_jit_freeze(DiamondVm *vm, const DiamondValue *receiver,
         DiamondValue *out);
 DiamondVmStatus diamond_jit_frozen(DiamondVm *vm, const DiamondValue *receiver,
         DiamondValue *out);
-/* Not a JIT trampoline: `deep_freeze` (src/vm.c) is declared here only so
+/* Not a JIT trampoline: `deep_freeze` (src/vm_values.c) is declared here only so
  * the interpreter's two dispatch sites share one definition. */
 DiamondVmStatus diamond_deep_freeze(DiamondVm *vm, const DiamondValue *receiver,
         DiamondValue *out);
 
 /* Phase 7. JIT trampoline for DIAMOND_OP_INVOKE/INVOKE_MONO/INVOKE_TYPED's
  * Instance-receiver dispatch tail -- a full extraction of that case's own
- * real handling (src/vm.c, shared with the interpreter's own case so the
+ * real handling (src/vm_calls.c, shared with the interpreter's own case so the
  * two can never drift apart): the tap/dup/freeze/frozen?/respond_to?/
  * public_send universal-method interception (gated on lookup_method first,
  * so a real override wins), exception-instance message/cause/backtrace,
@@ -741,7 +711,7 @@ DiamondVmStatus diamond_jit_native_call(DiamondVm *vm,
         const DiamondValue *receiver,const DiamondValue *argument,
         DiamondJitNativeReadOp operation,DiamondValue *out);
 
-/* Phase 10: the interpreter's own plain DIAMOND_OP_NEW case (src/vm.c),
+/* Phase 10: the interpreter's own plain DIAMOND_OP_NEW case (src/vm_run_chunk.c),
  * extracted verbatim -- allocate, run `initialize` if the class defines
  * one (arity-checked exactly as the interpreter does), else the
  * Exception-subclass two-field fallback, else a bare argc==0 requirement.

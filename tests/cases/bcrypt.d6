@@ -1,5 +1,5 @@
 # BCrypt.hash/.verify -- backed by libxcrypt's crypt_gensalt_rn/crypt_r
-# (src/vm.c), not a vendored implementation (this system's crypt(3)
+# (src/vm_crypto.c), not a vendored implementation (this system's crypt(3)
 # already speaks real $2b$ bcrypt -- see packages/active_record/ROADMAP.md
 # and docs/syntax.md for the full story). Salted, so the digest itself is
 # non-deterministic between runs -- every assertion here checks a

@@ -65,7 +65,7 @@ uint16_t parse_redefine_method_call(Compiler *compiler, int class_index) {
 /* `ClassName.define_method(name, callable)` -- same shape as
  * redefine_method above (mirrors it line for line at the parser level;
  * the two opcodes differ only in what the VM does with an existing vs.
- * absent method slot, see vm.c's own handler comments for both). */
+ * absent method slot, see vm_run_chunk.c's own handler comments for both). */
 uint16_t parse_define_method_call(Compiler *compiler, int class_index) {
     advance_token(compiler); /* consume 'define_method' */
     compiler->program->uses_dynamic_methods = true;
@@ -103,9 +103,9 @@ uint16_t parse_define_method_call(Compiler *compiler, int class_index) {
 /* `ClassName.compile_method(name, params, body_source, bound_values)` --
  * compiles a new method body from a source string at runtime and returns
  * a Callable meant to be passed to define_method above (not
- * redefine_method, and not general Callable use -- see vm.c's own
+ * redefine_method, and not general Callable use -- see vm_run_chunk.c's own
  * DIAMOND_OP_COMPILE_METHOD/DIAMOND_OP_DEFINE_METHOD handler comments
- * and docs/design.md's "Runtime method synthesis" section for the full
+ * and docs/internal/design.md's "Runtime method synthesis" section for the full
  * scope). `bound_values` is a Hash of already-evaluated values (e.g. the
  * result of calling a *different* class's own method, which body_source
  * itself has no way to name directly -- see that same doc section)
@@ -357,7 +357,7 @@ uint16_t parse_channel_new_call(Compiler *compiler) {
  * One optional restart-strategy symbol (:one_for_one, :one_for_all,
  * :rest_for_one; checked at run time). Restart delay/child cap are fixed
  * constants, see DIAMOND_MAX_SUPERVISOR_CHILDREN's own comment in
- * src/vm.c. Just recognized by the literal 'new' method name the same
+ * src/vm_internal.h. Just recognized by the literal 'new' method name the same
  * way Thread.new/Channel.new/Fiber.new are rather than a bare
  * `Supervisor(...)` form. */
 uint16_t parse_supervisor_new_call(Compiler *compiler) {
@@ -1804,7 +1804,7 @@ uint16_t parse_to_int_call(Compiler *compiler) {
 }
 
 /* diamond_json_stringify(value): the native behind JSON.stringify (see
- * lib/core/json.d6 and json_write_value in src/vm.c). Named with the same
+ * lib/core/json.d6 and json_write_value in src/vm_json.c). Named with the same
  * diamond_ prefix lib/core.d6's other internal natives use, so it doesn't
  * take a plain name away from user programs. */
 uint16_t parse_json_stringify_call(Compiler *compiler) {
@@ -2120,7 +2120,7 @@ uint16_t parse_exit_call(Compiler *compiler) {
  * e.g. stdin redirected from /dev/null, the normal case under a non-
  * interactive test/CI run -- continues immediately rather than hanging)
  * before resuming normally -- or, under DIAMOND_DEBUG_FD, the structured
- * DAP pause path instead (see debugger_helper, src/vm.c). Used only by
+ * DAP pause path instead (see debugger_helper, src/vm_debugger.c). Used only by
  * the explicit debugger()/breakpoint() source calls (parse_debugger_call
  * below) -- an editor's own gutter breakpoint uses the separate,
  * conditional DIAMOND_OP_BREAKPOINT_CHECK instead (emit_breakpoint_check,

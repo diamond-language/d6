@@ -18,7 +18,7 @@
  * shape (String/Int/Float/Bool/nil/Array/Hash), same JSONError-on-
  * malformed-input contract -- verified against every tests/cases/
  * json_parse_*.d6 case. Diamond String is a raw byte buffer, not UTF-8-
- * validated (see docs/design.md), so this parses bytes throughout;
+ * validated (see docs/internal/design.md), so this parses bytes throughout;
  * \uXXXX escapes are the one place UTF-8 encoding happens, matching
  * json_codec.d6's own utf8_encode exactly.
  *

@@ -1,5 +1,5 @@
 # Virtual dispatch for def self.x class methods -- see docs/syntax.md and
-# docs/design.md. `self` is usable inside a class-owned singleton method
+# docs/internal/design.md. `self` is usable inside a class-owned singleton method
 # (holding the actual receiver class, which may differ from the class the
 # method is lexically defined in), and self.foo(...) inside one dispatches
 # by name against that class, walking its superclass chain -- unlike a

@@ -51,7 +51,7 @@ static bool function_is_singleton_of(const DiamondChunk *chunk,
  * parameters and zero locals (a very common shape for exactly the
  * `self.foo()` one-liners this exists to resolve), since body_end is
  * populated unconditionally at every function-closing site
- * (src/compiler.c), not derived from whether any locals happened to be
+ * (src/compiler_definitions.c), not derived from whether any locals happened to be
  * declared. */
 static void consider_enclosing_candidate(const DiamondFunction *candidate,size_t offset,
         const DiamondFunction **best,size_t *best_end) {

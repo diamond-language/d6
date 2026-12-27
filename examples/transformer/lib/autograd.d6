@@ -217,7 +217,7 @@ class Autograd
   # gradient simplifies to probs-minus-one-hot instead of needing this.
   # Native forward (#row_softmax!) + native backward
   # (#softmax_backward, which only needs the softmax's own output, not
-  # the pre-softmax input -- see its own comment in src/vm.c).
+  # the pre-softmax input -- see its own comment in src/vm_tensor.c).
   def self.softmax(x)
     output = tensor_clone(x.tensor())
     tensor_row_softmax!(output)

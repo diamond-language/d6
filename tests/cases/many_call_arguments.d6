@@ -9,7 +9,7 @@
 # deliberately modest bump -- DiamondFunction's parameter_names/
 # parameter_type_sets are fixed per-struct storage, not something to widen
 # to the full 255 unconditionally) is the separate ceiling for how many
-# parameters one function/method can declare. See docs/design.md and
+# parameters one function/method can declare. See docs/internal/design.md and
 # docs/roadmap.md.
 #
 # This exercises every call shape that used to share the same 16-argument

@@ -7,7 +7,7 @@ require "../../lib/minitest"
 # rather than hand-written per model. Still not a macro in the Ruby
 # sense (there's no has_many :books class-body declaration -- this is
 # ordinary imperative code inside self.configure), and body_source can't
-# name Book directly (see docs/design.md's "Runtime method synthesis"
+# name Book directly (see docs/internal/design.md's "Runtime method synthesis"
 # section) -- Book.repository() is evaluated here, in the *caller's* own
 # chunk where "Book" actually resolves, and threaded in via
 # compile_method's bound_values rather than referenced by name from

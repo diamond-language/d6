@@ -129,7 +129,7 @@ static char *format_function_signature(const DiamondChunk *chunk,
     /* parameter_type_sets/return_type_set index into *this function's
      * own* type_sets[] array, not `chunk`'s -- `chunk.type_sets` is
      * just the entry/top-level function's own table (diamond_program_
-     * chunk, src/compiler.c). diamond_disassemble hits the exact same
+     * chunk, src/disassemble.c). diamond_disassemble hits the exact same
      * distinction and fixes it the same way: a per-function DiamondChunk
      * with only `type_sets`/`type_set_count` swapped out, everything
      * else (functions/classes/interfaces, needed for a member type that
@@ -147,7 +147,7 @@ static char *format_function_signature(const DiamondChunk *chunk,
     fprintf(stream,"def %s(",function->name);
     /* Runtime method arity includes self, but parameter metadata is indexed
      * only by declared arguments. Captured-self closures use the sentinel
-     * owner UINT8_MAX-2 and do not receive an implicit argument. */
+     * owner DIAMOND_OWNER_CAPTURED_SELF and do not receive an implicit argument. */
     const size_t receiver_slots=function->owner_class!=DIAMOND_OWNER_NONE&&
         function->owner_class!=DIAMOND_OWNER_CAPTURED_SELF?1u:0u;
     const size_t arity=function->arity>=receiver_slots

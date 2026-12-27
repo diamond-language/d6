@@ -36,7 +36,7 @@ static bool debug_pipe_read_exact(int fd,char *data,size_t length) {
 
 /* Reads one \r\n-terminated header line (without the terminator) off
  * `fd`, one byte at a time -- mirrors lsp/rpc.c's read_header_line, but
- * over a raw fd instead of a FILE*, and without linking lsp/rpc.c/json.c
+ * over a raw fd instead of a FILE*, and without linking lsp/rpc.c or lsp/json.c
  * into the core VM (see debugger_structured_helper's own comment on
  * why). Returns false on EOF, a read error, or a line too long for
  * `capacity`. */
@@ -324,7 +324,7 @@ static DiamondVmStatus debugger_structured_helper(DiamondVm *vm,
  * comment, src/vm.h), delegates to debugger_structured_helper's DAP-
  * facing pause instead of this ordinary path. Otherwise prints
  * "chunk:line:column" matching the exact format RECORD_ERROR/
- * raise_capture_backtrace_helper already use in vm.c,
+ * raise_capture_backtrace_helper already use,
  * then each local's name and stringified value (unwrapping a
  * captured local's Cell box first -- BOX_LOCAL replaces a captured
  * local's own register contents with a DiamondCell wrapper in place, so

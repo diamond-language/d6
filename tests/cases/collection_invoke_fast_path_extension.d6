@@ -1,5 +1,5 @@
 # A program-defined array_push replaces Array#push. The call-site fast path
-# for #push (collection_invoke_fast in src/vm.c) must still honour that, on
+# for #push (collection_invoke_fast in src/vm_run_chunk.c) must still honour that, on
 # the first call (cold extension cache) and on every later one. No Minitest
 # here: it registers its tests with Array#push, which this file replaces.
 def array_push(items, value) = "extended"

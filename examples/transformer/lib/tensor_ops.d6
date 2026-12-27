@@ -1,6 +1,6 @@
 # Elementwise/shape Tensor helpers -- thin Diamond-level wrappers
 # around the native Tensor mutators (add!/scale!/add_bias!/
-# row_softmax!/gelu!/column_sums/columns/add_columns!/clone, src/vm.c)
+# row_softmax!/gelu!/column_sums/columns/add_columns!/clone, src/vm_tensor.c)
 # rather than doing their own per-element #get/#set loops, which used
 # to be the actual bottleneck at real training scale: one training
 # step at examples/transformer's real config (d_model=128, 4 layers,

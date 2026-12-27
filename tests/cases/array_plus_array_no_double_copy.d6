@@ -1,4 +1,4 @@
-# Array + Array (add_fallback, src/vm.c) used to build a throwaway buffer
+# Array + Array (add_fallback, src/vm_operators.c) used to build a throwaway buffer
 # with both arrays' elements and hand it to allocate_array, which copied
 # it a second time into the result's own storage. Rewritten to memcpy
 # straight into the new array. Exercises both halves, an empty side on

@@ -1,5 +1,5 @@
 # Parsing and stringification both live natively now: String#parse_json
-# and diamond_json_stringify (src/vm.c) -- see their own comments for why
+# and diamond_json_stringify (src/vm_json.c) -- see their own comments for why
 # (the pure-Diamond forms cost ~330ms/MB to parse and ~11us per small
 # object to stringify, and the stringifier's recursion hit
 # DIAMOND_MAX_CALL_DEPTH at ~44 nesting levels). JSONError itself is a

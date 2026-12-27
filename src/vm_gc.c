@@ -157,7 +157,7 @@ void mark_object(DiamondObject *object, bool minor) {
      * covered by it being a member of the remembered set (or it has
      * none, if nothing was written to it since promotion), so
      * recursing into it here would just redo that same work with no
-     * correctness need. See docs/design.md's "Generational garbage
+     * correctness need. See docs/internal/design.md's "Generational garbage
      * collection" section. */
     if (minor && object->old) return;
     if (object->marked) return;
@@ -356,7 +356,7 @@ static void mark_roots(DiamondVm *vm, bool minor) {
  * generation it was already in), or is spliced onto *promote_to instead
  * with `old` set true (promote_to!=nullptr -- minor collection
  * promoting a young survivor: unlink from young_objects, relink onto
- * old_objects, no copy -- see docs/design.md's "Generational garbage
+ * old_objects, no copy -- see docs/internal/design.md's "Generational garbage
  * collection" section on why this is safe and needs no age counter for
  * a non-moving collector). */
 static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
@@ -605,7 +605,7 @@ static bool remember(DiamondVm *vm, DiamondObject *owner) {
  * value into an already-allocated container/object (see docs/gc-
  * generational-design.md's own audited-sites list; re-verified fresh
  * against current code rather than trusted, since that document's own
- * line numbers are already stale -- src/vm.c's own call sites are the
+ * line numbers are already stale -- the VM's own call sites are the
  * up-to-date authority). Only old->young writes matter: a minor
  * collection's ordinary root walk already sees anything reachable
  * *from* a young object directly (young_objects is swept every minor
@@ -726,7 +726,7 @@ static void diamond_vm_collect_impl(DiamondVm *vm) {
      * it here would leave vm->remembered_set holding a dangling pointer
      * once that happens. Confirmed as a real use-after-free during the
      * first implementation attempt at this design, not just a
-     * theoretical concern -- see docs/gc-generational-design.md. A
+     * theoretical concern -- see docs/internal/gc-generational-design.md. A
      * surviving old object's own `remembered` bit needs no change here:
      * whatever young object it still points to was necessarily also
      * marked by this same full, unrestricted major pass, so it survives

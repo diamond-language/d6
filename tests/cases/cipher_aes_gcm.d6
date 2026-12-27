@@ -1,5 +1,5 @@
 # Cipher.encrypt/.decrypt -- AES-256-GCM via OpenSSL's EVP_CIPHER API
-# (src/vm.c), not a vendored implementation. The nonce is random per
+# (src/vm_crypto.c), not a vendored implementation. The nonce is random per
 # call, so the blob itself is non-deterministic between runs -- every
 # assertion here checks a property of the blob/round-trip, never its
 # exact bytes.

@@ -1,6 +1,6 @@
 # Cookie parsing/serialization, base64url/hex helpers, and signed/
 # encrypted cookie support -- built on top of Cipher.encrypt/.decrypt
-# and HMAC.sha256/.verify (src/vm.c), the same OpenSSL-backed native
+# and HMAC.sha256/.verify (src/vm_crypto.c), the same OpenSSL-backed native
 # builtins BCrypt/Digest/SecureRandom already are. See README.md for
 # the full story and packages/rack for the middleware contract this is
 # meant to plug into.

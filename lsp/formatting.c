@@ -156,7 +156,7 @@ static bool def_is_endless(const DiamondToken *tokens,size_t token_count,size_t 
  * (examples/project_board's own controllers). RETURN/RAISE/YIELD/
  * BREAK/NEXT/REDO/RETRY count as value-end too: each is already a
  * complete statement on its own with no value given, matching
- * src/compiler.c's own postfix_modifier_ahead comment ("a bare
+ * src/compiler_assignment.c's own postfix_modifier_ahead comment ("a bare
  * return/raise, postfix-conditioned on cond"). */
 static bool is_value_end_kind(DiamondTokenKind kind) {
     switch(kind) {
@@ -285,7 +285,7 @@ typedef struct FormatLineState {
      * absorbs it, see below) or the line just ends -- naturally
      * scoped to one line since a loop/while/until's own optional
      * `do` must always directly follow it with no line break in
-     * between (src/compiler.c's consume_loop_start), the same
+     * between (src/compiler_flow.c's consume_loop_start), the same
      * "newline only right after an open bracket/comma/before a
      * close" rule already bounds a condition expression's own
      * span. Deliberately never cleared by any *other* token kind:
@@ -355,7 +355,7 @@ static bool apply_token_depth(FormatDepthState *state,FormatLineState *line,
             if(state->depth<0)return false;
             break;
         case DIAMOND_TOKEN_CLASS:
-            /* `value.class()` -- src/compiler.c's own
+            /* `value.class()` -- src/compiler_names.c's own
              * parse_invoke deliberately accepts DIAMOND_TOKEN_
              * CLASS right after a `.` as this one compiler-
              * recognized member name (a class *declaration*
@@ -407,7 +407,7 @@ static bool apply_token_depth(FormatDepthState *state,FormatLineState *line,
         case DIAMOND_TOKEN_CLOSURE:
             /* `closure name(...) ... end` (a named closure) goes
              * through the exact same compile_definition as `def`
-             * (src/compiler.c, just with is_closure=true) --
+             * (src/compiler_definitions.c, just with is_closure=true) --
              * identical grammar, identical possible endless
              * `= expr` one-liner form, so def_is_endless applies
              * unchanged. Found the hard way: this repo's own
@@ -452,7 +452,7 @@ static bool apply_token_depth(FormatDepthState *state,FormatLineState *line,
              * value-end token -- see is_value_end_kind's own
              * comment for why that's the deny-list this checks,
              * not an allow-list of specific "expects a new
-             * expression" kinds. Matches src/compiler.c's own
+             * expression" kinds. Matches src/compiler_assignment.c's own
              * postfix_modifier_ahead in spirit, not by sharing
              * its code (that one runs mid-parse with real
              * expression-boundary information this token-only
