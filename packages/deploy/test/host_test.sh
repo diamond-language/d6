@@ -7,7 +7,7 @@ host_script=$here/../assets/host.sh
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export DEPLOY_ROOT=$work/root STUB=$work/stub DEPLOY_HEALTH_TRIES=2
-mkdir -p "$DEPLOY_ROOT"/{etc/systemd/system,etc/nginx/conf.d,var/www/letsencrypt} "$STUB" "$work/bin"
+mkdir -p "$DEPLOY_ROOT"/{etc/systemd/system,etc/nginx/conf.d,etc/logrotate.d,var/www/letsencrypt} "$STUB" "$work/bin"
 passed=0
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -65,6 +65,7 @@ make_release() {
 NAME='shop'
 DOMAIN='shop.example.com'
 PORT=18300
+LOG_LINK='/opt/shop/current/app/log'
 HEALTH='/health'
 ACME_WEBROOT='/var/www/letsencrypt'
 CREDENTIAL_FILES=('/etc/shop/api-key')
@@ -76,6 +77,7 @@ SETTINGS
     printf '[Service]\nExecStart=/opt/shop/current/runtime/bin/d6 main.d6 # %s\n' "$1" > "$dir/deploy/shop.service"
     printf '[Timer]\nOnCalendar=daily\n' > "$dir/deploy/shop-backup.timer"
     printf 'server {\n    listen 80;\n    server_name shop.example.com;\n}\n\nserver {\n    listen 443 ssl;\n    # %s\n}\n' "$1" > "$dir/deploy/nginx.conf"
+    printf '/var/log/shop/*.log {\n    # %s\n}\n' "$1" > "$dir/deploy/logrotate.conf"
     cp "$host_script" "$dir/deploy/host.sh"
     printf '%s\n' "$1" > "$dir/REVISION"
     (cd "$dir" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
@@ -122,6 +124,8 @@ bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1 || { cat "$work
 grep -q "certbot certonly --webroot -w $DEPLOY_ROOT/var/www/letsencrypt --cert-name shop.example.com -d shop.example.com" "$STUB/log" || fail "no certificate requested"
 grep -q "# $a" "$DEPLOY_ROOT/etc/systemd/system/shop.service" || fail "unit not installed"
 site | grep -q "# $a" || fail "site not installed"
+[[ "$(readlink "$DEPLOY_ROOT/opt/shop/current/app/log")" == /var/log/shop ]] || fail "the log directory is not linked"
+grep -q "# $a" "$DEPLOY_ROOT/etc/logrotate.d/shop" || fail "log rotation not installed"
 grep -q "systemctl enable --now --quiet shop-backup.timer" "$STUB/log" || fail "backup timer not enabled"
 ! grep -q "== backup" "$work/out" || fail "backed up before a first install"
 pass "a first install switches, gets a certificate and installs the site"

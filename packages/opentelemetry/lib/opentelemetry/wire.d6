@@ -1,0 +1,94 @@
+module OpenTelemetry
+  # Protocol Buffers, as far as OTLP metrics need them. Each function returns the bytes of one
+  # field; a message is its fields joined together.
+  class Wire
+    VARINT = 0
+    FIXED64 = 1
+    BYTES = 2
+
+    def self.varint(value: Int) -> String
+      bytes = []
+      # A negative int64 is sent as its unsigned 64 bits, seven at a time.
+      rest = if value < 0 then value + 18446744073709551616 else value end
+      while rest > 127
+        bytes.push((rest % 128) + 128)
+        rest = rest / 128
+      end
+      bytes.push(rest)
+      bytes.pack("C*")
+    end
+
+    def self.tag(number: Int, type: Int) -> String = Wire.varint(number * 8 + type)
+    def self.int(number: Int, value: Int) -> String = Wire.tag(number, VARINT) + Wire.varint(value)
+    def self.bool(number: Int, value: Bool) -> String = Wire.int(number, if value then 1 else 0 end)
+    def self.fixed(number: Int, value: Int) -> String = Wire.tag(number, FIXED64) + [value].pack("Q<")
+    def self.signed_fixed(number: Int, value: Int) -> String = Wire.tag(number, FIXED64) + [value].pack("q<")
+    def self.double(number: Int, value) -> String = Wire.tag(number, FIXED64) + [value.to_f()].pack("E")
+
+    # A string or a nested message.
+    def self.bytes(number: Int, value: String) -> String = Wire.tag(number, BYTES) + Wire.varint(value.bytesize()) + value
+
+    def self.packed(number: Int, values: Array, template: String) -> String = Wire.bytes(number, values.pack(template))
+
+    # An attribute: KeyValue{key, AnyValue}. Anything that isn't a Bool, Int or Float is sent as text.
+    def self.attribute(number: Int, name, value) -> String
+      any = case value
+      when Bool then Wire.bool(2, value)
+      when Int then Wire.int(3, value)
+      when Float then Wire.double(4, value)
+      else Wire.bytes(1, value.to_s())
+      end
+      Wire.bytes(number, Wire.bytes(1, name.to_s()) + Wire.bytes(2, any))
+    end
+
+    def self.attributes(number: Int, values: Hash) -> String
+      values.map() do |name, value| Wire.attribute(number, name, value) end.join("")
+    end
+
+    # The request that carries encoded metrics or spans: Resource, then Scope, then the items.
+    def self.envelope(resource: Hash, items: String) -> String
+      scope = Wire.bytes(1, Wire.bytes(1, "opentelemetry") + Wire.bytes(2, Config::VERSION))
+      Wire.bytes(1, Wire.bytes(1, Wire.attributes(1, resource)) + Wire.bytes(2, scope + items))
+    end
+
+    def self.read_varint(bytes: Array, at: Int) -> Array
+      value = 0
+      scale = 1
+      while at < bytes.length()
+        byte = bytes[at]
+        at += 1
+        value += (byte % 128) * scale
+        if byte < 128 then return [value, at] end
+        scale *= 128
+      end
+      raise ArgumentError.new("protobuf message ends early")
+    end
+
+    # Reads a message into [[number, value]], with an Int or a String for each field. Raises
+    # ArgumentError for something that isn't one.
+    def self.read(message: String) -> Array
+      bytes = message.unpack("C*")
+      fields = []
+      at = 0
+      while at < bytes.length()
+        [key, at] = Wire.read_varint(bytes, at)
+        type = key % 8
+        case type
+        when VARINT
+          [value, at] = Wire.read_varint(bytes, at)
+        when FIXED64
+          value = message.byteslice(at, 8)
+          at += 8
+        when BYTES
+          [size, at] = Wire.read_varint(bytes, at)
+          value = message.byteslice(at, size)
+          at += size
+        else raise ArgumentError.new("unknown protobuf field type #{type}")
+        end
+        if at > bytes.length() then raise ArgumentError.new("protobuf message ends early") end
+        fields.push([key / 8, value])
+      end
+      fields
+    end
+  end
+end

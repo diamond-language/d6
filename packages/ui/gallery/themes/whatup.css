@@ -1,0 +1,24 @@
+/* light-dark() picks the first color in light mode and the second in dark mode. */
+:root[data-theme="whatup"] {
+  color-scheme: light dark;
+  --bg: light-dark(#faf7fb, #141216);
+  --surface: light-dark(#ffffff, #1c1a1f);
+  --sunken: light-dark(#f0eaf2, #100e12);
+  --text: light-dark(#231a2b, #e8e4ea);
+  --muted: light-dark(#6d6175, #a39ca9);
+  --line: light-dark(#e2d9e6, #2e2a32);
+  --accent: light-dark(#c2185b, #d9809d);
+  --accent-ink: light-dark(#ffffff, #2a0a16);
+  --accent-soft: light-dark(#fbe3ec, #33212a);
+  --good: light-dark(#1d6442, #8cc9a8);
+  --good-soft: light-dark(#dff3e8, #1c2b23);
+  --warn: light-dark(#7d4a00, #e0bb84);
+  --warn-soft: light-dark(#fdeccd, #322819);
+  --info: light-dark(#3a4a9c, #aab3dc);
+  --info-soft: light-dark(#e6e9fb, #23263a);
+  --danger: light-dark(#b3261e, #e59a92);
+  --danger-ink: light-dark(#ffffff, #2f0f0c);
+  --danger-soft: light-dark(#fbe4e1, #3a2422);
+  --radius-small: 8px;
+  --radius: 12px;
+}

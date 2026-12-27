@@ -1,0 +1,322 @@
+require_cut "http"
+require_cut "opentelemetry"
+
+FAILURES = []
+
+def check(name, expected, actual)
+  if expected != actual
+    puts("FAIL #{name}: expected #{expected.inspect()}, got #{actual.inspect()}")
+    FAILURES.push(name)
+  end
+end
+
+# A stand-in for a metrics service. It saves what it gets, and its path says how it answers.
+class Service
+  def self.reply(request, connection = nil)
+    @@requests ||= 0
+    @@requests += 1
+    File.write("request-#{@@requests}.json", JSON.stringify({"path": request["path"], "headers": request["headers"]}))
+    File.write("request-#{@@requests}.body", request["body"])
+    case request["path"]
+    when "/busy/v1/metrics"
+      if @@requests % 2 == 1 then [503, {"Retry-After": "0"}, "later"] else [200, {}, ""] end
+    when "/bad/v1/metrics" then [400, {}, "no"]
+    when "/partial/v1/metrics"
+      partial = OpenTelemetry::Wire.int(1, 3) + OpenTelemetry::Wire.bytes(2, "too old")
+      [200, {}, OpenTelemetry::Wire.bytes(1, partial)]
+    else [200, {}, ""]
+    end
+  end
+end
+
+# The fields of a message by number: {number: [values]}.
+def fields(message: String) -> Hash
+  found = {}
+  OpenTelemetry::Wire.read(message).each() do |field|
+    found[field[0]] ||= []
+    found[field[0]].push(field[1])
+  end
+  found
+end
+
+def attributes(messages) -> Hash
+  found = {}
+  (messages || []).each() do |message|
+    pair = fields(message)
+    value = fields(pair[2][0])
+    found[pair[1][0]] = if value.has_key?(4) then value[4][0].unpack1("E") else value.values()[0][0] end
+  end
+  found
+end
+
+# What a request holds: {"resource": {...}, "metrics": {name => {"kind", "points", "temporality", ...}}}.
+def decode(payload: String) -> Hash
+  resource_metrics = fields(fields(payload)[1][0])
+  metrics = {}
+  fields(resource_metrics[2][0])[2].each() do |message|
+    metric = fields(message)
+    kind = [5, 7, 9].find() do |number| metric.has_key?(number) end
+    data = fields(metric[kind][0])
+    points = data[1].map() do |encoded|
+      point = fields(encoded)
+      if kind == 9
+        {"attributes": attributes(point[9]), "count": point[4][0].unpack1("Q<"), "sum": point[5][0].unpack1("E"),
+          "buckets": point[6][0].unpack("Q<*"), "bounds": point[7][0].unpack("E*"), "min": point[11][0].unpack1("E"),
+          "max": point[12][0].unpack1("E"), "started": point[2][0].unpack1("Q<"), "at": point[3][0].unpack1("Q<")}
+      else
+        value = if point.has_key?(6) then point[6][0].unpack1("q<") else point[4][0].unpack1("E") end
+        {"attributes": attributes(point[7]), "value": value, "at": point[3][0].unpack1("Q<")}
+      end
+    end
+    metrics[metric[1][0]] = {"kind": kind, "unit": metric[3][0], "points": points,
+      "temporality": if data.has_key?(2) then data[2][0] else nil end, "monotonic": if data.has_key?(3) then data[3][0] else nil end}
+  end
+  {"resource": attributes(fields(resource_metrics[1][0])[1]), "metrics": metrics}
+end
+
+def settings(more: Hash = {}) -> Hash = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1"}.merge(more)
+
+def configured(more: Hash = {})
+  # The traces are tested in traces_test.d6.
+  OpenTelemetry.configure("shop", {"service.version": "1.2"}, settings({"OTEL_TRACES_EXPORTER": "none"}.merge(more)))
+  OpenTelemetry.meter()
+end
+
+def config(environment: Hash) = OpenTelemetry::Config.new(environment, "shop", {})
+
+def test_wire()
+  check("varint", [172, 2], OpenTelemetry::Wire.varint(300).unpack("C*"))
+  check("zero", [0], OpenTelemetry::Wire.varint(0).unpack("C*"))
+  check("negative", [255] * 9 + [1], OpenTelemetry::Wire.varint(-1).unpack("C*"))
+  check("round trip", [[1, 300], [2, "né"]], OpenTelemetry::Wire.read(OpenTelemetry::Wire.int(1, 300) + OpenTelemetry::Wire.bytes(2, "né")))
+end
+
+def test_config()
+  check("off without an endpoint", false, config({}).enabled?())
+  check("off when empty", false, config({"OTEL_EXPORTER_OTLP_ENDPOINT": " "}).enabled?())
+  check("off when disabled", false, config(settings({"OTEL_SDK_DISABLED": "TRUE"})).enabled?())
+  check("off with no exporter", false, config(settings({"OTEL_METRICS_EXPORTER": "none"})).enabled?())
+  check("off for a bad address", false, config({"OTEL_EXPORTER_OTLP_ENDPOINT": "otlp.example.com"}).enabled?())
+  check("path added", "https://a.example/otlp/v1/metrics", config({"OTEL_EXPORTER_OTLP_ENDPOINT": "https://a.example/otlp"}).endpoint())
+  check("path added after a slash", "https://a.example/v1/metrics", config({"OTEL_EXPORTER_OTLP_ENDPOINT": "https://a.example/"}).endpoint())
+  check("metrics address as it is", "https://b.example/in", config(settings({"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "https://b.example/in"})).endpoint())
+
+  read = config(settings({"OTEL_EXPORTER_OTLP_HEADERS": "api-key=a=b, authorization=Basic%20xyz,broken",
+    "OTEL_EXPORTER_OTLP_METRICS_HEADERS": "api-key=c", "OTEL_EXPORTER_OTLP_TIMEOUT": "2500", "OTEL_METRIC_EXPORT_INTERVAL": "soon",
+    "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "Delta", "OTEL_SERVICE_NAME": "till",
+    "OTEL_RESOURCE_ATTRIBUTES": "service.name=ignored,team=red"}))
+  check("headers", {"api-key": "c", "authorization": "Basic xyz"}, read.headers())
+  check("times", [2500, 60.0], [read.timeout_ms(), read.interval()])
+  check("delta", [true, false], [read.delta(), config(settings()).delta()])
+  check("resource", ["till", "red"], [read.resource()["service.name"], read.resource()["team"]])
+  check("each worker has an id", false, read.resource()["service.instance.id"] == config(settings()).resource()["service.instance.id"])
+end
+
+def test_disabled()
+  OpenTelemetry.configure("shop", {}, {})
+  meter = OpenTelemetry.meter()
+  counter = meter.counter("orders")
+  counter.add(1)
+  check("nothing kept", 0, counter.series_count())
+  check("nothing to flush", true, OpenTelemetry.flush())
+  check("block still runs", 42, meter.time("work") do
+    42
+  end)
+end
+
+def test_instruments()
+  meter = configured()
+  orders = meter.counter("orders", unit: "{order}")
+  orders.add(2, {"plan": "pro", "paid": true})
+  orders.add(3, {"paid": true, "plan": "pro"})
+  orders.add(1.5, {"plan": "free"})
+  orders.add(-1)
+  meter.up_down_counter("open").add(4)
+  meter.up_down_counter("open").add(-6)
+  meter.gauge("depth").set(7)
+  meter.gauge("depth").set(5)
+  sizes = meter.histogram("sizes", unit: "By", bounds: [10, 20])
+  [10, 11, 99].each() do |size| sizes.record(size) end
+
+  sent = decode(meter.collect())
+  check("resource", ["shop", "1.2", "d6"], ["service.name", "service.version", "telemetry.sdk.language"].map() do |name| sent["resource"][name] end)
+  metrics = sent["metrics"]
+  check("counter", [7, "{order}", 2, 1], ["kind", "unit", "temporality", "monotonic"].map() do |name| metrics["orders"][name] end)
+  check("series", [[{"paid": 1, "plan": "pro"}, 5], [{"plan": "free"}, 1.5]], metrics["orders"]["points"].map() do |point|
+    [point["attributes"], point["value"]]
+  end)
+  check("up and down", [-2, 0], [metrics["open"]["points"][0]["value"], metrics["open"]["monotonic"]])
+  check("gauge", [5, 5], [metrics["depth"]["kind"], metrics["depth"]["points"][0]["value"]])
+  point = metrics["sizes"]["points"][0]
+  check("histogram", [3, 120.0, 10.0, 99.0, [1, 1, 1], [10.0, 20.0]], ["count", "sum", "min", "max", "buckets", "bounds"].map() do |name| point[name] end)
+  check("time", true, point["at"] >= point["started"] && point["at"] / 1000000000 >= Time.now().to_i() - 5)
+
+  # Totals carry on; a gauge is sent once.
+  orders.add(1, {"plan": "free"})
+  again = decode(meter.collect())["metrics"]
+  check("total", 2.5, again["orders"]["points"][1]["value"])
+  check("gauge sent once", false, again.has_key?("depth"))
+end
+
+def test_delta()
+  meter = configured({"OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta"})
+  meter.counter("orders").add(5)
+  meter.up_down_counter("open").add(2)
+  meter.histogram("took").record(0.2)
+  first = decode(meter.collect())["metrics"]
+  check("delta", [1, 2, 1], ["orders", "open", "took"].map() do |name| first[name]["temporality"] end)
+  meter.counter("orders").add(1)
+  second = decode(meter.collect())["metrics"]
+  check("only what is new", 1, second["orders"]["points"][0]["value"])
+  check("still a total", 2, second["open"]["points"][0]["value"])
+  check("idle series dropped", false, second.has_key?("took"))
+  meter.histogram("took").record(0.3)
+  third = decode(meter.collect())["metrics"]
+  check("periods join up", first["took"]["points"][0]["at"] < third["took"]["points"][0]["started"], true)
+end
+
+def test_series_limit()
+  meter = configured()
+  counter = meter.counter("clicks")
+  2500.times() do |number| counter.add(1, {"id": number}) end
+  check("series kept", 2000, counter.series_count())
+  rest = decode(meter.collect())["metrics"]["clicks"]["points"].find() do |point| point["attributes"].has_key?("otel.metric.overflow") end
+  check("the rest in one", 501, rest["value"])
+end
+
+def ok_handler(request, context)
+  OpenTelemetry::Http.annotate(request, {"http.route": "/dice/{id}"})
+  [200, {}, "ok"]
+end
+def busy_handler(request, context) = [503, {}, ""]
+def upgrade_handler(request, context) = nil
+def raising_handler(request, context) = raise(ArgumentError.new("no"))
+
+def test_ready_made()
+  meter = configured()
+  secure = {"x-forwarded-proto": "https"}
+  check("response", 200, OpenTelemetry::Http.call({"method": "GET", "path": "/dice/6", "headers": secure}, {}, ok_handler)[0])
+  OpenTelemetry::Http.call({"method": "BREW", "path": "/"}, {}, busy_handler)
+  check("upgrade", nil, OpenTelemetry::Http.call({"method": "GET", "path": "/ws", "headers": {}}, {}, upgrade_handler))
+  raised = false
+  begin
+    OpenTelemetry::Http.call({"method": "GET", "path": "/", "headers": {}}, {}, raising_handler)
+  rescue ArgumentError
+    raised = true
+  end
+  check("error passed on", true, raised)
+
+  database = OpenTelemetry::Database.new("sqlite")
+  database.observe("  select secret from dice", 0.002)
+  database.observe("nonsense", 0.5, true)
+  meter.time("report", {"kind": "daily"}) do
+    1
+  end
+
+  OpenTelemetry::ProcessMetrics.start()
+  OpenTelemetry::ProcessMetrics.start()
+  payload = meter.collect()
+  metrics = decode(payload)["metrics"]
+  requests = metrics["http.server.request.duration"]["points"].map() do |point| point["attributes"] end
+  check("request", {"http.request.method": "GET", "http.response.status_code": 200, "http.route": "/dice/{id}", "url.scheme": "https"}, requests[0])
+  check("unknown method", ["_OTHER", "503"], [requests[1]["http.request.method"], requests[1]["error.type"]])
+  check("raised", [500, "ArgumentError"], [requests[2]["http.response.status_code"], requests[2]["error.type"]])
+  queries = metrics["db.client.operation.duration"]["points"].map() do |point| point["attributes"] end
+  check("queries", [{"db.operation.name": "SELECT", "db.system.name": "sqlite"}, {"db.system.name": "sqlite", "error.type": "_OTHER"}], queries)
+  check("no SQL sent", false, payload.include?("secret"))
+  check("timed", 1, metrics["report"]["points"][0]["count"])
+  if File.exist?("/proc/self/stat")
+    memory = metrics["process.memory.usage"]["points"][0]["value"]
+    check("memory", true, memory > 1000000 && memory < 2000000000)
+    check("process", [2, 1], [metrics["process.cpu.time"]["points"].length(), metrics["process.uptime"]["points"].length()])
+  end
+end
+
+def outbox_worker(number: Int, base: String)
+  configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base, "OTEL_METRIC_EXPORT_INTERVAL": "20"})
+  orders = OpenTelemetry.meter().counter("orders")
+  orders.add(number)
+  sleep(0.05)
+  OpenTelemetry.tick()
+end
+
+# Workers queue what they collect, and one thread sends it all.
+def test_outbox(base: String)
+  before = Dir.glob("request-*.body").length()
+  meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base})
+  check("nothing waiting", 0, OpenTelemetry.deliver())
+  [Thread.new(outbox_worker, 1, base), Thread.new(outbox_worker, 2, base)].each() do |worker| worker.join() end
+  check("workers only queue", before, Dir.glob("request-*.body").length())
+  check("delivered", 2, OpenTelemetry.deliver())
+  counts = [1, 2].map() do |number|
+    decode(Gzip.decompress(File.read("request-#{before + number}.body"), 100000))["metrics"]["orders"]["points"][0]["value"]
+  end
+  check("both workers", [1, 2], counts.sort())
+
+  # With no room, the numbers stay in the worker.
+  OpenTelemetry::Outbox::ROOM.times() do |n| OpenTelemetry::Outbox::WAITING.send(["metrics", "", nil]) end
+  meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base, "OTEL_METRIC_EXPORT_INTERVAL": "10"})
+  meter.counter("kept").add(1)
+  sleep(0.02)
+  meter.counter("kept").add(1)
+  check("kept when full", 2, decode(meter.collect())["metrics"]["kept"]["points"][0]["value"])
+  OpenTelemetry.deliver()
+  check("emptied", 0, OpenTelemetry::Outbox::WAITING.size())
+end
+
+def test_sending()
+  ready = Channel.new(1)
+  stop = Channel.new(1)
+  server = Thread.new(http_serve, 0, Service.reply, "127.0.0.1", ready, stop)
+  base = "http://127.0.0.1:#{ready.receive()}"
+
+  meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base, "OTEL_EXPORTER_OTLP_HEADERS": "api-key=abc"})
+  meter.counter("orders").add(5)
+  check("accepted", true, OpenTelemetry.flush())
+  request = JSON.parse(File.read("request-1.json"))
+  check("request", ["/v1/metrics", "application/x-protobuf", "gzip", "abc"],
+    [request["path"], request["headers"]["content-type"], request["headers"]["content-encoding"], request["headers"]["api-key"]])
+  check("body", 5, decode(Gzip.decompress(File.read("request-1.body"), 100000))["metrics"]["orders"]["points"][0]["value"])
+
+  meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": "#{base}/bad", "OTEL_EXPORTER_OTLP_COMPRESSION": "none"})
+  meter.counter("orders").add(1)
+  check("refused", false, OpenTelemetry.flush())
+  check("not tried again", false, File.exist?("request-3.json"))
+  check("no compression", 1, decode(File.read("request-2.body"))["metrics"]["orders"]["points"][0]["value"])
+
+  meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": "#{base}/busy"})
+  meter.counter("orders").add(1)
+  check("tried again", true, OpenTelemetry.flush())
+  check("same body", File.read("request-3.body"), File.read("request-4.body"))
+
+  check("partly rejected", "the service rejected 3 of what was sent: too old", OpenTelemetry::Exporter.send("#{base}/partial/v1/metrics", {}, "", 5000, false))
+
+  # Recording sends on its own once the interval has passed, and doesn't wait for it.
+  meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base, "OTEL_METRIC_EXPORT_INTERVAL": "50"})
+  meter.counter("orders").add(1)
+  check("too early", false, File.exist?("request-6.json"))
+  sleep(0.1)
+  meter.counter("orders").add(1)
+  meter.finish()
+  check("sent by itself", true, File.exist?("request-6.json"))
+  test_outbox(base)
+  stop.close()
+  server.join()
+
+  # Nobody there: it gives up when the time is up, and says so without the key.
+  started = Time.monotonic()
+  problem = OpenTelemetry::Exporter.send("http://127.0.0.1:1/v1/metrics", {"api-key": "hunter2"}, "x", 1200, true)
+  check("unreachable", [true, false], [problem.start_with?("can't reach the service"), problem.include?("hunter2")])
+  check("gave up in time", true, Time.monotonic() - started < 3.0)
+end
+
+test_wire()
+test_config()
+test_disabled()
+test_instruments()
+test_delta()
+test_series_limit()
+test_ready_made()
+test_sending()
+if !FAILURES.empty?() then exit(1) end
+puts("opentelemetry ok")

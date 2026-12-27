@@ -394,4 +394,15 @@ record = JSON.parse(writer.lines()[0])
 assert_contains "$actual" "request.failed|Boom|no"
 count=$((count + 1))
 
+# --- LogFile, Logger.app and QueryTimer (test/log_file.d6) ---
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+package="$(pwd)"
+sed "s|PACKAGE|$package|" test/log_file.d6 > "$work/log_file.d6"
+actual="$(cd "$work" && env -u LOG_LEVEL -u LOG_FORMAT -u LOG_DIR "$diamond" log_file.d6 2>"$work/errors")"
+[[ "$actual" == "log file ok" ]] || { echo "log_file: got: $actual"; cat "$work/errors"; exit 1; }
+count=$((count + 1))
+[[ "$(cat "$work/errors")" == "logger: can't write "*"logging to standard output" ]]
+count=$((count + 1))
+
 echo "$count logger tests passed"

@@ -15,9 +15,33 @@ come only in minor releases, marked **Breaking** here.
   columns; the cut's README has the steps.
 - `calls` 0.4.0: the browser client can open a phone's back camera first and turn it around, and
   send a microphone as music, without the echo and noise removal that ruin a concert.
+- The new `ui` cut 0.2.0 holds React components and a stylesheet for a web app to copy: buttons,
+  fields, dialogs, notices, page parts, a sign-in frame and a light and dark toggle. An app themes them with one set of CSS
+  variables, and its own CSS always wins.
+- `Logger.app` in the `logger` cut 0.6.4 writes an app's log to a file named after its environment,
+  such as `log/production.log`, beside the program. `Logging::QueryTimer` adds each request's number of
+  database queries and their time to its log line, and logs slow queries.
+- `RequestLogging.fold_repeats` in the `logger` cut 0.6.5 keeps polling out of a server's log: a request
+  a client keeps repeating is logged once in a while, with a count, unless it fails or is slow.
+- The new `opentelemetry` cut 0.2.1 sends a program's metrics and traces to any performance monitoring service
+  that takes OpenTelemetry's open protocol, such as New Relic, Datadog or Grafana. It has counters,
+  gauges and histograms, measures HTTP requests, GraphQL requests, database queries, mail and the process, and
+  shows the steps inside a slow request. The standard `OTEL_*` variables configure it, and without an
+  address it does nothing.
+- The `deploy` cut 0.5.3 has nginx tell the service when it passed each request on, in `X-Request-Start`, so
+  the `opentelemetry` cut can report how long requests wait for a worker.
+- `Logging::QueryTimer` (`logger` 0.6.7) can report each query to an `observer`, and
+  `GraphQL::Endpoint.log_fields` (`graphql` 0.4.4) has the `root_field` a query asked for.
+- `GraphQL::Endpoint.log_fields` in the `graphql` cut 0.4.3 adds where a request's time went, how many
+  fields were resolved, the slowest one, the depth of the call stack, error codes, and the real
+  error behind an "Internal server error".
+- The `deploy` cut 0.5.2 gives each service a log directory that outlives its releases, linked
+  beside the program, with two weeks of rotated files.
 
 ### Fixed
 
+- With the JIT on (`DIAMOND_JIT=1`), a method called on the result of `text[0, 40]` could fail with "undefined method
+  'strip' for String" once the code around it had run a few dozen times. Other indexed reads could be affected the same way.
 - A finished thread frees its memory when it's joined, and drops everything but its result as it
   ends. It used to keep its whole heap until the program next collected garbage, which could
   take long, since that memory wasn't counted. Programs that do heavy work in threads use far less.

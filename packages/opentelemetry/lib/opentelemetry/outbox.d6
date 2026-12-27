@@ -1,0 +1,18 @@
+module OpenTelemetry
+  # What the workers have collected and nobody has sent yet. A thread starts with a copy of
+  # every constant, but a Channel is shared, so all of a program's threads see the same ones.
+  class Outbox
+    ROOM = 64
+    WAITING = Channel.new(ROOM)
+    # Holds one item from the first deliver on, which tells the workers to queue.
+    ATTENDED = Channel.new(1)
+
+    def self.attended?() -> Bool = ATTENDED.size() > 0
+    def self.full?() -> Bool = WAITING.size() >= ROOM
+
+    def self.attend()
+      if !Outbox.attended?() then ATTENDED.try_send(true) end
+      nil
+    end
+  end
+end

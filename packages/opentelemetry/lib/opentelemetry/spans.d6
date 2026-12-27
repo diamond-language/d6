@@ -1,0 +1,65 @@
+module OpenTelemetry
+  # Encodes finished traces as OTLP spans. It runs on the thread that sends them.
+  class Spans
+    # Spans in one request to the service, well under New Relic's 1 MB.
+    BATCH = 500
+
+    # [step, id, parent's id] for each step. A step's parent is the shortest step around it, and
+    # `outside` is the parent of the outermost one.
+    def self.nest(steps: Array, outside = nil) -> Array
+      ordered = steps.sort() do |a, b|
+        if a[2] == b[2] then b[3] <=> a[3] else a[2] <=> b[2] end
+      end
+      open = []
+      ordered.map() do |step|
+        while !open.empty?() && open[-1][0][3] < step[3]
+          open.pop()
+        end
+        parent = if open.empty?() then outside else open[-1][1] end
+        linked = [step, SecureRandom.bytes(8), parent]
+        open.push(linked)
+        linked
+      end
+    end
+
+    def self.encode_step(linked: Array, trace: Hash, trace_id: String) -> String
+      [step, id, parent] = linked
+      [name, kind, started, finished, attributes, error] = step
+      from = trace["wall"] + ((started - trace["clock"]) * 1000000000).to_i()
+      to = trace["wall"] + ((finished - trace["clock"]) * 1000000000).to_i()
+      parent_field = if parent == nil then "" else Wire.bytes(4, parent) end
+      # Status{code: ERROR}, with no message: an error's text can hold anything.
+      status = if error == nil then "" else Wire.bytes(15, Wire.int(3, 2)) end
+      if error != nil then attributes = attributes.merge({"error.type": error}) end
+      Wire.bytes(2, Wire.bytes(1, trace_id) + Wire.bytes(2, id) + parent_field + Wire.bytes(5, name) + Wire.int(6, kind) +
+        Wire.fixed(7, from) + Wire.fixed(8, to) + Wire.attributes(9, attributes) + status)
+    end
+
+    # The ExportTraceServiceRequests for `traces`, a few hundred spans in each.
+    def self.requests(traces: Array, resource: Hash) -> Array
+      requests = []
+      spans = []
+      traces.each() do |trace|
+        parent = trace["parent"]
+        trace_id = if parent == nil then SecureRandom.bytes(16) else [parent["trace"]].pack("H*") end
+        outside = if parent == nil then nil else [parent["span"]].pack("H*") end
+        Spans.nest(trace["steps"], outside).each() do |linked| spans.push(Spans.encode_step(linked, trace, trace_id)) end
+        if spans.length() >= BATCH
+          requests.push(Wire.envelope(resource, spans.join("")))
+          spans = []
+        end
+      end
+      if !spans.empty?() then requests.push(Wire.envelope(resource, spans.join(""))) end
+      requests
+    end
+
+    # Encodes and sends. Returns nil, or what went wrong.
+    def self.send(traces: Array, resource: Hash, url: String, headers: Hash, timeout_ms: Int, gzip: Bool)
+      problem = nil
+      Spans.requests(traces, resource).each() do |payload|
+        problem = Exporter.send(url, headers, payload, timeout_ms, gzip) || problem
+      end
+      problem
+    end
+  end
+end

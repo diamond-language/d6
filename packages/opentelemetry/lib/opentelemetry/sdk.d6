@@ -1,0 +1,92 @@
+## Measures a program and sends the numbers to any service that speaks OpenTelemetry (OTLP):
+## New Relic, Datadog, Grafana, Honeycomb, or a collector of your own.
+##
+## Where they go comes from the standard `OTEL_*` environment variables. Until
+## `OTEL_EXPORTER_OTLP_ENDPOINT` is set, everything here does nothing and costs next to nothing.
+module OpenTelemetry
+  ## Names the program in what it sends. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` win
+  ## over these. Call it before the first measurement, in every worker (a rack chain builder is
+  ## a good place).
+  ##
+  ## ```ruby
+  ## require_cut "opentelemetry"
+  ##
+  ## OpenTelemetry.configure("shop", {"service.version": "1.4.0", "deployment.environment.name": "production"})
+  ## OpenTelemetry.meter().counter("orders.placed").add(1, {"plan": "pro"})
+  ## ```
+  def self.configure(service_name: String, attributes: Hash = {}, environment = nil)
+    @@meter = Meter.new(Config.new(environment || ENV, service_name, attributes))
+  end
+
+  ## This worker's `Meter`, which hands out the instruments. Each thread has its own.
+  def self.meter() -> Meter
+    @@meter ||= Meter.new(Config.new(ENV, "unknown_service:d6", {}))
+  end
+
+  ## Sends what was measured once the export interval has passed, on a thread of its own.
+  ## Recording a measurement checks this too; call it from gremlin's `on_tick` so an idle
+  ## server's last numbers go out.
+  def self.tick() = OpenTelemetry.meter().tick()
+
+  ## Sends what every thread of the program has collected, and waits for it. A server with
+  ## several workers calls this every few seconds from one long-lived thread, such as one that
+  ## already does background work. From the first call on, `tick` leaves its numbers here and
+  ## no longer starts a thread for each send. Returns how many requests were sent.
+  ##
+  ## It stops after `OTEL_EXPORTER_OTLP_TIMEOUT` (10 seconds) if the service doesn't answer.
+  ##
+  ## ```ruby
+  ## require_cut "opentelemetry"
+  ##
+  ## def background()
+  ##   OpenTelemetry.configure("shop")
+  ##   3.times() do |round|
+  ##     OpenTelemetry.tick()
+  ##     OpenTelemetry.deliver()
+  ##     sleep(0.01)
+  ##   end
+  ## end
+  ##
+  ## Thread.new(background).join()
+  ## ```
+  def self.deliver() -> Int = OpenTelemetry.meter().deliver()
+
+  ## Sends everything measured so far and waits for it, for the end of a script or a job.
+  ## Returns true if it was accepted, or there was nothing to send.
+  def self.flush() -> Bool = OpenTelemetry.meter().flush()
+
+  ## Times the block as a step in the current trace, and returns what the block returned. Steps can
+  ## be inside each other. Outside a request it is a trace of its own, which suits a scheduled job.
+  ## `name` should have few different values: put an id in an attribute if you must send one.
+  ##
+  ## ```ruby
+  ## require_cut "opentelemetry"
+  ##
+  ## total = OpenTelemetry.trace("price order", {"items": 3}) do
+  ##   6 * 7
+  ## end
+  ## total   # => 42
+  ## ```
+  def self.trace(name: String, attributes: Hash = {}, &block)
+    alone = Tracing.current() == nil
+    if alone
+      config = OpenTelemetry.meter().config()
+      if !config.traces?() || !Tracing.sampled?(config.trace_ratio()) then return block() end
+      Tracing.open()
+    end
+    started = Time.monotonic()
+    problem = nil
+    begin
+      block()
+    rescue error: StandardError
+      problem = error.class().to_s()
+      raise error
+    ensure
+      if alone
+        Tracing.finish(name, Tracing::INTERNAL, started, attributes, problem)
+      else
+        Tracing.add(name, Tracing::INTERNAL, started, Time.monotonic(), attributes, problem)
+      end
+    end
+  end
+end

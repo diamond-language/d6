@@ -1,0 +1,187 @@
+# LogFile, Logger.app and QueryTimer. test.sh runs a copy in a temporary directory, with
+# PACKAGE replaced by this package's path.
+require "PACKAGE/lib/logger"
+
+def check(label, expected, actual)
+  if expected != actual
+    puts("FAIL #{label}: expected #{expected.inspect()}, got #{actual.inspect()}")
+  end
+end
+
+def lines(path) = File.read(path).split("\n").select() do |line| line != "" end.map() do |line| JSON.parse(line) end
+
+class TestConnection
+  def query(sql, params = nil) = [params]
+  def execute(sql, params = nil)
+    if sql == "slow" then sleep(0.02) end
+    if sql == "bad" then raise StandardError.new("syntax error") end
+    1
+  end
+  def prepare(sql) = TestStatement.new()
+end
+
+class TestObserver
+  attr_reader seen: Array
+  def initialize()
+    @seen = []
+  end
+  def observe(sql, seconds, failed) = @seen.push([sql, seconds, failed])
+end
+
+class TestStatement
+  def query(params = nil) = [params]
+end
+
+def handle(request, context)
+  context["query_timer"].query("a")
+  context["query_timer"].prepare("b").query([2])
+  context["query_timer"].execute("slow")
+  [200, {}, ""]
+end
+
+def idle(request, context) = [204, {}, ""]
+
+# Each worker has its own file handle on the one log.
+def worker(number: Int)
+  log = Logger.app("shop", "shared")
+  200.times() do |line| log.info("line", {"worker": number, "line": line, "padding": "x" * 300}) end
+end
+
+def test_files()
+  log = Logger.app("shop", "production")
+  check("nothing written, no file", false, File.exist?("log"))
+  log.debug("hidden")
+  log.info("one", {"n": 1})
+  check("line", ["one", 1, "shop"], [lines("log/production.log")[0]["message"], lines("log/production.log")[0]["n"], lines("log/production.log")[0]["tag"]])
+
+  # A moved or deleted file is started afresh.
+  File.rename("log/production.log", "old.log")
+  log.info("two")
+  check("old file", ["one"], lines("old.log").map() do |line| line["message"] end)
+  check("new file", ["two"], lines("log/production.log").map() do |line| line["message"] end)
+
+  ["../x", "", "a/b"].each() do |name|
+    refused = false
+    begin
+      Logging::LogFile.in(name)
+    rescue ArgumentError
+      refused = true
+    end
+    check("name #{name}", true, refused)
+  end
+
+  # A log that can't be written is reported once and doesn't raise (LOG_LEVEL aside, its
+  # lines go to standard output; "error" keeps this one quiet).
+  broken = Logging::LogFile.new("/dev/null/log/x.log")
+  broken.write("")
+  broken.write("")
+end
+
+def test_workers()
+  threads = [Thread.new(worker, 1), Thread.new(worker, 2), Thread.new(worker, 3)]
+  threads.each() do |thread| thread.join() end
+  check("shared file", 600, lines("log/shared.log").length())
+end
+
+def test_queries()
+  log = Logger.app("shop", "queries")
+  RequestLogging.use(log)
+  context = {"query_timer": Logging::QueryTimer.new(TestConnection.new(), log, slow_ms: 10.0)}
+  RequestLogging.call({"method": "POST", "path": "/graphql"}, context, handle)
+  RequestLogging.call({"method": "GET", "path": "/health"}, context, idle)
+  written = lines("log/queries.log")
+  check("events", ["query.slow", "request.completed", "request.completed"], written.map() do |line| line["message"] end)
+  check("slow query", ["slow", true], [written[0]["sql"], written[0]["request_id"] == written[1]["request_id"]])
+  check("count", 3, written[1]["sql_queries"])
+  check("time", true, written[1]["sql_ms"] >= 20.0 && written[1]["sql_ms"] <= written[1]["duration_ms"])
+  check("no queries, no fields", false, written[2].has_key?("sql_queries"))
+
+  # A query that fails is counted, and its error passes through.
+  timer = Logging::QueryTimer.new(TestConnection.new())
+  message = nil
+  begin
+    timer.execute("bad")
+  rescue error: StandardError
+    message = error.message()
+  end
+  check("failure", ["syntax error", 1], [message, timer.count()])
+
+  # An observer hears of every query, with whether it failed.
+  observer = TestObserver.new()
+  timer = Logging::QueryTimer.new(TestConnection.new(), observer: observer)
+  check("query result", 1, timer.execute("slow"))
+  timer.prepare("b").query([2])
+  begin
+    timer.execute("bad")
+  rescue StandardError
+  end
+  check("observed", [["slow", false], ["b", false], ["bad", true]], observer.seen().map() do |entry| [entry[0], entry[2]] end)
+  check("seconds", true, observer.seen()[0][1] >= 0.02 && observer.seen()[0][1] < 5.0)
+end
+
+# Answers as the body says to.
+def answer(request, context)
+  case request["body"]
+  when "missing" then [404, {}, ""]
+  when "graphql"
+    RequestLogging.annotate(request, {"graphql_errors": 1})
+    [200, {}, ""]
+  when "slow"
+    sleep(0.03)
+    [200, {}, ""]
+  else [200, {}, ""]
+  end
+end
+
+def poll(context, body: String, cookie: String = "session=1")
+  RequestLogging.call({"method": "POST", "path": "/graphql", "headers": {"cookie": cookie}, "body": body}, context, answer)
+end
+
+def repeats_logged() -> Int
+  if File.exist?("log/repeats.log") then lines("log/repeats.log").length() else 0 end
+end
+
+# How many lines sending `body` a number of times adds to the log.
+def polls(context, body: String, times: Int, cookie: String = "session=1") -> Int
+  before = repeats_logged()
+  times.times() do |n| poll(context, body, cookie) end
+  repeats_logged() - before
+end
+
+def test_repeats()
+  RequestLogging.use(Logger.app("shop", "repeats"))
+  context = {}
+  check("off by default", 3, polls(context, "a", 3))
+
+  RequestLogging.fold_repeats(0.5, slow_ms: 20.0)
+  check("folded", 1, polls(context, "a", 5))
+  check("another body", 1, polls(context, "b", 1))
+  check("another client", 1, polls(context, "a", 1, "session=2"))
+  check("errors always logged", 2, polls(context, "missing", 2))
+  check("GraphQL errors always logged", 2, polls(context, "graphql", 2))
+  check("slow requests always logged", 2, polls(context, "slow", 2))
+  check("large bodies always logged", 2, polls(context, "x" * 20000, 2))
+
+  sleep(0.6)
+  poll(context, "a")
+  check("counted", 4, lines("log/repeats.log").last()["repeats"])
+  sleep(0.6)
+  poll(context, "a")
+  check("count starts again", false, lines("log/repeats.log").last().has_key?("repeats"))
+  check("no cookie in memory", false, JSON.stringify(context["request_logging_seen"]).include?("session"))
+
+  # The memory of past requests has a limit, and requests past it are still logged.
+  RequestLogging.fold_repeats(60)
+  crowd = {}
+  before = repeats_logged()
+  1200.times() do |n| poll(crowd, "n#{n}") end
+  check("many requests", 1200, repeats_logged() - before)
+  check("remembered", 1000, crowd["request_logging_seen"].length())
+  RequestLogging.fold_repeats(0)
+end
+
+test_files()
+test_repeats()
+test_workers()
+test_queries()
+puts("log file ok")

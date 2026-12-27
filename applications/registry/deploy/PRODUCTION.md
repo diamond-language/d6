@@ -695,6 +695,31 @@ on port 18120 and Skindicate on 18110; the host firewall allows only SSH, 80, an
 443. Caddy is installed but stopped and disabled; its last configuration and the
 pre-migration nginx/Caddy configs are in `/root/proxy-migration-20260925T050335Z`.
 
+## Monitoring
+
+Goblin, Pheint, Skindicate 4, Summit and WhatUp send metrics and request traces to New Relic with the `opentelemetry` cut. The
+license key and the other `OTEL_*` settings are in each one's `/etc/NAME/NAME.env` (root, 0600).
+
+nginx traces the requests it passes to the apps with its own [OpenTelemetry module](https://nginx.org/en/docs/ngx_otel_module.html),
+so one trace shows both parts. Ubuntu doesn't package the module. `nginx-otel/build.sh` builds it from nginx's 0.1.2 source
+for Ubuntu 26.04's nginx 1.28.3, with a patch: the module always sends each visitor's address, browser and full URL, and its
+settings can't turn that off. The apps also report `http.server.queue.duration`, the wait between nginx and a free worker, from
+the `X-Request-Start` header the deploy cut's nginx sites send.
+
+| File on the host | What it is |
+|---|---|
+| `/usr/lib/nginx/modules/ngx_otel_module.so` | the module |
+| `/etc/nginx/modules-enabled/50-otel.conf` | `load_module modules/ngx_otel_module.so;` |
+| `/etc/nginx/conf.d/01-otel.conf` | the settings, from `nginx-otel/01-otel.conf.example` with the license key; root, 0600 |
+
+To switch nginx's part off, delete the two `.conf` files, run `nginx -t` and reload. Ubuntu's security updates keep nginx at
+1.28.3, so they need nothing. **Before upgrading the host to another Ubuntu release, switch it off**: nginx refuses to start with
+a module made for a different version. Then build the module for the new version (its number is in `build.sh`).
+
+
+`newrelic_dashboard.sh` makes or updates the New Relic dashboard, its alerts and the alert email. Run it in your own terminal;
+it asks for a New Relic user key, which it doesn't store.
+
 ## Remaining inputs and checks
 
 - Launch publisher policy is confirmed: operator-approved maintainers with
@@ -1337,3 +1362,83 @@ and revoked credential 116 (30 minutes, publishing only this cut) immediately af
 `tools/verify_registry_launch.d6` verified legbracelet's 9 public cuts, including a locked reinstall. It fails for d6's
 own cuts from `main`, whose inventory has the versions before the ones published from `3.0-prep` (`arel` 0.35.13, with
 0.35.14 public).
+
+On 2026-12-26 UTC we published `ui` 0.1.0 from d6 main `afdfe778` (#842), its first release. The archive SHA-256 is
+`82d63d32a9562e3657cbf0ace305433304bd7e0ba2c578f08b412feb28aa0589`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-020410-pre-ui`). We shredded the local file and revoked
+credential 117 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
+upload, and a clean `facet install` of it matched. `tools/verify_registry_launch.d6` still stops at `arel` when run from
+`main`, for the reason above.
+
+On 2026-12-26 UTC we published `calls` 0.3.0 from d6 `3.0-prep` `1f4a7212` (#843). The archive SHA-256 is
+`79073a11ccbdd256229072dc0acd1e63e6a3ec52f00ee47652724ea92fbf9c16`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-033356-pre-calls`). We shredded the local file and
+revoked credential 118 (30 minutes, publishing only this cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified the 41 public cuts `3.0-prep` lists, including a locked reinstall.
+
+On 2026-12-26 UTC we published `calls` 0.4.0 from d6 `3.0-prep` `93ab17ad` (#844). The archive SHA-256 is
+`162bc41c0eedc7b5c3fddfabc8aec06e545f004291e2bdd22e03e5295a4fd3d9`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-041241-pre-calls`). We shredded the local file and
+revoked credential 119 (30 minutes, publishing only this cut) immediately after publication.
+`tools/verify_registry_launch.d6` verified the 41 public cuts `3.0-prep` lists, including a locked reinstall.
+
+On 2026-12-26 UTC we published `ui` 0.1.1 from d6 main `ab1f88a0` (#845). The archive SHA-256 is
+`12b15e7ad12f6a340fcac7165a9e4b322badaecbdf5a46806995484aca5e19f4`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-131743-pre-ui`). We shredded the local file and revoked
+credential 120 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
+upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-26 UTC we published `logger` 0.6.4, `graphql` 0.4.3 and `deploy` 0.5.2 from d6 main `010ba39b` (#846). The archive
+SHA-256s are `85b2e97692f8b178b03d9a4a1e8a382d488e5d04f5443a5260016eb9941a765a`,
+`7f720659c8ca3c8377d15bf46013d45f7d45e729dc52323ec38eb4f60cbf0589` and
+`0983d431bff4ccfc9cb2a7de875cc077ecf5b2393740ce66237083a5fbf92aea`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-145017-pre-logger-graphql-deploy`). We shredded the local file and revoked credential 121
+(30 minutes, publishing only these cuts) immediately after publication. The archives were verified after upload.
+`tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-26 UTC we published `logger` 0.6.5 from d6 main `c61bb97c` (#847). The archive SHA-256 is
+`a87bbee88b7890c6e3de131e70ce0e1ae27890f137ad0252add6b74025544f87`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-26-211346-pre-logger`). We shredded the local file and revoked
+credential 122 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
+upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-27 UTC we published `opentelemetry` 0.1.0 (new), `logger` 0.6.6 and `graphql` 0.4.4 from d6 main `0366f9fe` (#848).
+The archive SHA-256s are `9a870eff41d55075b017f2521b93f5bbfd75d10ecf8b8c70e7a1516b82acdb12`,
+`1e16b6879b157c02fe7fa4d96fdc7347af1b405bf1f25414b1ac65aced68b2ed` and
+`49038966961818057f0bbfa1b08db2c2fdbfffd2cf6a24b8ba85546162c119eb`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-27-030150-pre-logger-graphql-opentelemetry`). We shredded the local
+file and revoked credential 123 (30 minutes, publishing only these cuts) immediately after publication. The archives were
+verified after upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-27 UTC we published `opentelemetry` 0.1.1 from d6 main `b15051be` (#849). The archive SHA-256 is
+`cc8b2b34afbcdbb7ddb340910f833fb047b92193911fc8f55c9e69f8e5bb72cc`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-27-040303-pre-opentelemetry`). We shredded the local file and
+revoked credential 124 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
+upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-27 UTC we published `logger` 0.6.7 and `opentelemetry` 0.1.2 from d6 main `0902237b` (#851). The archive SHA-256s are
+`aed229197a467e277a6edddd976a648e5b4410241523672e7e8db427aa8b5af9` and
+`57cba94ba7496a6af3f0d0f833b7206efb55accbe79bba77109d3e140e8fdd0e`. The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-27-043026-pre-logger-opentelemetry`). We shredded the local file and revoked
+credential 125 (30 minutes, publishing only these cuts) immediately after publication. Both archives were verified after upload.
+`tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-27 UTC we published `opentelemetry` 0.2.0, `graphql` 0.4.5 and `deploy` 0.5.3 from d6 main `a287587e` (#852). The archive
+SHA-256s are `36b6d0cd95b687e0efdb1db1966f8c1116d1a320d4ef5db6d8fb03a825d9241e`,
+`c6ba8a28a80b0d1a7f332bdbe1a47f5cece7bbecc5cbd84b783bcd5470aa2d6b` and
+`e4339660ae076fad499a4baf4033b1ed3333128e130e4d7f9313acc8641d6271`. The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-27-051656-pre-graphql-deploy-opentelemetry`). We shredded the local file and revoked credential 126 (30 minutes, publishing only these
+cuts) immediately after publication. The archives were verified after upload. `tools/verify_registry_launch.d6` still stops at
+`arel` when run from `main`, for the reason above.
+
+On 2026-12-27 UTC we published `opentelemetry` 0.2.1 from d6 main `a1ecdd8d` (#853). The archive SHA-256 is
+`c11afb762b48eb8c5165e9c83cad389c53494a40f3539ed4bb69050036178417`. The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-27-061115-pre-opentelemetry`). We shredded the local file and revoked credential
+127 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after upload.
+`tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-27 UTC we published `ui` 0.2.0 from d6 main `1b96d984` (#854). The archive SHA-256 is
+`ef79e8b7517dde9ecb99839ecdc45da5f11ac10bc02d8d360b40341167a76aa8`. The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-27-073859-pre-ui`). We shredded the local file and revoked credential
+128 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after upload.
+`tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.

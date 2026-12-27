@@ -1,0 +1,26 @@
+/* light-dark() picks the first color in light mode and the second in dark mode. */
+:root[data-theme="summit"] {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f3ec, #181a17);
+  --surface: light-dark(#fffdf8, #20231f);
+  --sunken: light-dark(#efebe2, #151714);
+  --text: light-dark(#24221e, #ecebe5);
+  --muted: light-dark(#6c675d, #a3a197);
+  --line: light-dark(#e0dacd, #34382f);
+  --accent: light-dark(#2f6b4f, #6fbf93);
+  --accent-ink: light-dark(#ffffff, #10231a);
+  --accent-soft: light-dark(#e2efe7, #23382c);
+  --good: light-dark(#23573f, #8fd3ad);
+  --good-soft: light-dark(#e2efe7, #23382c);
+  --warn: light-dark(#7a4f0c, #ecc27c);
+  --warn-soft: light-dark(#f8ebcf, #3b2f1a);
+  --info: light-dark(#24221e, #ecebe5);
+  --info-soft: light-dark(#e2efe7, #23382c);
+  --danger: light-dark(#a63b2f, #f0907f);
+  --danger-ink: light-dark(#ffffff, #35110b);
+  --danger-soft: light-dark(#f7e3df, #3d2420);
+  --shadow:
+    0 1px 2px light-dark(rgb(36 34 30 / 6%), rgb(0 0 0 / 30%)),
+    0 4px 16px light-dark(rgb(36 34 30 / 6%), rgb(0 0 0 / 25%));
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}

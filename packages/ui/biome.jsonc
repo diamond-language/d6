@@ -1,0 +1,32 @@
+// Biome lints and formats the frontend: `npm run lint` checks, `npm run format` fixes.
+// The same rules as the apps, which check their copy of lib/ui/browser with them.
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "javascript": { "formatter": { "quoteStyle": "double" } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "a11y": {
+        // Each autofocused field is one the user has just opened: a dialog, a "New …" page or an inline editor.
+        "noAutofocus": "off"
+      },
+      "style": {
+        // Satisfying it means reordering the stylesheets, which changes which rule wins.
+        "noDescendingSpecificity": "off"
+      }
+    },
+    "domains": { "react": "recommended", "test": "recommended" }
+  },
+  "overrides": [
+    {
+      // A test that guesses wrong fails, which is what a non-null assertion there should do.
+      "includes": ["**/*.test.ts", "**/*.test.tsx", "gallery/test/**"],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+    }
+  ],
+  "assist": { "actions": { "source": { "organizeImports": "on" } } }
+}

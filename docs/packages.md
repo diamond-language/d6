@@ -442,6 +442,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `mustache` | Mustache templates rendered at run time |
 | `mysql` | MySQL and MariaDB over a socket, without a client library |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |
+| `opentelemetry` | Send metrics and traces to New Relic, Datadog, Grafana or any other OpenTelemetry service |
 | `postgresql` | PostgreSQL over a socket, without libpq |
 | `presence` | Combine session heartbeats into online status with SQLite |
 | `rack` | Compose HTTP request middleware |
@@ -452,6 +453,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `stealth` | A coming-soon page in front of an unreleased app, with beta keys and invite requests |
 | `terminal` | Keys, text widths and redraws for full-screen terminal programs |
 | `toml` | Read and write TOML 1.0 configuration files |
+| `ui` | React components and a stylesheet to copy into a web app, themed by CSS variables |
 | `websocket` | WebSocket handshake and framing with [custom client transports](networking.md#http-and-websocket-client-transports) |
 | `window` | Desktop windows showing a web page that can call d6 functions (needs the `d6-window` helper, Linux for now) |
 

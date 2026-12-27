@@ -1,0 +1,118 @@
+module OpenTelemetry
+  ## [`rack`](https://github.com/diamond-language/d6/tree/main/packages/rack) middleware that times every
+  ## request as `http.server.request.duration`, the name services build their web dashboards from.
+  class Http
+    METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE", "QUERY"]
+
+    # What describes a request in both its measurement and its trace.
+    def self.attributes(request, status: Int, error) -> Hash
+      # A client can send any method, so an unknown one doesn't get a series of its own.
+      method = if METHODS.include?(request["method"]) then request["method"] else "_OTHER" end
+      scheme = if (request["headers"] || {})["x-forwarded-proto"] == "https" then "https" else "http" end
+      attributes = {"http.request.method": method, "url.scheme": scheme, "http.response.status_code": status}
+      if error != nil then attributes["error.type"] = error end
+      attributes.merge(request["otel_attributes"] || {})
+    end
+
+    def self.record(request, started: Float, status: Int, error)
+      attributes = Http.attributes(request, status, error)
+      duration = OpenTelemetry.meter().histogram("http.server.request.duration", unit: "s", description: "Duration of HTTP server requests.")
+      duration.record(Time.monotonic() - started, attributes)
+      if Tracing.current() == nil then return nil end
+      # "POST /graphql browse". The path itself isn't sent, since it can hold ids.
+      name = [attributes["http.request.method"], attributes["http.route"], attributes["graphql.root_field"]].compact().join(" ")
+      # The id on the request's log lines, to find them from the trace.
+      if request["request_id"] != nil then attributes["request_id"] = request["request_id"] end
+      Tracing.finish(name, Tracing::SERVER, started, attributes, error || request["otel_error"])
+    end
+
+    # Seconds since the proxy passed the request on, from its X-Request-Start header
+    # ("t=1700000000.123", what nginx's $msec holds), or nil.
+    def self.queued(request)
+      header = (request["headers"] || {})["x-request-start"]
+      if header == nil then return nil end
+      found = header.match(/\A(?:t=)?([0-9]{10}\.[0-9]{1,6})\z/)
+      if found == nil then return nil end
+      waited = Time.now().to_f() - found[1].to_f()
+      # The proxy's clock has whole milliseconds, so a request that didn't wait can seem to arrive early.
+      if waited < 0.0 then 0.0 else waited end
+    end
+
+    # The proxy's trace, from "00-TRACE_ID-SPAN_ID-FLAGS", or nil. https://www.w3.org/TR/trace-context/
+    def self.parent(request)
+      header = (request["headers"] || {})["traceparent"]
+      if header == nil then return nil end
+      found = header.match(/\A[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]([0-9a-f])/)
+      if found == nil then return nil end
+      {"trace": found[1], "span": found[2], "sampled": ["1", "3", "5", "7", "9", "b", "d", "f"].include?(found[3])}
+    end
+
+    # Starts tracing the request, if it is one to trace.
+    def self.begin_trace(request)
+      # Another request's trace is over even if its handler still runs, as a WebSocket's does.
+      Tracing.abandon()
+      config = OpenTelemetry.meter().config()
+      if !config.traces?() then return nil end
+      parent = if config.trust_context() then Http.parent(request) else nil end
+      wanted = if parent == nil then Tracing.sampled?(config.trace_ratio()) else parent["sampled"] end
+      if wanted then Tracing.open(parent) end
+    end
+
+    ## The middleware. Put it first, or right after `RequestLogging.call`.
+    ##
+    ## ```ruby
+    ## require_cut "rack"
+    ## require_cut "opentelemetry"
+    ##
+    ## class Shop
+    ##   def self.route(request, context)
+    ##     OpenTelemetry::Http.annotate(request, {"http.route": "/orders/{id}"})
+    ##     [200, {"Content-Type": "text/plain"}, "order"]
+    ##   end
+    ## end
+    ##
+    ## chain = rack_compose([OpenTelemetry::Http.call], Shop.route)
+    ## rack_run_chain(chain, 0, {"method": "GET", "path": "/orders/7", "headers": {}}, {})[0]   # => 200
+    ## ```
+    def self.call(request, context, forward)
+      if !OpenTelemetry.meter().config().on?() then return forward(request, context) end
+      # A WebSocket's handler runs for as long as the socket is open, which is not a request's
+      # duration, and other requests run in between.
+      if (request["headers"] || {})["upgrade"] != nil
+        Tracing.abandon()
+        return forward(request, context)
+      end
+      queued = Http.queued(request)
+      if queued != nil
+        waiting = OpenTelemetry.meter().histogram("http.server.queue.duration", unit: "s",
+          description: "Time a request waited between the proxy and the program",
+          bounds: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30])
+        waiting.record(queued)
+      end
+      Http.begin_trace(request)
+      started = Time.monotonic()
+      begin
+        response = forward(request, context)
+      rescue error: StandardError
+        Http.record(request, started, 500, error.class().to_s())
+        raise error
+      end
+      # A handler that took over the connection returns nil.
+      if response == nil
+        Tracing.abandon()
+        return nil
+      end
+      status = response[0]
+      Http.record(request, started, status, if status >= 500 then status.to_s() else nil end)
+      response
+    end
+
+    ## Adds attributes to this request's measurement. `http.route` is the useful one: the route's
+    ## pattern, never the path itself, which has a different value for every id.
+    def self.annotate(request, attributes: Hash)
+      known = request["otel_attributes"]
+      request["otel_attributes"] = if known == nil then attributes else known.merge(attributes) end
+      nil
+    end
+  end
+end

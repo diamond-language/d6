@@ -255,7 +255,9 @@ for name in $names; do
 done
 [[ "$count" -gt 50 ]] || fail "reserved-name extraction found only $count names"
 
-# A web project also cannot take its dependencies' names or their classes.
+# A web project also cannot take its dependencies' names or their top-level classes. A class
+# nested in a module can't collide: a project named `app` may define `App` beside `GraphQL::App`.
+top_level='^(class|module|struct) [A-Z][A-Za-z0-9]*'
 web_deps="gremlin rack http logger"
 for dep in $web_deps; do
     refuses 64 "already uses" new web "$dep"
@@ -263,7 +265,7 @@ for dep in $web_deps; do
     for transitive in $(client deps "$root/packages/$dep/Cutfile"); do
         [[ " $web_deps " == *" $transitive "* ]] || fail "web dependency $dep needs $transitive, which is not reserved"
     done
-    for name in $(grep -rhoE '^\s*(class|module|struct) [A-Z][A-Za-z0-9]*' "$root/packages/$dep/lib" | awk '{print $2}' | sort -u); do
+    for name in $(grep -rhoE "$top_level" "$root/packages/$dep/lib" | awk '{print $2}' | sort -u); do
         check_reserved web "$name"
     done
 done
@@ -282,11 +284,7 @@ for dep in $graphql_deps; do
         [[ " $graphql_deps " == *" $transitive "* ]] ||
             fail "graphql dependency $dep needs $transitive, which is not reserved"
     done
-    # Only top-level names can collide: graphql nests its classes in `module GraphQL`, so a
-    # project named `app` may define `App` beside `GraphQL::App`.
-    pattern='^\s*(class|module|struct) [A-Z][A-Za-z0-9]*'
-    [[ "$dep" == graphql ]] && pattern='^(class|module|struct) [A-Z][A-Za-z0-9]*'
-    for name in $(grep -rhoE "$pattern" "$root/packages/$dep/lib" | awk '{print $2}' | sort -u); do
+    for name in $(grep -rhoE "$top_level" "$root/packages/$dep/lib" | awk '{print $2}' | sort -u); do
         check_reserved graphql "$name"
     done
 done

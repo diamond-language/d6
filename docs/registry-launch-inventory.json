@@ -152,14 +152,14 @@
     },
     {
       "archive": "deploy.tar",
-      "code_sha256": "b77e6845f1356af90b7bd9268f65c7073d9d0fb6b706e5ef7a8d00c5f9b55f85",
+      "code_sha256": "8341f5d3b252d1a47fcd89d3f1195f93a1280a5bcb7b52eb216decd44576f72f",
       "dependencies": {
         "toml": "^0.1.4"
       },
       "name": "deploy",
-      "sha256": "984d66e44d74fe9ea4fb2b250c44d0b2037a53753fb31dbf310797bb79c4eb44",
-      "size": 90112,
-      "version": "0.5.1"
+      "sha256": "e4339660ae076fad499a4baf4033b1ed3333128e130e4d7f9313acc8641d6271",
+      "size": 93184,
+      "version": "0.5.3"
     },
     {
       "archive": "div.tar",
@@ -172,14 +172,14 @@
     },
     {
       "archive": "graphql.tar",
-      "code_sha256": "57546220a63e357c27ff222104b94c05cafb30d8d52438c8e3ee1a8e2eda5877",
+      "code_sha256": "30c967912778670f6fcaf3a1a455053b6df2534dca19dc70e43ecdd7e70521e8",
       "dependencies": {},
       "name": "graphql",
-      "published_sha256": "ec8792ecc6a30b2cd7c810eced65456ef27f3a8ac8ac1c29d3d691ab8d5b0445",
-      "published_size": 259072,
-      "sha256": "c3698381efe408d9fa7a146984f3e8ba698df26b7e69a5650ec612fa48be955d",
-      "size": 259072,
-      "version": "0.4.2"
+      "published_sha256": "c6ba8a28a80b0d1a7f332bdbe1a47f5cece7bbecc5cbd84b783bcd5470aa2d6b",
+      "published_size": 267776,
+      "sha256": "7ca7561dae5cf9078ceaac842eaf0051cbf2b1447170facda50ac7c66513a4ac",
+      "size": 267776,
+      "version": "0.4.5"
     },
     {
       "archive": "graphsql.tar",
@@ -197,12 +197,12 @@
     },
     {
       "archive": "logger.tar",
-      "code_sha256": "4b82638504c921281779f8960562508a33b148101553687c1cf15a2f61cac214",
+      "code_sha256": "3bb1ac282432b985da242a5694be7551df2976e17d17a01bd60c55e6b6156385",
       "dependencies": {},
       "name": "logger",
-      "sha256": "65d413e4970048782219b87f12dc78dd5a02e41d873751c4613bc41935fd1724",
-      "size": 31232,
-      "version": "0.6.3"
+      "sha256": "aed229197a467e277a6edddd976a648e5b4410241523672e7e8db427aa8b5af9",
+      "size": 51200,
+      "version": "0.6.7"
     },
     {
       "archive": "gremlin.tar",
@@ -345,6 +345,17 @@
       "version": "0.2.7"
     },
     {
+      "archive": "opentelemetry.tar",
+      "code_sha256": "1e020c89a009619a1f549719e3a0ae963cac1471ebb365f75266950286456315",
+      "dependencies": {
+        "http": "^0.2.8"
+      },
+      "name": "opentelemetry",
+      "sha256": "c11afb762b48eb8c5165e9c83cad389c53494a40f3539ed4bb69050036178417",
+      "size": 86528,
+      "version": "0.2.1"
+    },
+    {
       "archive": "presence.tar",
       "code_sha256": "bb0a770cfb465274093d2f1342a72024ed4adbae72713e7dc08a8d75b677de1c",
       "dependencies": {},
@@ -417,6 +428,15 @@
       "sha256": "3446f831e8b0a068c60f87e39e143ccb1442c7723ebf508e31b672def4d5bd3b",
       "size": 31744,
       "version": "0.3.1"
+    },
+    {
+      "archive": "ui.tar",
+      "code_sha256": "92e8fde0ab6fc59a924c19df01ebf9ea4d169b7dade59105ffd851544dddaee9",
+      "dependencies": {},
+      "name": "ui",
+      "sha256": "ef79e8b7517dde9ecb99839ecdc45da5f11ac10bc02d8d360b40341167a76aa8",
+      "size": 44032,
+      "version": "0.2.0"
     },
     {
       "archive": "window.tar",

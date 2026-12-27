@@ -1,0 +1,50 @@
+module OpenTelemetry
+  ## Reports the process's memory, CPU time, threads and age with each send, on Linux. They
+  ## belong to the whole process, so in a server with several workers only one should report them.
+  class ProcessMetrics
+    # The system reports totals and the instruments take changes, so this keeps the last total.
+    def self.change(name: String, total)
+      before = @@totals[name] || 0
+      @@totals[name] = total
+      total - before
+    end
+
+    def self.read(meter: Meter)
+      # The program's name is in parentheses and can hold spaces, so count from after it.
+      stat = File.read("/proc/self/stat")
+      after = stat[stat.rindex(")") + 2, stat.length()].split(" ")
+      # Clock ticks, 100 a second on Linux.
+      cpu = meter.counter("process.cpu.time", unit: "s", description: "Total CPU seconds broken down by different CPU modes.")
+      cpu.add(ProcessMetrics.change("user", after[11].to_i() / 100.0), {"cpu.mode": "user"})
+      cpu.add(ProcessMetrics.change("system", after[12].to_i() / 100.0), {"cpu.mode": "system"})
+      resident = File.read("/proc/self/status").match(/VmRSS:\s+([0-9]+) kB/)
+      if resident != nil
+        memory = meter.up_down_counter("process.memory.usage", unit: "By", description: "The amount of physical memory in use.")
+        memory.add(ProcessMetrics.change("memory", resident[1].to_i() * 1024))
+      end
+      threads = meter.up_down_counter("process.thread.count", unit: "{thread}", description: "Process threads count.")
+      threads.add(ProcessMetrics.change("threads", after[17].to_i()))
+      uptime = meter.gauge("process.uptime", unit: "s", description: "The time the process has been running.")
+      uptime.set(Time.monotonic() - @@started)
+    end
+
+    ## Starts reporting them on this worker's meter. Calling it again changes nothing, and off
+    ## Linux it does nothing.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## OpenTelemetry::ProcessMetrics.start()
+    ## ```
+    def self.start()
+      meter = OpenTelemetry.meter()
+      if !meter.enabled?() || @@meter == meter || !File.exist?("/proc/self/stat") then return nil end
+      @@meter = meter
+      @@started = Time.monotonic()
+      @@totals = {}
+      meter.observe() do
+        ProcessMetrics.read(meter)
+      end
+    end
+  end
+end

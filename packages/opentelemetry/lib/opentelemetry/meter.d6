@@ -1,0 +1,228 @@
+module OpenTelemetry
+  ## Makes instruments and collects what they measured: `OpenTelemetry.meter()`.
+  ##
+  ## Attributes split a measurement up, such as `{"plan": "pro"}`. Use ones with few values: each
+  ## different set is a series that services charge for, so never a user's id or a full URL.
+  class Meter
+    # Nanoseconds since 1970.
+    def self.now() -> Int = (Time.now().to_f() * 1000000).to_i() * 1000
+
+    # Sends one encoded batch of metrics, or an Array of traces. Returns nil, or what went wrong.
+    def self.send(shipping: Hash, kind: String, data, resource)
+      [url, headers] = shipping[kind]
+      if kind == "traces" then return Spans.send(data, resource, url, headers, shipping["timeout_ms"], shipping["gzip"]) end
+      Exporter.send(url, headers, data, shipping["timeout_ms"], shipping["gzip"])
+    end
+
+    # The body of a thread that sends both. Returns the two problems.
+    def self.send_both(shipping: Hash, payload, traces: Array, resource: Hash) -> Hash
+      problems = {}
+      if payload != nil then problems["metrics"] = Meter.send(shipping, "metrics", payload, nil) end
+      if !traces.empty?() then problems["traces"] = Meter.send(shipping, "traces", traces, resource) end
+      problems
+    end
+
+    attr_reader config: Config
+
+    def initialize(config: Config)
+      @config = config
+      @instruments = {}
+      @observers = []
+      @started = Meter.now()
+      @next_send = Time.monotonic() + config.interval()
+      @sending = nil
+      @next_traces = Time.monotonic() + config.trace_interval()
+      @problems = {}
+    end
+
+    ## Whether measurements are kept and sent. False until an endpoint is set.
+    def enabled?() -> Bool = @config.enabled?()
+
+    ## The counter called `name`, made on first use. `unit` is a [UCUM](https://ucum.org) unit:
+    ## `s`, `By`, or a noun in braces such as `{order}`.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## orders = OpenTelemetry.meter().counter("orders.placed", unit: "{order}", description: "Orders placed")
+    ## orders.add(1, {"plan": "pro"})
+    ## orders.name()   # => "orders.placed"
+    ## ```
+    def counter(name: String, unit: String = "1", description: String = "") -> Counter
+      @instruments[name] ||= Counter.new(self, name, unit, description)
+    end
+
+    ## An up-down counter, for a total that can shrink.
+    def up_down_counter(name: String, unit: String = "1", description: String = "") -> UpDownCounter
+      @instruments[name] ||= UpDownCounter.new(self, name, unit, description)
+    end
+
+    ## A gauge, for a value that is measured and not added up.
+    def gauge(name: String, unit: String = "1", description: String = "") -> Gauge
+      @instruments[name] ||= Gauge.new(self, name, unit, description)
+    end
+
+    ## A histogram, for durations and sizes. `bounds` are its buckets' upper bounds, in the same
+    ## unit as the values; the default suits seconds.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## sizes = OpenTelemetry.meter().histogram("upload.size", unit: "By", bounds: [1000, 100000, 10000000])
+    ## sizes.record(52000, {"type": "image"})
+    ## ```
+    def histogram(name: String, unit: String = "s", description: String = "", bounds: Array = Histogram::BOUNDS) -> Histogram
+      @instruments[name] ||= Histogram.new(self, name, unit, description, bounds)
+    end
+
+    ## Times the block and records the seconds in `histogram(name)`, with `error.type` if it
+    ## raised. Returns what the block returned.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## total = OpenTelemetry.meter().time("report.duration", {"kind": "daily"}) do
+    ##   6 * 7
+    ## end
+    ## total   # => 42
+    ## ```
+    def time(name: String, attributes: Hash = {}, &block)
+      started = Time.monotonic()
+      begin
+        result = block()
+      rescue error: StandardError
+        self.histogram(name).record(Time.monotonic() - started, attributes.merge({"error.type": error.class().to_s()}))
+        raise error
+      end
+      self.histogram(name).record(Time.monotonic() - started, attributes)
+      result
+    end
+
+    ## Runs the block just before each send, to set gauges that are only worth reading then.
+    def observe(&block)
+      @observers.push(block)
+      nil
+    end
+
+    ## Starts sending what was measured, if the export interval has passed.
+    def tick()
+      now = Time.monotonic()
+      metrics = self.enabled?() && now >= @next_send
+      traces = @config.traces?() && now >= @next_traces
+      if !metrics && !traces then return nil end
+      # Set first: the observers record too, which comes back here.
+      if metrics then @next_send = now + @config.interval() end
+      if traces then @next_traces = now + @config.trace_interval() end
+      begin
+        if Outbox.attended?() then self.queue(metrics) else self.send_alone(metrics) end
+      rescue error: StandardError
+        # Often called from a request, which must not fail because of its metrics.
+        Config.report("metrics were not sent: #{error.class()}: #{error.message()}")
+      end
+      nil
+    end
+
+    # Leaves what was measured for the thread that calls OpenTelemetry.deliver. Without room,
+    # metrics keep adding up and traces keep waiting until next time.
+    def queue(metrics: Bool)
+      if !Outbox.full?()
+        traces = Tracing.take()
+        if !traces.empty?() then Outbox::WAITING.try_send(["traces", traces, @config.resource()]) end
+      end
+      if metrics && !Outbox.full?()
+        payload = self.collect()
+        if payload != nil then Outbox::WAITING.try_send(["metrics", payload, nil]) end
+      end
+      nil
+    end
+
+    # Starts a thread for this send, unless the last one is still going: a slow service gets
+    # one request at a time, and meanwhile the numbers keep adding up.
+    def send_alone(metrics: Bool)
+      if @sending != nil && @sending.alive?() then return nil end
+      self.finish()
+      self.start(metrics)
+      nil
+    end
+
+    ## Sends everything now and waits for it. Returns whether the service accepted it.
+    def flush() -> Bool
+      if !@config.on?() then return true end
+      self.finish()
+      @next_send = Time.monotonic() + @config.interval()
+      self.start(true)
+      self.finish()
+    end
+
+    # OpenTelemetry.deliver: sends what the outbox holds.
+    def deliver() -> Int
+      if !@config.on?() then return 0 end
+      Outbox.attend()
+      sent = 0
+      deadline = Time.monotonic() + @config.timeout_ms() / 1000.0
+      # Only this thread takes from it, so an item that is there stays there.
+      while Outbox::WAITING.size() > 0
+        left = ((deadline - Time.monotonic()) * 1000).to_i()
+        if left <= 0 then return sent end
+        [kind, data, resource] = Outbox::WAITING.receive()
+        problem = Meter.send(self.shipping(left), kind, data, resource)
+        self.report(kind, problem)
+        if problem == nil then sent += 1 end
+      end
+      sent
+    end
+
+    # What a send needs, as plain values that can go to another thread.
+    def shipping(timeout_ms: Int) -> Hash = {"metrics": [@config.endpoint(), @config.headers()],
+      "traces": [@config.trace_endpoint(), @config.trace_headers()], "timeout_ms": timeout_ms, "gzip": @config.gzip()}
+
+    # Says how a send went. The same problem is only reported once until something else happens.
+    def report(kind: String, problem) -> Bool
+      before = @problems[kind]
+      if problem != nil && problem != before then Config.report("#{kind} were not sent: #{problem}") end
+      if problem == nil && before != nil then Config.report("#{kind} are being sent again") end
+      @problems[kind] = problem
+      problem == nil
+    end
+
+    # Hands what was measured to a thread that sends it.
+    def start(metrics: Bool)
+      payload = if metrics && self.enabled?() then self.collect() else nil end
+      traces = Tracing.take()
+      if payload == nil && traces.empty?() then return nil end
+      @sending = Thread.new(Meter.send_both, self.shipping(@config.timeout_ms()), payload, traces, @config.resource())
+      nil
+    end
+
+    # Waits for the last send and reports how it went.
+    def finish() -> Bool
+      if @sending == nil then return true end
+      problems = @sending.join()
+      @sending = nil
+      accepted = true
+      problems.each() do |kind, problem| if !self.report(kind, problem) then accepted = false end end
+      accepted
+    end
+
+    # Everything measured, as an ExportMetricsServiceRequest, or nil when there is nothing.
+    def collect()
+      @observers.each() do |observer|
+        begin
+          observer()
+        rescue error: StandardError
+          Config.report("an observer failed: #{error.class()}: #{error.message()}")
+        end
+      end
+      now = Meter.now()
+      metrics = []
+      @instruments.each() do |name, instrument|
+        since = if instrument.resets?(@config.delta()) then @collected || @started else @started end
+        encoded = instrument.encode(since, now, @config.delta())
+        if encoded != nil then metrics.push(Wire.bytes(2, encoded)) end
+      end
+      @collected = now
+      if metrics.empty?() then return nil end
+      Wire.envelope(@config.resource(), metrics.join(""))
+    end
+  end
+end

@@ -1,0 +1,150 @@
+module OpenTelemetry
+  ## Counts what became of each message a [`heimdall`](https://github.com/diamond-language/d6/tree/main/packages/heimdall)
+  ## mailer tried to send, as `mail.messages`, and passes the events on to a logger. Give one to
+  ## `Heimdall::Mailer.new` as its logger.
+  class MailLog
+    RESULTS = {"mail.sent": "sent", "mail.retry": "retried", "mail.dropped": "dropped"}
+
+    ## `log` is a Logger, or nil to only count.
+    def initialize(log = nil)
+      @log = log
+    end
+
+    def info(event: String, fields: Hash = {})
+      self.count(event)
+      if @log != nil then @log.info(event, fields) end
+    end
+
+    def warn(event: String, fields: Hash = {})
+      self.count(event)
+      if @log != nil then @log.warn(event, fields) end
+    end
+
+    def error(event: String, fields: Hash = {})
+      self.count(event)
+      if @log != nil then @log.error(event, fields) end
+    end
+
+    # mail.failed isn't counted: mail.retry or mail.dropped follows it.
+    def count(event: String)
+      result = RESULTS[event]
+      if result == nil then return nil end
+      OpenTelemetry.meter().counter("mail.messages", unit: "{message}", description: "Attempts to send a message").add(1, {"result": result})
+    end
+  end
+
+  ## Measures how late a [`gremlin`](https://github.com/diamond-language/d6/tree/main/packages/gremlin) worker's ticks start,
+  ## as `worker.delay`. A late tick waited for a request to let go of the worker, as any other request then did.
+  class Workers
+    ## Give it to the server: `gremlin_serve(..., on_event: OpenTelemetry::Workers.event)`.
+    def self.event(event, context)
+      if event["type"] != "tick" || !OpenTelemetry.meter().enabled?() then return nil end
+      late = event["started_at"] - event["scheduled_at"]
+      delay = OpenTelemetry.meter().histogram("worker.delay", unit: "s", description: "How late a worker's tick started",
+        bounds: [0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 5, 10])
+      delay.record(if late < 0 then 0.0 else late end)
+    end
+  end
+
+  ## Totals read from the database just before each send, such as how many orders there are. Start
+  ## them on one thread only, or every worker reports the same totals.
+  class Totals
+    ## `db` answers `query(sql)` with an Array of Hashes, as `SQLite3.open` does.
+    def initialize(db)
+      @db = db
+      @counts = []
+      @outbox = nil
+      @files = nil
+    end
+
+    ## Adds a gauge set to the column `n` of each row `sql` returns. Its other columns become attributes.
+    ##
+    ## ```ruby
+    ## totals.count("shop.orders", "{order}", "Orders", "SELECT status, COUNT(*) AS n FROM orders GROUP BY status")
+    ## ```
+    def count(name: String, unit: String, description: String, sql: String) -> Totals
+      @counts.push([name, unit, description, sql])
+      self
+    end
+
+    ## Reports a heimdall mail outbox: `mail.waiting` and `mail.oldest_age`.
+    def mail(table: String = "mail_outbox") -> Totals
+      @outbox = table
+      self
+    end
+
+    ## Reports the size of a SQLite database and its write-ahead log as `database.file.size`.
+    def sqlite_files(path: String) -> Totals
+      @files = {"main": path, "wal": "#{path}-wal"}
+      self
+    end
+
+    ## Reads them before each send from now on.
+    def start()
+      meter = OpenTelemetry.meter()
+      if !meter.enabled?() then return nil end
+      totals = self
+      meter.observe() do
+        totals.read()
+      end
+    end
+
+    def read()
+      meter = OpenTelemetry.meter()
+      @counts.each() do |entry|
+        [name, unit, description, sql] = entry
+        gauge = meter.gauge(name, unit: unit, description: description)
+        @db.query(sql).each() do |row|
+          attributes = {}
+          row.each() do |column, value| if column != "n" then attributes[column] = value end end
+          gauge.set(row["n"], attributes)
+        end
+      end
+      if @outbox != nil
+        row = @db.query("SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM #{@outbox}")[0]
+        meter.gauge("mail.waiting", unit: "{message}", description: "Messages not sent yet").set(row["n"])
+        age = if row["oldest"] == nil then 0 else Time.now().to_i() - row["oldest"] end
+        meter.gauge("mail.oldest_age", unit: "s", description: "Age of the oldest message not sent yet").set(age)
+      end
+      if @files != nil
+        size = meter.gauge("database.file.size", unit: "By", description: "Size of the database's files")
+        @files.each() do |file, path| if File.exist?(path) then size.set(File.size(path), {"file": file}) end end
+      end
+      nil
+    end
+  end
+
+  ## A thread that sends everything the workers measure, and reports the process's memory and CPU
+  ## time. Start one before the server when the program has no background thread of its own.
+  class Sender
+    ## Starts the thread and returns it, or returns nil when no service is set. `setup` runs on
+    ## the thread first: it calls `OpenTelemetry.configure` and can start `Totals`. It can't use
+    ## variables from around it.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## def set_up() = OpenTelemetry.configure("shop")
+    ## OpenTelemetry::Sender.start(set_up)   # => nil
+    ## ```
+    def self.start(setup, seconds: Float = 5.0)
+      if !Config.new(ENV, "", {}).on?() then return nil end
+      Thread.new(Sender.run, setup, seconds)
+    end
+
+    def self.run(setup, seconds: Float)
+      # Before anything can fail, so the workers never wait for a thread that isn't there.
+      begin
+        setup()
+        ProcessMetrics.start()
+      rescue error: StandardError
+        Config.report("the sender's setup failed: #{error.class()}: #{error.message()}")
+      end
+      while true
+        OpenTelemetry.tick()
+        OpenTelemetry.deliver()
+        sleep(seconds)
+      end
+    end
+  end
+end
