@@ -44,7 +44,7 @@ def spans() -> Hash
 end
 
 def configure(more: Hash = {})
-  OpenTelemetry.configure("test", {}, {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1"}.merge(more))
+  OpenTelemetry.configure("test", {}, {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1", "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta"}.merge(more))
 end
 
 # A GraphQL server with a field that runs a query and one that fails.
