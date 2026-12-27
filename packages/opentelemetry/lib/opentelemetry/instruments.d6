@@ -58,7 +58,7 @@ module OpenTelemetry
         Config.report("counter #{@name} can't go down; use an up_down_counter")
         return nil
       end
-      point(attributes)["value"] += amount
+      self.point(attributes)["value"] += amount
       @meter.tick()
       nil
     end
@@ -80,7 +80,7 @@ module OpenTelemetry
     ## Adds `amount`; a negative one takes away.
     def add(amount = 1, attributes: Hash = {})
       if !@meter.enabled?() then return nil end
-      point(attributes)["value"] += amount
+      self.point(attributes)["value"] += amount
       @meter.tick()
       nil
     end
@@ -95,7 +95,7 @@ module OpenTelemetry
     ## Records the current value.
     def set(value, attributes: Hash = {})
       if !@meter.enabled?() then return nil end
-      point(attributes)["value"] = value
+      self.point(attributes)["value"] = value
       @meter.tick()
       nil
     end
@@ -121,7 +121,7 @@ module OpenTelemetry
     ## Records one value.
     def record(value, attributes: Hash = {})
       if !@meter.enabled?() then return nil end
-      found = point(attributes)
+      found = self.point(attributes)
       found["count"] += 1
       found["sum"] += value
       if found["min"] == nil || value < found["min"] then found["min"] = value end

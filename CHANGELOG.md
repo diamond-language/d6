@@ -17,11 +17,11 @@ come only in minor releases, marked **Breaking** here.
   database queries and their time to its log line, and logs slow queries.
 - `RequestLogging.fold_repeats` in the `logger` cut 0.6.5 keeps polling out of a server's log: a request
   a client keeps repeating is logged once in a while, with a count, unless it fails or is slow.
-- The new `opentelemetry` cut 0.1.1 sends a program's metrics to any performance monitoring service that
+- The new `opentelemetry` cut 0.1.2 sends a program's metrics to any performance monitoring service that
   takes OpenTelemetry's open protocol, such as New Relic, Datadog or Grafana. It has counters,
   gauges and histograms, times HTTP requests and database queries, and reports the process's memory
   and CPU. The standard `OTEL_*` variables configure it, and without an address it does nothing.
-- `Logging::QueryTimer` (`logger` 0.6.6) can report each query to an `observer`, and
+- `Logging::QueryTimer` (`logger` 0.6.7) can report each query to an `observer`, and
   `GraphQL::Endpoint.log_fields` (`graphql` 0.4.4) has the `root_field` a query asked for.
 - `GraphQL::Endpoint.log_fields` in the `graphql` cut 0.4.3 adds where a request's time went, how many
   fields were resolved, the slowest one, the depth of the call stack, error codes, and the real

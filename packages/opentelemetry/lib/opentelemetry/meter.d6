@@ -75,10 +75,10 @@ module OpenTelemetry
       begin
         result = block()
       rescue error: StandardError
-        histogram(name).record(Time.monotonic() - started, attributes.merge({"error.type": error.class().to_s()}))
+        self.histogram(name).record(Time.monotonic() - started, attributes.merge({"error.type": error.class().to_s()}))
         raise error
       end
-      histogram(name).record(Time.monotonic() - started, attributes)
+      self.histogram(name).record(Time.monotonic() - started, attributes)
       result
     end
 
@@ -90,11 +90,11 @@ module OpenTelemetry
 
     ## Starts sending what was measured, if the export interval has passed.
     def tick()
-      if !enabled?() || Time.monotonic() < @next_send then return nil end
+      if !self.enabled?() || Time.monotonic() < @next_send then return nil end
       # Set first: the observers record too, which comes back here.
       @next_send = Time.monotonic() + @config.interval()
       begin
-        if Outbox.attended?() then queue() else send_alone() end
+        if Outbox.attended?() then self.queue() else self.send_alone() end
       rescue error: StandardError
         # Often called from a request, which must not fail because of its metrics.
         Config.report("metrics were not sent: #{error.class()}: #{error.message()}")
@@ -106,7 +106,7 @@ module OpenTelemetry
     # it keeps adding up until next time.
     def queue()
       if Outbox.full?() then return nil end
-      payload = collect()
+      payload = self.collect()
       if payload != nil then Outbox::WAITING.try_send(payload) end
       nil
     end
@@ -115,23 +115,23 @@ module OpenTelemetry
     # one request at a time, and meanwhile the numbers keep adding up.
     def send_alone()
       if @sending != nil && @sending.alive?() then return nil end
-      finish()
-      start()
+      self.finish()
+      self.start()
       nil
     end
 
     ## Sends everything now and waits for it. Returns whether the service accepted it.
     def flush() -> Bool
-      if !enabled?() then return true end
-      finish()
+      if !self.enabled?() then return true end
+      self.finish()
       @next_send = Time.monotonic() + @config.interval()
-      start()
-      finish()
+      self.start()
+      self.finish()
     end
 
     # OpenTelemetry.deliver: sends what the outbox holds.
     def deliver() -> Int
-      if !enabled?() then return 0 end
+      if !self.enabled?() then return 0 end
       Outbox.attend()
       sent = 0
       deadline = Time.monotonic() + @config.timeout_ms() / 1000.0
@@ -141,7 +141,7 @@ module OpenTelemetry
         if left <= 0 then return sent end
         payload = Outbox::WAITING.receive()
         problem = Exporter.send(@config.endpoint(), @config.headers(), payload, left, @config.gzip())
-        report(problem)
+        self.report(problem)
         if problem == nil then sent += 1 end
       end
       sent
@@ -157,7 +157,7 @@ module OpenTelemetry
 
     # Hands what was measured to a thread that sends it.
     def start()
-      payload = collect()
+      payload = self.collect()
       if payload == nil then return nil end
       @sending = Thread.new(Exporter.send, @config.endpoint(), @config.headers(), payload, @config.timeout_ms(), @config.gzip())
       nil
@@ -168,7 +168,7 @@ module OpenTelemetry
       if @sending == nil then return true end
       problem = @sending.join()
       @sending = nil
-      report(problem)
+      self.report(problem)
     end
 
     # Everything measured, as an ExportMetricsServiceRequest, or nil when there is nothing.

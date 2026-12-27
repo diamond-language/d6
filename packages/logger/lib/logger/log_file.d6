@@ -59,8 +59,8 @@ module Logging
         return nil
       end
       begin
-        if @file != nil && !File.exist?(@path) then close() end
-        if @file == nil then open() end
+        if @file != nil && !File.exist?(@path) then self.close() end
+        if @file == nil then self.open() end
         @file.write(text)
         @file.flush()
       rescue error: StandardError

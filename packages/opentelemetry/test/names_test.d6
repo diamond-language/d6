@@ -1,0 +1,75 @@
+# A program's own functions win over a method called without `self`, so the cuts must not call
+# their methods that way. Each of these has a name some method in them has.
+require_cut "opentelemetry"
+require_cut "logger"
+
+def write(one, two, three, four) = raise(RuntimeError.new("the program's write was called"))
+def open(one, two, three, four) = raise(RuntimeError.new("the program's open was called"))
+def add(one, two, three, four) = raise(RuntimeError.new("the program's add was called"))
+def check_protocol(one, two, three, four) = raise(RuntimeError.new("the program's check_protocol was called"))
+def close(one, two, three, four) = raise(RuntimeError.new("the program's close was called"))
+def collect(one, two, three, four) = raise(RuntimeError.new("the program's collect was called"))
+def connection(one, two, three, four) = raise(RuntimeError.new("the program's connection was called"))
+def count(one, two, three, four) = raise(RuntimeError.new("the program's count was called"))
+def counter(one, two, three, four) = raise(RuntimeError.new("the program's counter was called"))
+def deliver(one, two, three, four) = raise(RuntimeError.new("the program's deliver was called"))
+def either(one, two, three, four) = raise(RuntimeError.new("the program's either was called"))
+def empty_point(one, two, three, four) = raise(RuntimeError.new("the program's empty_point was called"))
+def enabled(one, two, three, four) = raise(RuntimeError.new("the program's enabled was called"))
+def encode(one, two, three, four) = raise(RuntimeError.new("the program's encode was called"))
+def encode_data(one, two, three, four) = raise(RuntimeError.new("the program's encode_data was called"))
+def encode_point(one, two, three, four) = raise(RuntimeError.new("the program's encode_point was called"))
+def execute(one, two, three, four) = raise(RuntimeError.new("the program's execute was called"))
+def find_endpoint(one, two, three, four) = raise(RuntimeError.new("the program's find_endpoint was called"))
+def finish(one, two, three, four) = raise(RuntimeError.new("the program's finish was called"))
+def flush(one, two, three, four) = raise(RuntimeError.new("the program's flush was called"))
+def gauge(one, two, three, four) = raise(RuntimeError.new("the program's gauge was called"))
+def histogram(one, two, three, four) = raise(RuntimeError.new("the program's histogram was called"))
+def last_insert_row_id(one, two, three, four) = raise(RuntimeError.new("the program's last_insert_row_id was called"))
+def milliseconds(one, two, three, four) = raise(RuntimeError.new("the program's milliseconds was called"))
+def monotonic(one, two, three, four) = raise(RuntimeError.new("the program's monotonic was called"))
+def observe(one, two, three, four) = raise(RuntimeError.new("the program's observe was called"))
+def pairs(one, two, three, four) = raise(RuntimeError.new("the program's pairs was called"))
+def point(one, two, three, four) = raise(RuntimeError.new("the program's point was called"))
+def prepare(one, two, three, four) = raise(RuntimeError.new("the program's prepare was called"))
+def query(one, two, three, four) = raise(RuntimeError.new("the program's query was called"))
+def queue(one, two, three, four) = raise(RuntimeError.new("the program's queue was called"))
+def record(one, two, three, four) = raise(RuntimeError.new("the program's record was called"))
+def report(one, two, three, four) = raise(RuntimeError.new("the program's report was called"))
+def request_id(one, two, three, four) = raise(RuntimeError.new("the program's request_id was called"))
+def resets(one, two, three, four) = raise(RuntimeError.new("the program's resets was called"))
+def send_alone(one, two, three, four) = raise(RuntimeError.new("the program's send_alone was called"))
+def series_count(one, two, three, four) = raise(RuntimeError.new("the program's series_count was called"))
+def set(one, two, three, four) = raise(RuntimeError.new("the program's set was called"))
+def setting(one, two, three, four) = raise(RuntimeError.new("the program's setting was called"))
+def start(one, two, three, four) = raise(RuntimeError.new("the program's start was called"))
+def tick(one, two, three, four) = raise(RuntimeError.new("the program's tick was called"))
+def time(one, two, three, four) = raise(RuntimeError.new("the program's time was called"))
+def up_down_counter(one, two, three, four) = raise(RuntimeError.new("the program's up_down_counter was called"))
+
+class Connection
+  def query(sql) = []
+  def execute(sql) = 1
+end
+
+OpenTelemetry.configure("names", {}, {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1", "OTEL_EXPORTER_OTLP_TIMEOUT": "50",
+  "OTEL_METRIC_EXPORT_INTERVAL": "1", "OTEL_EXPORTER_OTLP_HEADERS": "a=b"})
+meter = OpenTelemetry.meter()
+OpenTelemetry::ProcessMetrics.start()
+meter.counter("a").add(1)
+meter.up_down_counter("b").add(1)
+meter.gauge("c").set(1)
+meter.time("d") do
+  1
+end
+db = Logging::QueryTimer.new(Connection.new(), observer: OpenTelemetry::Database.new("sqlite"))
+db.query("SELECT 1")
+db.execute("DELETE FROM a")
+OpenTelemetry.flush()
+OpenTelemetry.deliver()
+meter.counter("a").add(1)
+sleep(0.01)
+OpenTelemetry.tick()
+OpenTelemetry.deliver()
+Logging::LogFile.new("names.log").write("line\n")
+puts("names ok")
