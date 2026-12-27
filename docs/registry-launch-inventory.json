@@ -119,14 +119,14 @@
     },
     {
       "archive": "sqlite3.tar",
-      "code_sha256": "065e2ba0919747dd29d3af7c03f593b8e743c0f3ac439e1721bb76cd27034c05",
+      "code_sha256": "fd591c59da0c2a1752c0ced5708c3143c492e5734b8918253098c4746a0497f0",
       "dependencies": {
         "ffi": "^1.0.0"
       },
       "name": "sqlite3",
-      "sha256": "b7b901f54eba24d35b629a624eeedf23d752c88fda11e25bc8a6e05951cfeed1",
-      "size": 15360,
-      "version": "1.1.0"
+      "sha256": "8c336353c9cca2506f272fc9746253631eb738c920f5729b1f221f098a24086a",
+      "size": 16384,
+      "version": "1.1.1"
     },
     {
       "archive": "database_config.tar",
