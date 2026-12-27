@@ -232,6 +232,38 @@ def test_ready_made()
   end
 end
 
+def outbox_worker(number: Int, base: String)
+  configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base, "OTEL_METRIC_EXPORT_INTERVAL": "20"})
+  orders = OpenTelemetry.meter().counter("orders")
+  orders.add(number)
+  sleep(0.05)
+  OpenTelemetry.tick()
+end
+
+# Workers queue what they collect, and one thread sends it all.
+def test_outbox(base: String)
+  before = Dir.glob("request-*.body").length()
+  meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base})
+  check("nothing waiting", 0, OpenTelemetry.deliver())
+  [Thread.new(outbox_worker, 1, base), Thread.new(outbox_worker, 2, base)].each() do |worker| worker.join() end
+  check("workers only queue", before, Dir.glob("request-*.body").length())
+  check("delivered", 2, OpenTelemetry.deliver())
+  counts = [1, 2].map() do |number|
+    decode(Gzip.decompress(File.read("request-#{before + number}.body"), 100000))["metrics"]["orders"]["points"][0]["value"]
+  end
+  check("both workers", [1, 2], counts.sort())
+
+  # With no room, the numbers stay in the worker.
+  OpenTelemetry::Outbox::ROOM.times() do |n| OpenTelemetry::Outbox::WAITING.send("") end
+  meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base, "OTEL_METRIC_EXPORT_INTERVAL": "10"})
+  meter.counter("kept").add(1)
+  sleep(0.02)
+  meter.counter("kept").add(1)
+  check("kept when full", 2, decode(meter.collect())["metrics"]["kept"]["points"][0]["value"])
+  OpenTelemetry.deliver()
+  check("emptied", 0, OpenTelemetry::Outbox::WAITING.size())
+end
+
 def test_sending()
   ready = Channel.new(1)
   stop = Channel.new(1)
@@ -267,6 +299,7 @@ def test_sending()
   meter.counter("orders").add(1)
   meter.finish()
   check("sent by itself", true, File.exist?("request-6.json"))
+  test_outbox(base)
   stop.close()
   server.join()
 

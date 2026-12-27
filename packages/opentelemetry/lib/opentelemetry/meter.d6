@@ -93,7 +93,27 @@ module OpenTelemetry
       if !enabled?() || Time.monotonic() < @next_send then return nil end
       # Set first: the observers record too, which comes back here.
       @next_send = Time.monotonic() + @config.interval()
-      # A slow service gets one request at a time. Meanwhile the numbers keep adding up.
+      begin
+        if Outbox.attended?() then queue() else send_alone() end
+      rescue error: StandardError
+        # Often called from a request, which must not fail because of its metrics.
+        Config.report("metrics were not sent: #{error.class()}: #{error.message()}")
+      end
+      nil
+    end
+
+    # Leaves what was measured for the thread that calls OpenTelemetry.deliver. Without room,
+    # it keeps adding up until next time.
+    def queue()
+      if Outbox.full?() then return nil end
+      payload = collect()
+      if payload != nil then Outbox::WAITING.try_send(payload) end
+      nil
+    end
+
+    # Starts a thread for this send, unless the last one is still going: a slow service gets
+    # one request at a time, and meanwhile the numbers keep adding up.
+    def send_alone()
       if @sending != nil && @sending.alive?() then return nil end
       finish()
       start()
@@ -109,6 +129,32 @@ module OpenTelemetry
       finish()
     end
 
+    # OpenTelemetry.deliver: sends what the outbox holds.
+    def deliver() -> Int
+      if !enabled?() then return 0 end
+      Outbox.attend()
+      sent = 0
+      deadline = Time.monotonic() + @config.timeout_ms() / 1000.0
+      # Only this thread takes from it, so an item that is there stays there.
+      while Outbox::WAITING.size() > 0
+        left = ((deadline - Time.monotonic()) * 1000).to_i()
+        if left <= 0 then return sent end
+        payload = Outbox::WAITING.receive()
+        problem = Exporter.send(@config.endpoint(), @config.headers(), payload, left, @config.gzip())
+        report(problem)
+        if problem == nil then sent += 1 end
+      end
+      sent
+    end
+
+    # Says how a send went. The same problem is only reported once until something else happens.
+    def report(problem) -> Bool
+      if problem != nil && problem != @problem then Config.report("metrics were not sent: #{problem}") end
+      if problem == nil && @problem != nil then Config.report("metrics are being sent again") end
+      @problem = problem
+      problem == nil
+    end
+
     # Hands what was measured to a thread that sends it.
     def start()
       payload = collect()
@@ -117,16 +163,12 @@ module OpenTelemetry
       nil
     end
 
-    # Waits for the last send and reports how it went. The same problem is only reported once
-    # until something else happens.
+    # Waits for the last send and reports how it went.
     def finish() -> Bool
       if @sending == nil then return true end
       problem = @sending.join()
       @sending = nil
-      if problem != nil && problem != @problem then Config.report("metrics were not sent: #{problem}") end
-      if problem == nil && @problem != nil then Config.report("metrics are being sent again") end
-      @problem = problem
-      problem == nil
+      report(problem)
     end
 
     # Everything measured, as an ExportMetricsServiceRequest, or nil when there is nothing.
