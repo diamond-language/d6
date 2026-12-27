@@ -297,14 +297,14 @@
     },
     {
       "archive": "opentelemetry.tar",
-      "code_sha256": "e262ec3f756ba730fb5034d10f759a775bce1d5f2a0c73230db45ac63dd038fb",
+      "code_sha256": "1e020c89a009619a1f549719e3a0ae963cac1471ebb365f75266950286456315",
       "dependencies": {
         "http": "^0.2.8"
       },
       "name": "opentelemetry",
-      "sha256": "36b6d0cd95b687e0efdb1db1966f8c1116d1a320d4ef5db6d8fb03a825d9241e",
-      "size": 85504,
-      "version": "0.2.0"
+      "sha256": "c11afb762b48eb8c5165e9c83cad389c53494a40f3539ed4bb69050036178417",
+      "size": 86528,
+      "version": "0.2.1"
     },
     {
       "archive": "postgresql.tar",

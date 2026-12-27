@@ -9,8 +9,9 @@ module OpenTelemetry
 
     # A request that runs more steps than this keeps the first ones and says how many it left out.
     MAX_STEPS = 200
-    # Finished traces a worker holds between sends. More are dropped, so memory stays bounded.
-    MAX_WAITING = 500
+    # Steps in the finished traces a worker holds between sends. Past that only the slowest requests
+    # stay, so a busy server sends a sample and its memory stays bounded. The metrics count them all.
+    MAX_WAITING_STEPS = 300
 
     # A trace being recorded is a Hash of plain values, since it goes to another thread to be
     # sent. A step is [name, kind, started, finished, attributes, error], with times from
@@ -45,9 +46,27 @@ module OpenTelemetry
       @@current = nil
       if trace == nil then return nil end
       if trace["left_out"] > 0 then attributes = attributes.merge({"trace.steps_left_out": trace["left_out"]}) end
-      trace["steps"].push([name, kind, started, Time.monotonic(), attributes, error])
+      finished = Time.monotonic()
+      trace["steps"].push([name, kind, started, finished, attributes, error])
+      trace["took"] = finished - started
+      Tracing.keep(trace)
+    end
+
+    # Adds a trace to the ones waiting, and drops the fastest while there are too many steps.
+    def self.keep(trace: Hash)
       @@waiting ||= []
-      if @@waiting.length() < MAX_WAITING then @@waiting.push(trace) end
+      @@waiting_steps ||= 0
+      @@waiting.push(trace)
+      @@waiting_steps += trace["steps"].length()
+      while @@waiting_steps > MAX_WAITING_STEPS && @@waiting.length() > 1
+        fastest = 0
+        @@waiting.each_with_index() do |other, i|
+          if other["took"] < @@waiting[fastest]["took"] then fastest = i end
+        end
+        @@waiting_steps -= @@waiting[fastest]["steps"].length()
+        last = @@waiting.pop()
+        if fastest < @@waiting.length() then @@waiting[fastest] = last end
+      end
       nil
     end
 
@@ -55,6 +74,7 @@ module OpenTelemetry
     def self.take() -> Array
       taken = @@waiting || []
       @@waiting = []
+      @@waiting_steps = 0
       taken
     end
 

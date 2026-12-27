@@ -149,9 +149,20 @@ spans()
 
 # Sampling, limits and a job outside any request.
 configure({"OTEL_TRACES_SAMPLER": "traceidratio", "OTEL_TRACES_SAMPLER_ARG": "0.5"})
-1000.times() do |_| get("/a") end
-kept = OpenTelemetry::Tracing.take().length()
-check("about half are kept", true, kept > 400 && kept <= 500)
+kept = 0
+100.times() do |_|
+  10.times() do |_| get("/a") end
+  kept += OpenTelemetry::Tracing.take().length()
+end
+check("about half are kept", true, kept > 400 && kept < 600)
+
+# A busy server keeps its slowest requests, and only so many steps.
+def waiting(took: Float, steps: Int) = {"took": took, "steps": [nil] * steps}
+400.times() do |i| OpenTelemetry::Tracing.keep(waiting(((i * 7) % 400).to_f(), 10)) end
+left = OpenTelemetry::Tracing.take()
+check("the slowest wait", (370..399).to_a().map() do |took| took.to_f() end, left.map() do |trace| trace["took"] end.sort())
+OpenTelemetry::Tracing.keep(waiting(1.0, 900))
+check("one always fits", 1, OpenTelemetry::Tracing.take().length())
 configure({"OTEL_TRACES_SAMPLER": "always_off"})
 get("/a")
 check("none are kept", {}, spans())
