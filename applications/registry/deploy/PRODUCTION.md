@@ -1436,3 +1436,9 @@ On 2026-12-27 UTC we published `opentelemetry` 0.2.1 from d6 main `a1ecdd8d` (#8
 (`~/diamond-registry-backups/cutbackup-2026-12-27-061115-pre-opentelemetry`). We shredded the local file and revoked credential
 127 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after upload.
 `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-27 UTC we published `ui` 0.2.0 from d6 main `1b96d984` (#854). The archive SHA-256 is
+`ef79e8b7517dde9ecb99839ecdc45da5f11ac10bc02d8d360b40341167a76aa8`. The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-27-073859-pre-ui`). We shredded the local file and revoked credential
+128 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after upload.
+`tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
