@@ -1384,3 +1384,9 @@ The archive SHA-256s are `9a870eff41d55075b017f2521b93f5bbfd75d10ecf8b8c70e7a151
 verification (`~/diamond-registry-backups/cutbackup-2026-12-27-030150-pre-logger-graphql-opentelemetry`). We shredded the local
 file and revoked credential 123 (30 minutes, publishing only these cuts) immediately after publication. The archives were
 verified after upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
+
+On 2026-12-27 UTC we published `opentelemetry` 0.1.1 from d6 main `b15051be` (#849). The archive SHA-256 is
+`cc8b2b34afbcdbb7ddb340910f833fb047b92193911fc8f55c9e69f8e5bb72cc`. The pre-publication snapshot passed restore
+verification (`~/diamond-registry-backups/cutbackup-2026-12-27-040303-pre-opentelemetry`). We shredded the local file and
+revoked credential 124 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after
+upload. `tools/verify_registry_launch.d6` still stops at `arel` when run from `main`, for the reason above.
