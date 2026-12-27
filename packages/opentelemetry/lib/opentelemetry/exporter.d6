@@ -23,7 +23,7 @@ module OpenTelemetry
           if field[0] == 2 then message = field[1] end
         end
         if rejected == 0 && message == "" then return nil end
-        "the service rejected #{rejected} points: #{message[0, 300]}"
+        "the service rejected #{rejected} of what was sent: #{message[0, 300]}"
       rescue error: StandardError
         # Some services answer 200 with a body of their own.
         nil

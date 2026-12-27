@@ -17,10 +17,13 @@ come only in minor releases, marked **Breaking** here.
   database queries and their time to its log line, and logs slow queries.
 - `RequestLogging.fold_repeats` in the `logger` cut 0.6.5 keeps polling out of a server's log: a request
   a client keeps repeating is logged once in a while, with a count, unless it fails or is slow.
-- The new `opentelemetry` cut 0.1.2 sends a program's metrics to any performance monitoring service that
-  takes OpenTelemetry's open protocol, such as New Relic, Datadog or Grafana. It has counters,
-  gauges and histograms, times HTTP requests and database queries, and reports the process's memory
-  and CPU. The standard `OTEL_*` variables configure it, and without an address it does nothing.
+- The new `opentelemetry` cut 0.2.0 sends a program's metrics and traces to any performance monitoring service
+  that takes OpenTelemetry's open protocol, such as New Relic, Datadog or Grafana. It has counters,
+  gauges and histograms, measures HTTP requests, GraphQL requests, database queries, mail and the process, and
+  shows the steps inside a slow request. The standard `OTEL_*` variables configure it, and without an
+  address it does nothing.
+- The `deploy` cut 0.5.3 has nginx tell the service when it passed each request on, in `X-Request-Start`, so
+  the `opentelemetry` cut can report how long requests wait for a worker.
 - `Logging::QueryTimer` (`logger` 0.6.7) can report each query to an `observer`, and
   `GraphQL::Endpoint.log_fields` (`graphql` 0.4.4) has the `root_field` a query asked for.
 - `GraphQL::Endpoint.log_fields` in the `graphql` cut 0.4.3 adds where a request's time went, how many

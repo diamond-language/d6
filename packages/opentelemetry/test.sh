@@ -13,6 +13,7 @@ cp "$root/packages/opentelemetry/test/"*.d6 "$project"
 cd "$project"
 
 "$diamond" opentelemetry_test.d6 2>errors || { cat errors; exit 1; }
+"$diamond" traces_test.d6 2>traces || { cat traces; exit 1; }
 "$diamond" names_test.d6 2>names && ! grep "the program's" names || { cat names; exit 1; }
 if grep -q "hunter2\|abc" errors; then echo "a key was printed"; exit 1; fi
 grep -q "metrics were not sent: the service answered HTTP 400" errors

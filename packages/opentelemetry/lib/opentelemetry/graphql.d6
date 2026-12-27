@@ -1,0 +1,72 @@
+module OpenTelemetry
+  ## Measures GraphQL requests answered by the
+  ## [`graphql`](https://github.com/diamond-language/d6/tree/main/packages/graphql) cut's `GraphQL::Endpoint`.
+  class GraphQL
+    ## Runs the block, which calls `Endpoint.call` with `context`, and returns what it returned.
+    ## By root field, such as `browse`, it measures the time in each stage, the SQL queries and
+    ## the size of the answer. The field and the first error's code are added to the HTTP
+    ## measurement too, and the stages and slow fields to the trace. The query, its variables
+    ## and the operation's name are never sent.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## request = {"method": "POST", "path": "/graphql", "body": "{\"query\": \"{ hello }\"}"}
+    ## context = {}
+    ## OpenTelemetry::GraphQL.measure(request, context) do
+    ##   [200, {}, "{}"]   # GraphQL::Endpoint.call(schema, request, context)
+    ## end
+    ## ```
+    def self.measure(request, context: Hash, &answer)
+      if !OpenTelemetry.meter().enabled?() && Tracing.current() == nil then return answer() end
+      queries = Database.queries()
+      seconds = Database.seconds()
+      response = answer()
+      info = context["graphql"]
+      if info == nil then return response end
+      GraphQL.annotate(request, info)
+      GraphQL.cost(info, Database.queries() - queries, Database.seconds() - seconds)
+      GraphQL.trace(context["graphql_trace"])
+      response
+    end
+
+    def self.annotate(request, info: Hash)
+      attributes = {"graphql.operation.type": info["operation_type"] || "query"}
+      # Only a field of the schema gets this far; anything else a client wrote is not reported.
+      if info["root_field"] != nil then attributes["graphql.root_field"] = info["root_field"] end
+      codes = info["error_codes"]
+      if codes != nil && !codes.empty?() then attributes["graphql.error_code"] = codes[0] end
+      Http.annotate(request, attributes)
+      # "NoMethodError at skin/tags: ...". GraphQL answers 200, but the server failed.
+      failure = info["internal_error"]
+      if failure != nil then request["otel_error"] = failure.split(" ")[0] end
+    end
+
+    def self.cost(info: Hash, queries: Int, seconds: Float)
+      if info["root_field"] == nil then return nil end
+      field = {"graphql.root_field": info["root_field"]}
+      meter = OpenTelemetry.meter()
+      stages = meter.histogram("graphql.stage.duration", unit: "s", description: "Time in one stage of a GraphQL request",
+        bounds: [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5])
+      ["parse", "prepare", "validate", "execute"].each() do |stage|
+        milliseconds = info["#{stage}_ms"]
+        if milliseconds != nil then stages.record(milliseconds / 1000.0, field.merge({"graphql.stage": stage})) end
+      end
+      meter.histogram("graphql.request.queries", unit: "{query}", description: "SQL queries one GraphQL request ran",
+        bounds: [0, 1, 2, 5, 10, 20, 50, 100, 200, 500]).record(queries, field)
+      meter.histogram("graphql.request.sql_time", unit: "s", description: "Time one GraphQL request spent in SQL").record(seconds, field)
+      if info["response_bytes"] != nil
+        meter.histogram("graphql.response.size", unit: "By", description: "Size of a GraphQL answer",
+          bounds: [100, 1000, 5000, 10000, 50000, 100000, 500000, 1000000]).record(info["response_bytes"], field)
+      end
+      nil
+    end
+
+    # The stages and slow fields the graphql cut timed, 0.4.5 and newer.
+    def self.trace(timed)
+      if timed == nil || Tracing.current() == nil || !timed.respond_to?("steps") then return nil end
+      timed.steps().each() do |step| Tracing.add("graphql #{step[0]}", Tracing::INTERNAL, step[1], step[2]) end
+      nil
+    end
+  end
+end

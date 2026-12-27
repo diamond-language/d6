@@ -54,4 +54,39 @@ module OpenTelemetry
   ## Sends everything measured so far and waits for it, for the end of a script or a job.
   ## Returns true if it was accepted, or there was nothing to send.
   def self.flush() -> Bool = OpenTelemetry.meter().flush()
+
+  ## Times the block as a step in the current trace, and returns what the block returned. Steps can
+  ## be inside each other. Outside a request it is a trace of its own, which suits a scheduled job.
+  ## `name` should have few different values: put an id in an attribute if you must send one.
+  ##
+  ## ```ruby
+  ## require_cut "opentelemetry"
+  ##
+  ## total = OpenTelemetry.trace("price order", {"items": 3}) do
+  ##   6 * 7
+  ## end
+  ## total   # => 42
+  ## ```
+  def self.trace(name: String, attributes: Hash = {}, &block)
+    alone = Tracing.current() == nil
+    if alone
+      config = OpenTelemetry.meter().config()
+      if !config.traces?() || !Tracing.sampled?(config.trace_ratio()) then return block() end
+      Tracing.open()
+    end
+    started = Time.monotonic()
+    problem = nil
+    begin
+      block()
+    rescue error: StandardError
+      problem = error.class().to_s()
+      raise error
+    ensure
+      if alone
+        Tracing.finish(name, Tracing::INTERNAL, started, attributes, problem)
+      else
+        Tracing.add(name, Tracing::INTERNAL, started, Time.monotonic(), attributes, problem)
+      end
+    end
+  end
 end

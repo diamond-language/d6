@@ -106,6 +106,7 @@ def run_tests()
       "\n[[web.proxy]]\nlocation = \"= /live\"\nwebsocket = true\n"))
     Minitest.assert(socket.include?("map $http_upgrade $my_shop_connection_upgrade {"))
     Minitest.assert(socket.include?("        proxy_set_header Connection $my_shop_connection_upgrade;\n"))
+    Minitest.assert(socket.include?("        proxy_set_header X-Request-Start \"t=$msec\";\n"))
   end
 
   suite.test("a static site without spa answers 404 for unknown paths") do

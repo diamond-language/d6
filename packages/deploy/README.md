@@ -229,6 +229,8 @@ Each table and its keys:
   - `body_limit` defaults to `1M`.
   - `timeout` is in seconds. The default is 60.
   - `websocket` passes the upgrade headers.
+  - The service gets the time nginx passed the request on in `X-Request-Start`, so it can tell how
+    long the request waited (the `opentelemetry` cut reports it).
   - `nginx` holds raw directives for this location, such as `limit_req zone=reads burst=40;`.
 - `[backup]`
   - `sqlite` lists the databases to back up before every switch and nightly. Each backup

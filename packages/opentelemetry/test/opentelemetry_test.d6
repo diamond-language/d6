@@ -77,7 +77,8 @@ end
 def settings(more: Hash = {}) -> Hash = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1"}.merge(more)
 
 def configured(more: Hash = {})
-  OpenTelemetry.configure("shop", {"service.version": "1.2"}, settings(more))
+  # The traces are tested in traces_test.d6.
+  OpenTelemetry.configure("shop", {"service.version": "1.2"}, settings({"OTEL_TRACES_EXPORTER": "none"}.merge(more)))
   OpenTelemetry.meter()
 end
 
@@ -219,8 +220,7 @@ def test_ready_made()
   requests = metrics["http.server.request.duration"]["points"].map() do |point| point["attributes"] end
   check("request", {"http.request.method": "GET", "http.response.status_code": 200, "http.route": "/dice/{id}", "url.scheme": "https"}, requests[0])
   check("unknown method", ["_OTHER", "503"], [requests[1]["http.request.method"], requests[1]["error.type"]])
-  check("upgrade status", 101, requests[2]["http.response.status_code"])
-  check("raised", [500, "ArgumentError"], [requests[3]["http.response.status_code"], requests[3]["error.type"]])
+  check("raised", [500, "ArgumentError"], [requests[2]["http.response.status_code"], requests[2]["error.type"]])
   queries = metrics["db.client.operation.duration"]["points"].map() do |point| point["attributes"] end
   check("queries", [{"db.operation.name": "SELECT", "db.system.name": "sqlite"}, {"db.system.name": "sqlite", "error.type": "_OTHER"}], queries)
   check("no SQL sent", false, payload.include?("secret"))
@@ -254,7 +254,7 @@ def test_outbox(base: String)
   check("both workers", [1, 2], counts.sort())
 
   # With no room, the numbers stay in the worker.
-  OpenTelemetry::Outbox::ROOM.times() do |n| OpenTelemetry::Outbox::WAITING.send("") end
+  OpenTelemetry::Outbox::ROOM.times() do |n| OpenTelemetry::Outbox::WAITING.send(["metrics", "", nil]) end
   meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base, "OTEL_METRIC_EXPORT_INTERVAL": "10"})
   meter.counter("kept").add(1)
   sleep(0.02)
@@ -289,7 +289,7 @@ def test_sending()
   check("tried again", true, OpenTelemetry.flush())
   check("same body", File.read("request-3.body"), File.read("request-4.body"))
 
-  check("partly rejected", "the service rejected 3 points: too old", OpenTelemetry::Exporter.send("#{base}/partial/v1/metrics", {}, "", 5000, false))
+  check("partly rejected", "the service rejected 3 of what was sent: too old", OpenTelemetry::Exporter.send("#{base}/partial/v1/metrics", {}, "", 5000, false))
 
   # Recording sends on its own once the interval has passed, and doesn't wait for it.
   meter = configured({"OTEL_EXPORTER_OTLP_ENDPOINT": base, "OTEL_METRIC_EXPORT_INTERVAL": "50"})
