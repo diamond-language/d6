@@ -19,6 +19,7 @@ import {
   Spinner,
   TextArea,
   TextField,
+  ThemeToggle,
   type Tone,
 } from "../lib/ui/browser/ui";
 
@@ -69,6 +70,7 @@ function AuthSample({ theme }: { theme: string }) {
       art={<strong>{theme}</strong>}
       title="Welcome back"
       description="Sign in to pick up where you left off."
+      corner={<ThemeToggle />}
       footer={<Footer>The line at the bottom of every page.</Footer>}
     >
       <form className="gallery-form">
@@ -124,6 +126,7 @@ function Components({ theme }: { theme: string }) {
             <Plus />
           </IconButton>
           <CopyButton value="copied from the gallery" />
+          <ThemeToggle />
         </div>
       </Sample>
 

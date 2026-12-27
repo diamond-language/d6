@@ -534,10 +534,16 @@
     background: var(--accent-soft);
   }
   .ui-auth-content {
+    position: relative;
     display: grid;
     place-items: center;
     min-width: 0;
     padding: 32px 18px;
+  }
+  .ui-auth-corner {
+    position: absolute;
+    top: 12px;
+    right: 16px;
   }
   .ui-auth-card {
     width: min(100%, 400px);

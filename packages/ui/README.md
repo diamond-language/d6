@@ -82,6 +82,25 @@ Every rule in `ui.css` is in a cascade layer named `ui`, so any rule in your own
 wins, whatever its order or specificity. The class names start with `ui-`. An app can move over
 one page at a time.
 
+### A light and dark switch
+
+An app with both modes follows the system until the person chooses. Start it before the first
+render, and put the toggle where they'll find it:
+
+```tsx
+import { startTheme, ThemeToggle } from "./ui/ui";
+
+startTheme();
+createRoot(root).render(<App />);
+
+<header>... <ThemeToggle /></header>
+<AuthLayout corner={<ThemeToggle />} ...>
+```
+
+The choice is kept in the browser's `localStorage` under `theme`, and applies in every open tab.
+Choosing what the system has goes back to following it. Any `<meta name="theme-color">` changes
+to the page's background.
+
 ## The components
 
 | Component                                               | Notes                                                                                                                                                                  |
@@ -92,7 +111,8 @@ one page at a time.
 | `Notice`, `Badge`                                       | `tone` is `neutral`, `info`, `success`, `warning` or `error`                                                                                                           |
 | `Avatar`                                                | A picture (`src`), or initials on a color that follows the name                                                                                                        |
 | `PageHeader`, `Card`, `EmptyState`, `Spinner`, `Footer` | The usual parts of a page                                                                                                                                              |
-| `AuthLayout`                                            | The frame of a sign-in page: your `art` beside the form, or your `brand` above it on a phone                                                                           |
+| `AuthLayout`                                            | The frame of a sign-in page: your `art` beside the form, or your `brand` above it on a phone. `corner` holds a `ThemeToggle`                                           |
+| `ThemeToggle`, `startTheme`                             | Switches between light and dark; see "A light and dark switch"                                                                                                         |
 
 The components set no `style` attributes, so they work under a `style-src 'self'` content
 security policy.

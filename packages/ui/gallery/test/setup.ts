@@ -12,3 +12,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.removeAttribute("open");
   this.dispatchEvent(new Event("close"));
 };
+
+// jsdom has no media queries. A test may set what the system prefers.
+export const system = Object.assign(new EventTarget(), { matches: false });
+window.matchMedia = () => system as MediaQueryList;
