@@ -112,16 +112,14 @@
     },
     {
       "archive": "deploy.tar",
-      "code_sha256": "950636a6ab12851921d3b87160ccd243f83f734b0446b61818e7e33c226ceefb",
+      "code_sha256": "8341f5d3b252d1a47fcd89d3f1195f93a1280a5bcb7b52eb216decd44576f72f",
       "dependencies": {
         "toml": "^0.1.4"
       },
       "name": "deploy",
-      "published_sha256": "0983d431bff4ccfc9cb2a7de875cc077ecf5b2393740ce66237083a5fbf92aea",
-      "published_size": 92672,
-      "sha256": "25ad122a256de7491cb826f8041341e8ead8d5100f9153f40ce1d241f6b8c812",
+      "sha256": "e4339660ae076fad499a4baf4033b1ed3333128e130e4d7f9313acc8641d6271",
       "size": 93184,
-      "version": "0.5.2"
+      "version": "0.5.3"
     },
     {
       "archive": "div.tar",
@@ -134,12 +132,12 @@
     },
     {
       "archive": "graphql.tar",
-      "code_sha256": "6c91d7a1f6b60b96878a7b813dc5fd33ae9b4e1bf0237fc2190bd5bb440bfcd6",
+      "code_sha256": "30c967912778670f6fcaf3a1a455053b6df2534dca19dc70e43ecdd7e70521e8",
       "dependencies": {},
       "name": "graphql",
-      "sha256": "49038966961818057f0bbfa1b08db2c2fdbfffd2cf6a24b8ba85546162c119eb",
-      "size": 267264,
-      "version": "0.4.4"
+      "sha256": "c6ba8a28a80b0d1a7f332bdbe1a47f5cece7bbecc5cbd84b783bcd5470aa2d6b",
+      "size": 267776,
+      "version": "0.4.5"
     },
     {
       "archive": "graphsql.tar",
@@ -299,14 +297,14 @@
     },
     {
       "archive": "opentelemetry.tar",
-      "code_sha256": "571b206da11c496d13212799b40dc3295d00f4ebbeb0c4c52b140798e2a381fd",
+      "code_sha256": "e262ec3f756ba730fb5034d10f759a775bce1d5f2a0c73230db45ac63dd038fb",
       "dependencies": {
         "http": "^0.2.8"
       },
       "name": "opentelemetry",
-      "sha256": "57cba94ba7496a6af3f0d0f833b7206efb55accbe79bba77109d3e140e8fdd0e",
-      "size": 54272,
-      "version": "0.1.2"
+      "sha256": "e0fa4b1eefe3f4f049eebc8b9aa5bb51dc335d7d7eaf40e554e05b17ca6d9c0e",
+      "size": 85504,
+      "version": "0.2.0"
     },
     {
       "archive": "postgresql.tar",

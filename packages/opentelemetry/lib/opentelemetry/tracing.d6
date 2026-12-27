@@ -1,0 +1,68 @@
+module OpenTelemetry
+  ## Traces: where the time in one request went. `Http.call` traces each request, and
+  ## `Database`, `GraphQL.measure` and `OpenTelemetry.trace` add the steps inside it.
+  class Tracing
+    # OTLP's numbers for the kinds of span.
+    INTERNAL = 1
+    SERVER = 2
+    CLIENT = 3
+
+    # A request that runs more steps than this keeps the first ones and says how many it left out.
+    MAX_STEPS = 200
+    # Finished traces a worker holds between sends. More are dropped, so memory stays bounded.
+    MAX_WAITING = 500
+
+    # A trace being recorded is a Hash of plain values, since it goes to another thread to be
+    # sent. A step is [name, kind, started, finished, attributes, error], with times from
+    # Time.monotonic. Steps are not linked while they are recorded: one worker does one thing at
+    # a time, so which step is inside which follows from the times (Spans.nest).
+    def self.current() = @@current
+
+    # `parent` is the trace the caller is in, from Http.parent.
+    def self.open(parent = nil) -> Hash
+      @@current = {"wall": Meter.now(), "clock": Time.monotonic(), "steps": [], "left_out": 0, "parent": parent}
+    end
+
+    # Stops recording without keeping anything.
+    def self.abandon()
+      @@current = nil
+    end
+
+    def self.add(name: String, kind: Int, started: Float, finished: Float, attributes: Hash = {}, error = nil)
+      trace = @@current
+      if trace == nil then return nil end
+      if trace["steps"].length() >= MAX_STEPS
+        trace["left_out"] += 1
+      else
+        trace["steps"].push([name, kind, started, finished, attributes, error])
+      end
+      nil
+    end
+
+    # Ends the current trace with the step that holds all the others.
+    def self.finish(name: String, kind: Int, started: Float, attributes: Hash, error = nil)
+      trace = @@current
+      @@current = nil
+      if trace == nil then return nil end
+      if trace["left_out"] > 0 then attributes = attributes.merge({"trace.steps_left_out": trace["left_out"]}) end
+      trace["steps"].push([name, kind, started, Time.monotonic(), attributes, error])
+      @@waiting ||= []
+      if @@waiting.length() < MAX_WAITING then @@waiting.push(trace) end
+      nil
+    end
+
+    # The finished traces, which are the caller's from then on.
+    def self.take() -> Array
+      taken = @@waiting || []
+      @@waiting = []
+      taken
+    end
+
+    # Whether to record a new trace, for a sampler that keeps the share `ratio`.
+    def self.sampled?(ratio: Float) -> Bool
+      if ratio >= 1.0 then return true end
+      if ratio <= 0.0 then return false end
+      SecureRandom.bytes(4).unpack("L<")[0] < ratio * 4294967296.0
+    end
+  end
+end

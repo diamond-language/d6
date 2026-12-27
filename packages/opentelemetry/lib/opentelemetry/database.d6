@@ -12,7 +12,26 @@ module OpenTelemetry
       @system = system
     end
 
-    ## Records one query. Only its first word is sent, never the SQL or its values.
+    # What this worker's queries have come to, for the ones one request ran (GraphQL.measure).
+    def self.queries() -> Int = @@queries || 0
+    def self.seconds() -> Float = @@seconds || 0.0
+
+    # "SELECT skins": the first word and the first table, or just the word. A trace shows this in
+    # place of the SQL, which can hold people's data.
+    def self.summary(operation: String, sql: String) -> String
+      @@summaries ||= {}
+      found = @@summaries[sql]
+      if found != nil then return found end
+      table = sql.match(/(?i)\b(?:from|into|update|table|join)\s+["`]?([a-z_][a-z0-9_]*)/)
+      found = if table == nil then operation else "#{operation} #{table[1]}" end
+      # A program runs the same few statements, and matching is slow next to a fast query. One that
+      # writes values into its SQL never repeats itself, so the memory is limited.
+      if @@summaries.length() < 500 then @@summaries[sql] = found end
+      found
+    end
+
+    ## Records one query, and adds it to the trace. Only its first word and first table are sent,
+    ## never the SQL or its values.
     ##
     ## ```ruby
     ## require_cut "opentelemetry"
@@ -20,11 +39,20 @@ module OpenTelemetry
     ## OpenTelemetry::Database.new("sqlite").observe("SELECT * FROM dice", 0.002)
     ## ```
     def observe(sql: String, seconds: Float, failed: Bool = false)
+      @@queries = Database.queries() + 1
+      @@seconds = Database.seconds() + seconds
       meter = OpenTelemetry.meter()
-      if !meter.enabled?() then return nil end
+      if !meter.config().on?() then return nil end
       attributes = {"db.system.name": @system}
       operation = (sql[0, 40].strip().split(" ")[0] || "").upcase()
-      if OPERATIONS.include?(operation) then attributes["db.operation.name"] = operation end
+      known = OPERATIONS.include?(operation)
+      if known then attributes["db.operation.name"] = operation end
+      if Tracing.current() != nil
+        summary = if known then Database.summary(operation, sql) else "query" end
+        finished = Time.monotonic()
+        Tracing.add(summary, Tracing::CLIENT, finished - seconds, finished,
+          attributes.merge({"db.query.summary": summary}), if failed then "_OTHER" else nil end)
+      end
       if failed then attributes["error.type"] = "_OTHER" end
       duration = meter.histogram("db.client.operation.duration", unit: "s",
         description: "Duration of database client operations.", bounds: BOUNDS)

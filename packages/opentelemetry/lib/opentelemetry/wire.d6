@@ -45,6 +45,12 @@ module OpenTelemetry
       values.map() do |name, value| Wire.attribute(number, name, value) end.join("")
     end
 
+    # The request that carries encoded metrics or spans: Resource, then Scope, then the items.
+    def self.envelope(resource: Hash, items: String) -> String
+      scope = Wire.bytes(1, Wire.bytes(1, "opentelemetry") + Wire.bytes(2, Config::VERSION))
+      Wire.bytes(1, Wire.bytes(1, Wire.attributes(1, resource)) + Wire.bytes(2, scope + items))
+    end
+
     def self.read_varint(bytes: Array, at: Int) -> Array
       value = 0
       scale = 1

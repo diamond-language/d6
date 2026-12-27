@@ -1,0 +1,183 @@
+# Traces, decoded from what a service would get.
+require_cut "opentelemetry"
+require_cut "rack"
+require_cut "graphql"
+require_cut "logger"
+
+FAILURES = []
+
+def check(name, expected, actual)
+  if expected != actual
+    puts("FAIL #{name}: expected #{expected.inspect()}, got #{actual.inspect()}")
+    FAILURES.push(name)
+  end
+end
+
+def fields(message: String) -> Hash
+  found = {}
+  OpenTelemetry::Wire.read(message).each() do |field|
+    found[field[0]] ||= []
+    found[field[0]].push(field[1])
+  end
+  found
+end
+
+def hex(bytes) = bytes.unpack("H*")[0]
+
+# Every span of the finished traces: {name => {"id", "parent", "trace", "kind", "seconds", "error", "attributes"}}.
+def spans() -> Hash
+  found = {}
+  OpenTelemetry::Spans.requests(OpenTelemetry::Tracing.take(), {"service.name": "test"}).each() do |payload|
+    fields(fields(fields(payload)[1][0])[2][0])[2].each() do |message|
+      span = fields(message)
+      attributes = {}
+      (span[9] || []).each() do |encoded|
+        pair = fields(encoded)
+        attributes[pair[1][0]] = fields(pair[2][0]).values()[0][0]
+      end
+      seconds = (span[8][0].unpack("Q<")[0] - span[7][0].unpack("Q<")[0]) / 1000000000.0
+      found[span[5][0]] = {"id": hex(span[2][0]), "parent": if span.has_key?(4) then hex(span[4][0]) else nil end, "trace": hex(span[1][0]),
+        "kind": span[6][0], "seconds": seconds, "error": span.has_key?(15), "attributes": attributes}
+    end
+  end
+  found
+end
+
+def configure(more: Hash = {})
+  OpenTelemetry.configure("test", {}, {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1"}.merge(more))
+end
+
+# A GraphQL server with a field that runs a query and one that fails.
+class Connection
+  def query(sql)
+    sleep(0.002)
+    []
+  end
+end
+
+class Resolvers
+  def skin(_, args, context)
+    DB.query("SELECT * FROM skins WHERE owner = 'private'")
+    OpenTelemetry.trace("price", {"items": 2}) do 5 end
+    "x"
+  end
+  def broken(_, args, context) = raise(TypeError.new("private text"))
+end
+
+DB = Logging::QueryTimer.new(Connection.new(), observer: OpenTelemetry::Database.new("sqlite"))
+SCHEMA = GraphQL::App.new("type Query { skin: String broken: String }").resolvers("Query", Resolvers.new()).build()
+
+class App
+  def self.route(request, context)
+    if request["path"] == "/raise" then raise ArgumentError.new("private text") end
+    if request["path"] == "/socket" then return nil end
+    OpenTelemetry::Http.annotate(request, {"http.route": request["path"]})
+    if request["path"] != "/graphql" then return [200, {}, "ok"] end
+    inner = {}
+    OpenTelemetry::GraphQL.measure(request, inner) do
+      GraphQL::Endpoint.call(SCHEMA, request, inner)
+    end
+  end
+end
+
+def get(path: String, headers: Hash = {}, body: String = "")
+  request = {"method": "POST", "path": path, "headers": headers, "body": body, "request_id": "req1"}
+  rack_run_chain(rack_compose([OpenTelemetry::Http.call], App.route), 0, request, {})
+end
+
+configure()
+get("/graphql", {}, "{\"query\": \"query Private { skin }\"}")
+seen = spans()
+root = seen["POST /graphql skin"]
+check("the request is a server span", 2, root["kind"])
+check("it starts its own trace", nil, root["parent"])
+check("it names the log lines", "req1", root["attributes"]["request_id"])
+execute = seen["graphql execute"]
+check("the stages are inside it", [root["id"], root["id"]], [seen["graphql parse"]["parent"], execute["parent"]])
+field = seen["graphql Query.skin"]
+check("a slow field is inside its stage", execute["id"], field["parent"])
+check("a query is inside its field", field["id"], seen["SELECT skins"]["parent"])
+check("a query is a client span", 3, seen["SELECT skins"]["kind"])
+check("the program's own step is inside the field", field["id"], seen["price"]["parent"])
+check("one trace", 1, seen.values().map() do |span| span["trace"] end.uniq().length())
+check("the query took its time", true, seen["SELECT skins"]["seconds"] >= 0.002 && seen["SELECT skins"]["seconds"] < 0.1)
+["private", "Private", "owner"].each() do |text| check("#{text} isn't sent", false, JSON.stringify(seen).include?(text)) end
+
+get("/graphql", {}, "{\"query\": \"{ broken }\"}")
+seen = spans()
+check("a failed resolver is an error, though the answer is 200", true, seen["POST /graphql broken"]["error"])
+check("its kind is sent", "TypeError", seen["POST /graphql broken"]["attributes"]["error.type"])
+check("its text isn't", false, JSON.stringify(seen).include?("private"))
+
+begin
+  get("/raise")
+rescue error: ArgumentError
+  nil
+end
+check("a request that raises is an error", true, spans()["POST"]["error"])
+
+# WebSockets run for hours, so they are neither timed nor traced, and what runs meanwhile isn't theirs.
+get("/socket", {"upgrade": "websocket"})
+DB.query("SELECT 1 FROM later")
+check("a WebSocket isn't traced", {}, spans())
+OpenTelemetry.meter().collect()
+get("/socket", {"upgrade": "websocket"})
+check("nor timed", nil, OpenTelemetry.meter().collect())
+
+# A proxy's trace is only believed when the program says so.
+parent = {"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"}
+get("/a", parent)
+check("a caller's trace is ignored", nil, spans()["POST /a"]["parent"])
+configure({"OTEL_PROPAGATORS": "tracecontext,baggage"})
+get("/a", parent)
+seen = spans()["POST /a"]
+check("the proxy's trace goes on", ["0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331"], [seen["trace"], seen["parent"]])
+get("/a", {"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00"})
+check("a trace the proxy skipped is skipped", {}, spans())
+get("/a", {"traceparent": "nonsense"})
+check("a bad header starts a new trace", nil, spans()["POST /a"]["parent"])
+
+# The proxy's hand-over time.
+now = Time.now().to_f()
+check("the queue's length", true, OpenTelemetry::Http.queued({"headers": {"x-request-start": "t=#{(now - 2.0).round(3)}"}}) > 1.9)
+check("a clock a little ahead", 0.0, OpenTelemetry::Http.queued({"headers": {"x-request-start": "t=#{(now + 5.0).round(3)}"}}))
+check("no header", nil, OpenTelemetry::Http.queued({"headers": {}}))
+check("a bad header", nil, OpenTelemetry::Http.queued({"headers": {"x-request-start": "soon"}}))
+get("/a", {"x-request-start": "t=#{(now - 0.5).round(3)}"})
+check("it is measured", true, OpenTelemetry.meter().collect().include?("http.server.queue.duration"))
+spans()
+
+# Sampling, limits and a job outside any request.
+configure({"OTEL_TRACES_SAMPLER": "traceidratio", "OTEL_TRACES_SAMPLER_ARG": "0.5"})
+1000.times() do |_| get("/a") end
+kept = OpenTelemetry::Tracing.take().length()
+check("about half are kept", true, kept > 400 && kept <= 500)
+configure({"OTEL_TRACES_SAMPLER": "always_off"})
+get("/a")
+check("none are kept", {}, spans())
+configure({"OTEL_TRACES_EXPORTER": "none"})
+get("/a")
+check("traces can be off", {}, spans())
+check("with metrics on", true, OpenTelemetry.meter().enabled?())
+
+configure()
+check("a job returns its block's value", 42, OpenTelemetry.trace("job", {"kind": "daily"}) do 42 end)
+check("a job is a trace", ["daily", 1], [spans()["job"]["attributes"]["kind"], 1])
+OpenTelemetry.trace("long") do
+  250.times() do |_| DB.connection() end
+  250.times() do |_| OpenTelemetry::Database.new("sqlite").observe("SELECT 1", 0.0) end
+end
+left_out = spans()["long"]["attributes"]["trace.steps_left_out"]
+check("a long trace says what it left out", 50, left_out)
+
+# What the worker leaves for the sending thread arrives there as it was.
+configure({"OTEL_BSP_SCHEDULE_DELAY": "1"})
+OpenTelemetry::Outbox.attend()
+get("/a")
+sleep(0.01)
+OpenTelemetry.tick()
+waiting = OpenTelemetry::Outbox::WAITING.receive()
+check("traces are queued", ["traces", 1], [waiting[0], waiting[1].length()])
+
+puts("traces #{FAILURES.empty?() ? "ok" : "failed"}")
+exit(FAILURES.empty?() ? 0 : 1)

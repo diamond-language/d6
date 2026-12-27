@@ -248,15 +248,16 @@ module GraphQL
       if cost != nil && cost["too_large"] != nil
         return Endpoint.refuse(context, info, 400, "QUERY_TOO_COMPLEX", "query is too large: #{cost["too_large"]}")
       end
+      trace = GraphQL::Execution::Trace.new()
+      context["graphql_trace"] = trace
       if before != nil
         started = Time.monotonic()
         refusal = before(cost, context)
+        trace.step("prepare", started)
         info["prepare_ms"] = GraphQL::Execution::Trace.since(started).round(2)
         if refusal != nil then return refusal end
       end
 
-      trace = GraphQL::Execution::Trace.new()
-      context["graphql_trace"] = trace
       result = GraphQL::Fail.annotate(schema.execute(query, variables, context, nil, name))
       Endpoint.add_trace(info, trace, measure_ms)
       # Only a query that ran: until then a client could have written anything here.

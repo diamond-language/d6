@@ -4,7 +4,7 @@ module OpenTelemetry
   # `environment` is ENV, or a Hash in a test. A bad value is reported once on standard error
   # and its default used, since a monitoring setting must not stop a program.
   class Config
-    VERSION = "0.1.2"
+    VERSION = "0.2.0"
 
     # A random (version 4) UUID.
     def self.uuid() -> String
@@ -18,12 +18,23 @@ module OpenTelemetry
     end
 
     attr_reader endpoint, headers: Hash, timeout_ms: Int, interval: Float, delta: Bool, gzip: Bool, resource: Hash
+    attr_reader trace_endpoint, trace_headers: Hash, trace_ratio: Float, trace_interval: Float, trust_context: Bool
 
     def initialize(environment, service_name: String, attributes: Hash)
       @environment = environment
-      @endpoint = self.find_endpoint()
-      if @endpoint != nil then self.check_protocol() end
-      @headers = self.pairs("OTEL_EXPORTER_OTLP_HEADERS").merge(self.pairs("OTEL_EXPORTER_OTLP_METRICS_HEADERS"))
+      @endpoint = self.find_endpoint("METRICS")
+      @trace_endpoint = self.find_endpoint("TRACES")
+      if self.on?() then self.check_protocol() end
+
+      shared = self.pairs("OTEL_EXPORTER_OTLP_HEADERS")
+      @headers = shared.merge(self.pairs("OTEL_EXPORTER_OTLP_METRICS_HEADERS"))
+      @trace_headers = shared.merge(self.pairs("OTEL_EXPORTER_OTLP_TRACES_HEADERS"))
+      @trace_ratio = self.find_ratio()
+      @trace_interval = self.milliseconds(self.setting("OTEL_BSP_SCHEDULE_DELAY"), "OTEL_BSP_SCHEDULE_DELAY", 5000) / 1000.0
+      # The specification reads a caller's trace by default. A server on the internet must not:
+      # anyone could then name its traces, or turn them off.
+      @trust_context = (self.setting("OTEL_PROPAGATORS") || "").split(",").map() do |name| name.strip() end.include?("tracecontext")
+
       @timeout_ms = self.milliseconds(self.either("TIMEOUT"), "OTEL_EXPORTER_OTLP_TIMEOUT", 10000)
       @interval = self.milliseconds(self.setting("OTEL_METRIC_EXPORT_INTERVAL"), "OTEL_METRIC_EXPORT_INTERVAL", 60000) / 1000.0
       # "lowmemory" differs from "delta" only for a kind of instrument this cut doesn't have.
@@ -41,8 +52,14 @@ module OpenTelemetry
       if name != nil then @resource["service.name"] = name end
     end
 
-    ## Whether anything is measured and sent.
+    ## Whether metrics are measured and sent.
     def enabled?() -> Bool = @endpoint != nil
+
+    ## Whether requests are traced.
+    def traces?() -> Bool = @trace_endpoint != nil && @trace_ratio > 0.0
+
+    ## Whether anything is sent.
+    def on?() -> Bool = @endpoint != nil || @trace_endpoint != nil
 
     # An empty variable counts as unset, as the specification says.
     def setting(name: String)
@@ -53,20 +70,35 @@ module OpenTelemetry
     # The metrics-only variable, or the one for every kind of data.
     def either(name: String) = self.setting("OTEL_EXPORTER_OTLP_METRICS_#{name}") || self.setting("OTEL_EXPORTER_OTLP_#{name}")
 
-    def find_endpoint()
+    # `signal` is METRICS or TRACES.
+    def find_endpoint(signal: String)
       if (self.setting("OTEL_SDK_DISABLED") || "").downcase() == "true" then return nil end
-      if self.setting("OTEL_METRICS_EXPORTER") == "none" then return nil end
-      url = self.setting("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT")
+      if self.setting("OTEL_#{signal}_EXPORTER") == "none" then return nil end
+      own = self.setting("OTEL_EXPORTER_OTLP_#{signal}_ENDPOINT")
+      url = own
       if url == nil
         base = self.setting("OTEL_EXPORTER_OTLP_ENDPOINT")
         if base == nil then return nil end
-        url = if base.end_with?("/") then "#{base}v1/metrics" else "#{base}/v1/metrics" end
+        path = "v1/#{signal.downcase()}"
+        url = if base.end_with?("/") then base + path else "#{base}/#{path}" end
       end
       if !url.start_with?("http://") && !url.start_with?("https://")
-        Config.report("the OTLP endpoint must start with http:// or https://, so nothing is sent")
+        # The shared address is looked at for both signals, and one report is enough.
+        if own != nil || signal == "METRICS" then Config.report("the OTLP endpoint must start with http:// or https://, so nothing is sent") end
         return nil
       end
       url
+    end
+
+    # The share of requests to trace: the ratio samplers are the useful ones.
+    def find_ratio() -> Float
+      sampler = (self.setting("OTEL_TRACES_SAMPLER") || "always_on").sub("parentbased_", "")
+      if sampler == "always_on" then return 1.0 end
+      if sampler == "always_off" then return 0.0 end
+      share = self.setting("OTEL_TRACES_SAMPLER_ARG") || "1"
+      if sampler == "traceidratio" && share.match?(/\A(0(\.[0-9]+)?|1(\.0+)?)\z/) then return share.to_f() end
+      Config.report("OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG must be a known sampler and a ratio from 0 to 1; tracing every request")
+      1.0
     end
 
     def check_protocol()

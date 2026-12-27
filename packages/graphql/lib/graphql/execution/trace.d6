@@ -5,6 +5,9 @@ module GraphQL
     # Sampled as the query runs, so everything here has to be cheap.
     class Trace
       attr_reader resolvers: Int, call_depth: Int, slowest_ms: Float
+      # [name, started, finished] for each stage and slow field, with times from Time.monotonic. The
+      # opentelemetry cut puts them in its trace.
+      attr_reader steps: Array
       attr_reader slowest_field, internal_error, internal_error_at, parse_ms, validate_ms, execute_ms
 
       def initialize()
@@ -12,19 +15,32 @@ module GraphQL
         @call_depth = 0
         @deepest_path = 0
         @slowest_ms = 0.0
+        @steps = []
+      end
+
+      # A field that takes less isn't worth a step of its own, and a long list has many.
+      SLOW_FIELD_MS = 1.0
+      MAX_STEPS = 60
+
+      def step(name: String, started: Float)
+        if @steps.length() < MAX_STEPS then @steps.push([name, started, Time.monotonic()]) end
+        nil
       end
 
       def self.since(started) -> Float = (Time.monotonic() - started) * 1000.0
 
       def parsed(started)
+        self.step("parse", started)
         @parse_ms = Trace.since(started)
       end
 
       def validated(started)
+        self.step("validate", started)
         @validate_ms = Trace.since(started)
       end
 
       def executed(started)
+        self.step("execute", started)
         @execute_ms = Trace.since(started)
       end
 
@@ -41,6 +57,7 @@ module GraphQL
       def resolved(type_name: String, field_name: String, started: Float)
         @resolvers += 1
         elapsed = Trace.since(started)
+        if elapsed >= SLOW_FIELD_MS then self.step("#{type_name}.#{field_name}", started) end
         if elapsed > @slowest_ms
           @slowest_ms = elapsed
           @slowest_field = "#{type_name}.#{field_name}"
