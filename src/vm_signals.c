@@ -112,6 +112,13 @@ DiamondVmStatus dispatch_pending_signals(DiamondVm *vm,const DiamondChunk *chunk
     return DIAMOND_VM_OK;
 }
 
+const void *diamond_jit_pending_signals(void) { return &diamond_pending_signals; }
+
+uint8_t diamond_jit_run_signals(DiamondVm *vm,const DiamondChunk *chunk,size_t depth) {
+    bool invoked=false;
+    return (uint8_t)dispatch_pending_signals(vm,chunk,depth,&invoked);
+}
+
 /* Readiness is meaningful for TLS only while its handshake is pending.
  * Completed TLS sockets retain their blocking application I/O contract. */
 /* STDIN, STDOUT and STDERR: instances of the prelude's StandardStream, whose one field is

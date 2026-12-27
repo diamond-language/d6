@@ -1017,6 +1017,30 @@ static size_t emit_check_kind_int_or_jump(JitCompiler *jc, uint16_t reg_index, i
     return emit_jcc_placeholder(&jc->buf, JCC_NE);
 }
 
+/* Runs the handlers of any signals waiting: cmp dword [diamond_pending_signals], 0,
+ * and a trampoline call when it isn't. The interpreter looks between
+ * instructions; a native loop has to look itself, or a trapped SIGTERM would
+ * never stop it. Returns the jump taken when a handler failed (or called exit),
+ * with the status zero-extended in RAX, for the caller to patch. Handlers may
+ * allocate, so the call shows this function's registers to the collector. */
+static size_t emit_signal_poll(JitCompiler *jc) {
+    JitBuffer *buf = &jc->buf;
+    emit_mov_imm64(buf, REG_RAX, (uint64_t)(uintptr_t)diamond_jit_pending_signals());
+    emit_u8(buf, 0x83); emit_u8(buf, 0x38); emit_u8(buf, 0x00);   /* cmp dword [rax], 0 */
+    const size_t none = emit_jcc_placeholder(buf, JCC_E);
+    emit_mov_rr(buf, REG_RDI, JIT_VM);
+    emit_mov_rr(buf, REG_RSI, JIT_CHUNK);
+    emit_mov_rr(buf, REG_RDX, JIT_DEPTH);
+    emit_slow_frame_link(jc);
+    emit_body_call(jc, (void *)(uintptr_t)diamond_jit_run_signals);
+    emit_slow_frame_unlink(jc);
+    emit_u8(buf, 0x0F); emit_u8(buf, 0xB6); emit_u8(buf, 0xC0);   /* movzx eax, al */
+    emit_test_r8(buf, REG_RAX);
+    const size_t failed = emit_jcc_placeholder(buf, JCC_NE);
+    patch_rel32_to_here(buf, none);
+    return failed;
+}
+
 /* A supervised attempt's VM carries an interrupt flag another thread sets to
  * stop it (Supervisor#stop(timeout_ms), a sibling restart). The interpreter
  * looks at it between instructions; native code has no such point, so a
@@ -1025,7 +1049,11 @@ static size_t emit_check_kind_int_or_jump(JitCompiler *jc, uint16_t reg_index, i
  * the propagate stub with DIAMOND_VM_INTERRUPTED (never a retry: the
  * interruption must not be re-run). The flag lives on the VM and compiled
  * code is shared between VMs, so the check is unconditional; a VM with no
- * flag costs one load, one test and one not-taken branch per iteration. */
+ * flag costs one load, one test and one not-taken branch per iteration.
+ *
+ * Trapped signals are looked at in the same places. What a handler raises can be
+ * rescued around the loop, and must not be raised again by a retry, as for
+ * RAISE (has_raise). */
 static void emit_interrupt_poll(JitCompiler *jc) {
     JitBuffer *buf = &jc->buf;
     emit_store_instruction_offset(jc);
@@ -1043,6 +1071,9 @@ static void emit_interrupt_poll(JitCompiler *jc) {
     record_global_patch(jc, field, BAILOUT_PROPAGATE_SENTINEL);
     patch_rel32_to_here(buf, no_flag);
     patch_rel32_to_here(buf, not_set);
+    jc->has_raise = true;
+    record_global_patch(jc, emit_signal_poll(jc),
+        jc->has_handlers ? BAILOUT_CATCH_SENTINEL : BAILOUT_PROPAGATE_SENTINEL);
 }
 
 /* Jumps to the appropriate shared bailout stub (see bailout_target) the
@@ -3934,6 +3965,7 @@ static void compile_block_loop(JitCompiler *jc, size_t instruction_start, uint16
     const size_t interrupted = emit_jmp_placeholder(buf);
     patch_rel32_to_here(buf, no_interrupt_flag);
     patch_rel32_to_here(buf, not_interrupted);
+    const size_t signal_failed = emit_signal_poll(jc);
     emit_load_r64_sib(buf, REG_RAX, REG_RSP, L + (int32_t)offsetof(DiamondJitLoop, index));
     size_t finished;
     if (kind == DIAMOND_JIT_LOOP_TIMES) {
@@ -4050,6 +4082,7 @@ static void compile_block_loop(JitCompiler *jc, size_t instruction_start, uint16
         no_step = emit_jcc_placeholder(buf, JCC_E);
     }
     patch_rel32_to_here(buf, interrupted);
+    patch_rel32_to_here(buf, signal_failed);
     emit_mov_rr(buf, REG_RDI, JIT_VM);
     emit_lea_rsp(buf, REG_RSI, L);
     emit_mov_rr(buf, REG_RDX, REG_RAX);

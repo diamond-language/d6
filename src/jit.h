@@ -781,6 +781,11 @@ uint8_t diamond_jit_tail_call_function(DiamondVm *vm, const DiamondChunk *chunk,
         DiamondValue *registers, uint16_t function_index, uint16_t base,
         uint8_t argc, size_t depth, DiamondValue *out);
 
+/* The mask of signals waiting for their handlers, which native loops test, and
+ * the call that runs those handlers (src/vm_signals.c). */
+const void *diamond_jit_pending_signals(void);
+uint8_t diamond_jit_run_signals(DiamondVm *vm, const DiamondChunk *chunk, size_t depth);
+
 /* True when `function`'s bytecode contains a backward jump (a loop) and every
  * opcode in it is one the compiler understands. jit_call_or_interpret uses it
  * to compile such a function on its first call: a loop running in a function
