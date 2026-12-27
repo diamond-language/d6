@@ -93,7 +93,7 @@ typedef struct DiamondCacheFingerprint {
  * 21: type sets are stored as their count, inferred flag and used members only.
  * 22: function images include the owner of variable-size in-memory metadata.
  * 25: the body ends with the compile warnings, so a cached run prints them. */
-enum { DIAMOND_CACHE_FORMAT_VERSION = 25 };
+enum { DIAMOND_CACHE_FORMAT_VERSION = 26 };
 
 /* A checksum of the compiler's own sources and prelude (every .c and .h
  * file under src/, plus lib/core.d6 and lib/core/), passed in by the

@@ -1767,10 +1767,11 @@ static inline const char *diamond_function_type_variable(const DiamondFunction *
 }
 
 /* The class the JIT may assume register `reg` holds after an INVOKE (see
- * register_known_class), 0 for a register never given a fact. */
+ * register_known_class), DIAMOND_NO_CLASS for a register never given a fact. */
 static inline uint16_t diamond_function_register_known_class(const DiamondFunction *function,
         size_t reg) {
-    return reg<function->register_known_class_count?function->register_known_class[reg]:0;
+    return reg<function->register_known_class_count?function->register_known_class[reg]:
+        (uint16_t)DIAMOND_NO_CLASS;
 }
 
 /* Declared parameter `index`'s name, or "" when it has none. */
