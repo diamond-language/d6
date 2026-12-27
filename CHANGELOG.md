@@ -7,6 +7,8 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+## 3.0.0-rc2
+
 ### Added
 
 - `calls` 0.3.0: people who only watch, and permissions for who may send a microphone, camera or
