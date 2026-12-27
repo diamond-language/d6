@@ -60,7 +60,7 @@ module Logging
         done = true
         result
       ensure
-        record(sql, started, !done)
+        self.record(sql, started, !done)
       end
     end
 
@@ -72,7 +72,7 @@ module Logging
         done = true
         result
       ensure
-        record(sql, started, !done)
+        self.record(sql, started, !done)
       end
     end
 
