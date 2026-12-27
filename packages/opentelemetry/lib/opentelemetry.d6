@@ -1,0 +1,13 @@
+require_cut "http"
+
+# One file per part: the wire format, the settings, what is measured, how it is sent, and the
+# ready-made measurements.
+require "./opentelemetry/wire"
+require "./opentelemetry/config"
+require "./opentelemetry/instruments"
+require "./opentelemetry/exporter"
+require "./opentelemetry/meter"
+require "./opentelemetry/sdk"
+require "./opentelemetry/http"
+require "./opentelemetry/database"
+require "./opentelemetry/process_metrics"

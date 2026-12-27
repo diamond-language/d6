@@ -11,7 +11,9 @@ module Logging
   ## `timer.connection()`.
   class QueryTimer
     ## Wraps `connection`. `logger` (a `Logger`) gets a `query.slow` warning for each query that
-    ## takes `slow_ms` milliseconds or more.
+    ## takes `slow_ms` milliseconds or more. `observer` is told about every query: its
+    ## `observe(sql, seconds, failed)` is called after each one. The `opentelemetry` cut's
+    ## `OpenTelemetry::Database` is one.
     ##
     ## ```ruby
     ## require_cut "logger"
@@ -26,13 +28,14 @@ module Logging
     ## db.execute("DELETE FROM dice")                        # => 1
     ## db.count()                                            # => 2
     ## ```
-    def initialize(connection, logger = nil, slow_ms: Float = 100.0)
+    def initialize(connection, logger = nil, slow_ms: Float = 100.0, observer = nil)
       @connection = connection
       @logger = logger
       @slow_ms = slow_ms
       @count = 0
       @milliseconds = 0.0
       @request_id = nil
+      @observer = observer
     end
 
     ## The wrapped connection.
@@ -51,19 +54,25 @@ module Logging
 
     def query(sql: String, params = nil)
       started = Time.monotonic()
+      done = false
       begin
-        if params == nil then @connection.query(sql) else @connection.query(sql, params) end
+        result = if params == nil then @connection.query(sql) else @connection.query(sql, params) end
+        done = true
+        result
       ensure
-        record(sql, started)
+        record(sql, started, !done)
       end
     end
 
     def execute(sql: String, params = nil)
       started = Time.monotonic()
+      done = false
       begin
-        if params == nil then @connection.execute(sql) else @connection.execute(sql, params) end
+        result = if params == nil then @connection.execute(sql) else @connection.execute(sql, params) end
+        done = true
+        result
       ensure
-        record(sql, started)
+        record(sql, started, !done)
       end
     end
 
@@ -72,10 +81,11 @@ module Logging
     def close() = @connection.close()
 
     # Counts one query that began at `started` (Time.monotonic). TimedStatement calls it too.
-    def record(sql: String, started: Float)
+    def record(sql: String, started: Float, failed: Bool = false)
       elapsed = (Time.monotonic() - started) * 1000.0
       @count += 1
       @milliseconds += elapsed
+      if @observer != nil then @observer.observe(sql, elapsed / 1000.0, failed) end
       if @logger != nil && elapsed >= @slow_ms
         fields = {"duration_ms": elapsed.round(2), "sql": sql}
         if @request_id != nil then fields["request_id"] = @request_id end
@@ -95,19 +105,25 @@ module Logging
 
     def query(params = nil)
       started = Time.monotonic()
+      done = false
       begin
-        if params == nil then @statement.query() else @statement.query(params) end
+        result = if params == nil then @statement.query() else @statement.query(params) end
+        done = true
+        result
       ensure
-        @timer.record(@sql, started)
+        @timer.record(@sql, started, !done)
       end
     end
 
     def execute(params = nil)
       started = Time.monotonic()
+      done = false
       begin
-        if params == nil then @statement.execute() else @statement.execute(params) end
+        result = if params == nil then @statement.execute() else @statement.execute(params) end
+        done = true
+        result
       ensure
-        @timer.record(@sql, started)
+        @timer.record(@sql, started, !done)
       end
     end
 

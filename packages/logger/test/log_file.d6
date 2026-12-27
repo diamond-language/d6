@@ -20,6 +20,14 @@ class TestConnection
   def prepare(sql) = TestStatement.new()
 end
 
+class TestObserver
+  attr_reader seen: Array
+  def initialize()
+    @seen = []
+  end
+  def observe(sql, seconds, failed) = @seen.push([sql, seconds, failed])
+end
+
 class TestStatement
   def query(params = nil) = [params]
 end
@@ -97,6 +105,18 @@ def test_queries()
     message = error.message()
   end
   check("failure", ["syntax error", 1], [message, timer.count()])
+
+  # An observer hears of every query, with whether it failed.
+  observer = TestObserver.new()
+  timer = Logging::QueryTimer.new(TestConnection.new(), observer: observer)
+  check("query result", 1, timer.execute("slow"))
+  timer.prepare("b").query([2])
+  begin
+    timer.execute("bad")
+  rescue StandardError
+  end
+  check("observed", [["slow", false], ["b", false], ["bad", true]], observer.seen().map() do |entry| [entry[0], entry[2]] end)
+  check("seconds", true, observer.seen()[0][1] >= 0.02 && observer.seen()[0][1] < 5.0)
 end
 
 # Answers as the body says to.

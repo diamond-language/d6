@@ -1,0 +1,34 @@
+module OpenTelemetry
+  ## Times database queries as `db.client.operation.duration`. Give one to the
+  ## [`logger`](https://github.com/diamond-language/d6/tree/main/packages/logger) cut's
+  ## `Logging::QueryTimer` as its `observer`, or call `observe` yourself.
+  class Database
+    BOUNDS = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0]
+    OPERATIONS = ["SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "BEGIN", "COMMIT", "ROLLBACK", "PRAGMA",
+      "CREATE", "ALTER", "DROP"]
+
+    ## `system` is the database's OpenTelemetry name: `sqlite`, `postgresql`, `mysql` or `mariadb`.
+    def initialize(system: String)
+      @system = system
+    end
+
+    ## Records one query. Only its first word is sent, never the SQL or its values.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## OpenTelemetry::Database.new("sqlite").observe("SELECT * FROM dice", 0.002)
+    ## ```
+    def observe(sql: String, seconds: Float, failed: Bool = false)
+      meter = OpenTelemetry.meter()
+      if !meter.enabled?() then return nil end
+      attributes = {"db.system.name": @system}
+      operation = (sql[0, 40].strip().split(" ")[0] || "").upcase()
+      if OPERATIONS.include?(operation) then attributes["db.operation.name"] = operation end
+      if failed then attributes["error.type"] = "_OTHER" end
+      duration = meter.histogram("db.client.operation.duration", unit: "s",
+        description: "Duration of database client operations.", bounds: BOUNDS)
+      duration.record(seconds, attributes)
+    end
+  end
+end

@@ -73,6 +73,12 @@ def run_endpoint_tests()
   check("other times", [true, true], [logged["parse_ms"] is Float, logged["validate_ms"] is Float])
   check("call depth", true, logged["call_depth"] > 3 && logged["call_depth"] < 60)
   check("response size", true, logged["response_bytes"] > 50)
+  check("root field", "slow", logged["root_field"])
+
+  # A field that isn't in the schema never ran, so its name is not logged.
+  context = {}
+  post(schema, JSON.stringify({"query": "{ madeUp }"}), context)
+  check("unknown root field", false, GraphQL::Endpoint.log_fields(context).has_key?("root_field"))
   check("no errors, no codes", [false, false], [logged.has_key?("error_codes"), logged.has_key?("internal_error")])
 
   # An error the client sees masked is in the log with its class, path and line.

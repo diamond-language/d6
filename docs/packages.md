@@ -443,6 +443,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `mysql` | MySQL and MariaDB for programs that will run on d6 2.x and 3.0; uses the [built-in driver](databases.md#the-database-cuts) |
 | `network_safety` | Guard outbound HTTP URLs against local names and private IPv4 literals |
 | `postgresql` | PostgreSQL for programs that will run on d6 2.x and 3.0; uses the [built-in driver](databases.md#the-database-cuts) |
+| `opentelemetry` | Send metrics to New Relic, Datadog, Grafana or any other OpenTelemetry service |
 | `presence` | Combine session heartbeats into online status with SQLite |
 | `rack` | Compose HTTP request middleware |
 | `redis` | Redis client using RESP2 and RESP3 |

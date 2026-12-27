@@ -1,0 +1,155 @@
+module OpenTelemetry
+  ## Makes instruments and collects what they measured: `OpenTelemetry.meter()`.
+  ##
+  ## Attributes split a measurement up, such as `{"plan": "pro"}`. Use ones with few values: each
+  ## different set is a series that services charge for, so never a user's id or a full URL.
+  class Meter
+    # Nanoseconds since 1970.
+    def self.now() -> Int = (Time.now().to_f() * 1000000).to_i() * 1000
+
+    attr_reader config: Config
+
+    def initialize(config: Config)
+      @config = config
+      @instruments = {}
+      @observers = []
+      @started = Meter.now()
+      @next_send = Time.monotonic() + config.interval()
+      @sending = nil
+      @problem = nil
+    end
+
+    ## Whether measurements are kept and sent. False until an endpoint is set.
+    def enabled?() -> Bool = @config.enabled?()
+
+    ## The counter called `name`, made on first use. `unit` is a [UCUM](https://ucum.org) unit:
+    ## `s`, `By`, or a noun in braces such as `{order}`.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## orders = OpenTelemetry.meter().counter("orders.placed", unit: "{order}", description: "Orders placed")
+    ## orders.add(1, {"plan": "pro"})
+    ## orders.name()   # => "orders.placed"
+    ## ```
+    def counter(name: String, unit: String = "1", description: String = "") -> Counter
+      @instruments[name] ||= Counter.new(self, name, unit, description)
+    end
+
+    ## An up-down counter, for a total that can shrink.
+    def up_down_counter(name: String, unit: String = "1", description: String = "") -> UpDownCounter
+      @instruments[name] ||= UpDownCounter.new(self, name, unit, description)
+    end
+
+    ## A gauge, for a value that is measured and not added up.
+    def gauge(name: String, unit: String = "1", description: String = "") -> Gauge
+      @instruments[name] ||= Gauge.new(self, name, unit, description)
+    end
+
+    ## A histogram, for durations and sizes. `bounds` are its buckets' upper bounds, in the same
+    ## unit as the values; the default suits seconds.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## sizes = OpenTelemetry.meter().histogram("upload.size", unit: "By", bounds: [1000, 100000, 10000000])
+    ## sizes.record(52000, {"type": "image"})
+    ## ```
+    def histogram(name: String, unit: String = "s", description: String = "", bounds: Array = Histogram::BOUNDS) -> Histogram
+      @instruments[name] ||= Histogram.new(self, name, unit, description, bounds)
+    end
+
+    ## Times the block and records the seconds in `histogram(name)`, with `error.type` if it
+    ## raised. Returns what the block returned.
+    ##
+    ## ```ruby
+    ## require_cut "opentelemetry"
+    ##
+    ## total = OpenTelemetry.meter().time("report.duration", {"kind": "daily"}) do
+    ##   6 * 7
+    ## end
+    ## total   # => 42
+    ## ```
+    def time(name: String, attributes: Hash = {}, &block)
+      started = Time.monotonic()
+      begin
+        result = block()
+      rescue error: StandardError
+        histogram(name).record(Time.monotonic() - started, attributes.merge({"error.type": error.class().to_s()}))
+        raise error
+      end
+      histogram(name).record(Time.monotonic() - started, attributes)
+      result
+    end
+
+    ## Runs the block just before each send, to set gauges that are only worth reading then.
+    def observe(&block)
+      @observers.push(block)
+      nil
+    end
+
+    ## Starts sending what was measured, if the export interval has passed.
+    def tick()
+      if !enabled?() || Time.monotonic() < @next_send then return nil end
+      # Set first: the observers record too, which comes back here.
+      @next_send = Time.monotonic() + @config.interval()
+      # A slow service gets one request at a time. Meanwhile the numbers keep adding up.
+      if @sending != nil && @sending.alive?() then return nil end
+      finish()
+      start()
+      nil
+    end
+
+    ## Sends everything now and waits for it. Returns whether the service accepted it.
+    def flush() -> Bool
+      if !enabled?() then return true end
+      finish()
+      @next_send = Time.monotonic() + @config.interval()
+      start()
+      finish()
+    end
+
+    # Hands what was measured to a thread that sends it.
+    def start()
+      payload = collect()
+      if payload == nil then return nil end
+      @sending = Thread.new(Exporter.send, @config.endpoint(), @config.headers(), payload, @config.timeout_ms(), @config.gzip())
+      nil
+    end
+
+    # Waits for the last send and reports how it went. The same problem is only reported once
+    # until something else happens.
+    def finish() -> Bool
+      if @sending == nil then return true end
+      problem = @sending.join()
+      @sending = nil
+      if problem != nil && problem != @problem then Config.report("metrics were not sent: #{problem}") end
+      if problem == nil && @problem != nil then Config.report("metrics are being sent again") end
+      @problem = problem
+      problem == nil
+    end
+
+    # Everything measured, as an ExportMetricsServiceRequest, or nil when there is nothing.
+    def collect()
+      @observers.each() do |observer|
+        begin
+          observer()
+        rescue error: StandardError
+          Config.report("an observer failed: #{error.class()}: #{error.message()}")
+        end
+      end
+      now = Meter.now()
+      metrics = []
+      @instruments.each() do |name, instrument|
+        since = if instrument.resets?(@config.delta()) then @collected || @started else @started end
+        encoded = instrument.encode(since, now, @config.delta())
+        if encoded != nil then metrics.push(Wire.bytes(2, encoded)) end
+      end
+      @collected = now
+      if metrics.empty?() then return nil end
+      resource = Wire.bytes(1, Wire.attributes(1, @config.resource()))
+      scope = Wire.bytes(1, Wire.bytes(1, "opentelemetry") + Wire.bytes(2, Config::VERSION))
+      Wire.bytes(1, resource + Wire.bytes(2, scope + metrics.join("")))
+    end
+  end
+end

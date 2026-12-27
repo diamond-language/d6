@@ -1,0 +1,153 @@
+module OpenTelemetry
+  # What the instruments share: one series of numbers for each different set of attributes.
+  class Instrument
+    # The most series an instrument keeps, from the specification. Measurements with attributes
+    # beyond that are added together in one series marked otel.metric.overflow.
+    MAX_SERIES = 2000
+
+    attr_reader name: String, unit: String, description: String
+
+    def initialize(meter, name: String, unit: String, description: String)
+      @meter = meter
+      @name = name
+      @unit = unit
+      @description = description
+      @series = {}
+    end
+
+    # The point for `attributes`, made by `empty_point` the first time.
+    def point(attributes: Hash)
+      key = if attributes.empty?() then "" else JSON.stringify(attributes, {"sort_keys": true}) end
+      found = @series[key]
+      if found != nil then return found end
+      if @series.length() >= MAX_SERIES - 1 && key != "overflow"
+        found = @series["overflow"]
+        if found != nil then return found end
+        key = "overflow"
+        attributes = {"otel.metric.overflow": true}
+      end
+      found = self.empty_point(attributes)
+      @series[key] = found
+      found
+    end
+
+    # A NumberDataPoint. A gauge has no start time.
+    def self.number(point: Hash, started, now: Int) -> String
+      start = if started == nil then "" else Wire.fixed(2, started) end
+      value = if point["value"] is Int then Wire.signed_fixed(6, point["value"]) else Wire.double(4, point["value"]) end
+      Wire.bytes(1, start + Wire.fixed(3, now) + value + Wire.attributes(7, point["attributes"]))
+    end
+
+    def series_count() -> Int = @series.length()
+
+    # This instrument's Metric message, or nil when it has nothing to report.
+    def encode(started: Int, now: Int, delta: Bool)
+      if @series.empty?() then return nil end
+      points = @series.values().map() do |point| self.encode_point(point, started, now) end
+      if self.resets?(delta) then @series = {} end
+      Wire.bytes(1, @name) + Wire.bytes(2, @description) + Wire.bytes(3, @unit) + self.encode_data(points.join(""), delta)
+    end
+  end
+
+  ## Counts something that only goes up, such as orders or errors: `Meter#counter`.
+  class Counter < Instrument
+    ## Adds `amount`, which can't be negative.
+    def add(amount = 1, attributes: Hash = {})
+      if !@meter.enabled?() then return nil end
+      if amount < 0
+        Config.report("counter #{@name} can't go down; use an up_down_counter")
+        return nil
+      end
+      point(attributes)["value"] += amount
+      @meter.tick()
+      nil
+    end
+
+    def empty_point(attributes: Hash) -> Hash = {"attributes": attributes, "value": 0}
+    def resets?(delta: Bool) -> Bool = delta
+    def monotonic?() -> Bool = true
+
+    def encode_point(point: Hash, started: Int, now: Int) -> String = Instrument.number(point, started, now)
+
+    # Field 2 is the temporality (1 is delta, 2 is cumulative) and field 3 says it only goes up.
+    def encode_data(points: String, delta: Bool) -> String
+      Wire.bytes(7, points + Wire.int(2, if self.resets?(delta) then 1 else 2 end) + Wire.bool(3, self.monotonic?()))
+    end
+  end
+
+  ## Tracks a total that goes up and down, such as open connections: `Meter#up_down_counter`.
+  class UpDownCounter < Counter
+    ## Adds `amount`; a negative one takes away.
+    def add(amount = 1, attributes: Hash = {})
+      if !@meter.enabled?() then return nil end
+      point(attributes)["value"] += amount
+      @meter.tick()
+      nil
+    end
+
+    # Always a running total: services want these as totals even when they want counters as deltas.
+    def resets?(delta: Bool) -> Bool = false
+    def monotonic?() -> Bool = false
+  end
+
+  ## Reports the latest value of something, such as a queue's length: `Meter#gauge`.
+  class Gauge < Instrument
+    ## Records the current value.
+    def set(value, attributes: Hash = {})
+      if !@meter.enabled?() then return nil end
+      point(attributes)["value"] = value
+      @meter.tick()
+      nil
+    end
+
+    def empty_point(attributes: Hash) -> Hash = {"attributes": attributes, "value": 0}
+    # A value is only sent once, so a series nobody updates any more ends.
+    def resets?(delta: Bool) -> Bool = true
+    def encode_point(point: Hash, started: Int, now: Int) -> String = Instrument.number(point, nil, now)
+    def encode_data(points: String, delta: Bool) -> String = Wire.bytes(5, points)
+  end
+
+  ## Records how a value is spread, such as how long requests take: `Meter#histogram`. A service
+  ## shows averages, percentiles and slow outliers from it.
+  class Histogram < Instrument
+    # For seconds; the boundaries the specification recommends for HTTP requests.
+    BOUNDS = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0]
+
+    def initialize(meter, name: String, unit: String, description: String, bounds: Array)
+      super(meter, name, unit, description)
+      @bounds = bounds.map() do |bound| bound.to_f() end
+    end
+
+    ## Records one value.
+    def record(value, attributes: Hash = {})
+      if !@meter.enabled?() then return nil end
+      found = point(attributes)
+      found["count"] += 1
+      found["sum"] += value
+      if found["min"] == nil || value < found["min"] then found["min"] = value end
+      if found["max"] == nil || value > found["max"] then found["max"] = value end
+      # Each bucket includes its upper bound; the last one takes everything above.
+      bucket = 0
+      while bucket < @bounds.length() && value > @bounds[bucket]
+        bucket += 1
+      end
+      found["buckets"][bucket] += 1
+      @meter.tick()
+      nil
+    end
+
+    def empty_point(attributes: Hash) -> Hash
+      {"attributes": attributes, "count": 0, "sum": 0.0, "min": nil, "max": nil, "buckets": [0] * (@bounds.length() + 1)}
+    end
+
+    def resets?(delta: Bool) -> Bool = delta
+
+    def encode_point(point: Hash, started: Int, now: Int) -> String
+      Wire.bytes(1, Wire.fixed(2, started) + Wire.fixed(3, now) + Wire.fixed(4, point["count"]) + Wire.double(5, point["sum"]) +
+        Wire.packed(6, point["buckets"], "Q<*") + Wire.packed(7, @bounds, "E*") + Wire.attributes(9, point["attributes"]) +
+        Wire.double(11, point["min"]) + Wire.double(12, point["max"]))
+    end
+
+    def encode_data(points: String, delta: Bool) -> String = Wire.bytes(9, points + Wire.int(2, if delta then 1 else 2 end))
+  end
+end
