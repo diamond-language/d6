@@ -1,6 +1,6 @@
 # database_config
 
-Load JSON database configuration and open a native SQLite, PostgreSQL, or MySQL-compatible connection.
+Load JSON database configuration and open a SQLite, PostgreSQL, MySQL or MariaDB connection.
 
 ## Installation
 
@@ -15,7 +15,10 @@ facet install
 
 This installs the cut into `cuts/database_config/`; load it with `require_cut "database_config"`.
 
-## Configuration
+## Usage
+
+Keep connection settings in a JSON file, one entry per environment, and pick the entry
+at startup:
 
 ```json
 {
@@ -31,23 +34,10 @@ This installs the cut into `cuts/database_config/`; load it with `require_cut "d
 }
 ```
 
-## Usage
-
-Keep connection settings in a JSON file, one entry per environment, and pick the entry
-at startup:
-
-```json
-{
-  "development": {"adapter": "sqlite", "database": "app.db"},
-  "production": {"adapter": "postgres", "host": "db.internal", "database": "app",
-                 "user": "app", "password_env": "APP_DB_PASSWORD"}
-}
-```
-
 ```ruby
 require_cut "database_config"
 
-config = DatabaseConfig.load("config/database.json", ENV["DIAMOND_ENV"] || "development")
+config = DatabaseConfig.load("config/database.json", ENV["APP_ENV"] || "development")
 db = DatabaseConfig.open(config)    # an open SQLite3/PostgreSQL/MariaDB connection
 ```
 

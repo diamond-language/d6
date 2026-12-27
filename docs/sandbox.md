@@ -1,43 +1,21 @@
 # Sandbox mode
 
-Sandbox mode denies every native call that opens a real filesystem, network, or
-subprocess resource -- for running untrusted or merely-not-yet-trusted d6 code
-without letting it touch anything outside the process itself. Ordinary computation,
-`puts`/`print`, and everything else keep working normally; a sandboxed program still
-runs to completion and can report a result.
+`--sandbox` runs a program without access to files, the network, databases, other programs, signals
+or C libraries. Use it for code you don't trust yet. Everything else works as usual, including
+`puts`, so a sandboxed program can still report a result.
 
 ```sh
 d6 --sandbox untrusted.d6
-# or, equivalently:
-DIAMOND_SANDBOX=1 d6 untrusted.d6
+DIAMOND_SANDBOX=1 d6 untrusted.d6    # the same
+DIAMOND_SANDBOX=1 ./program          # for a program d6 build made
 ```
 
-Any value except `0` enables it, including an empty one, so a wrapper script that expands
-an unset variable keeps the sandbox on. `d6 --sandbox` is a thin convenience that sets
-the same environment variable to `1` before running normally, overriding any `0`; both forms, and `DIAMOND_SANDBOX=1 ./program` against
-a `d6 build`-produced [standalone binary](deployment.md), behave identically.
+Any value of `DIAMOND_SANDBOX` except `0` turns it on, even an empty one, so a script that
+passes on an unset variable stays sandboxed. `--sandbox` wins over `DIAMOND_SANDBOX=0`.
 
-## What's denied
+## What it denies
 
-Every one of these raises `SandboxError` (a rescuable `StandardError`) instead of doing
-anything:
-
-- `File.open`, `File.read`, `File.write`, `File.publish`, `File.copy`, `File.rename`, `File.sync`, `File.chmod`, `File.delete`
-- `File.exist?`, `File.file?`, `File.directory?`, `File.symlink?`, `File.size`, `File.mode`, `File.mtime`, `File.sha256`, `File.expand_path`
-- `Dir.entries`, `Dir.glob`, `Dir.mkdir`, `Dir.mkdir_p`, `Dir.mktmpdir`, `Dir.delete`, `Dir.delete_tree`, `Dir.sync`
-- `Process.executable`
-- `ProgramBuilder#expand_source` (it resolves `require` by reading files and returns the text)
-- `Process.hostname`
-- `TCPSocket.connect`, `TCPServer.listen`/`listen_nonblocking`
-- `UDPSocket.bind`/`.open`
-- `TLSSocket.connect`, `TLSServer.listen`
-- `SQLite3.open`, `PostgreSQL.open`, `MySQL.open`
-- `Process.run`, `Process.spawn`
-- `Signal.trap`
-
-`File.dirname`/`.basename`/`.extname`/`.absolute?`/`.join` are **not** denied -- they're
-pure string manipulation with no real syscall, unlike `.directory?` (`stat`) and
-`.expand_path` (path resolution against the real filesystem).
+A denied call does nothing and raises `SandboxError`, a `StandardError` you can rescue:
 
 <!-- doc-check: skip -->
 ```ruby
@@ -48,218 +26,113 @@ rescue error: SandboxError
 end
 ```
 
-## Per-capability granularity
+The denied calls fall into six categories:
 
-`DIAMOND_SANDBOX=1` alone still denies everything above, unchanged. `DIAMOND_SANDBOX_
-ALLOW` (only consulted once `DIAMOND_SANDBOX` is already set) names categories to let
-through instead:
+| Category | Calls |
+|---|---|
+| `filesystem` | every `File` and `Dir` call that touches the disk, including checks such as `File.exist?`; `File.expand_path`; `File.embed`; `Process.executable`; `ProgramBuilder#expand_source`, which reads files |
+| `network` | connecting and listening with `TCPSocket`, `TCPServer`, `UNIXSocket`, `UNIXServer`, `UDPSocket`, `TLSSocket` and `TLSServer`; `DNS.resolve`; `Process.hostname` |
+| `subprocess` | `Process.run` and `Process.spawn` |
+| `signals` | `Signal.trap`, because a handler changes what `SIGINT` or `SIGTERM` does to the whole process |
+| `database` | `SQLite3.open`, `PostgreSQL.open` and `MySQL.open` |
+| `ffi` | calling C libraries through the `ffi` cut, in a build that has FFI |
+
+- **A database needs only `database`,** although SQLite opens a file and the others a
+  connection.
+- **Path arithmetic is allowed.** `File.join`, `File.dirname`, `File.basename`, `File.extname`
+  and `File.absolute?` only work on text. `File.expand_path` is denied, because it can ask for
+  the working directory.
+- **Methods on an open resource aren't checked.** `read`, `write` and `accept` need a file or
+  socket, and opening one is what the sandbox denies.
+
+## Allow a category
+
+`DIAMOND_SANDBOX_ALLOW` lists the categories to let through, separated by commas:
 
 ```sh
-DIAMOND_SANDBOX=1 DIAMOND_SANDBOX_ALLOW=network d6 app.d6   # filesystem/database/subprocess still denied
+DIAMOND_SANDBOX=1 DIAMOND_SANDBOX_ALLOW=network d6 app.d6
+DIAMOND_SANDBOX=1 DIAMOND_SANDBOX_ALLOW=network,signals d6 server.d6
 ```
 
-Six categories, comma-separated when combining more than one:
-
-- `filesystem` -- `File.open`/`.publish`/`.sync`/`.delete`/`.directory?`/`.expand_path`, every `Dir` function
-- `network` -- `TCPSocket.connect`, `TCPServer.listen`/`listen_nonblocking`,
-  `UDPSocket.bind`/`.open`, `TLSSocket.connect`, `TLSServer.listen`
-- `database` -- `SQLite3.open`, `PostgreSQL.open`, `MySQL.open` (kept separate from
-  `filesystem`/`network` even though SQLite3 technically opens a file and Postgres/MySQL
-  are technically network -- "allow DB access but not raw sockets/files" is a real,
-  distinct policy shape)
-- `subprocess` -- `Process.run`, `Process.spawn`
-- `signals` -- `Signal.trap`. A handler is a process-wide side effect: it can redirect what
-  `SIGINT` or `SIGTERM` does to the whole process, which is why it is not on by default
-  under `--sandbox`. A program that has to run a shutdown handler needs
-  `DIAMOND_SANDBOX_ALLOW=signals`.
-- `ffi` -- the experimental `ffi` cut (builds made with `make FFI=1`). Calling C can do anything
-  the process can, so allowing it gives up the sandbox entirely; it exists so a trusted program
-  can still be run with `--sandbox` for its other limits.
-
-**Deliberately an allow-list, not a deny-list.** An unrecognized or misspelled category
-name in `DIAMOND_SANDBOX_ALLOW` (a typo, a name from some future category that doesn't
-exist yet) simply never matches anything -- that capability *stays denied*, the same
-fail-safe direction as leaving `DIAMOND_SANDBOX_ALLOW` unset entirely. A deny-list design
-would fail the other way: the same typo would silently deny *less* than intended.
-
-```ruby
-begin
-  TCPServer.listen(8080)
-  server.close()
-rescue error: SandboxError
-  # not reached with DIAMOND_SANDBOX_ALLOW=network
-end
-File.open("secrets.txt", "r")  # still denied -- filesystem wasn't in the allow-list
-```
-
-**Not covered**: allow-listing specific paths or hosts (e.g. "deny filesystem except
-under `/tmp`," "deny network except to one host") -- a real, separate design problem
-(path traversal, symlink following, host-prefix-matching bypasses) this pass
-deliberately doesn't attempt. Category matching here is a small, fixed, hand-verified
-set of literal strings with no pattern-matching surface to get wrong; path/host
-matching would be a materially different, higher-stakes feature. Revisit only with a
-concrete driving need.
+- **A misspelled category stays denied.** The variable only ever allows what it names exactly.
+- **Allowing `ffi` gives up the sandbox.** A C library can do anything the process can. Allow
+  it only for a program you trust, when you want its other limits.
+- **A category is all or nothing.** You can't allow one directory or one host. Use a container
+  or the operating system's own controls for that.
 
 ## Resource limits
 
-Independent of `--sandbox`/`DIAMOND_SANDBOX` -- these bound *how much* a program can
-do, not *what kind* of thing it can do, so they're useful on their own (e.g. safely
-executing an untrusted or fuzzer-mutated program that never touches the filesystem or
-network at all) and combine naturally with `--sandbox` for defense in depth (see below for what they do not
-guarantee against code that rescues them):
+Three variables limit how much a program may do. They work with or without the sandbox, and in
+any combination. An unset limit is no limit.
+
+| Variable | Limits |
+|---|---|
+| `DIAMOND_MAX_INSTRUCTIONS` | bytecode instructions run |
+| `DIAMOND_MAX_WALL_MILLISECONDS` | elapsed time |
+| `DIAMOND_MAX_MEMORY_BYTES` | live memory, after a garbage collection |
 
 ```sh
-DIAMOND_MAX_INSTRUCTIONS=1000000 d6 untrusted.d6
-DIAMOND_MAX_WALL_MILLISECONDS=5000 d6 untrusted.d6
-DIAMOND_MAX_MEMORY_BYTES=100000000 d6 untrusted.d6
+DIAMOND_MAX_WALL_MILLISECONDS=5000 DIAMOND_MAX_MEMORY_BYTES=100000000 d6 untrusted.d6
 ```
 
-- `DIAMOND_MAX_INSTRUCTIONS` -- opcode dispatch count.
-- `DIAMOND_MAX_WALL_MILLISECONDS` -- wall-clock budget.
-- `DIAMOND_MAX_MEMORY_BYTES` -- live (post-collection) memory budget.
+A fourth, `DIAMOND_MAX_LIVE_THREADS`, lowers the limit on live threads from 64. Past it,
+`Thread.new` and `Supervisor#add_child` raise `ThreadError`. A value above 64 changes nothing.
 
-All three budgets are enforced by the interpreter between instructions, so a VM
-that has any of them set (or is past a tripped one) never runs JIT-compiled code,
-even with `DIAMOND_JIT=1`. The memory budget counts too, because a loop that only
-grows one array allocates nothing new, and the interpreter catches that between
-instructions.
+**The limits are not a security boundary on their own.** They stop an honest program that loops
+or allocates by mistake. For code you don't trust, use `--sandbox` as well, and limit the
+process from outside with a timeout or a cgroup.
 
-All three raise a rescuable `ResourceLimitError` once exceeded -- the same way as any
-other catchable error, including for the memory budget specifically: a genuine host
-allocator failure is deliberately *not* catchable in d6 (nothing can safely
-recover from real memory exhaustion), but hitting your own *configured* cap, with
-plenty of real memory still available, is a different, safe-to-catch situation.
+### When a program goes over
+
+The program first gets a `ResourceLimitError`, which it can rescue to clean up:
 
 <!-- doc-check: skip -->
 ```ruby
 begin
-  index = 0
-  while true
-    index = index + 1
+  loop do                       # goes over DIAMOND_MAX_INSTRUCTIONS here
   end
 rescue error: ResourceLimitError
-  puts(error.message())  # => "resource limit exceeded"
-end
-```
-
-Each of the three is independently opt-in (unset = unlimited); all can be combined.
-
-`DIAMOND_MAX_LIVE_THREADS=N` lowers the cap on live spawned threads (`Thread.new` and
-`Supervisor#add_child` together) below the built-in 64: past it, `Thread.new` raises
-`ThreadError` ("too many concurrently active threads") and `add_child` raises the same.
-A value above 64, zero or unparseable keeps 64; the limit can only tighten it. It counts
-live threads process-wide, so it bounds what a sandboxed program can spawn, but it is not a
-memory budget for them.
-
-A budget fires in two steps. Exceeding it raises the rescuable `ResourceLimitError`
-**once**, and switches the instruction and wall-clock budgets off for the rest of that
-VM's run -- otherwise they would re-trip on the very next instruction, including the ones
-the `rescue`/`ensure` clause needs to run. The same moment starts a grace allowance, sized
-for cleanup and not for carrying on:
-
-| budget | grace after it trips (for each VM) |
-| --- | --- |
-| `DIAMOND_MAX_INSTRUCTIONS` | 1,000,000 more instructions |
-| `DIAMOND_MAX_WALL_MILLISECONDS` | 1,000 ms past the budget's deadline |
-| `DIAMOND_MAX_MEMORY_BYTES` | a ceiling a quarter above the budget, at least 4 MiB above it |
-
-Each allowance has a default and an override, read once per VM at start-up like the budgets
-themselves. An unset, unparseable or zero value keeps the default.
-
-| budget | override |
-| --- | --- |
-| `DIAMOND_MAX_INSTRUCTIONS` | `DIAMOND_GRACE_INSTRUCTIONS=N` -- N more instructions |
-| `DIAMOND_MAX_WALL_MILLISECONDS` | `DIAMOND_GRACE_WALL_MILLISECONDS=N` -- N ms past the deadline |
-| `DIAMOND_MAX_MEMORY_BYTES` | `DIAMOND_GRACE_MEMORY_BYTES=N` -- a ceiling N bytes above the budget (replaces the quarter-of-budget rule and its 4 MiB floor) |
-
-A smaller value gives a rescue clause less room; a larger one is the caller's choice and
-keeps a rescued program alive for correspondingly longer, so tighten rather than loosen
-anything that runs code you do not trust.
-
-A program still running past its allowance is stopped for good. The VM unwinds with an
-"... budget exhausted" runtime error that no `rescue` clause can match (exit status 70 for
-the main program; `join` raises `ThreadError` for a thread). The allowance is measured from
-the budget, not from when the error was rescued, so rescuing late buys no extra time.
-
-```ruby
-begin
-  loop do                       # fires at DIAMOND_MAX_INSTRUCTIONS
-  end
-rescue error: ResourceLimitError
-  nil                           # up to 1,000,000 more instructions are allowed here
+  puts(error.message())         # => "resource limit exceeded"
 end
 50_000_000.times() do           # stopped: "instruction budget exhausted"
 end
 ```
 
-**These budgets are not a security boundary on their own.** Use them to cap an honest
-program that loops or allocates by mistake. To contain code you do not trust, also bound it
-from outside the process (a timeout, a cgroup, or killing it), and keep it under `--sandbox`.
-The budgets are shared by every VM in the process; see below.
+It then has a small allowance for that cleanup. A program still running when the allowance is
+used up is stopped by an error nothing can rescue. The main program exits with status 70, and
+for a thread `join` raises `ThreadError`.
 
-**What's not covered**:
+| Limit | Allowance | Variable that changes it |
+|---|---|---|
+| instructions | 1,000,000 more | `DIAMOND_GRACE_INSTRUCTIONS` |
+| time | 1,000 ms past the limit | `DIAMOND_GRACE_WALL_MILLISECONDS` |
+| memory | a quarter more, and at least 4 MiB | `DIAMOND_GRACE_MEMORY_BYTES` |
 
-- **The budgets are shared by every VM in the process.** The top-level program, each
-  `Thread.new`, `Supervisor` child and `ProgramBuilder#run` add to one set of counters, so
-  spawning more of them does not buy more allowance:
-  - *Instructions* are one process-wide total. Each VM adds its count and checks it every
-    4,096 instructions, and a VM that finishes adds its remainder, so a swarm of short-lived
-    threads is still counted. A budget is therefore enforced to within 4,096 instructions per
-    VM, not exactly.
-  - *Wall-clock* time runs from the first budgeted VM of the process, so a thread started
-    late inherits what is left.
-  - *Memory* is the sum of every live VM's bytes. A thread that has finished stops counting
-    (its heap stays allocated until its handle is collected, but nothing runs in it), and
-    garbage another thread has not collected yet still counts until it does.
+- The allowance starts at the limit, not at the rescue, so rescuing late buys no time.
+- An unset, invalid or zero value keeps the default.
 
-  When the total is exceeded, **each VM** that is still doing work raises its own
-  `ResourceLimitError` at its next check, then gets its own grace allowance. A parent that
-  only waits to join a thread, and so runs fewer than 4,096 instructions after the total
-  went over, is not told. A supervised child that
-  is hard-stopped is restarted like any other crash, in a fresh VM that draws on the same
-  totals.
-- **The wall-clock budget is checked, not exact.** It is read every few thousand
-  instructions, not every single one, since reading the clock is comparatively expensive,
-  so the overshoot past a configured millisecond budget is bounded but nonzero.
-- **A blocking wait is bounded, a blocking read is not.** `IO.poll` and channel
-  `send`/`receive`/`select` sleep in the kernel between instructions, so they clamp their
-  wait to the budget's remaining time and raise `ResourceLimitError` (or hard-stop, past the
-  grace allowance) when it runs out. A read on a file, pipe or socket is not interrupted, and
-  `Thread#join` waits for the thread, which has its own budget check. Under `--sandbox` the
-  I/O opcodes are denied before they can block.
-- **Memory is what the VM's own accounting counts.** Objects and the storage of `Array`
-  and `Hash` (including growth by `push`, which allocates no new object, checked at the next
-  instruction) are counted; buffers owned by native libraries behind a socket, TLS, SQLite,
-  PostgreSQL or MySQL handle are not.
+### How they count
 
-## What's not covered
+- **Threads share the limits.** The main program, its threads, supervisor children and
+  `ProgramBuilder#run` programs add to one total, so starting more of them buys nothing. Each
+  one still working when the total goes over gets its own `ResourceLimitError` and its own
+  allowance. A supervisor restarts a stopped child like any crash, and the new attempt draws on
+  the same totals.
+- **Counting isn't exact.** Instructions are checked every 4,096 in each thread, and the clock
+  every few thousand, so a program can go slightly over.
+- **Waiting counts as time.** `IO.poll` and waits on a channel end when the time runs out. A
+  blocking read from a file, pipe or socket isn't interrupted, and `Thread#join` waits for the
+  thread, which has its own check.
+- **Memory is what d6 allocates.** Buffers inside a native library, such as OpenSSL or SQLite,
+  aren't counted.
+- **The JIT is off** in a program with any of the three limits, even with `DIAMOND_JIT=1`,
+  because the interpreter does the checking.
 
-Stated honestly, matching this project's own convention for every other feature's
-known limitations:
+## What the sandbox doesn't hide
 
-- **No path/host allow-listing**, only whole-category granularity -- see "Per-capability
-  granularity" above for exactly what's covered and why finer-grained matching is
-  out of scope.
-- **Spawning threads is bounded, not denied.** `DIAMOND_MAX_LIVE_THREADS` lowers the live
-  thread cap (see "Resource limits"); a sandboxed program can still spawn up to that many,
-  and each spawned thread's own code is still fully subject to every restriction above
-  (see [Concurrency internals](internal/concurrency-internals.md) -- sandbox mode checks
-  the real process environment directly at each gated opcode, so it applies identically
-  to the top-level program, every `Thread`/`Supervisor` child, and anything run via
-  `ProgramBuilder#run`, with nothing to propagate from parent to child).
-- **The program's own inputs are not restricted.** `ENV` (a `Hash` of the real process
-  environment, which is where deployment secrets usually live), `ARGV` and the clock are
-  readable from sandboxed code. Sandbox mode stops the program touching the outside
-  world; it does not hide what the process was started with, so do not put secrets in the
-  environment of a sandboxed process that you would not hand to the code inside it.
-- **The compile-time `require` graph is not restricted.** Sandbox mode restricts
-  *runtime* behavior; the entry script itself (and whatever it `require`s) is assumed
-  to already be source the caller chose to run. A `require` the program triggers at run
-  time through `ProgramBuilder#expand_source` is a different thing: it is a file read, so
-  it is denied with the `filesystem` category.
-  So is `File.embed`, though it runs when the program is loaded: the program, not the
-  caller, picks the file, so a sandboxed program can embed a file only when
-  `filesystem` is allowed.
-
-Revisit any of these only with a real driving need, not speculatively -- the same bar
-[the roadmap](roadmap.md) already holds every other research direction to.
+- **The environment, the arguments and the clock.** A sandboxed program can read `ENV` and
+  `ARGV`, so don't start one with secrets in its environment.
+- **The files it `require`s.** They are loaded before the program runs, as part of the program
+  you chose to run. `File.embed` is different: it needs `filesystem`.
+- **Threads.** A sandboxed program can start them, up to the thread limit, and the same rules
+  apply in each.

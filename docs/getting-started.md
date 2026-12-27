@@ -147,7 +147,7 @@ Build and install the interpreter, the package manager (`facet`), the language
 server and the debug adapter:
 
 ```sh
-git clone https://github.com/diamond-language/d6.git
+git clone --branch v2.6.1 https://github.com/diamond-language/d6.git
 cd d6
 make release facet lsp dap
 make install PREFIX=$HOME/.local
@@ -164,7 +164,7 @@ d6 --version     # d6 2.6.1
 ```
 
 Built from a git checkout other than a release tag, it adds the revision, as in
-`d6 1.0.0-rc6-3d8eb74cab0f` (and `-dirty` with uncommitted changes); include that line in
+`d6 2.7.0-dev-3d8eb74cab0f` (and `-dirty` with uncommitted changes); include that line in
 bug reports.
 
 ## 2. The REPL
@@ -325,8 +325,8 @@ log = Logger.new("greeter")
 log.info("starting")     # [2026-10-24 21:16:43] INFO greeter: starting
 ```
 
-`facet add` writes the newest release as a constraint, such as `"^0.5.0"`, which
-accepts any 0.5.x but not 0.6.0. `facet install` fetches what `Cutfile` asks
+`facet add` writes the newest release as a constraint, such as `"^0.6.7"`, which
+accepts 0.6.7 and later 0.6.x releases but not 0.7.0. `facet install` fetches what `Cutfile` asks
 for into `cuts/` and records the exact versions and digests in `Cutfile.lock`.
 Commit `Cutfile.lock` and leave `cuts/` out of version control (the generated
 `.gitignore` does); `facet install` recreates `cuts/` from the lock, and

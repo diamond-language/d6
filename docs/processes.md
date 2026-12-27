@@ -2,201 +2,106 @@
 
 [I/O and native services](io.md) · Previous: [Time](time.md)
 
-## `Process.run` and `Process.spawn`
+- **`Process.run`** runs a command, waits for it, and gives you its output.
+- **`Process.spawn`** starts a command and returns at once, with a handle to read from, write to
+  and stop.
 
-Both take an optional second argument, a Hash of options with String
-keys:
+Both need the `subprocess` [sandbox](sandbox.md) capability. The
+[API reference](api/process.md) lists every method, including `Process.pid`,
+`Process.executable` and `Process.hostname`.
+
+## Commands are Arrays
+
+A command is an Array of Strings: the program, then its arguments. The program is looked up on
+`PATH`.
+
+No shell reads the command, so an argument needs no quoting and can't inject another command.
+When you want pipes or variables, run a shell yourself: `["sh", "-c", "..."]`.
+
+A program that can't be started, because it is missing or not executable, raises `IOError`.
+
+## `Process.run`
 
 ```ruby
-Process.run(["sh", "-c", "echo $NAME; pwd"],
-  {"env": {"NAME": "demo"}, "cwd": "/tmp"})
-Process.run(["wc", "-c"], {"stdin": "bytes to feed"})
-```
-
-- **`"env"`** — a Hash of String to String, merged over the script's `ENV` (a name already present is replaced).
-  Names must be non-empty and contain no `=`.
-- **`"cwd"`** — the child's working directory. A directory that does
-  not exist raises `IOError`, like any other spawn failure.
-- **`"stdin"`** — `Process.run`: a String written to the child's stdin
-  followed by EOF. It is fed while the output is drained, so a child
-  that writes before it finishes reading cannot deadlock the call, and
-  a child that exits early is not an error. `Process.spawn`: `true`
-  gives the handle a writable pipe at `handle.stdin()` (see below).
-
-`Process.spawn` also takes three options that send the child's output to a
-file instead of a pipe, for a long-running child nobody is reading from:
-
-- **`"stdout"`** / **`"stderr"`** — a file path; the file is created (mode 0600)
-  and appended to. The matching `handle.stdout()` / `handle.stderr()` is `nil`.
-- **`"stderr_to_stdout"`** — `true` points the child's stderr at wherever its
-  stdout goes (the pipe, or the `"stdout"` file), so the two interleave in
-  order. `handle.stderr()` is `nil`.
-
-A relative output path is resolved against the child's `"cwd"` when one is given. Giving `"stderr"` together with
-`"stderr_to_stdout"` raises `TypeError`. Under `DIAMOND_SANDBOX`, the `"stdout"` and `"stderr"` file options need the
-`filesystem` capability as well as `subprocess`.
-
-An unknown key, or a value of the wrong type, raises `TypeError`.
-
-<!-- doc-check: skip -->
-```ruby
-result = Process.run(["ls", "-la", dir])
-puts(result.stdout())
-puts(result.exit_code())
-result.success?()          # => exit_code() == 0
-
 result = Process.run(["sh", "-c", "echo out; echo err 1>&2; exit 3"])
-result.stdout()            # => "out\n"
-result.stderr()            # => "err\n"
-result.exit_code()         # => 3
+result.stdout()      # => "out\n"
+result.stderr()      # => "err\n"
+result.exit_code()   # => 3
+result.success?()    # => false
 ```
 
-One constructor, one native result type (`DIAMOND_OBJECT_PROCESS_RESULT`),
-compiling to a dedicated opcode the same way `Time.at`/`SQLite3.open` do:
+- `exit_code()` is the program's exit status, or 128 plus the signal number if a signal killed
+  it, as a shell reports it.
+- `success?()` is true for exit status 0.
+- `run` returns only when the program exits. A handler set with `Signal.trap` runs after that,
+  not during the wait.
 
-- `Process.run(argv)` — `argv` is an `Array` of `String`s, the command
-  followed by its arguments (`argv[0]` is resolved against `PATH`, same
-  as `execvp`). Blocks until the child exits, with its full stdout and
-  stderr captured. **Argv-array-only, deliberately** — there is no shell-
-  string form (`Process.run("ls -la")`) at all, so there is no shell-
-  injection surface to guard against; a `String` element is passed to the
-  child exactly as written, never interpreted by a shell. Run a real
-  shell explicitly (`Process.run(["sh", "-c", "..."])`) if that's what's
-  needed, same as Ruby's own `Process.spawn(argv)` array form.
+## Options
 
-Instance methods on the result, all ordinary `.method()` calls:
-
-- `.stdout()` / `.stderr()` → `String`, the child's captured output
-- `.exit_code()` → `Int` — the child's real exit status if it exited
-  normally, or `128 + signal number` if it was killed by a signal
-  (matching the shell's own convention)
-- `.success?()` → `Bool`, `exit_code() == 0`
-
-**`Process.run`'s own v1 scope, deliberately minimal**:
-
-- By default the child's stdin is `/dev/null`: a command that reads
-  stdin sees immediate EOF (`Process.run(["cat"])` returns empty stdout
-  and exit code `0` rather than hanging). The `"stdin"` option, below,
-  feeds it data.
-- Fully blocking/synchronous — no way to run a child in the background,
-  poll it, or kill it early (`Process.spawn`, below, is exactly that).
-  A long-running or hung child blocks the calling d6 program for as
-  long as it runs.
-- A trapped `Signal` (see `Signal.trap` above) does not get to run while
-  a `Process.run` call is blocked waiting on the child — it runs once the
-  child exits and `Process.run` returns, not immediately. (Unlike
-  `IO.poll`, which does handle this — see that section above. This
-  applies to `Process.spawn`'s own `#wait` too, for the same reason: it's
-  a plain blocking `waitpid`, not built on `IO.poll`.)
-- Command-not-found and other spawn failures (a bad path, no exec
-  permission, ...) raise `IOError` synchronously, the same call that
-  fails, rather than exit code `127` the way a real shell reports it.
-  Same for `Process.spawn`.
-
-### `Process.spawn`: a live, non-blocking handle
+Both calls take a Hash of options with String keys. An unknown key, or a value of the wrong
+type, raises `TypeError`.
 
 ```ruby
-handle = Process.spawn(["sh", "-c", "sleep 1; echo done"])
-puts(handle.pid())
-
-ready = IO.poll([handle.stdout()], [], -1)   # blocks until output arrives
-puts(ready["readable"][0])                    # => true
-puts(handle.stdout().read(100))               # => "done\n"
-
-puts(handle.wait())                           # blocks until the child exits, => 0
-puts(handle.running?())                       # => false
+shell = Process.run(["sh", "-c", "echo $NAME; pwd"], {"env": {"NAME": "demo"}, "cwd": "/"})
+shell.stdout()       # => "demo\n/\n"
+count = Process.run(["wc", "-c"], {"stdin": "bytes to feed"})
+count.stdout().strip()   # => "13"
 ```
+
+| Option | For | What it does |
+|---|---|---|
+| `"env"` | both | A Hash of String to String, added to the program's `ENV`. A name already there is replaced. |
+| `"cwd"` | both | The working directory. |
+| `"stdin"` | `run` | A String to write to the program's standard input. |
+| `"stdin"` | `spawn` | `true` for a pipe to write to, at `handle.stdin()`. |
+| `"stdout"`, `"stderr"` | `spawn` | A file to append that output to, instead of a pipe. d6 creates it with mode 0600. |
+| `"stderr_to_stdout"` | `spawn` | `true` to send standard error wherever standard output goes, so the two stay in order. |
+| `"process_group"` | `spawn` | `true` to start the program in its own process group, so stopping it also stops what it started. |
+
+- **Without `"stdin"`, the program's standard input is empty,** so one that reads it sees the
+  end at once instead of waiting.
+- **The file options suit a long-running program whose output nobody reads.** The matching
+  `handle.stdout()` or `handle.stderr()` is then `nil`. A relative path is resolved against
+  `"cwd"`. In the sandbox they also need the `filesystem` capability.
+- `"stderr"` and `"stderr_to_stdout"` can't be used together.
+
+## `Process.spawn`
 
 ```ruby
-handle = Process.spawn(["sleep", "30"])
-handle.terminate()   # SIGTERM
-handle.wait()         # => 143 (128 + SIGTERM)
+handle = Process.spawn(["sh", "-c", "echo ready; exec sleep 30"])
 
-handle.kill()          # raises IOError -- process has already exited
+ready = IO.poll([handle.stdout()], [], 5000)   # wait up to 5 seconds for output
+ready["readable"][0]                           # => true
+handle.stdout().gets()                         # => "ready"
+
+handle.running?()    # => true
+handle.terminate()
+handle.wait()        # => 143
 ```
 
-Unlike `Process.run`, `Process.spawn(argv)` (same `argv`-Array-only
-argument, same `PATH` resolution, same `/dev/null` stdin) returns
-immediately with a live `ProcessHandle` — no output capture, no
-waiting for exit:
+### Reading and writing
 
-- **`.pid()`** → `Int`, the child's process ID.
-- **`.stdout()`** / **`.stderr()`** → a `ProcessStream` each (a new
-  object kind, `DIAMOND_OBJECT_PROCESS_STREAM`) — the *read end* of a
-  pipe to the child, always the same object across repeated calls. Set
-  `O_NONBLOCK` right after spawning, the same reasoning
-  `TCPServer.listen_nonblocking`'s accepted `Socket`s already have: a
-  poll-driven caller needs a real `EAGAIN`, not libc stdio buffering
-  silently swallowing "nothing yet". `.read(n)` returns a `String` of
-  however many bytes were actually available (up to `n`), `nil` at true
-  EOF, or raises `WouldBlockError` when nothing's ready — exactly
-  `Socket#read`'s own contract (see the non-blocking-sockets section
-  above), and for the same reason: it *is* that contract, on a pipe fd
-  instead of a network one. `.gets()` returns the next line without its
-  line ending (`\n` or `\r\n`), or `nil` at end of output; it waits for the
-  line to arrive. It reads a byte at a time, so it never takes anything
-  past the newline: a `.read(n)` afterwards starts right after it.
-  `.close()` is idempotent. No `.write()` —
-  this end is read-only (the child's stdin end is a separate stream, below).
-  Poll it directly: `IO.poll([handle.stdout(), handle.stderr()], [], timeout_ms)`
-  accepts a `ProcessStream` exactly like a `Socket`.
-- **`.stdin()`** → the child's stdin, a writable `ProcessStream`, when
-  spawned with `{"stdin": true}`, otherwise `nil`. `.write(string)`
-  writes all of the String (blocking until the child has read it) and
-  returns its length; `.close()` sends EOF. Close it for a child that
-  reads to EOF before it exits (`cat`, `wc`).
-- **`.wait()`** → `Int`, the same exit-code convention `Process.run`'s
-  own `.exit_code()` uses (real exit status, or `128 + signal number`).
-  Blocks until the child exits, `waitpid`-style — **does not drain
-  `.stdout()`/`.stderr()` for you first**. A child that writes enough to
-  fill the OS pipe buffer while nobody's reading it can deadlock right
-  here, waiting for a read that will never come while the child itself
-  is blocked writing — the same well-documented gotcha every language's
-  "wait without draining" API has (e.g. Python's own
-  `subprocess.Popen.wait()`). A caller that cares about output drains
-  the streams itself (optionally via `IO.poll`) while the child runs, or
-  accepts that `.wait()` can hang for a sufficiently chatty child.
-  Idempotent — a second `.wait()` call just returns the same cached exit
-  code instead of re-`waitpid`ing (which would either block forever on
-  an already-reaped pid, or, worse, risk observing an unrelated process
-  that has since reused it).
-- **`.running?()`** → `Bool`. A non-blocking check (`waitpid` with
-  `WNOHANG`) — reaps and caches the exit code if the child has already
-  exited, same as `.wait()` would, but never blocks either way.
-- **`.terminate()`** / **`.kill()`** → sends `SIGTERM`/`SIGKILL` to the
-  child. Raises `IOError` if the handle has already observed the child
-  exit (via `.wait()` or a `.running?()` that returned `false`) — once a
-  pid is actually reaped, the OS is free to recycle it for an unrelated
-  process, and signaling a stale pid at that point would hit whatever
-  that pid means *now*. A child that has exited but hasn't been reaped
-  yet (a zombie) is still safe to signal — POSIX guarantees a zombie's
-  pid stays reserved until reaped — so this guard triggers only once
-  this handle has actually reaped it, never preemptively.
-- A handle that's simply dropped, never `.wait()`ed on: GC sweep reaps
-  it with a non-blocking `waitpid` if it has already exited (so it
-  doesn't sit around as a zombie forever), but never blocks the sweep
-  waiting for a still-running child — that child is left running,
-  detached from any d6-level handle from that point on, the same
-  way a shell backgrounding a job and then exiting leaves it running.
+`handle.stdout()` and `handle.stderr()` are streams you can pass to `IO.poll` beside sockets.
 
-## What's deliberately out of scope so far
+- `read(n)` returns the bytes that have arrived, up to `n`. It returns `nil` at the end of the
+  output, and raises `WouldBlockError` when nothing has arrived yet.
+- `gets()` waits for the next line and returns it without its line ending, or `nil` at the end.
+- `handle.stdin()` has `write(text)`, which waits until all of it is written. Call `close()`
+  when you're done: a program such as `wc` reads until its input ends.
 
-- **Multiple `print`/`puts` arguments**: `puts(a, b)` (Ruby-style, one
-  line per argument) is not supported — exactly one argument, matching
-  the narrowest useful slice.
-- **File mode validation**: `File.open` passes `mode` straight through
-  to `fopen` with no d6-level checking.
-- **Transactions as a dedicated *native* API**: no `.transaction { ... }`-
-  style block helper built into `SQLite3`/`PostgreSQL`/`MySQL` themselves
-  — `db.execute("BEGIN")`/`"COMMIT"`/`"ROLLBACK"` already work today
-  through plain SQL, and `packages/active_record`'s
-  `ActiveRecord::Transaction.run`/`.run_nested` already builds exactly
-  this convenience layer in pure d6 code on top of it (including
-  `SAVEPOINT`-based nesting), so there's no native gap here to close.
-- **A bundled timezone database and a separate `Date`-only type**: named IANA
-  zones (`Time#in_zone`, `Time.zoned`) read the system's zoneinfo and are only in
-  builds made with `make TZ=1` (see [Named time zones](time.md#named-time-zones)),
-  and there is no date-without-time type distinct from `Time`.
+### Waiting and stopping
 
-Each of these is a plausible next slice, sized independently rather than
-attempted together.
+- `wait()` waits for the program to exit and returns its exit code. Calling it again returns
+  the same code.
+- `running?()` checks without waiting.
+- `terminate()` sends `SIGTERM`, and `kill()` sends `SIGKILL`. Both raise `IOError` once the
+  handle has seen the program exit, because its process ID may belong to another program by
+  then.
+- With `"process_group"`, they reach the whole group, and still work after `wait()`.
+
+**Read the output before you wait.** `wait()` doesn't read it for you. A program that writes
+more than a pipe holds, about 64 KB, stops until someone reads, and then `wait()` never returns.
+Read to the end first, or send the output to a file.
+
+A handle you drop doesn't stop its program. The program keeps running, and d6 cleans up after it
+once it exits.

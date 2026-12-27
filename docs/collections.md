@@ -302,8 +302,7 @@ line.strip().downcase().split(" ")          # => ["ada", "lovelace"]
 
 `.to_i()` and `.to_f()` parse decimals leniently.
 
-- `.to_f()` also accepts exponents such as `"1e3"`, though d6 float literals do
-  not.
+- `.to_f()` also accepts exponents, such as `"1e3"`.
 - `.to_f()` overflows to `Infinity`; `.to_i()` raises.
 - Neither skips leading whitespace.
 - `"nan"` and `"inf"` parse as `0.0`, matching Ruby's `String#to_f`.
@@ -317,8 +316,7 @@ Strip input before converting it, since leading whitespace gives `0`:
 "12.5kg".to_f()                    # => 12.5
 ```
 
-`.ord()` returns
- the first character's code point as an `Int`; an empty String
+`.ord()` returns the first character's code point as an `Int`. An empty String
 raises `IndexError`.
 
 `Int#chr()` returns the character with that code point, so it reverses `ord`. A
@@ -579,10 +577,12 @@ arguments promote as in arithmetic:
   - `b == 0.0` raises `RangeError`. Float division by zero does not raise, but
     truncating its `Infinity` or `NaN` result does.
 
-`sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `exp(x)`, `log(x)`, `tanh(x)`, and
-`pow(base, exponent)` take `Int | Float` and always return `Float`:
-`pow(2, 10)` is `1024.0`. Results follow IEEE-754 with no extra checks, so
+`sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `exp(x)`, `log(x)` and `tanh(x)` take
+`Int | Float` and return a `Float`. Results follow IEEE-754 with no extra checks, so
 `sqrt(-1.0)` is `NaN`, not an error.
+
+`pow(base, exponent)` is `base ** exponent`: an exact `Int` for an `Int` base and a
+non-negative `Int` exponent (`pow(2, 10)` is `1024`), and a `Float` otherwise.
 
 ## Tensor
 
@@ -666,8 +666,9 @@ BCrypt.verify("hunter2", digest)      # => true
 BCrypt.verify("wrong", digest)        # => false
 ```
 
-BCrypt needs libxcrypt, which glibc Linux distributions ship. Where `crypt()` has
-no bcrypt (musl, FreeBSD, macOS), `BCrypt.hash` raises "BCrypt.hash is not
+BCrypt needs libxcrypt. Linux distributions on glibc ship it, and the static release
+tarball has it built in. In a d6 built where `crypt()` has no bcrypt (Alpine, FreeBSD,
+macOS), `BCrypt.hash` raises "BCrypt.hash is not
 supported on this platform's crypt() implementation" and `BCrypt.verify` returns
 `false`. See [Portability](portability.md).
 

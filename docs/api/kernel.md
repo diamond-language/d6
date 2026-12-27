@@ -92,8 +92,10 @@ greet() do |name| "hi #{name}" end   # => "hi Ada"
 
 ### `breakpoint()`
 
-Pauses here when the program runs under the step debugger, and does nothing
-otherwise. See [debugging](../debugging.md).
+Pauses here. Under the step debugger, the editor shows the paused line. Otherwise the
+program prints where it is and its local variables, and waits for Enter. With standard input at
+its end, as in most scripts and tests, it prints them and carries on. See
+[debugging](../debugging.md).
 
 ## Conversions
 
