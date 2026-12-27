@@ -35,3 +35,5 @@ start at [`docs/syntax.md`](../syntax.md) or [`docs/io.md`](../io.md) instead.
   register reuse stages and their invariants.
 - [Cancellation notes](cancellation-notes.md) -- maintainer notes behind
   [cancellation](../cancellation.md).
+- [Server pause measurement](gc-pause-measurement.md) -- garbage collection pauses of a
+  production server over two days, and why nothing was tuned.

@@ -44,7 +44,7 @@ More than one statement in `sql` raises `SQLite3Error`.
 
 Runs one statement and returns its rows.
 
-### `prepare(sql) -> Statement`
+### `prepare(sql) -> SQLite3Statement`
 
 Compiles `sql` once for repeated use.
 
@@ -115,7 +115,7 @@ a `postgresql://` URI.
 As for SQLite3. Integer, float, numeric, text and boolean columns become d6
 values; other types come back as their text form.
 
-### `prepare(sql) -> Statement`
+### `prepare(sql) -> PostgreSQLStatement`
 
 Prepares one SQL statement on this session. Pass positional `?` values as an
 Array on each execution. The driver releases closed statements when the
@@ -156,7 +156,7 @@ Connects. `options` is a Hash with TLS settings and timeouts; the
 As for SQLite3. Integer and decimal columns become d6 values; dates, JSON and
 other types come back as text.
 
-### `prepare(sql) -> Statement`
+### `prepare(sql) -> MySQLStatement`
 
 Prepares one SQL statement on this session. Pass positional `?` values as an
 Array on each execution. MySQL and MariaDB use the same API.

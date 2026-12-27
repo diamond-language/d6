@@ -94,7 +94,7 @@ require_cut "jobs"
 require_cut "database_config"
 require "./handlers"      # defines HANDLERS, a Hash of job kind => callable taking args
 
-config = DatabaseConfig.load("config/database.json", ENV["DIAMOND_ENV"] || "development")
+config = DatabaseConfig.load("config/database.json", ENV["APP_ENV"] || "development")
 db = DatabaseConfig.open(config)
 Jobs.schedule_recurring(db, name: "nightly_cleanup", kind: "cleanup", every_seconds: 86400)   # idempotent
 Jobs::Worker.run_forever(db, handlers: HANDLERS, poll_interval_seconds: 2)

@@ -459,7 +459,7 @@ follow them in a class or module. They also take existing method names:
 - **Public** methods can be called anywhere.
 - **Protected** methods take an explicit receiver only while an instance method
   of the declaring class hierarchy is running.
-- **Private** methods can only be called on the implicit `self`.
+- **Private** methods can only be called on `self`, as `name()` or `self.name()`.
 
 `respond_to?` reports public and protected methods, not private ones.
 

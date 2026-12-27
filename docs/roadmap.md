@@ -18,17 +18,15 @@ for what each kind of release promises and the [changelog](../CHANGELOG.md) for 
 
 ### Desktop applications and C libraries
 
-[d6 2.5.0](release-2.5.0.md) shipped Linux webview windows, an optional
-`d6-lang-window` helper package, and FFI, which d6 3.0 includes in every build.
-The webview bridge works with the standard runtime. Native widget bindings
-use FFI; the `gtk4` cut is published.
+Current behavior: the [`window`](../packages/window/README.md), [`gtk4`](../packages/gtk4/README.md)
+and [`ffi`](../packages/ffi/README.md) cuts.
 
 - Evaluate application bundles and a macOS WebKit helper against real apps.
 
 ### Packages and runtime
 
-Broader reliability work waits for usage beyond the current two users. Keep
-running existing verification. Package work prioritizes Mjolnir, with
+Broader reliability work waits for more users. Keep running the existing
+verification. Package work prioritizes Mjolnir, with
 ActiveRecord in the background. Let measurements guide further JIT work.
 
 ---
@@ -113,7 +111,7 @@ New package work should be driven by a concrete application or interoperability 
 
 Collections are stop-the-world within each isolated VM.
 
-- Repeat the [server measurement](runtime-reference.md#server-pause-measurement) on a
+- Repeat the [server measurement](internal/gc-pause-measurement.md) on a
   service with a larger live heap. Two days of Skindicate 4, at about 0.5 MB per worker,
   gave no reason to tune.
 - Compare promotion and collection thresholds only if pauses affect request latency.
@@ -230,16 +228,6 @@ Recursion headroom for callback-heavy interpreters remains worth watching.
 The CLI and standalone builds allow about 9,600 d6 calls at the default
 512 MiB stack size. `DIAMOND_MAIN_STACK_MB` adjusts that budget. See
 [callables](callables.md#tail-call-optimization) for the limits on other stacks.
-
-Quarry's original recursive evaluator handled 340 nested arrays when counting
-values with `reduce recurse as $x (0; . + 1)`. Its heap-backed traversal handled
-4,000 levels at the default stack size for `..`, plain `recurse`, and
-`recurse(.[]?)`. On the same input, peak resident memory for a standalone
-build running `reduce path(..) as $p (0; $p | length)` fell from about
-159 MiB to 42 MiB after Quarry switched to one mutable path and copied it
-on output. These results describe the tested workload. Custom child
-filters that use the general recursive evaluator still depend on d6's
-call-depth budget.
 
 ### Non-x86_64 architecture validation
 

@@ -104,7 +104,7 @@ or step failure) is a `SQLite3Error`, so one `rescue` covers them all.
     their new value back as a row.
 - `.query(sql, params = nil)` runs one statement and returns every row as an `Array` of
   Hashes (column name to typed value).
-- `.prepare(sql)` compiles `sql` once and returns a reusable [`Statement`](#statement),
+- `.prepare(sql)` compiles `sql` once and returns a reusable [statement](#statement),
   so repeated runs skip the parse and planning cost.
 - `.last_insert_row_id()` returns the `Int` rowid of the last successful `INSERT` on this
   connection.
@@ -141,7 +141,7 @@ Errors:
 
 ### Statement
 
-`db.prepare(sql)` returns a `Statement`, with the same one-statement rule as `.execute`.
+`db.prepare(sql)` returns a `SQLite3Statement`, with the same one-statement rule as `.execute`.
 
 - `.execute(params = nil)` and `.query(params = nil)` take the same `params` and return
   the same values as the connection's methods. Each call first resets the statement and
@@ -149,7 +149,7 @@ Errors:
 - `.close()` can be called more than once. Closing the statement, collecting it, or
   shutting down the VM releases the native statement.
 
-A `Statement` can outlive its connection. You can let the connection go out of scope, or
+A statement can outlive its connection. You can let the connection go out of scope, or
 `close()` it, and keep using the statement. `close()` uses `sqlite3_close_v2`, which waits
 to close the real connection until its last statement is finalized.
 
@@ -162,8 +162,8 @@ is fast.
 
 ## Reusable PostgreSQL and MySQL statements
 
-`PostgreSQL#prepare(sql)` and `MySQL#prepare(sql)` return a `Statement` compiled in the
-connection's server session. MySQL and MariaDB use the same interface. Write the SQL and
+`PostgreSQL#prepare(sql)` and `MySQL#prepare(sql)` return a statement compiled in the
+connection's server session, a `PostgreSQLStatement` or a `MySQLStatement`. MySQL and MariaDB use the same interface. Write the SQL and
 positional `?` parameters you would pass to the connection's `execute` or `query`.
 
 <!-- doc-check: skip -->
@@ -208,7 +208,7 @@ Lifetimes:
   statement inside a transaction sends no SQL on that transaction.
 - PostgreSQL statement names starting with `d6_statement_` are reserved.
 
-Prepare new statements when you replace a connection. Arel 0.35.7 caches statements on the
+Prepare new statements when you replace a connection. Arel caches statements on the
 connection that prepared them, and executes directly when a connection has no `prepare`.
 See the [Database API reference](api/database.md#statement).
 

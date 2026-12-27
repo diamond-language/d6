@@ -139,8 +139,10 @@
         "sqlite3": "^1.0.0"
       },
       "name": "database_config",
-      "sha256": "aaf463d91e8df6953a37474ba88a81d8d51e5abe3c3e09f16da58252e3e389de",
-      "size": 16896,
+      "published_sha256": "aaf463d91e8df6953a37474ba88a81d8d51e5abe3c3e09f16da58252e3e389de",
+      "published_size": 16896,
+      "sha256": "45660d617f6ad91841f80e6898ab8d4f72d52a361e0fec7d1b762dc258a78267",
+      "size": 16384,
       "version": "0.2.7"
     },
     {
@@ -181,7 +183,7 @@
       "name": "graphql",
       "published_sha256": "c6ba8a28a80b0d1a7f332bdbe1a47f5cece7bbecc5cbd84b783bcd5470aa2d6b",
       "published_size": 267776,
-      "sha256": "7ca7561dae5cf9078ceaac842eaf0051cbf2b1447170facda50ac7c66513a4ac",
+      "sha256": "3b6d371cbcd69566d8c0ab4550a2b53ab65e6051e5dee87d845aac4e4740ff63",
       "size": 267776,
       "version": "0.4.5"
     },
@@ -275,7 +277,7 @@
       "name": "jobs",
       "published_sha256": "1d682a28110134b5d00f4114de7bfb048475e9f797c2e0e1694bddf069e2ad6d",
       "published_size": 32768,
-      "sha256": "ff6f00e413c6868ed7262b23e7e9094446828aa403f21c551d80d2163bd69ae7",
+      "sha256": "5689a392711bceea29fa53417eff833cb20f75bceb9fa45fc416ee8970b7d3a4",
       "size": 32768,
       "version": "0.2.6"
     },

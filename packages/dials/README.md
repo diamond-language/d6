@@ -4,7 +4,7 @@ Route requests to controllers and construct HTTP responses.
 
 ## Installation
 
-`dials` is not published to the registry yet. Until it is, copy `packages/dials` from a checkout of the [d6 repository](https://github.com/diamond-language/d6) into your project as `cuts/dials/`, then load it with `require_cut "dials"`. `facet install` and `facet update` leave hand-copied cuts in place.
+`dials` is not in the registry. To use it, copy `packages/dials` from a checkout of the [d6 repository](https://github.com/diamond-language/d6) into your project as `cuts/dials/`, then load it with `require_cut "dials"`. `facet install` and `facet update` leave hand-copied cuts in place.
 
 ## Usage
 

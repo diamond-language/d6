@@ -8,8 +8,8 @@ Before tagging a stable release, review these files together in the release PR.
    any installation requirements.
 3. Move completed work out of the [roadmap](roadmap.md) backlog and identify
    remaining work separately from released features.
-4. Update package examples and version output in [Getting Started](getting-started.md),
-   check affected guides and cut READMEs, and add the release notes to the
+4. In [Getting Started](getting-started.md), update the package examples, the version output
+   and the tag that the source build clones. Then check affected guides and cut READMEs, and add the release notes to the
    [docs index](docsite.txt).
 
 A stable tag's GitHub release workflow builds
@@ -27,7 +27,8 @@ gh run download RUN_ID --repo diamond-language/d6 --name "site-$tag" --dir build
 ```
 
 In [the marketing repository](https://github.com/diamond-language/marketing),
-update the homepage version and all ten package URLs (four `.rpm`s, six `.deb`s). Copy the artifact's
+update the homepage version, all ten package URLs (four `.rpm`s, six `.deb`s), and the tag and
+libraries in the Alpine, FreeBSD and macOS steps. Copy the artifact's
 `diamond.wasm` into `wasm/` and `diamond-wasm.js` into `js/`. With the d6 checkout on the
 tag, run `node tools/bundle_cuts.mjs ../d6/packages` there, which gives the browser REPL the
 release's cuts. Run `node --test tests/repl.test.mjs` and land the marketing PR through CI.
