@@ -1,0 +1,29 @@
+# A register the compiler recorded no class for holds anything, not an instance of the program's first class. The result
+# of text[0, 40] is one: compiled code called .strip() on it as if it were a First, and found no such method.
+class First
+  def strip() = "wrong"
+end
+
+class Reader
+  def chained(text: String) = text[0, 40].strip()
+  def through_a_local(text: String)
+    part = text[1, 3]
+    part.upcase()
+  end
+  def twice(text: String) = text[0, 40].strip().split(" ")[0]
+  def slice_of(items: Array[Int]) = items[1, 2].length()
+  def of_a_range(text: String) = text[0..2].reverse()
+  def looked_up(table: Hash[String, String]) = table["key"].upcase()
+  def self.word(line: String) = line[0, 9].strip()
+end
+
+def plain(text: String) = text[0, 40].strip()
+
+reader = Reader.new()
+results = {}
+100.times() do |n|
+  row = [reader.chained(" ab "), reader.through_a_local("abcd"), reader.twice(" SELECT 1"), reader.slice_of([1, 2, 3]),
+    reader.of_a_range("xyz"), reader.looked_up({"key": "value"}), Reader.word(" cd "), plain(" ef ")]
+  results[row.join(",")] = n
+end
+puts(results.keys())

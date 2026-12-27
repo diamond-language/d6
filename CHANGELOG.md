@@ -34,6 +34,8 @@ come only in minor releases, marked **Breaking** here.
 
 ### Fixed
 
+- With the JIT on (`DIAMOND_JIT=1`), a method called on the result of `text[0, 40]` could fail with "undefined method
+  'strip' for String" once the code around it had run a few dozen times. Other indexed reads could be affected the same way.
 - A finished thread frees its memory when it's joined, and drops everything but its result as it
   ends. It used to keep its whole heap until the program next collected garbage, which could
   take long, since that memory wasn't counted. Programs that do heavy work in threads use far less.
