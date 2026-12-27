@@ -8,6 +8,9 @@ compiled to a register-bytecode VM written in C23 (with an optional x86-64
 JIT). It builds to one standalone executable, and runs in your browser at
 [rolld6.codes](https://rolld6.codes).
 
+[d6 2.6.1](docs/release-2.6.1.md) fixes method calls that failed in compiled code when the JIT
+is on.
+
 [d6 2.6.0](docs/release-2.6.0.md) warns when a program opens a database without its cut, which
 d6 3.0 will require, and ships a tarball that runs on any Linux.
 
