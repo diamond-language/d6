@@ -99,6 +99,9 @@ were about 1% slower than on 2.6, and memory use was the same.
 
 ## Other changes that can affect you
 
+- **A `def` nested in an instance method can't use `self`, `@fields` or `super`.** The compiler
+  refuses it and names the fix: write `closure name()` instead of `def name()`. It never worked;
+  `self` there was whatever happened to be in its place.
 - **Building d6 from source needs libffi's headers** (`libffi-devel` on Fedora, `libffi-dev` on
   Debian and Ubuntu) and no longer needs any database library. `make NO_FFI=1` builds without
   libffi, but that build can't use the `sqlite3` cut.

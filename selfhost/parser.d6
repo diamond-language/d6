@@ -823,6 +823,9 @@ class Parser
     # True while compiling a body whose register 0 holds self: an instance
     # method, a def nested in one, and blocks inside either.
     @in_method = false
+    # True in a plain def nested in a method, which has no self (compiler.c's
+    # self_missing).
+    @self_missing = false
     # Inside a class's `def self.x` (not a module's): `self.name(...)` and a
     # bare call to one of the class's singleton methods dispatch on self's
     # actual class, as compiler.c's in_singleton_method does.
@@ -2186,6 +2189,13 @@ class Parser
     result
   end
 
+  # Fails and returns false where there is no self to use.
+  def require_self?()
+    return true if !@self_missing
+    self.fail("a nested 'def' has no 'self' -- use 'closure name()' to keep the method's")
+    false
+  end
+
   # `closure name() ... end` is a nested def that also captures self: register
   # 0 holds it, as in a method, though the closure's arity doesn't count it.
   def compile_definition(captures_self = false)
@@ -2193,6 +2203,7 @@ class Parser
       self.fail("closure requires an enclosing method -- no 'self' is available here")
       return 0
     end
+    return 0 if captures_self && !self.require_self?()
     self.advance_token()
     def_token = @previous
     at_top_level = @function_nesting_depth == 0
@@ -2322,8 +2333,13 @@ class Parser
     end
 
     @self_capture_index = if captures_self then enclosing_locals.length() else nil end
+    # A def nested in a `def self.x`, where @in_method is false, is a patch for
+    # define_method and has a self.
+    outer_self_missing = @self_missing
+    @self_missing = !at_top_level && !captures_self && @in_method
     self.compile_function_body(function_index, parameter_names, parameter_types,
                                parameter_defaults, return_type, enclosing_locals, self_offset)
+    @self_missing = outer_self_missing
     if inherits_type_variables
       if @type_variable_used
         @builder.set_captures_type_variables(function_index)
@@ -4946,9 +4962,9 @@ class Parser
       return 0
     end
     if annotations.length() == 0
-      return self.compile_implicit_self_call(name_token) if @in_method && @current_class_index != nil
+      return self.compile_implicit_self_call(name_token) if @in_method && !@self_missing && @current_class_index != nil
       # In a module's instance method, self is whichever class included it.
-      if @in_method && !@in_singleton_method && @current_class_index == nil && @current_module_entry != nil &&
+      if @in_method && !@self_missing && !@in_singleton_method && @current_class_index == nil && @current_module_entry != nil &&
          !self.call_arguments_have_spread_after_paren?()
         return self.compile_implicit_self_call(name_token, @current_module_entry)
       end
@@ -7888,6 +7904,7 @@ class Parser
       self.fail("instance variable used outside a method")
       return 0
     end
+    return 0 if !self.require_self?()
     field_text = self.token_text(token)
     field_name = field_text.slice(1, field_text.length() - 1)
     if @current_module_index != nil && @current_class_index == nil
@@ -7907,6 +7924,7 @@ class Parser
       self.fail("instance variable used outside a method")
       return 0
     end
+    return 0 if !self.require_self?()
     field_text = self.token_text(token)
     field_name = field_text.slice(1, field_text.length() - 1)
     destination = self.allocate_register()
@@ -10388,6 +10406,7 @@ class Parser
         self.fail("'self' used outside a method")
         return 0
       end
+      return 0 if !self.require_self?()
       if @in_singleton_method && @current.kind() == :dot
         self.advance_token()
         if @current.kind() != :identifier
@@ -10536,6 +10555,7 @@ class Parser
       self.fail("'super' used outside a method")
       return 0
     end
+    return 0 if !self.require_self?()
     if @current_class_superclass_index == nil
       self.fail("'super' used in a class without a superclass")
       return 0

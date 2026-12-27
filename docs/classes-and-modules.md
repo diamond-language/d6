@@ -224,9 +224,10 @@ Ruby's `class_eval`. Use it for metaprogramming you write yourself (see
 
 ### `closure name() ... end`
 
-A plain nested `def` is a detached patch: it gets a real `self` only when
-installed with `define_method` or `redefine_method`. Called directly, its `self`
-and `@ivar` references mean nothing.
+A plain `def` nested in an instance method has no `self`, and the compiler refuses
+`self`, `@ivar` and `super` in one. Nested directly in a `def self.x`, it is a
+patch: it gets a real `self` when installed with `define_method` or
+`redefine_method`, and `nil` if it's called directly.
 
 `closure name() ... end` is an ordinary closure, called in place, that also
 captures `self`, so it can use `@ivar` and `self.foo(...)`:

@@ -30,6 +30,7 @@ typedef struct EnclosingScope {
     uint16_t next_register;
     DiamondSpan method;
     bool in_method;
+    bool self_missing;
     bool in_singleton_method;
     bool in_function;
     bool in_block;
@@ -82,6 +83,7 @@ static bool enclosing_scope_save(Compiler *compiler,EnclosingScope *scope) {
     scope->next_register=compiler->next_register;
     scope->method=compiler->current_method;
     scope->in_method=compiler->in_method;
+    scope->self_missing=compiler->self_missing;
     scope->in_singleton_method=compiler->in_singleton_method;
     scope->in_function=compiler->in_function;
     scope->in_block=compiler->in_block;
@@ -174,6 +176,7 @@ static void enclosing_scope_restore(Compiler *compiler,EnclosingScope *scope,
     compiler->last_instruction_offset=SIZE_MAX;
     compiler->current_method = scope->method;
     compiler->in_method = scope->in_method;
+    compiler->self_missing = scope->self_missing;
     compiler->in_singleton_method = scope->in_singleton_method;
     compiler->in_function=scope->in_function;
     compiler->in_block=scope->in_block;
@@ -1765,6 +1768,7 @@ static void enter_definition_body(Compiler *compiler,DiamondFunction *function,D
     compiler->in_singleton_method =
         (at_top_level && module_singleton) ||
         (captures_self && nested_in_singleton_method);
+    compiler->self_missing=!at_top_level && !captures_self && !nested_in_singleton_method;
     compiler->current_loop=nullptr;
     compiler->current_exception=-1;
     compiler->current_retry_target=SIZE_MAX;
@@ -1834,6 +1838,13 @@ static void finish_definition_body(Compiler *compiler,DiamondFunction *function,
     }
 }
 
+bool require_self(Compiler *compiler,DiamondSpan use) {
+    if(!compiler->self_missing)return true;
+    fail(compiler,use,"a nested 'def' has no 'self' -- "
+        "use 'closure name()' to keep the method's");
+    return false;
+}
+
 uint16_t compile_definition(Compiler *compiler, bool captures_self) {
     const bool at_top_level = compiler->function == &compiler->program->entry;
     if(captures_self && !compiler->in_method) {
@@ -1841,6 +1852,7 @@ uint16_t compile_definition(Compiler *compiler, bool captures_self) {
              "closure requires an enclosing method -- no 'self' is available here");
         return 0;
     }
+    if(captures_self&&!require_self(compiler,compiler->current.span))return 0;
     advance_token(compiler);
     bool module_singleton,is_index_operator;
     DiamondSpan name;

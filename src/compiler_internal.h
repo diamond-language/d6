@@ -294,6 +294,11 @@ typedef struct Compiler {
     bool module_function_mode;
     DiamondSpan current_method;
     bool in_method;
+    /* True in a plain `def` nested in a method, and in blocks inside it: self there
+     * is neither passed nor captured (that takes `closure`), so using it is an
+     * error (require_self). A def nested directly in a `def self.x` is a patch
+     * for define_method and does have a self. */
+    bool self_missing;
     /* True while compiler->function is itself a class/module singleton
      * method (`def self.name`). Tracked separately from in_method (which
      * covers ordinary instance methods too) because it drives whether a
@@ -1100,6 +1105,9 @@ DIAMOND_INTERNAL uint16_t compile_body(Compiler *compiler,bool *wrapped);
 DIAMOND_INTERNAL uint16_t compile_retry(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t compile_loop_control(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t compile_block(Compiler *compiler);
+/* Fails at `use` and returns false where self_missing. */
+DIAMOND_INTERNAL bool require_self(Compiler *compiler,DiamondSpan use);
+
 DIAMOND_INTERNAL uint16_t compile_definition(Compiler *compiler, bool captures_self);
 DIAMOND_INTERNAL void compile_delegate(Compiler *compiler);
 DIAMOND_INTERNAL uint16_t compile_class(Compiler *compiler);

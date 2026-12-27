@@ -1,0 +1,14 @@
+require_cut "sqlite3"
+db = SQLite3.open(":memory:")
+# SQLite 3.46 gives this ALTER TABLE a column; execute refused it as a query.
+db.execute("CREATE TABLE parts (id INTEGER)")
+db.execute("ALTER TABLE parts ADD COLUMN state TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'old'))")
+db.execute("-- how many\n/* are left */ alter table parts add column count INTEGER CHECK (count > 0)")
+db.execute("INSERT INTO parts (id, count) VALUES (1, 2)")
+puts(db.query("SELECT * FROM parts"))
+db.execute("DROP TABLE parts")
+begin
+  db.execute("-- a comment\nSELECT 1 AS one")
+rescue error: TypeError
+  puts("refused")
+end

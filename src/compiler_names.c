@@ -3427,6 +3427,7 @@ uint16_t parse_super(Compiler *compiler) {
         fail(compiler, keyword, "'super' used outside a method");
         return 0;
     }
+    if(!require_self(compiler,keyword))return 0;
     const DiamondClass *owner =
         compiler->program->classes[(size_t)compiler->current_class];
     if (owner->superclass == DIAMOND_NO_CLASS) {

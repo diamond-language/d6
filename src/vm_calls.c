@@ -436,6 +436,16 @@ static DiamondVmStatus block_call_native(DiamondVm *vm,const DiamondBlockCall *c
     return run_chunk(call->child,vm,arguments,call->argc,depth+1,call->called,result);
 }
 
+/* The handlers of any signals waiting, for calls that can reach native code without passing
+ * through run_chunk's own look between instructions. */
+static inline DiamondVmStatus run_waiting_signals(DiamondVm *vm,const DiamondChunk *chunk,
+        size_t depth) {
+    if(__builtin_expect(atomic_load_explicit(&diamond_pending_signals,memory_order_relaxed)==0,1))
+        return DIAMOND_VM_OK;
+    bool invoked=false;
+    return dispatch_pending_signals(vm,chunk,depth,&invoked);
+}
+
 /* A block's every call lands here (the C loops behind each/map/times and
  * CALL_CLOSURE), so a compiled block goes straight to its native code when
  * nothing jit_call_core checks could stop it: the depth is under the limit
@@ -447,6 +457,8 @@ DiamondVmStatus block_call_run(DiamondVm *vm,const DiamondBlockCall *call,
     /* Native each/map/times loops may call a compiled block forever without
      * returning to run_chunk, whose entry normally observes cancellation. */
     if(vm_interrupt_requested(vm))return DIAMOND_VM_INTERRUPTED;
+    const DiamondVmStatus signal_status=run_waiting_signals(vm,call->child,depth);
+    if(signal_status!=DIAMOND_VM_OK)return signal_status;
     if(call->self_slot) return block_call_run_self_slot(vm,call,arguments,depth,result);
     if(vm->jit && call->function->jit_code!=nullptr && depth+1<vm->jit_depth_limit &&
        vm->max_instructions==0 && vm->max_wall_nanoseconds==0 && vm->max_memory_bytes==0 &&

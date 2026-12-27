@@ -1,0 +1,20 @@
+class A
+  def initialize() = @v = 5
+  def helper() = @v
+  def go(n: Int)
+    closure inner()
+      def plain(x) = x + n
+      closure deep() = plain(self.helper())
+      [1].each() do |i| puts(deep() + @v) end
+    end
+    inner()
+  end
+  def self.make(n: Int)
+    [n].map() do |m|
+      def patch() = @v
+      patch
+    end
+  end
+end
+A.new().go(7)
+puts(A.make(1).length())

@@ -2258,6 +2258,7 @@ DIAMOND_BIN="$diamond" bash tests/signal_interrupt.sh
 DIAMOND_BIN="$diamond" bash tests/supervisor_stdin.sh
 bash tests/signal_threads.sh "$diamond"
 DIAMOND_BIN="$diamond" bash tests/sleep_signal.sh
+DIAMOND_BIN="$diamond" bash tests/signal_loops.sh
 "$diamond" tests/native_members_test.d6
 
 # STDIN.raw, STDOUT.winsize, STDIN.readpartial and a WINCH trap with no terminal

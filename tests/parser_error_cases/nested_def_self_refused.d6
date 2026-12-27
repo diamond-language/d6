@@ -1,0 +1,6 @@
+class A
+  def go(n: Int)
+    def inner() = puts("x #{self} y")
+    inner()
+  end
+end

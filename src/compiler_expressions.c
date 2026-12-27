@@ -980,6 +980,7 @@ uint16_t parse_prefix(Compiler *compiler) {
                 fail(compiler, compiler->previous.span, "'self' used outside a method");
                 return 0;
             }
+            if(!require_self(compiler,compiler->previous.span))return 0;
             /* self.foo(...) inside a class-owned singleton method's own
              * body needs real dynamic dispatch (see
              * parse_self_class_method_call's own comment) -- everywhere

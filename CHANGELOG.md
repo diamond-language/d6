@@ -38,8 +38,21 @@ come only in minor releases, marked **Breaking** here.
 - The `deploy` cut 0.5.2 gives each service a log directory that outlives its releases, linked
   beside the program, with two weeks of rotated files.
 
+### Changed
+
+- **Breaking:** a `def` nested in an instance method can't use `self`, an instance variable or `super`; the
+  compiler refuses it. It has no `self`, so it used to read whatever was in its place, such as an internal
+  `Cell`. Write `closure name()` to keep the method's `self`. A `def` nested in a `def self.x`, for
+  `define_method`, works as before.
+
 ### Fixed
 
+- With the JIT on (`DIAMOND_JIT=1`), a program ignored trapped signals such as `SIGTERM` while it ran a compiled
+  loop, so a busy one could only be killed.
+- `String#display_width` knows all of Unicode's combining marks and format characters, instead of the common
+  ones. They take no columns.
+- `sqlite3` 1.1.1: `execute` runs every `ALTER TABLE`. With SQLite 3.46 it refused one that adds a column with a
+  `CHECK`, as if it were a query.
 - With the JIT on (`DIAMOND_JIT=1`), a method called on the result of `text[0, 40]` could fail with "undefined method
   'strip' for String" once the code around it had run a few dozen times. Other indexed reads could be affected the same way.
 - A finished thread frees its memory when it's joined, and drops everything but its result as it

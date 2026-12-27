@@ -1,0 +1,8 @@
+# Combining marks and format characters take no column; the soft hyphen and the
+# Arabic number sign are drawn.
+marks = [0x301, 0x483, 0x5B0, 0x730, 0x74A, 0x93C, 0xE31, 0x135F, 0x3099, 0xA8E0, 0x1D167, 0x1E8D0]
+puts(marks.map() do |point| point.chr().display_width() end)
+puts([0x200B, 0x2066, 0xFEFF, 0xAD, 0x600, 0x41].map() do |point| point.chr().display_width() end)
+# A syllable written as separate Hangul letters is as wide as the joined one.
+puts("\u{1100}\u{1161}\u{11A8}".display_width())
+puts("\u{AC01}".display_width())

@@ -1626,7 +1626,7 @@ uint16_t parse_call(Compiler *compiler, DiamondSpan name) {
      * call means. */
     if(function_index<0&&!compiler->discovery_pass&&compiler->in_method&&
        !compiler->in_singleton_method&&compiler->current_class>=0&&
-       compiler->function->owner_class!=DIAMOND_OWNER_NONE&&
+       compiler->function->owner_class!=DIAMOND_OWNER_NONE&&!compiler->self_missing&&
        self_has_method(compiler,name)) {
         return parse_invoke_named(compiler,0,0,compiler->known_type_sets[0],name);
     }
@@ -1644,7 +1644,7 @@ uint16_t parse_call(Compiler *compiler, DiamondSpan name) {
     if(function_index<0&&!compiler->discovery_pass&&compiler->in_method&&
        !compiler->in_singleton_method&&compiler->current_class<0&&
        compiler->current_module>=0&&
-       compiler->function->owner_class!=DIAMOND_OWNER_NONE&&
+       compiler->function->owner_class!=DIAMOND_OWNER_NONE&&!compiler->self_missing&&
        program_has_instance_method(compiler,name))
         return parse_invoke_named(compiler,0,0,compiler->known_type_sets[0],name);
     /* Last resort for a bare `p(...)`: only when no function, local, or method of
