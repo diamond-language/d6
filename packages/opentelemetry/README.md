@@ -50,6 +50,11 @@ What was measured is added up in memory and sent once a minute from a thread of 
 slow or broken service never holds up the program. A script calls `flush` before it ends. A
 server that is stopped loses what it measured since the last send.
 
+Without help, each send starts a short-lived thread, which costs memory in a large program with
+several workers. d6 2.6.0 and older hold on to it for a while, too. A server that already has a background
+thread can send from there instead: call `OpenTelemetry.deliver()` in it every few seconds. The
+workers then queue their numbers for it and start no threads.
+
 Each different set of attributes is a series, which services store and charge for. Use attributes
 with few values, such as a plan or a route, and never a user's id or a full URL. An instrument
 keeps at most 2,000 series and adds the rest together as `otel.metric.overflow`.

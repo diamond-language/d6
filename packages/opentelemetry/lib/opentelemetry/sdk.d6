@@ -28,6 +28,29 @@ module OpenTelemetry
   ## server's last numbers go out.
   def self.tick() = OpenTelemetry.meter().tick()
 
+  ## Sends what every thread of the program has collected, and waits for it. A server with
+  ## several workers calls this every few seconds from one long-lived thread, such as one that
+  ## already does background work. From the first call on, `tick` leaves its numbers here and
+  ## no longer starts a thread for each send. Returns how many requests were sent.
+  ##
+  ## It stops after `OTEL_EXPORTER_OTLP_TIMEOUT` (10 seconds) if the service doesn't answer.
+  ##
+  ## ```ruby
+  ## require_cut "opentelemetry"
+  ##
+  ## def background()
+  ##   OpenTelemetry.configure("shop")
+  ##   3.times() do |round|
+  ##     OpenTelemetry.tick()
+  ##     OpenTelemetry.deliver()
+  ##     sleep(0.01)
+  ##   end
+  ## end
+  ##
+  ## Thread.new(background).join()
+  ## ```
+  def self.deliver() -> Int = OpenTelemetry.meter().deliver()
+
   ## Sends everything measured so far and waits for it, for the end of a script or a job.
   ## Returns true if it was accepted, or there was nothing to send.
   def self.flush() -> Bool = OpenTelemetry.meter().flush()
