@@ -8,19 +8,24 @@
  * a wrong signature or a bad pointer crashes the process. The sandbox denies
  * every kind unless DIAMOND_SANDBOX_ALLOW names `ffi`.
  *
- * Experimental, and only in builds made with `make FFI=1` (-DDIAMOND_FFI,
+ * Built in unless NO_FFI, MINIMAL or STATIC is set (-DDIAMOND_FFI,
  * -lffi); elsewhere every kind raises a RuntimeError saying so. */
 #include "vm_internal.h"
 
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef DIAMOND_FFI
 
-#include <dlfcn.h>
 #include <errno.h>
+#ifdef DIAMOND_FFI_BUILTIN
+#include "ffi_builtin.h"
+#else
+#include <dlfcn.h>
 #include <ffi.h>
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <time.h>
@@ -386,6 +391,14 @@ static DiamondVmStatus ffi_open(DiamondVm *vm,DiamondValue path,DiamondValue *ou
         if(!value_is_string(path))return ffi_type_error(vm,"FFI library path","a String or nil",path);
         name=((const DiamondString *)path.as.object)->chars;
     }
+#ifdef DIAMOND_FFI_BUILTIN
+    void *handle=ffi_builtin_open(name);
+    if(handle==nullptr) {
+        snprintf(vm->error,sizeof vm->error,
+            "cannot open library: this build of d6 cannot load one; only SQLite is built in");
+        return DIAMOND_VM_PROGRAM_ERROR;
+    }
+#else
     void *handle=dlopen(name,RTLD_NOW|RTLD_LOCAL);
     if(handle==nullptr) {
         const char *reason=dlerror();
@@ -393,6 +406,7 @@ static DiamondVmStatus ffi_open(DiamondVm *vm,DiamondValue path,DiamondValue *ou
             reason!=nullptr?reason:"unknown error");
         return DIAMOND_VM_PROGRAM_ERROR;
     }
+#endif
     *out=DIAMOND_INT((int64_t)(uintptr_t)handle);
     return DIAMOND_VM_OK;
 }
@@ -404,8 +418,12 @@ static DiamondVmStatus ffi_symbol(DiamondVm *vm,DiamondValue library,DiamondValu
     if(status!=DIAMOND_VM_OK)return status;
     if(!value_is_string(name))return ffi_type_error(vm,"FFI symbol name","a String",name);
     const DiamondString *symbol=(const DiamondString *)name.as.object;
+#ifdef DIAMOND_FFI_BUILTIN
+    void *address=ffi_builtin_symbol(symbol->chars);
+#else
     (void)dlerror();
     void *address=dlsym(handle,symbol->chars);
+#endif
     if(address==nullptr) {
         snprintf(vm->error,sizeof vm->error,"no symbol '%.*s' in the library",
             (int)(symbol->length>80?80:symbol->length),symbol->chars);
@@ -479,6 +497,16 @@ static DiamondVmStatus ffi_prepare(DiamondVm *vm,DiamondValue address_value,Diam
         function->types[function->argc]=type;
         function->argc++;
     }
+#ifdef DIAMOND_FFI_BUILTIN
+    if(fixed!=SIZE_MAX||!ffi_builtin_accepts(address,return_type,function->argc,function->types)) {
+        ffi_function_free(function);
+        snprintf(vm->error,sizeof vm->error,
+            "this build of d6 cannot call that function: it knows only the ones the sqlite3 cut uses, as it declares them");
+        return DIAMOND_VM_PROGRAM_ERROR;
+    }
+    const ffi_status prepared=ffi_prep_cif(&function->cif,FFI_DEFAULT_ABI,(unsigned)function->argc,
+        return_type,function->types);
+#else
     ffi_status prepared=FFI_OK;
     if(fixed==SIZE_MAX)
         prepared=ffi_prep_cif(&function->cif,FFI_DEFAULT_ABI,(unsigned)function->argc,
@@ -486,6 +514,7 @@ static DiamondVmStatus ffi_prepare(DiamondVm *vm,DiamondValue address_value,Diam
     else
         prepared=ffi_prep_cif_var(&function->cif,FFI_DEFAULT_ABI,(unsigned)fixed,
             (unsigned)function->argc,return_type,function->types);
+#endif
     if(prepared!=FFI_OK) {
         ffi_function_free(function);
         snprintf(vm->error,sizeof vm->error,"libffi cannot call that signature (status %d)",
@@ -768,6 +797,11 @@ static void ffi_callback_free(FfiCallback *callback) {
  * is the address of its bytes. */
 static DiamondVmStatus ffi_callback_new(DiamondVm *vm,DiamondValue function,DiamondValue signature,
         bool queued,DiamondValue *out) {
+#ifdef DIAMOND_FFI_BUILTIN
+    (void)queued;
+    snprintf(vm->error,sizeof vm->error,"this build of d6 cannot make FFI callbacks");
+    return DIAMOND_VM_PROGRAM_ERROR;
+#endif
     if(function.kind!=DIAMOND_VALUE_OBJECT||function.as.object->kind!=DIAMOND_OBJECT_CLOSURE)
         return ffi_type_error(vm,"FFI callback","a function or block",function);
     if(!value_is_array(signature))
@@ -986,6 +1020,295 @@ static DiamondVmStatus ffi_memory_new(DiamondVm *vm,DiamondValue size_value,Diam
     return DIAMOND_VM_OK;
 }
 
+/* Reading many rows without a d6-level call per column: a ROWS_PREPARE'd table of C
+ * functions with a fixed shape, which ROWS then calls directly (their signatures are known
+ * here, so libffi is not involved). The shape is the one SQLite's statements have: bind by
+ * position, step, then ask each column for its type and value. The `sqlite3` cut is its user.
+ *
+ * The slots are in this order in ROWS_PREPARE's Array. */
+enum { FFI_ROWS_FUNCTIONS = 18, FFI_ROWS_CODES = 6 };
+typedef union {
+    void *functions[FFI_ROWS_FUNCTIONS];
+    struct {
+        int (*reset)(void *);
+        int (*clear)(void *);
+        int (*parameter_count)(void *);
+        int (*parameter_index)(void *,const char *);
+        int (*bind_null)(void *,int);
+        int (*bind_integer)(void *,int,int64_t);
+        int (*bind_real)(void *,int,double);
+        int (*bind_text)(void *,int,const char *,int,void (*)(void *));
+        int (*step)(void *);
+        int (*column_count)(void *);
+        const char *(*column_name)(void *,int);
+        int (*column_type)(void *,int);
+        int64_t (*column_integer)(void *,int);
+        double (*column_real)(void *,int);
+        const void *(*column_text)(void *,int);
+        int (*column_bytes)(void *,int);
+        /* These two take the connection the statement belongs to. */
+        int (*changes)(void *);
+        void (*interrupt)(void *);
+    } call;
+} FfiRowFunctions;
+
+typedef struct {
+    FfiRowFunctions c;
+    /* What step returns for a row and at the end, and column_type's codes; any other
+     * column type is read as text. */
+    int64_t row,done,interrupted,integer,real,null;
+} FfiRows;
+
+/* Prepared like functions: kept for the process's life, one per distinct table. */
+static FfiRows **ffi_rows_tables;
+static size_t ffi_rows_count;
+
+/* ROWS_PREPARE([18 function addresses, then the 6 codes]) -> id */
+static DiamondVmStatus ffi_rows_prepare(DiamondVm *vm,DiamondValue description,DiamondValue *out) {
+    if(!value_is_array(description)||((const DiamondArray *)description.as.object)->count!=
+            FFI_ROWS_FUNCTIONS+FFI_ROWS_CODES)
+        return ffi_type_error(vm,"FFI row functions","an Array of 24 Ints",description);
+    const DiamondArray *entries=(const DiamondArray *)description.as.object;
+    FfiRows table;
+    memset(&table,0,sizeof table);
+    for(size_t index=0;index<FFI_ROWS_FUNCTIONS;index++) {
+        const DiamondVmStatus status=ffi_address(vm,"FFI row function",entries->values[index],false,
+            &table.c.functions[index]);
+        if(status!=DIAMOND_VM_OK)return status;
+    }
+    int64_t *const codes[FFI_ROWS_CODES]={&table.row,&table.done,&table.interrupted,
+        &table.integer,&table.real,&table.null};
+    for(size_t index=0;index<FFI_ROWS_CODES;index++) {
+        const DiamondValue code=entries->values[FFI_ROWS_FUNCTIONS+index];
+        if(code.kind!=DIAMOND_VALUE_INT)return ffi_type_error(vm,"FFI row code","an Int",code);
+        *codes[index]=code.as.integer;
+    }
+    DiamondVmStatus status=DIAMOND_VM_OK;
+    pthread_mutex_lock(&ffi_functions_lock);
+    size_t id=0;
+    while(id<ffi_rows_count&&memcmp(ffi_rows_tables[id],&table,sizeof table)!=0)id++;
+    if(id==ffi_rows_count) {
+        FfiRows **bigger=realloc(ffi_rows_tables,(ffi_rows_count+1)*sizeof *bigger);
+        if(bigger!=nullptr)ffi_rows_tables=bigger;
+        FfiRows *kept=malloc(sizeof *kept);
+        if(bigger==nullptr||kept==nullptr) {free(kept);status=DIAMOND_VM_OUT_OF_MEMORY;}
+        else {*kept=table;ffi_rows_tables[ffi_rows_count++]=kept;}
+    }
+    pthread_mutex_unlock(&ffi_functions_lock);
+    if(status==DIAMOND_VM_OK)*out=DIAMOND_INT((int64_t)id+1);
+    return status;
+}
+
+/* Binds one value; *code is what C returned. */
+static DiamondVmStatus ffi_rows_bind(DiamondVm *vm,const FfiRows *table,void *statement,int position,
+        DiamondValue value,int *code) {
+    switch(value.kind) {
+        case DIAMOND_VALUE_NIL: *code=table->c.call.bind_null(statement,position);return DIAMOND_VM_OK;
+        case DIAMOND_VALUE_INT:
+            *code=table->c.call.bind_integer(statement,position,value.as.integer);return DIAMOND_VM_OK;
+        case DIAMOND_VALUE_BOOL:
+            *code=table->c.call.bind_integer(statement,position,value.as.boolean?1:0);return DIAMOND_VM_OK;
+        case DIAMOND_VALUE_FLOAT:
+            *code=table->c.call.bind_real(statement,position,value.as.real);return DIAMOND_VM_OK;
+        default: break;
+    }
+    if(!value_is_string(value)) {
+        snprintf(vm->error,sizeof vm->error,"unsupported parameter type at position %d",position);
+        return DIAMOND_VM_TYPE_ERROR;
+    }
+    const DiamondString *text=(const DiamondString *)value.as.object;
+    if(text->length>INT_MAX) {
+        snprintf(vm->error,sizeof vm->error,"the parameter at position %d is too long",position);
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    /* The destructor (void (*)(void *))-1 asks the library to copy the bytes. */
+    *code=table->c.call.bind_text(statement,position,text->chars,(int)text->length,
+        (void (*)(void *))(intptr_t)-1);
+    return DIAMOND_VM_OK;
+}
+
+static DiamondVmStatus ffi_rows_bind_all(DiamondVm *vm,const FfiRows *table,void *statement,
+        DiamondValue parameters,int *code) {
+    const int expected=table->c.call.parameter_count(statement);
+    const bool named=parameters.kind==DIAMOND_VALUE_OBJECT&&
+        parameters.as.object->kind==DIAMOND_OBJECT_HASH;
+    if(!named&&parameters.kind!=DIAMOND_VALUE_NIL&&!value_is_array(parameters)) {
+        snprintf(vm->error,sizeof vm->error,"params must be an Array or a Hash");
+        return DIAMOND_VM_TYPE_ERROR;
+    }
+    const size_t count=named?((const DiamondHash *)parameters.as.object)->count:
+        parameters.kind==DIAMOND_VALUE_NIL?0:((const DiamondArray *)parameters.as.object)->count;
+    if(count!=(size_t)expected) {
+        snprintf(vm->error,sizeof vm->error,"the statement takes %d parameter%s, got %zu",
+            expected,expected==1?"":"s",count);
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    for(size_t index=0;index<count;index++) {
+        int position=(int)index+1;
+        DiamondValue value;
+        if(named) {
+            const DiamondHash *hash=(const DiamondHash *)parameters.as.object;
+            const DiamondValue key=hash->entries[index].key;
+            value=hash->entries[index].value;
+            if(!value_is_string(key)) {
+                snprintf(vm->error,sizeof vm->error,"a named parameter's key must be a String");
+                return DIAMOND_VM_TYPE_ERROR;
+            }
+            const DiamondString *name=(const DiamondString *)key.as.object;
+            char *placeholder=malloc(name->length+2);
+            if(placeholder==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+            placeholder[0]=':';
+            memcpy(placeholder+1,name->chars,name->length);
+            placeholder[name->length+1]='\0';
+            position=table->c.call.parameter_index(statement,placeholder);
+            free(placeholder);
+            if(position==0) {
+                snprintf(vm->error,sizeof vm->error,"the statement has no parameter named ':%.*s'",
+                    (int)(name->length>80?80:name->length),name->chars);
+                return DIAMOND_VM_ARITY_ERROR;
+            }
+        } else value=((const DiamondArray *)parameters.as.object)->values[index];
+        const DiamondVmStatus status=ffi_rows_bind(vm,table,statement,position,value,code);
+        if(status!=DIAMOND_VM_OK||*code!=0)return status;
+    }
+    return DIAMOND_VM_OK;
+}
+
+static DiamondVmStatus ffi_rows_column(DiamondVm *vm,const FfiRows *table,void *statement,int column,
+        DiamondValue *out) {
+    const int64_t type=table->c.call.column_type(statement,column);
+    if(type==table->integer)*out=DIAMOND_INT(table->c.call.column_integer(statement,column));
+    else if(type==table->real)*out=DIAMOND_FLOAT(table->c.call.column_real(statement,column));
+    else if(type==table->null)*out=DIAMOND_NIL;
+    else {
+        const char *text=table->c.call.column_text(statement,column);
+        const int length=table->c.call.column_bytes(statement,column);
+        DiamondString *copy=allocate_string(vm,text!=nullptr?text:"",
+            text!=nullptr&&length>0?(size_t)length:0);
+        if(copy==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+        *out=DIAMOND_OBJECT(copy);
+    }
+    return DIAMOND_VM_OK;
+}
+
+/* Adds the statement's current row to `rows`. The column names are read once, after the
+ * first step (a schema change can make a step recompile the statement), and every row
+ * shares those key Strings. The caller has both Arrays protected from the GC. */
+static DiamondVmStatus ffi_rows_append(DiamondVm *vm,const FfiRows *table,void *statement,
+        DiamondArray *rows,DiamondArray *names) {
+    if(rows->count==0) {
+        const int columns=table->c.call.column_count(statement);
+        for(int column=0;column<columns;column++) {
+            const char *name=table->c.call.column_name(statement,column);
+            if(name==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+            DiamondString *key=allocate_string(vm,name,strlen(name));
+            if(key==nullptr||!array_push(vm,names,DIAMOND_OBJECT(key)))return DIAMOND_VM_OUT_OF_MEMORY;
+        }
+    }
+    DiamondHash *row=allocate_hash(vm);
+    if(row==nullptr||!array_push(vm,rows,DIAMOND_OBJECT(row)))return DIAMOND_VM_OUT_OF_MEMORY;
+    for(size_t column=0;column<names->count;column++) {
+        DiamondValue value=DIAMOND_NIL;
+        const DiamondVmStatus status=ffi_rows_column(vm,table,statement,(int)column,&value);
+        if(status!=DIAMOND_VM_OK)return status;
+        /* hash_set collects nothing, so `value` needs no protection of its own. */
+        if(!hash_set(vm,row,names->values[column],value))return DIAMOND_VM_OUT_OF_MEMORY;
+    }
+    return DIAMOND_VM_OK;
+}
+
+/* ROWS(id, [statement, connection, parameters, collect]) binds the parameters and steps the
+ * statement to its end. Returns the rows as an Array of Hashes, or without `collect` the
+ * number of changed rows. When C reports an error, returns its code as [code]. The statement
+ * is always left reset, with no bindings, so it holds no lock. */
+static DiamondVmStatus ffi_rows_run(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
+        DiamondValue id,DiamondValue request_value,DiamondValue *out) {
+    pthread_mutex_lock(&ffi_functions_lock);
+    const FfiRows *table=id.kind==DIAMOND_VALUE_INT&&id.as.integer>=1&&
+        (uint64_t)id.as.integer<=ffi_rows_count?ffi_rows_tables[id.as.integer-1]:nullptr;
+    pthread_mutex_unlock(&ffi_functions_lock);
+    if(table==nullptr)return ffi_type_error(vm,"FFI row functions","a prepared id",id);
+    if(!value_is_array(request_value)||((const DiamondArray *)request_value.as.object)->count!=4)
+        return ffi_type_error(vm,"FFI rows","[statement, connection, parameters, collect]",request_value);
+    const DiamondArray *request=(const DiamondArray *)request_value.as.object;
+    void *statement=nullptr,*connection=nullptr;
+    DiamondVmStatus status=ffi_address(vm,"FFI statement",request->values[0],false,&statement);
+    if(status==DIAMOND_VM_OK)
+        status=ffi_address(vm,"FFI connection",request->values[1],false,&connection);
+    if(status!=DIAMOND_VM_OK)return status;
+    const DiamondValue parameters=request->values[2];
+    const bool collect=request->values[3].kind==DIAMOND_VALUE_BOOL&&request->values[3].as.boolean;
+
+    const size_t protected_count=vm->gc_protected_count;
+    DiamondArray *rows=nullptr,*names=nullptr;
+    if(collect) {
+        rows=allocate_array(vm,nullptr,0);
+        if(rows==nullptr||!gc_protect(vm,DIAMOND_OBJECT(rows)))return DIAMOND_VM_OUT_OF_MEMORY;
+        names=allocate_array(vm,nullptr,0);
+        if(names==nullptr||!gc_protect(vm,DIAMOND_OBJECT(names))) {
+            gc_unprotect(vm,protected_count);
+            return DIAMOND_VM_OUT_OF_MEMORY;
+        }
+    }
+    /* A function the library calls back during a step runs as in any FFI call. */
+    FfiCallContext context={.vm=vm,.chunk=chunk,.depth=depth,.status=DIAMOND_VM_OK,
+        .outer=ffi_active_call};
+    ffi_active_call=&context;
+    FfiInterrupt interrupt={.call=table->c.call.interrupt,.argument=connection};
+    int bound=0;
+    int64_t code=table->done;
+    status=ffi_rows_bind_all(vm,table,statement,parameters,&bound);
+    if(status==DIAMOND_VM_OK&&bound!=0)code=bound;
+    else while(status==DIAMOND_VM_OK) {
+        if(!vm_blocking_call_begin(vm,&interrupt)) {
+            status=DIAMOND_VM_INTERRUPTED;
+            break;
+        }
+        code=table->c.call.step(statement);
+        vm_blocking_call_end(vm);
+        if(context.status!=DIAMOND_VM_OK)status=context.status;
+        else if(code==table->interrupted&&vm_interrupt_requested(vm))status=DIAMOND_VM_INTERRUPTED;
+        else if(code!=table->row)break;
+        else if(collect)status=ffi_rows_append(vm,table,statement,rows,names);
+    }
+    const bool finished=status==DIAMOND_VM_OK&&code==table->done;
+    const int changed=finished&&!collect?table->c.call.changes(connection):0;
+    (void)table->c.call.reset(statement);
+    (void)table->c.call.clear(statement);
+    ffi_active_call=context.outer;
+    if(status==DIAMOND_VM_OK) {
+        if(finished)*out=collect?DIAMOND_OBJECT(rows):DIAMOND_INT(changed);
+        else {
+            const DiamondValue failure=DIAMOND_INT(code);
+            DiamondArray *wrapped=allocate_array(vm,&failure,1);
+            if(wrapped==nullptr)status=DIAMOND_VM_OUT_OF_MEMORY;
+            else *out=DIAMOND_OBJECT(wrapped);
+        }
+    }
+    gc_unprotect(vm,protected_count);
+    return status;
+}
+
+/* OWN(address, release function's address): a handle like MEMORY's for something C made,
+ * which `release` disposes of when the handle is swept, freed early or the VM ends. */
+static DiamondVmStatus ffi_own(DiamondVm *vm,DiamondValue address,DiamondValue release,
+        DiamondValue *out) {
+    void *memory=nullptr,*function=nullptr;
+    DiamondVmStatus status=ffi_address(vm,"FFI owned address",address,false,&memory);
+    if(status==DIAMOND_VM_OK)
+        status=ffi_address(vm,"FFI release function",release,false,&function);
+    if(status!=DIAMOND_VM_OK)return status;
+    if(!maybe_collect(vm))return DIAMOND_VM_OUT_OF_MEMORY;
+    DiamondFfiMemory *handle=malloc(sizeof *handle);
+    if(handle==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    *handle=(DiamondFfiMemory){.object={.next=vm->young_objects,.kind=DIAMOND_OBJECT_FFI_MEMORY},
+        .memory=memory,.release=(void (*)(void *))FFI_FN(function)};
+    vm->young_objects=&handle->object;
+    vm->bytes_allocated+=sizeof *handle;
+    *out=DIAMOND_OBJECT(handle);
+    return DIAMOND_VM_OK;
+}
+
 /* PLATFORM: [architecture, operating system], for choices the C ABI makes per platform. */
 static DiamondVmStatus ffi_platform(DiamondVm *vm,DiamondValue *out) {
 #if defined(__x86_64__)
@@ -1031,7 +1354,9 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
         case DIAMOND_FFI_CLOSE: {
             void *handle=nullptr;
             status=ffi_address(vm,"FFI library",first,false,&handle);
+#ifndef DIAMOND_FFI_BUILTIN
             if(status==DIAMOND_VM_OK)dlclose(handle);
+#endif
             return status;
         }
         case DIAMOND_FFI_PREPARE: return ffi_prepare(vm,first,second,out);
@@ -1048,8 +1373,7 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
         case DIAMOND_FFI_FREE: {
             if(value_is_ffi_memory(first)) {
                 DiamondFfiMemory *handle=(DiamondFfiMemory *)first.as.object;
-                free(handle->memory);
-                handle->memory=nullptr;
+                ffi_memory_release(handle);
                 return DIAMOND_VM_OK;
             }
             void *memory=nullptr;
@@ -1124,6 +1448,9 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
         case DIAMOND_FFI_DISPATCH: return ffi_dispatch(vm,chunk,depth,first,out);
         case DIAMOND_FFI_MEMORY: return ffi_memory_new(vm,first,out);
         case DIAMOND_FFI_PLATFORM: return ffi_platform(vm,out);
+        case DIAMOND_FFI_ROWS_PREPARE: return ffi_rows_prepare(vm,first,out);
+        case DIAMOND_FFI_ROWS: return ffi_rows_run(vm,chunk,depth,first,second,out);
+        case DIAMOND_FFI_OWN: return ffi_own(vm,first,second,out);
         case DIAMOND_FFI_MEMORY_ADDRESS:
             if(!value_is_ffi_memory(first))return ffi_type_error(vm,"FFI memory","an FFI memory handle",first);
             *out=DIAMOND_INT((int64_t)(uintptr_t)((DiamondFfiMemory *)first.as.object)->memory);
@@ -1141,7 +1468,7 @@ DiamondVmStatus ffi_helper(DiamondVm *vm,const DiamondChunk *chunk,size_t depth,
     (void)chunk;(void)depth;(void)selector;(void)first;(void)second;
     *out=DIAMOND_NIL;
     snprintf(vm->error,sizeof vm->error,
-        "FFI is not compiled into this build of d6 (it is experimental: build with make FFI=1)");
+        "FFI is not compiled into this build of d6 (it was built with NO_FFI or MINIMAL)");
     return DIAMOND_VM_PROGRAM_ERROR;
 }
 

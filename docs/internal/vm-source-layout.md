@@ -104,7 +104,7 @@ exception, below). 123 `*_helper` functions
 | `vm_regexp.c` | the Regexp natives and their method dispatch (`regexp_invoke_helper`) |
 | `vm_json.c` | the native JSON parser and writer |
 | `vm_time.c` | the Time natives and Time formatting (`format_time_iso8601`, the `%z` substitution) |
-| `vm_database.c` | the SQLite, PostgreSQL and MySQL drivers |
+| `vm_wire.c` | what the database cuts can't do fast enough in d6: decoding PostgreSQL and MySQL rows, and releasing an abandoned statement |
 | `vm_process_io.c` | process spawning, file natives (`file_invoke_helper`) and interruptible line reading (`read_line`) |
 | `vm_network.c` | TLS, TCP, UDP and DNS resolution, and the Socket, Listener, UDPSocket and TLSSocket methods |
 | `vm_run_chunk.c` | the interpreter loop, `run_chunk` |

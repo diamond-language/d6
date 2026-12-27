@@ -17,6 +17,21 @@ printf '%s\n' 'puts("built #{ARGV.join(",")}")' > "$built/hello.d6"
 (cd "$built" && d6 build hello.d6 >/dev/null && [ "$(./hello a b)" = "built a,b" ])
 echo "ok d6 build"
 
+# The sqlite3 cut, through FFI: this d6 can't load a library, so it uses the SQLite inside it.
+cut="$(mktemp -d)"
+mkdir "$cut/cuts"
+cp -R /packages/ffi /packages/sqlite3 "$cut/cuts/"
+cat > "$cut/app.d6" <<'D6'
+require_cut "sqlite3"
+db = SQLite3.open("app.db")
+db.execute("CREATE TABLE t (n INTEGER)")
+db.execute("INSERT INTO t (n) VALUES (?)", [42])
+puts(db.query("SELECT n FROM t")[0]["n"])
+db.close()
+D6
+(cd "$cut" && [ "$(d6 app.d6)" = 42 ])
+echo "ok sqlite3 cut"
+
 [ "${PORTABLE_SMOKE_OFFLINE:-}" = 1 ] && exit 0
 work="$(mktemp -d)"
 cd "$work"

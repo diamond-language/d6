@@ -52,6 +52,19 @@ hub.relay(ann, {"room": "r"}, "d" * 32, {"step": "nobody"})
 hub.relay(cat, {"room": "r"}, ben, {"step": "not admitted"})
 puts(signal_count(db))
 
+# People who only watch are counted, not listed, and have their own limit.
+fan = "f" * 32
+stage = Calls::Hub.new(db, Everyone.new(), max_participants: 2, max_viewers: 1)
+puts(stage.admit(fan, "r", {"user_id": "fan", "name": "Fan", "transmit": 0}, {}))
+puts(stage.admit("9" * 32, "r", {"user_id": "gus", "name": "Gus", "transmit": 0}, {}))
+puts(JSON.stringify([names(db, "r"), Calls::Rooms.viewers(db, ["r", "s"])]))
+stage.store_transmit(ben, 1)
+ben_row = Calls::Rooms.participants(db, ["r"])["r"][1]
+puts(JSON.stringify([ben_row["transmit"], ben_row["video"]]))
+Calls::Rooms.recheck(db, "r")
+puts(db.query("SELECT COUNT(*) AS n FROM call_participants WHERE recheck = 1")[0]["n"])
+db.execute("DELETE FROM call_participants WHERE id = ?", [fan])
+
 # Ann joining another room replaces her first row.
 puts(hub.admit("e" * 32, "s", {"user_id": "ann", "name": "Ann"}, {}))
 puts(JSON.stringify([names(db, "r"), names(db, "s")]))

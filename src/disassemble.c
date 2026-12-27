@@ -249,31 +249,6 @@ static size_t five_registers(FILE *stream, const DiamondChunk *chunk,
     return offset + 11;
 }
 
-/* Only MYSQL_OPEN needs more than five register operands (dest plus
- * host/user/password/database/port), so this is a one-off rather than a
- * generalized n_registers helper -- same shape as two_registers/
- * three_registers above, just six wide. */
-static size_t six_registers(FILE *stream, const DiamondChunk *chunk,
-                            const char *name, size_t offset, bool *valid) {
-    if (!require_bytes(stream, chunk, offset, 13)) return chunk->code_count;
-    const uint16_t first = checked_register(chunk, stream,
-        read_operand(chunk, offset + 1), valid);
-    const uint16_t second = checked_register(chunk, stream,
-        read_operand(chunk, offset + 3), valid);
-    const uint16_t third = checked_register(chunk, stream,
-        read_operand(chunk, offset + 5), valid);
-    const uint16_t fourth = checked_register(chunk, stream,
-        read_operand(chunk, offset + 7), valid);
-    const uint16_t fifth = checked_register(chunk, stream,
-        read_operand(chunk, offset + 9), valid);
-    const uint16_t sixth = checked_register(chunk, stream,
-        read_operand(chunk, offset + 11), valid);
-    out_printf(stream, "%-18s r%u, r%u, r%u, r%u, r%u, r%u", name,
-        first, second, third, fourth, fifth, sixth);
-    out_putc('\n', stream);
-    return offset + 13;
-}
-
 static bool print_type_set(FILE *stream,const DiamondChunk *chunk,
                            uint16_t set_index) {
     if((size_t)set_index>=chunk->type_set_count) {
@@ -1335,9 +1310,25 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
                 (unsigned)chunk->code[offset+7]);
             offset+=8;break;
         }
+        case DIAMOND_OP_UNIX_SOCKET: {
+            static const char *const unix_names[]={"connect","listen","listen_nonblocking"};
+            if(!require_bytes(stream,chunk,offset,8)){valid=false;offset=chunk->code_count;break;}
+            const uint8_t selector=chunk->code[offset+7];
+            out_printf(stream,"%-18s r%u, r%u, r%u, %s\n","UNIX_SOCKET",
+                checked_register(chunk,stream,read_operand(chunk,offset+1),&valid),
+                checked_register(chunk,stream,read_operand(chunk,offset+3),&valid),
+                checked_register(chunk,stream,read_operand(chunk,offset+5),&valid),
+                selector<=DIAMOND_UNIX_SOCKET_LISTEN_NONBLOCK?unix_names[selector]:"<invalid selector>");
+            offset+=8;break;
+        }
+        case DIAMOND_OP_RSA_ENCRYPT:
+            offset=three_registers(stream,chunk,"RSA_ENCRYPT",offset,&valid);break;
+        case DIAMOND_OP_STATEMENT_RELEASE:
+            offset=three_registers(stream,chunk,"STATEMENT_RELEASE",offset,&valid);break;
         case DIAMOND_OP_FFI: {
             static const char *const ffi_names[]={"open","symbol","close","prepare","call",
-                "alloc","free","read","write","bytes","put_bytes","layout","errno","callback","callback_free","callback_queued","dispatch","memory","memory_address","platform"};
+                "alloc","free","read","write","bytes","put_bytes","layout","errno","callback","callback_free","callback_queued","dispatch","memory","memory_address","platform",
+                "rows_prepare","rows","own"};
             static_assert(sizeof ffi_names/sizeof ffi_names[0]==DIAMOND_FFI_KIND_COUNT,
                 "one name per FFI kind");
             if(!require_bytes(stream,chunk,offset,8)){valid=false;offset=chunk->code_count;break;}
@@ -1392,6 +1383,12 @@ static bool disassemble_io_and_conversions(DisassemblyWalk *walk) {
             offset=four_registers(stream,chunk,"TLS_START_HANDSHAKE",offset, &valid);break;
         case DIAMOND_OP_TLS_CONNECT:
             offset=four_registers(stream,chunk,"TLS_CONNECT",offset, &valid);break;
+        case DIAMOND_OP_POSTGRES_ROWS:
+            offset=five_registers(stream,chunk,"POSTGRES_ROWS",offset, &valid);break;
+        case DIAMOND_OP_MYSQL_ROWS:
+            offset=five_registers(stream,chunk,"MYSQL_ROWS",offset, &valid);break;
+        case DIAMOND_OP_PBKDF2:
+            offset=five_registers(stream,chunk,"PBKDF2",offset, &valid);break;
         case DIAMOND_OP_TLS_LISTEN:
             offset=five_registers(stream,chunk,"TLS_LISTEN",offset, &valid);break;
         case DIAMOND_OP_CHR:
@@ -1584,8 +1581,6 @@ static bool disassemble_natives_and_debugging(DisassemblyWalk *walk) {
     bool valid = walk->valid;
     const DiamondOpCode opcode = (DiamondOpCode)chunk->code[offset];
     switch (opcode) {
-        case DIAMOND_OP_SQLITE3_OPEN:
-            offset=three_registers(stream,chunk,"SQLITE3_OPEN",offset, &valid);break;
         case DIAMOND_OP_CHECK_DESTRUCTURE_COUNT:
             if(!require_bytes(stream,chunk,offset,5)){valid=false;offset=chunk->code_count;break;}
             out_printf(stream,"%-18s r%u, %u\n","CHECK_DESTRUCTURE_COUNT",
@@ -1799,10 +1794,6 @@ static bool disassemble_patterns_and_types(DisassemblyWalk *walk) {
                 read_operand(chunk,offset+5));offset+=7;break;
         case DIAMOND_OP_CHECK_HASH_KEY:
             offset=two_registers(stream,chunk,"CHECK_HASH_KEY",offset,&valid);break;
-        case DIAMOND_OP_POSTGRES_OPEN:
-            offset=two_registers(stream,chunk,"POSTGRES_OPEN",offset, &valid);break;
-        case DIAMOND_OP_MYSQL_OPEN:
-            offset=six_registers(stream,chunk,"MYSQL_OPEN",offset, &valid);break;
         case DIAMOND_OP_CHECK_TYPE:
             if(!require_bytes(stream,chunk,offset,5)){valid=false;offset=chunk->code_count;break;}
             out_printf(stream,"%-18s r%u, ","CHECK_TYPE",

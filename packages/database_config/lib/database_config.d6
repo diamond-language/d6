@@ -3,6 +3,10 @@
 # A file may contain one connection object directly, or a Hash of named
 # environments. DatabaseConfig.load(path, "production") selects one named
 # object; DatabaseConfig.open(config) opens the corresponding native handle.
+require_cut "sqlite3"
+require_cut "postgresql"
+require_cut "mysql"
+
 ## Keeps database connection settings out of your code: a JSON file with one entry per
 ## environment, picked at startup, and passwords read from environment variables.
 ##

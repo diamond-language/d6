@@ -596,7 +596,7 @@ guess.
 
 Native values can be named in types: `Time`, `Fiber`, `Channel`, `Thread`,
 `Supervisor`, `File`, `Socket`, `Listener`, `UDPSocket`, `TLSSocket`, `Regexp`,
-`Tensor`, `SQLite3`, `Statement`, `PostgreSQL`, `MySQL`, `ProcessResult`,
+`Tensor`, `ProcessResult`,
 `ProcessHandle`, `ProcessStream`, and `ProgramBuilder`.
 
 They work in annotations, struct fields, unions (`Time | Nil`), `is`, and
@@ -671,7 +671,7 @@ All are under `StandardError`, except `SystemStackError`, which subclasses
   `ZeroDivisionError`, `RangeError`
 - `FiberError`, `ThreadError`, `WouldBlockError`
 - `IOError`, `RegexpError`, `JSONError`, `NoMethodError`
-- the database drivers' `SQLite3Error`, `PostgreSQLError`, and `MySQLError`
+- the [database cuts'](databases.md) `SQLite3Error`, `PostgreSQLError`, and `MySQLError`
 
 ### Rescue in `def` and `do` bodies
 

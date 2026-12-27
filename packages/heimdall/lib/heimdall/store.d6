@@ -19,6 +19,7 @@ module Heimdall
   ##
   ## ```ruby
   ## require_cut "heimdall"
+  ## require_cut "sqlite3"
   ##
   ## db = SQLite3.open(":memory:")
   ## store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
@@ -43,6 +44,7 @@ module Heimdall
     ##
     ## ```ruby
     ## require_cut "heimdall"
+    ## require_cut "sqlite3"
     ##
     ## store = Heimdall::Store.new(Mjolnir::Repo.new(SQLite3.open(":memory:")), :string)
     ## users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})

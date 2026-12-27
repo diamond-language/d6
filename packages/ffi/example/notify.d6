@@ -1,5 +1,5 @@
 # Shows a desktop notification through libnotify, a C library d6 has no
-# built-in support for. Needs a d6 built with `make FFI=1` and libnotify
+# built-in support for. On d6 2.x, build d6 with `make FFI=1`. Needs libnotify
 # (Fedora: libnotify; Debian and Ubuntu: libnotify4).
 #
 #   d6 example/notify.d6 "Build finished" "All 33 checks passed"

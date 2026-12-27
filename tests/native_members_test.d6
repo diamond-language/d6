@@ -1,7 +1,7 @@
 # Calls every name in src/vm_types.c's NATIVE_OBJECT_MEMBERS_* lists on a real
 # object of that kind, with no arguments: the call may succeed or raise (wrong
 # arity, a closed handle), but never "undefined method". Also checks that
-# respond_to? agrees. PostgreSQL and MySQL need a server, so they are left out.
+# respond_to? agrees.
 #
 #   build/d6 tests/native_members_test.d6
 
@@ -23,7 +23,6 @@ pending = TCPSocket.connect_nonblocking("127.0.0.1", listener.port())
 handshake_socket = TCPSocket.connect_nonblocking("127.0.0.1", listener.port())
 IO.poll([], [handshake_socket], 5000)
 handshake_socket.finish_connect()
-db = SQLite3.open(":memory:")
 handle = Process.spawn(["true"])
 fiber = Fiber.new(finished)
 thread = Thread.new(finished)
@@ -44,8 +43,6 @@ OBJECTS = [
   ["NATIVE_OBJECT_MEMBERS_UDP_SOCKET", UDPSocket.bind(0, host: "127.0.0.1")],
   ["NATIVE_OBJECT_MEMBERS_TLS_SOCKET", TLSSocket.start_handshake(handshake_socket, "localhost")],
   ["NATIVE_OBJECT_MEMBERS_REGEXP", /(a)/],
-  ["NATIVE_OBJECT_MEMBERS_SQLITE3", db],
-  ["NATIVE_OBJECT_MEMBERS_STATEMENT", db.prepare("SELECT 1")],
   ["NATIVE_OBJECT_MEMBERS_TENSOR", Tensor.zeros(2, 2)],
   ["NATIVE_OBJECT_MEMBERS_TIME", Time.now()],
   ["NATIVE_OBJECT_MEMBERS_PROCESS_RESULT", Process.run(["true"])],

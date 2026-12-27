@@ -37,6 +37,7 @@ module Jobs
   ##
   ## ```ruby
   ## require_cut "jobs"
+  ## require_cut "sqlite3"
   ##
   ## class Signup
   ##   def self.create(request, context, db)
@@ -65,6 +66,7 @@ module Jobs
   ##
   ## ```ruby
   ## require_cut "jobs"
+  ## require_cut "sqlite3"
   ##
   ## db = SQLite3.open(":memory:")
   ## Jobs.create_tables(db)
@@ -116,6 +118,7 @@ module Jobs
   ##
   ## ```ruby
   ## require_cut "jobs"
+  ## require_cut "sqlite3"
   ##
   ## db = SQLite3.open(":memory:")
   ## Jobs.create_tables(db)

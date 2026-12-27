@@ -244,7 +244,7 @@ the outer one.
 
 ### `readpartial(limit) -> String | Nil`
 
-`STDIN` only: up to `limit` bytes as soon as at least one is there, or `nil` at the end.
+For `STDIN`: up to `limit` bytes as soon as at least one is there, or `nil` at the end.
 In raw mode one call returns one key, or the bytes of one escape sequence (`"\e[A"` for
 Up). Wait on `IO.poll([STDIN], [], ms)` first to give up after a timeout.
 

@@ -380,6 +380,103 @@ DiamondVmStatus hmac_verify_helper(DiamondVm *vm,DiamondValue data_value,
     return DIAMOND_VM_OK;
 }
 
+/* PBKDF2.sha256(password, salt, iterations, length = 32): raw bytes, since the result is a key.
+ * PostgreSQL's SCRAM login runs it at 4096 iterations, too slow one HMAC call at a time. */
+DiamondVmStatus pbkdf2_sha256_helper(DiamondVm *vm,DiamondValue password_value,
+        DiamondValue salt_value,DiamondValue iterations_value,DiamondValue length_value,
+        DiamondValue *out_result) {
+    enum { DEFAULT_KEY_LENGTH=32, MAX_KEY_LENGTH=1024 };
+    if(password_value.kind!=DIAMOND_VALUE_OBJECT||
+       password_value.as.object->kind!=DIAMOND_OBJECT_STRING||
+       salt_value.kind!=DIAMOND_VALUE_OBJECT||
+       salt_value.as.object->kind!=DIAMOND_OBJECT_STRING) {
+        snprintf(vm->error,sizeof vm->error,"PBKDF2.sha256 password and salt must be Strings");
+        return DIAMOND_VM_TYPE_ERROR;
+    }
+    if(iterations_value.kind!=DIAMOND_VALUE_INT||
+       (length_value.kind!=DIAMOND_VALUE_INT&&length_value.kind!=DIAMOND_VALUE_NIL)) {
+        snprintf(vm->error,sizeof vm->error,"PBKDF2.sha256 iterations and length must be Ints");
+        return DIAMOND_VM_TYPE_ERROR;
+    }
+    const int64_t iterations=iterations_value.as.integer;
+    const int64_t length=length_value.kind==DIAMOND_VALUE_NIL?DEFAULT_KEY_LENGTH:length_value.as.integer;
+    if(iterations<1||iterations>INT_MAX) {
+        snprintf(vm->error,sizeof vm->error,"PBKDF2.sha256 iterations must be between 1 and %d",INT_MAX);
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    if(length<1||length>MAX_KEY_LENGTH) {
+        snprintf(vm->error,sizeof vm->error,"PBKDF2.sha256 length must be between 1 and %d",MAX_KEY_LENGTH);
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    const DiamondString *password=(const DiamondString *)password_value.as.object;
+    const DiamondString *salt=(const DiamondString *)salt_value.as.object;
+    if(password->length>INT_MAX||salt->length>INT_MAX) {
+        snprintf(vm->error,sizeof vm->error,"PBKDF2.sha256 password or salt is too large");
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    unsigned char key[MAX_KEY_LENGTH];
+    if(PKCS5_PBKDF2_HMAC(password->chars,(int)password->length,(const unsigned char *)salt->chars,
+           (int)salt->length,(int)iterations,EVP_sha256(),(int)length,key)!=1) {
+        ERR_clear_error();
+        snprintf(vm->error,sizeof vm->error,"PBKDF2.sha256 failed");
+        return DIAMOND_VM_PROGRAM_ERROR;
+    }
+    DiamondString *result=allocate_string(vm,(const char *)key,(size_t)length);
+    if(result==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    *out_result=DIAMOND_OBJECT(result);
+    return DIAMOND_VM_OK;
+}
+
+/* `__diamond_rsa_encrypt(public_key, data)`: RSA-OAEP with SHA-1, the padding MySQL's
+ * caching_sha2_password and sha256_password logins use. Private because that padding is fixed by
+ * their protocol; it is not a choice to offer new code. */
+DiamondVmStatus rsa_encrypt_helper(DiamondVm *vm,DiamondValue key_value,DiamondValue data_value,
+        DiamondValue *out_result) {
+    if(key_value.kind!=DIAMOND_VALUE_OBJECT||key_value.as.object->kind!=DIAMOND_OBJECT_STRING||
+       data_value.kind!=DIAMOND_VALUE_OBJECT||data_value.as.object->kind!=DIAMOND_OBJECT_STRING) {
+        snprintf(vm->error,sizeof vm->error,"RSA encryption takes a PEM public key and data, both Strings");
+        return DIAMOND_VM_TYPE_ERROR;
+    }
+#ifdef DIAMOND_NO_CRYPTO
+    (void)out_result;
+    snprintf(vm->error,sizeof vm->error,"RSA encryption is not available in this build");
+    return DIAMOND_VM_PROGRAM_ERROR;
+#else
+    enum { MAX_RSA_BYTES=2048 }; /* a 16384-bit key, OpenSSL's own limit */
+    const DiamondString *pem=(const DiamondString *)key_value.as.object;
+    const DiamondString *data=(const DiamondString *)data_value.as.object;
+    EVP_PKEY *key=nullptr;
+    const unsigned char *input=(const unsigned char *)pem->chars;
+    size_t remaining=pem->length;
+    OSSL_DECODER_CTX *decoder=OSSL_DECODER_CTX_new_for_pkey(&key,"PEM",nullptr,"RSA",
+        EVP_PKEY_PUBLIC_KEY,nullptr,nullptr);
+    const bool decoded=decoder!=nullptr&&OSSL_DECODER_from_data(decoder,&input,&remaining)==1&&key!=nullptr;
+    OSSL_DECODER_CTX_free(decoder);
+    if(!decoded) {
+        EVP_PKEY_free(key);ERR_clear_error();
+        snprintf(vm->error,sizeof vm->error,"not a PEM RSA public key");
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    unsigned char output[MAX_RSA_BYTES];
+    size_t output_length=sizeof output;
+    EVP_PKEY_CTX *context=EVP_PKEY_CTX_new(key,nullptr);
+    const bool encrypted=context!=nullptr&&EVP_PKEY_get_size(key)<=MAX_RSA_BYTES&&
+        EVP_PKEY_encrypt_init(context)==1&&
+        EVP_PKEY_CTX_set_rsa_padding(context,RSA_PKCS1_OAEP_PADDING)==1&&
+        EVP_PKEY_encrypt(context,output,&output_length,(const unsigned char *)data->chars,data->length)==1;
+    EVP_PKEY_CTX_free(context);EVP_PKEY_free(key);
+    if(!encrypted) {
+        ERR_clear_error();
+        snprintf(vm->error,sizeof vm->error,"RSA encryption failed (is the data too long for the key?)");
+        return DIAMOND_VM_ARITY_ERROR;
+    }
+    DiamondString *result=allocate_string(vm,(const char *)output,output_length);
+    if(result==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    *out_result=DIAMOND_OBJECT(result);
+    return DIAMOND_VM_OK;
+#endif
+}
+
 enum { DIAMOND_CIPHER_KEY_LENGTH = 32, DIAMOND_CIPHER_NONCE_LENGTH = 12,
        DIAMOND_CIPHER_TAG_LENGTH = 16 };
 

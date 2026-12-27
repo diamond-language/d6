@@ -1,21 +1,84 @@
-# A program that loads the cut uses the driver built into d6.
+# What the built-in driver's cases leave out: value round trips, the statement cache,
+# schema changes under a cached statement, and handles released by the GC.
 require_cut "sqlite3"
 
-def count(db: SQLite3) -> Int = db.query("SELECT count(*) AS n FROM people")[0]["n"]
+def check(name, condition)
+  raise "failed: #{name}" if !condition
+end
+
+def message_of(&block) -> String
+  begin
+    block.call()
+  rescue error: SQLite3Error
+    return error.message()
+  end
+  "nothing raised"
+end
 
 db = SQLite3.open(":memory:")
-db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT UNIQUE)")
-insert = db.prepare("INSERT INTO people (name) VALUES (?)")
-insert.execute(["Ada"])
-insert.close()
-raise "wrong count" if count(db) != 1
+db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v)")
 
-message = nil
-begin
-  db.execute("INSERT INTO people (name) VALUES (?)", ["Ada"])
-rescue error: SQLite3Error
-  message = error.message()
+# Every kind of value, there and back.
+values = [nil, 0, -9223372036854775807 - 1, 9223372036854775807, 1.5, "", "café", "a\x00b", "\xff\x00".byteslice(0, 2)]
+values.each_with_index() do |value, index|
+  db.execute("INSERT INTO t VALUES (?, ?)", [index, value])
 end
-raise "wrong error: #{message}" if message != "UNIQUE constraint failed: people.name"
+got = db.query("SELECT v FROM t ORDER BY id").map() do |row| row["v"] end
+check("values", got == values)
+db.execute("INSERT INTO t VALUES (100, ?)", [true])
+check("true is 1", db.query("SELECT v FROM t WHERE id = 100") == [{"v": 1}])
+
+# An empty result, and rows of a statement that writes.
+check("no rows", db.query("SELECT * FROM t WHERE id = 12345") == [])
+returned = db.query("INSERT INTO t VALUES (200, 'x') RETURNING id, v")
+check("RETURNING", returned == [{"id": 200, "v": "x"}])
+
+# A cached statement follows a schema change.
+check("before ALTER", db.query("SELECT * FROM t WHERE id = 200") == [{"id": 200, "v": "x"}])
+db.execute("ALTER TABLE t ADD COLUMN extra TEXT DEFAULT 'new'")
+check("after ALTER", db.query("SELECT * FROM t WHERE id = 200") == [{"id": 200, "v": "x", "extra": "new"}])
+
+# Cached statements hold no lock once they are done, so the table can go.
+db.execute("DROP TABLE t")
+check("dropped", message_of() do db.query("SELECT * FROM t WHERE id = 200") end == "no such table: t")
+
+# More distinct statements than the cache keeps.
+200.times() do |i|
+  check("statement #{i}", db.query("SELECT #{i} AS n") == [{"n": i}])
+end
+
+# Errors carry SQLite's message, and the connection stays usable.
+check("syntax", message_of() do db.execute("SELEC 1") end == "near \"SELEC\": syntax error")
+db.execute("CREATE TABLE u (n INTEGER UNIQUE)")
+db.execute("INSERT INTO u VALUES (1)")
+check("constraint", message_of() do db.execute("INSERT INTO u VALUES (1)") end == "UNIQUE constraint failed: u.n")
+check("empty SQL", message_of() do db.execute("  ") end == "SQLite3: empty SQL statement")
+db.execute("INSERT INTO u VALUES (2);  \n")
+check("still open", db.query("SELECT count(*) AS n FROM u") == [{"n": 2}])
+
+# A constraint failure part way through a multi-row insert leaves nothing behind.
+check("half insert", message_of() do db.execute("INSERT INTO u VALUES (3), (1)") end.include?("UNIQUE"))
+check("rolled back", db.query("SELECT count(*) AS n FROM u") == [{"n": 2}])
+
+# Connections and statements nobody closes are released by the GC.
+def leave_open(path)
+  other = SQLite3.open(path)
+  other.execute("CREATE TABLE IF NOT EXISTS t (n)")
+  statement = other.prepare("SELECT count(*) AS n FROM t")
+  statement.query()[0]["n"]
+end
+50.times() do |i| check("left open", leave_open(":memory:") == 0) end
+
+# Each thread has its own connection.
+def total(n)
+  own = SQLite3.open(":memory:")
+  own.execute("CREATE TABLE t (n)")
+  50.times() do |i| own.execute("INSERT INTO t VALUES (?)", [i * n]) end
+  own.query("SELECT sum(n) AS total FROM t")[0]["total"]
+end
+threads = [1, 2, 3, 4].map() do |n| Thread.new(total, n) end
+check("threads", threads.map() do |thread| thread.join() end == [1225, 2450, 3675, 4900])
+
 db.close()
-puts("sqlite3: cut test passed")
+check("closed", message_of() do db.last_insert_row_id() end == "SQLite3 connection is closed")
+puts("sqlite3: cut tests passed")

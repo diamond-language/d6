@@ -7,20 +7,17 @@
 
 source tools/ci_image.sh
 
-# The builder image's build context: the recipe and the two pinned source
-# releases, downloaded with retries (setup.sh checks their checksums).
+# The builder image's build context: the recipe and the pinned source
+# release, downloaded with retries (setup.sh checks its checksum).
 prepare_portable_builder() {
     local context=$1 recipe=tools/ci_images/portable_builder setup=tools/ci_images/portable_builder/setup.sh
     cp "$recipe/Containerfile" "$setup" "$context/"
-    local xcrypt_version xcrypt_sha256 mariadb_version
+    local xcrypt_version xcrypt_sha256
     xcrypt_version="$(sed -n "s/^xcrypt_version=//p" "$setup")"
     xcrypt_sha256="$(sed -n "s/^xcrypt_sha256=//p" "$setup")"
-    mariadb_version="$(sed -n "s/^mariadb_version=//p" "$setup")"
     # GitHub release downloads need retries and an API fallback (tools/fetch_release_asset.sh).
     sh tools/fetch_release_asset.sh besser82/libxcrypt "v$xcrypt_version" \
         "libxcrypt-$xcrypt_version.tar.xz" "$context/xcrypt.tar.xz" "$xcrypt_sha256"
-    curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$context/mariadb.tar.gz" \
-        "https://archive.mariadb.org/connector-c-$mariadb_version/mariadb-connector-c-$mariadb_version-src.tar.gz"
 }
 
 # The image tag's recipe hash (the architecture follows it).

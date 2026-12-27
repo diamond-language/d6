@@ -192,6 +192,35 @@ unsigned char *HMAC(const EVP_MD *evp_md, const void *key, int key_len,
     return md;
 }
 
+int PKCS5_PBKDF2_HMAC(const char *password, int password_length, const unsigned char *salt,
+                      int salt_length, int iterations, const EVP_MD *type, int key_length,
+                      unsigned char *out) {
+    if (salt_length < 0 || iterations < 1 || key_length < 1) return 0;
+    uint8_t *seed = malloc((size_t)salt_length + 4);
+    if (seed == nullptr) return 0;
+    if (salt_length > 0) memcpy(seed, salt, (size_t)salt_length);
+    bool done = true;
+    size_t written = 0;
+    for (uint32_t block = 1; done && written < (size_t)key_length; block++) {
+        for (size_t i = 0; i < 4; i++) seed[(size_t)salt_length + i] = (uint8_t)(block >> (24 - 8 * i));
+        uint8_t round[EVP_MAX_MD_SIZE], total[EVP_MAX_MD_SIZE];
+        done = HMAC(type, password, password_length, seed, (size_t)salt_length + 4, round, nullptr) != nullptr;
+        memcpy(total, round, type->size);
+        for (int i = 1; done && i < iterations; i++) {
+            uint8_t next[EVP_MAX_MD_SIZE];
+            done = HMAC(type, password, password_length, round, type->size, next, nullptr) != nullptr;
+            memcpy(round, next, type->size);
+            for (size_t j = 0; j < type->size; j++) total[j] ^= round[j];
+        }
+        size_t take = (size_t)key_length - written;
+        if (take > type->size) take = type->size;
+        memcpy(out + written, total, take);
+        written += take;
+    }
+    free(seed);
+    return done ? 1 : 0;
+}
+
 int RAND_bytes(unsigned char *buffer, int count) {
     if (count < 0) return 0;
     size_t done = 0;

@@ -1,0 +1,104 @@
+# What a program sees of a PostgreSQL driver. test_live.sh compares the output with
+# test/expected/behaviour.txt.
+def attempt(label, &block)
+  begin
+    puts("#{label}: #{yield().inspect()}")
+  rescue error: StandardError
+    puts("#{label}: #{error.class()}: #{error.message()}")
+  end
+end
+
+def exercise(conninfo)
+  db = PostgreSQL.open(conninfo)
+  attempt("create") do db.execute("CREATE TEMPORARY TABLE people (id SERIAL PRIMARY KEY, name TEXT UNIQUE, age INT)") end
+  attempt("lastval before") do db.last_insert_row_id() end
+  attempt("insert") do db.execute("INSERT INTO people (name, age) VALUES (?, ?), (?, ?)", ["Ada", 30, "Zoë 🎲", nil]) end
+  attempt("lastval") do db.last_insert_row_id() end
+  attempt("select") do db.query("SELECT * FROM people ORDER BY id") end
+  attempt("returning") do db.query("INSERT INTO people (name) VALUES (?) RETURNING id, name", ["Grace"]) end
+  attempt("update") do db.execute("UPDATE people SET age = 1") end
+  attempt("select through execute") do db.execute("SELECT * FROM people") end
+  attempt("insert through query") do db.query("INSERT INTO people (name) VALUES ('Lin')") end
+  attempt("no rows") do db.query("SELECT * FROM people WHERE false") end
+
+  attempt("numbers") do
+    db.query("SELECT 32767::int2 AS a, -2147483648::int4 AS b, -9223372036854775808::int8 AS c, 1.5::float4 AS d, 1e300::float8 AS e, 'NaN'::float8 AS f, '-Infinity'::float8 AS g, 12345678901234567890.5::numeric AS h, -0.25::numeric AS i")
+  end
+  attempt("other types") do
+    db.query("SELECT true AS a, false AS b, '\\x00ff'::bytea AS c, '2026-12-24'::date AS d, '{1,2}'::int[] AS e, '{\"k\": [1]}'::jsonb AS f, 'x'::char(3) AS g, 'v'::varchar AS h, ''::text AS i")
+  end
+  attempt("parameters") do
+    db.query("SELECT ?::int AS a, ?::float8 AS b, ?::bool AS c, ?::text AS d, ?::text AS e, ?::float8 AS f, ?::float8 AS g",
+      [9223372036854775807, 0.1, true, "it's \\ \"quoted\"\n", nil, 1.0 / 0.0, 1.0e-300])
+  end
+  attempt("question marks") do db.query("SELECT 'it''s ?' AS a, ? AS b, '?' AS \"c\"", ["x"]) end
+  attempt("same name twice") do db.query("SELECT 1 AS a, 2 AS a") end
+  attempt("no columns") do db.query("SELECT FROM generate_series(1, 2)") end
+  attempt("long value") do db.query("SELECT repeat('é', 200000) AS a")[0]["a"].length() end
+  attempt("many rows") do
+    rows = db.query("SELECT i, 'row ' || i AS t FROM generate_series(1, 30000) i")
+    [rows.length(), rows[0], rows[29999]]
+  end
+  attempt("wide row") do
+    columns = (1..1000).to_a().map() do |n| "#{n} AS c#{n}" end
+    db.query("SELECT #{columns.join(", ")}")[0]["c1000"]
+  end
+  attempt("many parameters") do
+    marks = (1..2000).to_a().map() do |n| "?::int" end
+    db.query("SELECT #{marks.join(" + ")} AS total", (1..2000).to_a())
+  end
+
+  attempt("syntax error") do db.query("SELECT *\nFROM people WHERE\n  name = = 'é'") end
+  attempt("unknown column") do db.query("SELECT nope FROM people") end
+  attempt("unknown table") do db.query("SELECT 1 FROM nowhere") end
+  attempt("duplicate") do db.execute("INSERT INTO people (name) VALUES (?)", ["Ada"]) end
+  attempt("hint") do db.query("SELECT upper(1, 2)") end
+  attempt("context") do db.execute("DO $$ BEGIN RAISE EXCEPTION 'raised %', 7; END $$") end
+  attempt("bad cast") do db.query("SELECT ?::int AS a", ["seven"]) end
+  attempt("long line") do db.query("SELECT 1 AS aaaaaaaaaaaaaaaaaaaaaaaaa, 2 AS bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, 3 AS ccccccccccccccccccccc, nope, 4 AS dddddddddddddddddddddddddddddddddddddddddddddddddd") end
+  attempt("two statements") do db.query("SELECT 1; SELECT 2") end
+  attempt("too few") do db.query("SELECT ?::int, ?::int", [1]) end
+  attempt("too many") do db.query("SELECT 1", [1]) end
+  attempt("not an array") do db.query("SELECT 1", {"a": 1}) end
+  attempt("bad parameter") do db.query("SELECT ?", [[1]]) end
+  attempt("too big an integer") do db.query("SELECT ?", [2 ** 70]) end
+  attempt("still working") do db.query("SELECT 1 AS one") end
+
+  attempt("transaction") do
+    db.execute("BEGIN")
+    db.execute("UPDATE people SET age = 99")
+    db.execute("ROLLBACK")
+    db.query("SELECT max(age) AS age FROM people")
+  end
+  attempt("failed transaction") do
+    db.execute("BEGIN")
+    begin
+      db.query("SELECT 1 / 0")
+    rescue error: PostgreSQLError
+    end
+    db.query("SELECT 1")
+  end
+  attempt("rollback") do db.execute("ROLLBACK") end
+
+  find = db.prepare("SELECT name, age FROM people WHERE id = ?")
+  attempt("prepared") do [find.query([1]), find.query([3]), find.query([99]), find.execute([1])] end
+  attempt("prepared, wrong count") do find.query() end
+  attempt("prepared, not an array") do find.query({"id": 1}) end
+  attempt("prepared error") do db.prepare("SELECT nope") end
+  attempt("prepared bad value") do find.query(["x"]) end
+  attempt("prepared again") do find.query([1]) end
+  attempt("schema change") do
+    all = db.prepare("SELECT * FROM people WHERE id = ?")
+    all.query([1])
+    db.execute("ALTER TABLE people ADD COLUMN note TEXT")
+    all.query([1])
+  end
+  attempt("printed") do [db.to_s().start_with?("#<"), db.inspect() == db.to_s()] end
+  find.close()
+  attempt("closing twice") do find.close() end
+  attempt("closed statement") do find.query([1]) end
+  other = db.prepare("SELECT 1 AS n")
+  attempt("close") do [db.close(), db.close()] end
+  attempt("closed connection") do db.query("SELECT 1") end
+  attempt("statement of a closed connection") do other.query() end
+end

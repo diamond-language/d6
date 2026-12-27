@@ -14,16 +14,16 @@ case "$ARCH" in
     *) march="" ;;
 esac
 
-# libpq's static archive needs its two helper archives; musl implements no
-# ucontext, which libucontext supplies. facet, diamond-lsp and diamond-dap
+# musl implements no ucontext, which libucontext supplies. facet, diamond-lsp and diamond-dap
 # compile and link in one step with CFLAGS_DEBUG (as packaging/build.sh does),
 # so their static flags ride there. Two runs, as there: `release` drives its
 # own sub-make, which races with the tool targets in one parallel make.
-static_libs="-L/opt/xcrypt/lib -L/opt/mariadb/lib/mariadb"
+static_libs="-L/opt/xcrypt/lib"
 set -- CC=gcc \
-    CPPFLAGS_EXTRA="-I/opt/xcrypt/include -I/opt/mariadb/include/mariadb" \
+    CPPFLAGS_EXTRA="-I/opt/xcrypt/include" \
     LDFLAGS_EXTRA="-static $static_libs" \
-    LDLIBS_EXTRA="-lpgcommon_shlib -lpgport_shlib -lucontext" \
+    LDLIBS_EXTRA="-lucontext" \
+    FFI_BUILTIN=1 \
     CFLAGS_DEBUG="-O2 -DNDEBUG $march -static $static_libs"
 # A release tarball reports exactly its version, never a git revision (tools/version_suffix.sh).
 export D6_VERSION_SUFFIX=

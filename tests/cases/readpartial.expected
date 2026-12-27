@@ -1,0 +1,19 @@
+one
+t
+wo
+70000
+true
+nil
+timed out: read error: timed out
+late
+blocking again
+0123
+456789
+nil
+File#readpartial takes a positive Int
+File#readpartial takes a positive Int
+File#readpartial takes a positive Int
+File#readpartial takes a positive Int
+false
+false
+nil

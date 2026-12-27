@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Writes a musl sysroot for a static kit (make aot-kit-cross ... STATIC=1) into a new
 # directory: the file tree of the portable builder image (tools/ci_images/portable_builder/).
-# That image is Alpine with musl, OpenSSL, SQLite, libpq, zlib and libucontext as static
-# archives, plus MariaDB Connector/C (with its authentication plugins linked in) and
-# libxcrypt built from pinned sources in /opt, so a kit built against it leaves nothing out.
+# That image is Alpine with musl, OpenSSL, SQLite, zlib and libucontext as static
+# archives, plus libxcrypt built from pinned sources in /opt, so a kit built against it leaves nothing out.
 #
 #   tools/musl_sysroot.sh [--arch ARCH] DESTINATION
 #

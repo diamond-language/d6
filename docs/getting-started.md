@@ -80,8 +80,8 @@ nothing is compiled:
 mise use -g github:diamond-language/d6
 ```
 
-The programs are static: every library d6 uses (SQLite, PostgreSQL, MySQL and MariaDB,
-OpenSSL, zlib, libcrypt) is built in, and they don't use the system's C library. So they run on
+The programs are static: every library d6 uses (OpenSSL, zlib, libcrypt, and SQLite
+for the `sqlite3` cut) is built in, and they don't use the system's C library. So they run on
 any Linux on x86-64 or 64-bit ARM, old or new, glibc or musl (Alpine). The machine needs only CA
 certificates for TLS, and `curl` (plus `git` for Git sources) for `facet`. Every release is
 tested in clean Ubuntu 26.04, Debian 12, Fedora 44, Alpine and openSUSE Leap containers, and on
@@ -128,16 +128,16 @@ anywhere and put its `bin/` on your `PATH`. It needs only what the prebuilt rout
 
 On other systems, or for an unreleased version, build from source. You need GCC 14+ or
 Clang 19+ (d6 is C23), `make`, `git`, and the development headers for OpenSSL (3 or 4),
-SQLite, PostgreSQL (libpq), MariaDB Connector/C, zlib and libcrypt. On Fedora and Ubuntu:
+zlib, libcrypt and libffi. The `sqlite3` cut also needs SQLite's library when it runs. On Fedora and Ubuntu:
 
 ```sh
 # Fedora
-sudo dnf install git make gcc openssl-devel sqlite-devel libpq-devel \
-  mariadb-connector-c-devel libxcrypt-devel zlib-devel
+sudo dnf install git make gcc openssl-devel \
+  libxcrypt-devel libffi-devel zlib-devel sqlite-libs
 
 # Ubuntu 26.04
-sudo apt install git make gcc libssl-dev libsqlite3-dev libpq-dev libmariadb-dev \
-  libcrypt-dev zlib1g-dev
+sudo apt install git make gcc libssl-dev \
+  libcrypt-dev libffi-dev zlib1g-dev libsqlite3-0
 ```
 
 Alpine, FreeBSD and macOS commands, and how to build without the optional
@@ -477,8 +477,9 @@ d6 build                  # in greeter/: builds main.d6 into ./greeter
 ```
 
 It needs no C compiler: the executable is a copy of `d6` with your compiled program
-appended. So it links the same libraries `d6` does (SQLite, libpq, MariaDB Connector/C,
-OpenSSL, libcrypt and zlib), and the machine it runs on needs those runtime libraries.
+appended. So it links the same libraries `d6` does (OpenSSL, libcrypt, zlib and
+libffi), and the machine it runs on needs those runtime libraries, plus SQLite's for a program
+that uses the `sqlite3` cut.
 Linking with a C compiler instead (`--link`), fully static builds, cross-compiling and
 the build cache are in [deployment](deployment.md).
 

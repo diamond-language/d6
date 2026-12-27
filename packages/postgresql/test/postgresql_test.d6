@@ -1,14 +1,210 @@
-# A program that loads the cut uses the driver built into d6. Nothing listens on port 1, so
-# this needs no server; packages/arel/test_postgres_dialect.sh tests the driver with one.
+# The parts of the cut that need no server: connection strings, logins, SQL placeholders and
+# reading replies. test_live.sh covers the rest.
+require_cut "minitest"
 require_cut "postgresql"
 
-def query(db: PostgreSQL) -> Array = db.query("SELECT 1 AS one")
+NUL = [0].pack("C")
 
-raised = false
-begin
-  query(PostgreSQL.open("host=127.0.0.1 port=1 dbname=none user=none"))
-rescue error: PostgreSQLError
-  raised = true
+def message(type, body) -> String = type + [body.bytesize() + 4].pack("N") + body
+
+def row(values) -> String
+  body = [values.length()].pack("n")
+  values.each() do |value|
+    body = body + (value == nil ? [-1].pack("N") : [value.bytesize()].pack("N") + value)
+  end
+  message("D", body)
 end
-raise "opening a connection to nothing didn't raise PostgreSQLError" if !raised
-puts("postgresql: cut test passed")
+
+# Runs the same query twice, in a thread of its own, and returns what came of it as text.
+def ask_twice(directory)
+  db = PostgreSQL.open("host=#{directory} user=u")
+  answers = []
+  2.times() do
+    begin
+      answers.push(db.query("SELECT n FROM t").inspect())
+    rescue error: PostgreSQLError
+      answers.push(error.message())
+    end
+  end
+  db.close()
+  answers.join(" / ")
+end
+
+class PostgreSQLTest
+  def self.settings(text) -> PostgreSQLSettings = PostgreSQLSettings.new(text)
+
+  def self.test_words()
+    parsed = PostgreSQLTest.settings("host = 'my host'  port=5433 user=o\\'neil password='a \\'b\\' \\\\' dbname=app connect_timeout=3")
+    Minitest.assert_equal([["my host", 5433]], parsed.servers())
+    Minitest.assert_equal("o'neil", parsed.user())
+    Minitest.assert_equal("a 'b' \\", parsed.password())
+    Minitest.assert_equal("app", parsed.database())
+    Minitest.assert_equal({"connect_timeout_ms": 3000}, parsed.connect_options())
+  end
+
+  def self.test_uris()
+    parsed = PostgreSQLTest.settings("postgresql://us%40er:p%3Aw@db.example.com:6000/my%20app?sslmode=disable&application_name=x")
+    Minitest.assert_equal([["db.example.com", 6000]], parsed.servers())
+    Minitest.assert_equal(["us@er", "p:w", "my app", "disable"],
+      [parsed.user(), parsed.password(), parsed.database(), parsed.ssl_mode()])
+    Minitest.assert_equal("x", parsed.startup_parameters()["application_name"])
+    Minitest.assert_equal([["::1", 5432]], PostgreSQLTest.settings("postgres://u@[::1]/d").servers())
+    Minitest.assert_equal([["::1", 7000]], PostgreSQLTest.settings("postgres://u@[::1]:7000/d").servers())
+    Minitest.assert_equal([["a", 1], ["b", 5432]], PostgreSQLTest.settings("postgresql://u@a:1,b/d").servers())
+    Minitest.assert_equal([["/run/pg", 5432]], PostgreSQLTest.settings("postgresql://u@/d?host=/run/pg").servers())
+    Minitest.assert_equal("u", PostgreSQLTest.settings("postgresql://u@h").database())
+    Minitest.assert_equal("require", PostgreSQLTest.settings("postgresql://u@h/d?ssl=true").ssl_mode())
+  end
+
+  def self.test_refused_settings()
+    ["host=x colour=blue", "host=x port", "host='x", "host=x sslmode=maybe", "host=x service=prod",
+     "host=x target_session_attrs=read-write"].each() do |text|
+      Minitest.assert_raises[PostgreSQLError]() do PostgreSQLTest.settings(text) end
+    end
+    Minitest.assert_raises[PostgreSQLError]() do PostgreSQLTest.settings("host=x port=99999").servers() end
+    Minitest.assert_raises[PostgreSQLError]() do PostgreSQLTest.settings("host=a,b,c port=1,2").servers() end
+    Minitest.assert_equal("any", PostgreSQLTest.settings("host=x target_session_attrs=any").setting("target_session_attrs", ""))
+  end
+
+  def self.test_md5()
+    Minitest.assert_equal("d41d8cd98f00b204e9800998ecf8427e", PostgreSQLMd5.hex(""))
+    Minitest.assert_equal("900150983cd24fb0d6963f7d28e17f72", PostgreSQLMd5.hex("abc"))
+    # 80 bytes: two blocks (RFC 1321).
+    Minitest.assert_equal("57edf4a22be3c955ac49da2e2107b67a", PostgreSQLMd5.hex("1234567890" * 8))
+    # Either side of where the length no longer fits the first block.
+    Minitest.assert_equal("ef1772b6dff9a122358552954ad0df65", PostgreSQLMd5.hex("a" * 55))
+    Minitest.assert_equal("3b0c8ac703f828b04c6c197006d17218", PostgreSQLMd5.hex("a" * 56))
+  end
+
+  def self.test_scram_checks_the_server()
+    scram = PostgreSQLScram.new("pencil")
+    nonce = scram.first().split("r=")[1]
+    salt = Base64.encode("0123456789abcdef")
+    answer = scram.answer("r=#{nonce}more,s=#{salt},i=4096")
+    Minitest.assert(answer.start_with?("c=biws,r=#{nonce}more,p="))
+    Minitest.assert_raises[PostgreSQLError]() do scram.check("v=" + Base64.encode("x" * 32)) end
+    Minitest.assert_raises[PostgreSQLError]() do scram.check("e=invalid-proof") end
+    ["r=someone-else,s=#{salt},i=4096", "r=#{nonce},s=#{salt},i=4096", "r=#{nonce}more,i=4096", ""].each() do |bad|
+      Minitest.assert_raises[PostgreSQLError]() do scram.answer(bad) end
+    end
+    Minitest.assert_raises[PostgreSQLError]() do PostgreSQLScram.new("pencil").check("v=") end
+  end
+
+  def self.test_placeholders()
+    Minitest.assert_equal(["SELECT 1", 0], PostgreSQLSession.number_placeholders("SELECT 1"))
+    Minitest.assert_equal(["a = $1 AND b = $2", 2], PostgreSQLSession.number_placeholders("a = ? AND b = ?"))
+    Minitest.assert_equal(["'?' || $1 || 'it''s ?' || $2 || ''", 2], PostgreSQLSession.number_placeholders("'?' || ? || 'it''s ?' || ? || ''"))
+    Minitest.assert_equal(["$1$2", 2], PostgreSQLSession.number_placeholders("??"))
+    Minitest.assert_raises[PostgreSQLError]() do PostgreSQLSession.number_placeholders("SELECT" + NUL) end
+  end
+
+  def self.test_rows()
+    columns = [["n", "f", "b", "t"], [1, 2, 3, 0]]
+    buffer = message("2", "") + row(["-42", "1.5e3", "t", "é"]) + row([nil, nil, "f", ""]) + message("C", "SELECT 2" + NUL)
+    rows = []
+    stopped = __diamond_postgres_rows(buffer, 0, columns, rows)
+    Minitest.assert_equal([{"n": -42, "f": 1500.0, "b": true, "t": "é"}, {"n": nil, "f": nil, "b": false, "t": ""}], rows)
+    Minitest.assert_equal("C", buffer.byteslice(stopped, 1))
+    # A reply can stop anywhere: only whole rows are read, and reading goes on from there.
+    (0..buffer.bytesize()).each() do |size|
+      partial = []
+      part = buffer.byteslice(0, size)
+      from = __diamond_postgres_rows(part, 0, columns, partial)
+      Minitest.assert_equal(stopped, __diamond_postgres_rows(buffer, from, columns, partial))
+      Minitest.assert_equal(rows, partial)
+    end
+  end
+
+  def self.test_damaged_rows()
+    columns = [["a", "b"], [0, 1]]
+    good = row(["text", "7"])
+    [row(["one"]), row(["one", "2", "3"]), message("D", ""), "D" + [3].pack("N") + good,
+     message("D", [2, 100].pack("nN") + "short"), message("D", [2, 1].pack("nN") + "x")].each() do |bad|
+      Minitest.assert_raises[IOError]() do __diamond_postgres_rows(bad, 0, columns, []) end
+    end
+    [[nil, 0, columns, []], [good, -1, columns, []], [good, 1000, columns, []], [good, 0, [["a"], [0, 1]], []],
+     [good, 0, [["a", 2], [0, 1]], []], [good, 0, [["a", "b"], ["x", 1]], []], [good, 0, [[], []], nil]].each() do |bad|
+      Minitest.assert_raises[TypeError]() do __diamond_postgres_rows(bad[0], bad[1], bad[2], bad[3]) end
+    end
+    # Every byte changed in turn: a reply is read, refused or left for later, never past its end.
+    bytes = (good + good).bytes()
+    bytes.length().times() do |at|
+      [0, 1, 127, 128, 255].each() do |value|
+        changed = bytes.dup()
+        changed[at] = value
+        begin
+          Minitest.assert(__diamond_postgres_rows(changed.pack("C*"), 0, columns, []) <= bytes.length())
+        rescue error: IOError
+        end
+      end
+    end
+  end
+
+  # Plays a server that lets anyone in and answers each query with `pieces`, one write each.
+  def self.serve(pieces, queries) -> String
+    directory = Dir.mktmpdir()
+    listener = UNIXServer.listen("#{directory}/.s.PGSQL.5432")
+    begin
+      client = Thread.new(ask_twice, directory)
+      conn = listener.accept()
+      size = conn.read(4).unpack1("N")
+      conn.read(size - 4)
+      conn.write(message("R", [0].pack("N")) + message("Z", "I"))
+      queries.times() do
+        conn.readpartial(65536)
+        pieces.each() do |piece|
+          conn.write(piece)
+          sleep(0.002)
+        end
+      end
+      conn.close()
+      client.join()
+    ensure
+      listener.close()
+      Dir.delete_tree(directory)
+    end
+  end
+
+  def self.test_a_reply_in_pieces()
+    column = "n" + NUL + [0, 0, 23, 4, -1, 0].pack("NnNnNn")
+    reply = message("1", "") + message("2", "") + message("T", [1].pack("n") + column) + row(["1"]) + row(["22"]) +
+      message("N", "SNOTICE" + NUL + NUL) + message("C", "SELECT 2" + NUL) + message("Z", "I")
+    pieces = []
+    at = 0
+    while at < reply.bytesize()
+      pieces.push(reply.byteslice(at, 7))
+      at = at + 7
+    end
+    rows = [{"n": 1}, {"n": 22}].inspect()
+    Minitest.assert_equal("#{rows} / #{rows}", PostgreSQLTest.serve(pieces, 2))
+  end
+
+  def self.test_a_server_that_goes_away()
+    Minitest.assert_equal(
+      "server closed the connection unexpectedly / PostgreSQL connection is closed",
+      PostgreSQLTest.serve([message("1", "") + "D"], 1))
+  end
+
+  def self.test_a_server_that_makes_no_sense()
+    Minitest.assert_equal(
+      "malformed message from the server / PostgreSQL connection is closed",
+      PostgreSQLTest.serve(["C" + [2].pack("N")], 1))
+    Minitest.assert_equal(
+      "malformed message from the server / PostgreSQL connection is closed",
+      PostgreSQLTest.serve([message("T", [1].pack("n") + "name")], 1))
+  end
+end
+
+suite = Minitest.new()
+suite.test("words", PostgreSQLTest.test_words)
+suite.test("uris", PostgreSQLTest.test_uris)
+suite.test("refused settings", PostgreSQLTest.test_refused_settings)
+suite.test("md5", PostgreSQLTest.test_md5)
+suite.test("scram checks the server", PostgreSQLTest.test_scram_checks_the_server)
+suite.test("placeholders", PostgreSQLTest.test_placeholders)
+suite.test("rows", PostgreSQLTest.test_rows)
+suite.test("damaged rows", PostgreSQLTest.test_damaged_rows)
+suite.test("a reply in pieces", PostgreSQLTest.test_a_reply_in_pieces)
+suite.test("a server that goes away", PostgreSQLTest.test_a_server_that_goes_away)
+suite.test("a server that makes no sense", PostgreSQLTest.test_a_server_that_makes_no_sense)
+exit(suite.run() ? 0 : 1)

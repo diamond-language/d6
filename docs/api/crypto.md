@@ -52,6 +52,20 @@ Before 2.0 the positional order was `(data, key, signature)`. Swapped
 arguments don't raise; verification just returns `false`. The keyword form
 means the same in every version.
 
+## PBKDF2
+
+### `PBKDF2.sha256(password, salt, iterations, length = 32) -> String`
+
+Derives a key of `length` bytes from `password` with PBKDF2-HMAC-SHA256. The
+result is raw bytes, not hex. Use it for a protocol or file format that calls
+for PBKDF2, and [BCrypt](#bcrypt) to store passwords. `length` is at most 1024;
+an `iterations` or `length` out of range raises `ArgumentError`.
+
+```ruby
+key = PBKDF2.sha256("correct horse", "a random salt", 4096)
+key.bytesize()   # => 32
+```
+
 ## BCrypt
 
 ### `BCrypt.hash(password, cost) -> String`

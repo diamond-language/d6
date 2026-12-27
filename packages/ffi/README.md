@@ -2,11 +2,9 @@
 
 Call functions in C libraries from d6, without writing or compiling any C.
 
-**Experimental.** It needs a d6 built with `make FFI=1`; release packages are
-built without it, and every call there raises a `RuntimeError` saying so.
-Build facet with the same flag (`make FFI=1 facet`) to install this cut.
-For local development use `tools/install_local_cuts.sh your-project` in a d6
-checkout. Its API may change in any release. A
+d6 3.0 has it in every ordinary build, and its API is stable from 1.0.0. The static tarball and
+the browser build can reach only the SQLite inside them.
+On d6 2.x, `facet` installs an earlier, experimental release, and d6 must be built with FFI=1. A
 wrong signature or a bad pointer crashes the process instead of raising, as
 FFI does in every language. The `--sandbox` mode refuses it unless
 `DIAMOND_SANDBOX_ALLOW` names `ffi`.
@@ -34,8 +32,8 @@ FFI uses dlopen and [libffi](https://sourceware.org/libffi/), which needs its
 headers (Fedora: `libffi-devel`; Debian and Ubuntu: `libffi-dev`):
 
 ```sh
-make FFI=1 release                   # or any other target, with FFI=1
-make FFI=1 test-ffi-package          # this cut's tests
+make release
+make test-ffi-package          # this cut's tests
 ```
 
 ## Libraries and functions
@@ -94,6 +92,15 @@ to get the same bits.
 - `FFI.errno()` is `errno` right after this thread's last FFI call.
 - `FFI.arch()` (`"x86_64"`, `"aarch64"`) and `FFI.os()` (`"linux"`, `"macos"`,
   `"freebsd"`) name the platform, for the choices C makes per platform.
+- `FFI::Pointer.owned(pointer, release)` ties something C made to the C function at
+  `release`, such as `library.address("sqlite3_close_v2")`. That function runs once no
+  Pointer to it is left, on `free()`, or when the program ends.
+
+## Reading rows
+
+`FFI::Rows` reads a whole result set in one call, for a library whose statements work like
+SQLite's: bind by position, step to each row, then ask each column for its type and value.
+Its doc comment lists the functions it takes, and the `sqlite3` cut is the example to follow.
 
 ## Callbacks
 

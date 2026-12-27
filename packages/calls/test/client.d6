@@ -154,6 +154,91 @@ def main()
   admin = if removal == nil then nil else verified(removal["authorization"].sub("Bearer ", "")) end
   check("removed from the media server", removal != nil && removal["body"] == {"room": "m", "identity": ready["id"]} &&
     admin["video"] == {"room": "m", "roomAdmin": true})
+  check("everything allowed by default", ready["transmit"] == ["microphone", "camera", "screen"] &&
+    claims["video"]["canPublishSources"] == ["microphone", "camera", "screen_share", "screen_share_audio"])
+  stage()
+end
+
+# A stage: people watch until they're given something to send.
+def stage()
+  get("/grant?host=microphone,camera")
+  host = join("host", "stage", "/stage-calls")
+  check("host may send two things", next_of(host, "ready")["transmit"] == ["microphone", "camera"])
+
+  fan = join("fan", "stage", "/stage-calls")
+  ready = next_of(fan, "ready")
+  grant = verified(ready["media"]["token"])["video"]
+  check("a viewer can't publish", ready["transmit"] == [] && grant["canPublish"] == false &&
+    grant["canSubscribe"] == true && grant["canPublishSources"] == [])
+  list = participants(fan, ["Host"])
+  check("viewers are counted, not listed", list["viewers"] == 1 && get("/viewers?room=stage") == "1")
+  check("a listed person's permissions", list["participants"][0]["transmit"] == ["microphone", "camera"])
+  check("the host hears the count", with_viewers(host, 1) != nil)
+
+  # What a browser claims doesn't matter.
+  fan.send_text(JSON.stringify({"type": "state", "muted": false, "video": true, "screen": true}))
+  host.send_text(JSON.stringify({"type": "state", "muted": false, "video": true, "screen": true}))
+  shown = nil
+  loop do
+    message = next_of(host, "participants")
+    if message["type"] == "closed" then break end
+    if message["participants"][0]["video"]
+      shown = message
+      break
+    end
+  end
+  check("only permitted sources show", names(shown) == ["Host"] && shown["participants"][0]["screen"] == false)
+
+  # Two viewers fit, and the one person taking part doesn't count.
+  second = join("second", "stage", "/stage-calls")
+  next_of(second, "ready")
+  third = join("third", "stage", "/stage-calls")
+  check("viewers have their own limit", closed_with(third) == "This call is full")
+
+  # The host leaves the only place on stage, and the fan gets it at once.
+  get("/grant?host=none")
+  check("permission taken away", next_of(host, "transmit")["transmit"] == [])
+  empty = participants(fan, [])
+  check("off the stage", empty != nil && empty["viewers"] == 3)
+  get("/grant?fan=camera")
+  check("permission given", next_of(fan, "transmit")["transmit"] == ["camera"])
+  joined = participants(second, ["Fan"])
+  check("on the stage", joined["viewers"] == 2 && joined["participants"][0]["muted"] == true &&
+    joined["participants"][0]["video"] == false)
+
+  # A full stage keeps the next person watching.
+  get("/grant?second=camera")
+  sleep(0.5)
+  check("a full stage waits", names({"participants": JSON.parse(get("/participants?room=stage"))}) == ["Fan"])
+
+  sent = permits_for(ready["id"])
+  check("the media server is told", !sent.empty?() && sent[-1]["permission"] ==
+    {"can_subscribe": true, "can_publish": true, "can_publish_data": false, "can_publish_sources": [1]})
+
+  # Browsers connected to each other can't be limited, so the hub refuses to pretend.
+  refused = join("host", "stage", "/calls")
+  check("limits need a media server", next_of(refused, "ready")["type"] == "closed")
+  check("the server goes on", get("/viewers?room=stage") == "2")
+end
+
+# The participant list with this many viewers, skipping earlier lists.
+def with_viewers(ws, count)
+  loop do
+    message = next_of(ws, "participants")
+    if message["type"] == "closed" then return nil end
+    if message["viewers"] == count then return message end
+  end
+end
+
+# What the hub asked the media server to allow one connection, waiting for the first.
+def permits_for(id)
+  found = []
+  50.times() do
+    found = JSON.parse(get("/permits")).select() do |request| request["identity"] == id end
+    if !found.empty?() then break end
+    sleep(0.1)
+  end
+  found
 end
 
 # A token's claims, or nil when the signature is wrong.

@@ -12,6 +12,7 @@
 ##
 ## ```ruby
 ## require_cut "gremlin"
+## require_cut "sqlite3"
 ##
 ## class Export
 ##   def self.handle(request, context)

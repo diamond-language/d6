@@ -51,7 +51,7 @@ static const char *const NONDETERMINISTIC[] = {
     "now", "rand", "Random", "Thread", "Process", "ENV", "gets", "sleep", "object_id",
     "Supervisor", "Channel", "IO.", "File", "Socket", "Server", "Signal", "Dir", "system",
     "exec", "spawn", "clock", "uptime", "pid", "hostname", "SecureRandom", "uuid", "Fiber",
-    "debugger", "exit", "abort", "read", "write", "TLS", "Postgres", "MySQL", "SQLite3",
+    "debugger", "exit", "abort", "read", "write", "TLS",
     "ProgramBuilder", "Time.",
 };
 

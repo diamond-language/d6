@@ -84,6 +84,7 @@ module ActiveRecord
     ## A repository that maps rows to a struct, validates, and stamps `updated_at` on every write:
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## struct Product(id: Int | Nil, name: String, price: Float, updated_at: String | Nil)
     ## end
@@ -191,6 +192,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
@@ -219,6 +221,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
@@ -248,6 +251,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
@@ -291,6 +295,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
@@ -315,6 +320,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
@@ -351,6 +357,7 @@ module ActiveRecord
     ## A plain update, then optimistic locking: two editors load version 0, and the second save fails instead of silently overwriting the first.
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
@@ -414,6 +421,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
@@ -461,6 +469,7 @@ module ActiveRecord
     ## Re-indexing in batches of 500. Pass a function; a trailing block would fill `batch_size`, the last parameter:
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")
@@ -520,6 +529,7 @@ module ActiveRecord
     ##
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_authors(db)
     ##   db.execute("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, country TEXT)")

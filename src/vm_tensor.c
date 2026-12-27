@@ -103,8 +103,7 @@ static void *tensor_matmul_thread_entry(void *raw_args) {
 
 /* a (m x k) * b (k x n) -> a fresh (m x n) DiamondTensor. `*out` MUST be
  * a pointer into the caller's live registers array (&registers[dest]),
- * same GC-rooting requirement as sqlite3_query_helper's own `result` --
- * written immediately after allocate_tensor succeeds, before any
+ * so that it is a GC root -- written immediately after allocate_tensor succeeds, before any
  * compute happens, even though nothing below allocates (no future
  * caller of this static function should assume that stays true
  * forever and drop the immediate-write discipline).
@@ -199,8 +198,8 @@ static DiamondVmStatus tensor_matmul_helper(DiamondVm *vm,const DiamondTensor *a
  * separate boxed Float, so this is not meant for the hot path). Same
  * &registers[dest]-must-be-a-real-GC-root requirement, and same
  * "root the outer Array immediately, push each row onto it before
- * populating that row" discipline, as sqlite3_collect_rows_helper's
- * own comment explains in full -- DIAMOND_FLOAT itself never
+ * populating that row" discipline:
+ * DIAMOND_FLOAT itself never
  * allocates (Float lives directly in the tagged union, not as a heap
  * object), so a row Array stays the only allocation happening while
  * its own elements are appended. */
@@ -777,9 +776,8 @@ static DiamondVmStatus tensor_layernorm_backward_method(DiamondVm *vm,DiamondTen
 }
 
 /* Tensor#rows/#cols/#get/#set/#matmul/#to_a -- every instance method,
- * matching sqlite3_dispatch_helper's own shape (called from the big
- * receiver_kind==DIAMOND_OBJECT_TENSOR case in run_chunk's INVOKE
- * handling). #get/#set use IndexError for an out-of-bounds row/col,
+ * called from the receiver_kind==DIAMOND_OBJECT_TENSOR case in run_chunk's
+ * INVOKE handling. #get/#set use IndexError for an out-of-bounds row/col,
  * matching Array#[] 's own convention. */
 DiamondVmStatus tensor_dispatch_helper(DiamondVm *vm,DiamondTensor *tensor,
         const DiamondStringConstant *method_name,DiamondValue *registers,uint16_t base,

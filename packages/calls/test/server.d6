@@ -15,7 +15,13 @@ class TestAccess
     if room.start_with?("secret") then return "Not allowed" end
     revoked = @db.query("SELECT room FROM revoked WHERE room = ?", [room]).length() > 0
     if revoked then return "Not allowed" end
-    {"user_id": token, "name": token.capitalize()}
+    identity = {"user_id": token, "name": token.capitalize()}
+    # On a stage, people send only what /grant gave them.
+    if room.start_with?("stage")
+      grants = @db.query("SELECT transmit FROM grants WHERE user_id = ?", [token])
+      identity["transmit"] = if grants.empty?() then [] else JSON.parse(grants[0]["transmit"]) end
+    end
+    identity
   end
 
   def changed(room)
@@ -38,6 +44,9 @@ def worker_state(context)
     # The same rooms with a media server, which is this server too: see /twirp below.
     media = Calls::LiveKit.new("wss://media.example.org", "test-key", "media-secret", api_url: "http://127.0.0.1:#{ENV["CALLS_PORT"]}")
     context["media_hub"] = Calls::Hub.new(context["db"], TestAccess.new(context["db"]), recheck_seconds: 1, media: media)
+    # Rechecks so rarely that a change arriving in time came through Rooms.recheck.
+    context["stage_hub"] = Calls::Hub.new(context["db"], TestAccess.new(context["db"]), recheck_seconds: 600,
+      max_participants: 1, max_viewers: 2, media: media)
   end
   context
 end
@@ -52,6 +61,28 @@ def handler(request, context)
   path = request["path"]
   if path == "/calls" then return state["hub"].upgrade(request) end
   if path == "/media-calls" then return state["media_hub"].upgrade(request) end
+  if path == "/stage-calls" then return state["stage_hub"].upgrade(request) end
+  if path == "/twirp/livekit.RoomService/UpdateParticipant"
+    db.execute("INSERT INTO permits (request) VALUES (?)", [request["body"]])
+    return [200, {"Content-Type": "application/json"}, "{}"]
+  end
+  if path == "/permits"
+    rows = db.query("SELECT request FROM permits ORDER BY rowid")
+    return text(JSON.stringify(rows.map() do |row| JSON.parse(row["request"]) end))
+  end
+  # /grant?ann=microphone,camera (or ann=none) in the room "stage".
+  if path.start_with?("/grant?")
+    user = path.split("?")[1].split("=")[0]
+    names = param(path).split(",").reject() do |name| name == "none" end
+    db.execute("DELETE FROM grants WHERE user_id = ?", [user])
+    db.execute("INSERT INTO grants (user_id, transmit) VALUES (?, ?)", [user, JSON.stringify(names)])
+    Calls::Rooms.recheck(db, "stage")
+    return text("granted")
+  end
+  if path.start_with?("/viewers?")
+    room = param(path)
+    return text(Calls::Rooms.viewers(db, [room])[room].to_s())
+  end
   if path == "/twirp/livekit.RoomService/RemoveParticipant"
     seen = {"body": JSON.parse(request["body"]), "authorization": request["headers"]["authorization"]}
     db.execute("INSERT INTO removals (request) VALUES (?)", [JSON.stringify(seen)])
@@ -84,6 +115,7 @@ def tick(context)
   state = worker_state(context)
   state["hub"].tick()
   state["media_hub"].tick()
+  state["stage_hub"].tick()
 end
 
 def main()
@@ -93,6 +125,8 @@ def main()
   db.execute("CREATE TABLE IF NOT EXISTS revoked (room TEXT PRIMARY KEY)")
   db.execute("CREATE TABLE IF NOT EXISTS changes (room TEXT NOT NULL)")
   db.execute("CREATE TABLE IF NOT EXISTS removals (request TEXT NOT NULL)")
+  db.execute("CREATE TABLE IF NOT EXISTS grants (user_id TEXT PRIMARY KEY, transmit TEXT NOT NULL)")
+  db.execute("CREATE TABLE IF NOT EXISTS permits (request TEXT NOT NULL)")
   Calls::Rooms.reset(db)
   db.close()
   gremlin_serve(ENV["CALLS_PORT"].to_i(), handler, threads: 2, tick_interval: 0.1, on_tick: tick)

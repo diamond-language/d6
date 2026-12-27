@@ -1,0 +1,16 @@
+md5: {"u": "md5user", "d": "postgres", "tls": false, "app": "", "memory": "4MB"}
+cleartext: {"u": "plainuser", "d": "postgres", "tls": false, "app": "", "memory": "4MB"}
+scram: {"u": "scramuser", "d": "postgres", "tls": false, "app": "my app", "memory": "5MB"}
+words: {"u": "md5user", "d": "postgres", "tls": false, "app": "", "memory": "4MB"}
+wrong scram: connection to server at "127.0.0.1", port PORT failed: FATAL:  password authentication failed for user "scramuser"
+wrong md5: connection to server at "127.0.0.1", port PORT failed: FATAL:  password authentication failed for user "md5user"
+no password: connection to server at "127.0.0.1", port PORT failed: fe_sendauth: no password supplied
+no database: connection to server at "127.0.0.1", port PORT failed: FATAL:  database "scramuser" does not exist
+second host: {"u": "scramuser", "d": "postgres", "tls": false, "app": "", "memory": "4MB"}
+verify-full: {"u": "scramuser", "d": "postgres", "tls": true, "app": "", "memory": "4MB"}
+require: {"u": "scramuser", "d": "postgres", "tls": true, "app": "", "memory": "4MB"}
+TLS only: connection to server at "127.0.0.1", port PORT failed: FATAL:  pg_hba.conf rejects connection for host "CLIENT", user "tlsuser", database "postgres", no encryption
+bad option: invalid connection option "colour"
+bad mode: invalid sslmode value: "perhaps"
+no equals: missing "=" after "port" in connection info string
+unterminated: unterminated quoted string in connection info string

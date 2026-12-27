@@ -1,0 +1,46 @@
+# What the cut does better than the driver built into d6 2.x, on a live server.
+# ARGV = [host, port, password].
+require_cut "mysql"
+
+def check(expected, actual)
+  raise "expected #{expected.inspect()}, got #{actual.inspect()}" if expected != actual
+end
+
+def failure(&block) -> String
+  yield()
+  "nothing was raised"
+rescue error: MySQLError
+  error.message()
+end
+
+db = MySQL.open(ARGV[0], "root", ARGV[2], "d6_test", ARGV[1].to_i())
+check([{"a": 18446744073709551615, "b": 9223372036854775808}],
+  db.query("SELECT 18446744073709551615 AS a, 9223372036854775808 AS b"))
+
+# A prepared statement goes on after its table gains a column.
+db.execute("CREATE TEMPORARY TABLE growing (id INT)")
+db.execute("INSERT INTO growing VALUES (1)")
+all = db.prepare("SELECT * FROM growing")
+check([{"id": 1}], all.query())
+db.execute("ALTER TABLE growing ADD COLUMN note TEXT")
+check([{"id": 1, "note": nil}], all.query())
+
+# A procedure that fails after its first result is a failure, and the connection goes on.
+# test_live.sh made it.
+message = failure() do db.query("CALL d6_failing()") end
+check(true, message.include?("Unknown column 'nope'"))
+check([{"n": 1}], db.query("SELECT 1 AS n"))
+
+# Values and rows longer than one packet, both ways, and around exactly one.
+db.execute("SET GLOBAL max_allowed_packet = 67108864")
+db.close()
+db = MySQL.open(ARGV[0], "root", ARGV[2], "d6_test", ARGV[1].to_i())
+[20000000, 16777215 - 30, 16777215].each() do |size|
+  text = "x" * size
+  row = db.query("SELECT ? AS a, 5 AS b", [text])[0]
+  check(true, row["a"] == text)
+  check(5, row["b"])
+end
+
+db.close()
+puts("mysql: big numbers, changed tables, failing procedures and long packets passed")

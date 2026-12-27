@@ -22,6 +22,9 @@ module Calls
     # A token only has to last until the browser has connected.
     TOKEN_SECONDS = 60
     QUEUE = 256
+    # LiveKit's names for what someone sends: in a token, and as numbers in its API.
+    SOURCES = {"microphone": ["microphone"], "camera": ["camera"], "screen": ["screen_share", "screen_share_audio"]}
+    SOURCE_NUMBERS = {"camera": 1, "microphone": 2, "screen_share": 3, "screen_share_audio": 4}
 
     def initialize(url: String, key: String, secret: String, api_url: String | Nil = nil)
       if !url.match?("^wss?://") then raise ArgumentError.new("the LiveKit url starts with wss:// or ws://") end
@@ -30,12 +33,13 @@ module Calls
       @key = key
       @secret = secret
       @api_url = if api_url == nil then url.sub("ws", "http") else api_url end
-      @removals = nil
+      @requests = nil
     end
 
     ## What one browser needs to connect: the server's `"url"` and a `"token"` for this room.
     ## `id` is the browser's connection id, which becomes its LiveKit identity, so the others
-    ## can match its tracks to the hub's participant list.
+    ## can match its tracks to the hub's participant list. `transmit` lists what it may send:
+    ## `"microphone"`, `"camera"`, `"screen"`, or nothing for someone who only watches.
     ##
     ## ```ruby
     ## require_cut "calls"
@@ -43,36 +47,54 @@ module Calls
     ## media = Calls::LiveKit.new("wss://media.example.com", "key", "secret")
     ## media.access("project:1", "c0ffee", "Ada")["url"]   # => "wss://media.example.com"
     ## ```
-    def access(room: String, id: String, name: String) -> Hash
-      grant = {"room": room, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": false}
+    def access(room: String, id: String, name: String, transmit: Array = ["microphone", "camera", "screen"]) -> Hash
+      grant = {"room": room, "roomJoin": true, "canPublish": !transmit.empty?(), "canSubscribe": true,
+        "canPublishData": false, "canPublishSources": LiveKit.sources(transmit)}
       {"url": @url, "token": token({"sub": id, "name": name, "video": grant})}
     end
 
     ## Disconnects a browser from a room, without waiting for the server's answer. Someone who
     ## has left already is not an error.
     def remove(room: String, id: String)
-      if @removals == nil
-        @removals = Channel.new(QUEUE)
-        Thread.new(LiveKit.remove_each, @api_url, @removals)
+      request("RemoveParticipant", room, {"room": room, "identity": id})
+    end
+
+    ## Changes what a connected browser may send, without waiting for the server's answer.
+    ## LiveKit stops anything it's sending that isn't in `transmit`.
+    def permit(room: String, id: String, transmit: Array)
+      numbers = LiveKit.sources(transmit).map() do |source| SOURCE_NUMBERS[source] end
+      permission = {"can_subscribe": true, "can_publish": !transmit.empty?(), "can_publish_data": false,
+        "can_publish_sources": numbers}
+      request("UpdateParticipant", room, {"room": room, "identity": id, "permission": permission})
+    end
+
+    def self.sources(transmit: Array) -> Array
+      transmit.flat_map() do |name| SOURCES[name] end
+    end
+
+    def request(method: String, room: String, body: Hash)
+      if @requests == nil
+        @requests = Channel.new(QUEUE)
+        Thread.new(LiveKit.send_each, @api_url, @requests)
       end
-      body = JSON.stringify({"room": room, "identity": id})
       admin = token({"sub": "calls", "video": {"room": room, "roomAdmin": true}})
-      @removals.try_send({"body": body, "token": admin})
+      @requests.try_send({"method": method, "body": JSON.stringify(body), "token": admin})
     rescue error: WouldBlockError
-      puts("calls: LiveKit is not answering, so a removal was dropped")
+      puts("calls: LiveKit is not answering, so #{method} was dropped")
     end
 
     # Runs on its own thread, so a slow media server never holds up a worker.
-    def self.remove_each(api_url: String, removals)
-      while (job = removals.receive()) != nil
+    def self.send_each(api_url: String, requests)
+      while (job = requests.receive()) != nil
+        method = job["method"]
         begin
           headers = {"Content-Type": "application/json", "Authorization": "Bearer #{job["token"]}"}
-          response = http_request("POST", api_url + "/twirp/livekit.RoomService/RemoveParticipant", headers, job["body"],
+          response = http_request("POST", api_url + "/twirp/livekit.RoomService/#{method}", headers, job["body"],
             {"connect_timeout_ms": 2000, "read_timeout_ms": 5000})
           status = response["status"]
-          if status != 200 && status != 404 then puts("calls: LiveKit refused a removal: #{status}") end
+          if status != 200 && status != 404 then puts("calls: LiveKit refused #{method}: #{status}") end
         rescue error: StandardError
-          puts("calls: LiveKit removal failed: #{error.message()}")
+          puts("calls: LiveKit #{method} failed: #{error.message()}")
         end
       end
     end

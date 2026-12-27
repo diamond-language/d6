@@ -1,0 +1,240 @@
+# A connection string, `"host=... dbname=..."` or a `postgresql://` URI, read as libpq reads one:
+# what it leaves out comes from the PG* environment variables, then from the defaults.
+class PostgreSQLSettings
+  ENVIRONMENT = {
+    "host": "PGHOST", "hostaddr": "PGHOSTADDR", "port": "PGPORT", "dbname": "PGDATABASE",
+    "user": "PGUSER", "password": "PGPASSWORD", "sslmode": "PGSSLMODE",
+    "sslrootcert": "PGSSLROOTCERT", "sslcert": "PGSSLCERT", "sslkey": "PGSSLKEY",
+    "connect_timeout": "PGCONNECT_TIMEOUT", "application_name": "PGAPPNAME", "options": "PGOPTIONS"
+  }
+  # Settings that only tune libpq itself, accepted and ignored.
+  IGNORED = ["fallback_application_name", "client_encoding", "keepalives", "keepalives_idle",
+    "keepalives_interval", "keepalives_count", "tcp_user_timeout", "sslcompression", "sslsni"]
+  # Settings with a meaning this driver doesn't have, and the only value of each it can honour.
+  UNSUPPORTED = {
+    "service": "", "passfile": "", "gssencmode": "disable", "channel_binding": "prefer",
+    "target_session_attrs": "any", "sslcrl": "", "requirepeer": "", "load_balance_hosts": "disable"
+  }
+  SSL_MODES = ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+  # Where servers put their socket: Debian and Fedora, then PostgreSQL's own default.
+  SOCKET_DIRECTORIES = ["/var/run/postgresql", "/tmp"]
+
+  attr_reader user: String, database: String, password: String, ssl_mode: String
+
+  def initialize(conninfo: String)
+    uri = conninfo.start_with?("postgresql://") || conninfo.start_with?("postgres://")
+    @values = uri ? self.parse_uri(conninfo) : self.parse_words(conninfo)
+    self.check_names()
+    ENVIRONMENT.each() do |name, variable|
+      from_environment = ENV[variable]
+      @values[name] = from_environment if @values[name] == nil && from_environment != nil
+    end
+    @user = self.setting("user", self.system_user())
+    @database = self.setting("dbname", @user)
+    @password = self.setting("password", "")
+    @ssl_mode = self.setting("sslmode", "prefer")
+    if !SSL_MODES.include?(@ssl_mode)
+      raise PostgreSQLError.new("invalid sslmode value: \"#{@ssl_mode}\"")
+    end
+  end
+
+  # A setting, where an empty one counts as not given.
+  def setting(name, fallback)
+    value = @values[name]
+    value == nil || value == "" ? fallback : value
+  end
+
+  # The [host, port] pairs to try in order. A host starting with "/" is a socket directory.
+  def servers() -> Array
+    names = self.setting("hostaddr", self.setting("host", nil))
+    hosts = names == nil ? self.default_hosts() : names.split(",")
+    ports = self.setting("port", "5432").split(",")
+    if ports.length() != 1 && ports.length() != hosts.length()
+      raise PostgreSQLError.new("could not match #{ports.length()} port numbers to #{hosts.length()} hosts")
+    end
+    index = -1
+    hosts.map() do |host|
+      index = index + 1
+      [host, self.port_number(ports[ports.length() == 1 ? 0 : index])]
+    end
+  end
+
+  # The name a certificate must match: `host`, even when `hostaddr` says where to connect.
+  def certificate_name(host) -> String
+    name = self.setting("host", host)
+    name.include?(",") ? host : name
+  end
+
+  def connect_options() -> Hash
+    options = {}
+    seconds = self.setting("connect_timeout", "0").to_i()
+    options["connect_timeout_ms"] = seconds * 1000 if seconds > 0
+    options
+  end
+
+  def tls_options() -> Hash
+    options = {}
+    root = self.certificate_file("sslrootcert", "root.crt")
+    options["ca_file"] = root if root != nil && root != "system"
+    certificate = self.certificate_file("sslcert", "postgresql.crt")
+    key = self.certificate_file("sslkey", "postgresql.key")
+    if certificate != nil && key != nil
+      options["cert"] = certificate
+      options["key"] = key
+    end
+    options
+  end
+
+  # What the server is told when the session starts.
+  def startup_parameters() -> Hash
+    parameters = {"user": @user, "database": @database, "client_encoding": "UTF8"}
+    application = self.setting("application_name", self.setting("fallback_application_name", nil))
+    parameters["application_name"] = application if application != nil
+    options = self.setting("options", nil)
+    parameters["options"] = options if options != nil
+    parameters
+  end
+
+  def default_hosts() -> Array
+    found = SOCKET_DIRECTORIES.find() do |directory|
+      File.exist?("#{directory}/.s.PGSQL.#{self.setting("port", "5432")}")
+    end
+    [found == nil ? "localhost" : found]
+  end
+
+  def port_number(text) -> Int
+    port = text == "" ? 5432 : text.to_i()
+    if port < 1 || port > 65535 || (text != "" && port.to_s() != text)
+      raise PostgreSQLError.new("invalid port number: \"#{text}\"")
+    end
+    port
+  end
+
+  def certificate_file(name, default_name)
+    given = self.setting(name, nil)
+    return given if given != nil
+    home = ENV["HOME"]
+    return nil if home == nil
+    path = "#{home}/.postgresql/#{default_name}"
+    File.exist?(path) ? path : nil
+  end
+
+  def system_user()
+    name = ENV["USER"]
+    name = ENV["LOGNAME"] if name == nil
+    name == nil ? "postgres" : name
+  end
+
+  def check_names()
+    @values.each() do |name, value|
+      only = UNSUPPORTED[name]
+      if only != nil
+        if value != "" && value != only
+          raise PostgreSQLError.new("connection option \"#{name}=#{value}\" is not supported by the postgresql cut")
+        end
+      elsif ENVIRONMENT[name] == nil && !IGNORED.include?(name)
+        raise PostgreSQLError.new("invalid connection option \"#{name}\"")
+      end
+    end
+  end
+
+  # `name = value` words. A value with spaces is in single quotes, and a backslash escapes.
+  def parse_words(text) -> Hash
+    values = {}
+    characters = text.chars()
+    at = 0
+    while true
+      at = at + 1 while at < characters.length() && self.space?(characters[at])
+      return values if at >= characters.length()
+      name = ""
+      while at < characters.length() && characters[at] != "=" && !self.space?(characters[at])
+        name = name + characters[at]
+        at = at + 1
+      end
+      at = at + 1 while at < characters.length() && self.space?(characters[at])
+      if at >= characters.length() || characters[at] != "="
+        raise PostgreSQLError.new("missing \"=\" after \"#{name}\" in connection info string")
+      end
+      at = at + 1
+      at = at + 1 while at < characters.length() && self.space?(characters[at])
+      quoted = at < characters.length() && characters[at] == "'"
+      at = at + 1 if quoted
+      value = ""
+      closed = !quoted
+      while at < characters.length()
+        character = characters[at]
+        if quoted && character == "'"
+          closed = true
+          at = at + 1
+          break
+        end
+        break if !quoted && self.space?(character)
+        if character == "\\" && at + 1 < characters.length()
+          at = at + 1
+          character = characters[at]
+        end
+        value = value + character
+        at = at + 1
+      end
+      raise PostgreSQLError.new("unterminated quoted string in connection info string") if !closed
+      values[name] = value
+    end
+  end
+
+  def space?(character) -> Bool = character == " " || character == "\n" || character == "\t" || character == "\r"
+
+  # postgresql://user:password@host:port,host:port/dbname?name=value
+  def parse_uri(text) -> Hash
+    values = {}
+    rest = text.slice(text.index_of("://") + 3, text.length())
+    query = rest.index_of("?")
+    if query != nil
+      rest.slice(query + 1, rest.length()).split("&").each() do |pair|
+        equals = pair.index_of("=")
+        raise PostgreSQLError.new("missing \"=\" in URI query parameter \"#{pair}\"") if equals == nil
+        name = URI.decode_component(pair.slice(0, equals))
+        value = URI.decode_component(pair.slice(equals + 1, pair.length()))
+        if name == "ssl" && value == "true"
+          values["sslmode"] = "require"
+        else
+          values[name] = value
+        end
+      end
+      rest = rest.slice(0, query)
+    end
+    slash = rest.index_of("/")
+    if slash != nil
+      values["dbname"] = URI.decode_component(rest.slice(slash + 1, rest.length()))
+      rest = rest.slice(0, slash)
+    end
+    sign = rest.index_of("@")
+    if sign != nil
+      login = rest.slice(0, sign)
+      rest = rest.slice(sign + 1, rest.length())
+      colon = login.index_of(":")
+      if colon != nil
+        values["password"] = URI.decode_component(login.slice(colon + 1, login.length()))
+        login = login.slice(0, colon)
+      end
+      values["user"] = URI.decode_component(login)
+    end
+    self.parse_hosts(rest, values) if rest != ""
+    values
+  end
+
+  def parse_hosts(text, values)
+    hosts = []
+    ports = []
+    text.split(",").each() do |server|
+      bracket = server.start_with?("[") ? server.index_of("]") : nil
+      host = bracket == nil ? server : server.slice(1, bracket - 1)
+      after = bracket == nil ? server : server.slice(bracket + 1, server.length())
+      colon = after.index_of(":")
+      host = server.slice(0, colon) if bracket == nil && colon != nil
+      hosts.push(URI.decode_component(host))
+      ports.push(colon == nil ? "" : after.slice(colon + 1, after.length()))
+    end
+    values["host"] = hosts.join(",")
+    values["port"] = ports.join(",") if ports.any?() do |port| port != "" end
+  end
+end

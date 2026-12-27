@@ -104,13 +104,10 @@ The compiler reports the uses it can see in the source; they print when the
 program is compiled, and again when it runs from its bytecode cache. Uses that
 depend on a value are reported while the program runs, once per call site. Code
 in the core library is never reported; code in cuts is reported like your own,
-with the cut's path, except for the database drivers below. The language server marks deprecated code in your editor.
-
-d6 2.6 reports one thing: a program that opens a database without loading its cut.
-d6 3.0 moves the drivers into [the `sqlite3`, `postgresql` and `mysql`
-cuts](databases.md#the-database-cuts). Each driver is reported once, at its first use. A
-database opened inside an installed cut is not reported, since only a release of that cut can
-change it.
+with the cut's path. The language server marks deprecated code in your editor.
+3.0 itself has no deprecations yet. d6 2.6 reports a program that opens a database without
+loading its cut; on 3.0 that is a compile error (see [upgrading to
+3.0](release-3.0.0.md)).
 
 `DIAMOND_DEPRECATIONS` controls the warnings:
 

@@ -1,12 +1,12 @@
 # gtk4
 
-Experimental Linux GTK 4 forms for d6 2.5.0 with FFI enabled. Install GTK 4
-and libffi development headers, then run from the d6 source tree.
+Linux GTK 4 forms for d6 3.0. Install GTK 4, and libffi's development headers to build d6, then
+run from the d6 source tree. On d6 2.x, `facet` installs 0.3.0, which needs a d6 built with `FFI=1`.
 
 ```sh
-make FFI=1 BUILD_DIR=build-ffi debug facet
-FACET_BIN="$PWD/build-ffi/facet" bash tools/install_local_cuts.sh .
-build-ffi/d6 packages/gtk4/example/greet.d6
+make release facet
+FACET_BIN="$PWD/build/facet" bash tools/install_local_cuts.sh .
+build/d6 packages/gtk4/example/greet.d6
 ```
 
 Create a `Gtk4::Form` on the main thread. Each widget has a name, unique in
@@ -93,7 +93,7 @@ disconnected and freed. For a form you never run, call `destroy()` to do the
 same. A widget's block may call `destroy()` too: it takes effect once that
 block returns.
 
-Run `DIAMOND_BIN="$PWD/build-ffi/d6" bash packages/gtk4/test.sh` to check the
+Run `DIAMOND_BIN="$PWD/build/d6" bash packages/gtk4/test.sh` to check the
 greeting example, then run the tests in `test/`. Outside CI it shows their
 windows on a private Broadway display when `gtk4-broadwayd` is installed. That
 keeps them from taking keyboard focus on your desktop. Set `GDK_BACKEND` to

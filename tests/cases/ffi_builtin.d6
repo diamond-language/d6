@@ -1,0 +1,10 @@
+# The call every FFI cut goes through. A build without FFI refuses it, which is fine here too.
+def sized(type)
+  __diamond_ffi(11, type, nil)
+rescue error: RuntimeError
+  raise error unless error.message().include?("not compiled into this build")
+  type == "int32" ? [4, 4] : [1, 1]
+end
+
+puts(sized("int32"))
+puts(sized("uint8"))

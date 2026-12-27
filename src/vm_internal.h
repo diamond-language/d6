@@ -500,20 +500,6 @@ DIAMOND_INTERNAL bool parse_time_utc_offset_chars(const char *chars,size_t lengt
 DIAMOND_INTERNAL char *substitute_fixed_offset_z(const char *format,int64_t offset,const char *abbreviation);
 DIAMOND_INTERNAL int64_t weekday_calendar_distance(int wday,int64_t count,bool future);
 
-/* vm_database.c: entry points called from run_chunk and the rest of vm.c */
-DIAMOND_INTERNAL DiamondVmStatus mysql_dispatch_helper(DiamondVm *vm,DiamondMysqlHandle *target_db, const DiamondStringConstant *method_name,DiamondValue *registers,uint16_t base, uint8_t argc,uint16_t dest);
-DIAMOND_INTERNAL void mysql_library_init_once_fn(void);
-DIAMOND_INTERNAL DiamondVmStatus postgres_dispatch_helper(DiamondVm *vm,DiamondPostgresHandle *target_db, const DiamondStringConstant *method_name,DiamondValue *registers,uint16_t base, uint8_t argc,uint16_t dest);
-DIAMOND_INTERNAL DiamondVmStatus sqlite3_dispatch_helper(DiamondVm *vm,DiamondSqlite3Handle *target_db, const DiamondStringConstant *method_name,DiamondValue *registers,uint16_t base, uint8_t argc,uint16_t dest);
-DIAMOND_INTERNAL DiamondVmStatus sqlite3_open_helper(DiamondVm *vm,const DiamondString *path, DiamondValue mode,sqlite3 **out_db);
-DIAMOND_INTERNAL DiamondVmStatus statement_dispatch_helper(DiamondVm *vm, DiamondStatementHandle *target_stmt,const DiamondStringConstant *method_name, DiamondValue *registers,uint16_t base,uint8_t argc,uint16_t dest);
-
-/* Shared primitives that stay in vm.c (needed by vm_database.c) */
-DIAMOND_INTERNAL DiamondStatementHandle *allocate_statement_handle(DiamondVm *vm,DiamondObjectKind backend);
-DIAMOND_INTERNAL void database_statement_close(DiamondStatementHandle *statement);
-DIAMOND_INTERNAL void database_postgres_close(DiamondPostgresHandle *handle);
-DIAMOND_INTERNAL void database_mysql_close(DiamondMysqlHandle *handle);
-
 /* vm_process_io.c: entry points called from run_chunk and the rest of vm.c */
 DIAMOND_INTERNAL DiamondVmStatus file_path_basename_helper(DiamondVm *vm,const DiamondString *path, const DiamondString *suffix,DiamondValue *out);
 DIAMOND_INTERNAL DiamondVmStatus file_path_dirname_helper(DiamondVm *vm,const DiamondString *path, DiamondValue *out);
@@ -543,6 +529,8 @@ DIAMOND_INTERNAL bool gc_write_barrier(DiamondVm *vm, DiamondObject *owner);
 DIAMOND_INTERNAL DiamondVmStatus dns_resolve_helper(DiamondVm *vm,const DiamondChunk *chunk, size_t depth,DiamondValue host_value,DiamondValue channels,DiamondValue deadline, DiamondValue *out);
 DIAMOND_INTERNAL DiamondVmStatus socket_finish_connect_helper(DiamondVm *vm,DiamondSocketHandle *handle);
 DIAMOND_INTERNAL DiamondVmStatus tcp_connect_helper(DiamondVm *vm,const DiamondString *host, int64_t port,int64_t connect_timeout_ms,int64_t recv_buffer_bytes,int64_t send_buffer_bytes,int *out_fd);
+DIAMOND_INTERNAL DiamondVmStatus unix_connect_helper(DiamondVm *vm,const DiamondString *path,int64_t connect_timeout_ms,int64_t recv_buffer_bytes,int64_t send_buffer_bytes,int *out_fd);
+DIAMOND_INTERNAL DiamondVmStatus unix_listen_helper(DiamondVm *vm,const DiamondString *path,bool nonblocking,DiamondListenerHandle **out_handle);
 DIAMOND_INTERNAL DiamondVmStatus tcp_connect_nonblocking_helper(DiamondVm *vm, const DiamondString *address,int64_t port,DiamondSocketHandle **out_handle);
 DIAMOND_INTERNAL DiamondVmStatus tcp_listen_helper(DiamondVm *vm,const char *host,int64_t port, bool nonblocking,bool reuse_port,int64_t backlog,DiamondListenerHandle **out_handle);
 DIAMOND_INTERNAL void tls_abort_handshake(DiamondTlsSocketHandle *handle);
@@ -1031,21 +1019,22 @@ static inline bool vm_interrupt_requested(const DiamondVm *vm) {
  * call then reports it), so that call will not block. No-op for a VM without
  * an interrupt flag. */
 DIAMOND_INTERNAL DiamondVmStatus wait_fd_interruptible(DiamondVm *vm,int fd,short events);
-/* Registers the native call about to block (kind: DIAMOND_BLOCKING_SQLITE with
- * a sqlite3 *, DIAMOND_BLOCKING_POSTGRES with a PGcancel *, DIAMOND_BLOCKING_MYSQL
- * with the connection socket plus one) so
- * vm_blocking_call_interrupt can cancel it from another thread. Returns false,
- * registering nothing, when the interrupt flag is already set: the caller
- * returns DIAMOND_VM_INTERRUPTED without making the call. A VM with no
- * interrupt flag always gets true and pays nothing. */
-enum { DIAMOND_BLOCKING_SQLITE = 1, DIAMOND_BLOCKING_POSTGRES = 2,
-       DIAMOND_BLOCKING_MYSQL = 3 };
-DIAMOND_INTERNAL bool vm_blocking_call_begin(DiamondVm *vm,int kind,void *handle);
+/* How to stop a C call, valid until vm_blocking_call_end. */
+typedef struct FfiInterrupt {
+    void (*call)(void *);
+    void *argument;
+} FfiInterrupt;
+/* Registers how to stop the C call about to block, so vm_blocking_call_interrupt can do it from
+ * another thread. Returns false, registering nothing, when the interrupt flag is already set: the
+ * caller returns DIAMOND_VM_INTERRUPTED without making the call. A VM with no interrupt flag always
+ * gets true and pays nothing. */
+DIAMOND_INTERNAL bool vm_blocking_call_begin(DiamondVm *vm,const FfiInterrupt *interrupt);
 DIAMOND_INTERNAL void vm_blocking_call_end(DiamondVm *vm);
 DIAMOND_INTERNAL void vm_blocking_call_interrupt(DiamondVm *vm);
 DIAMOND_INTERNAL void thread_interrupt(DiamondThread *thread);
 /* poll(2) for IO.poll: same results as poll, but a VM with an interrupt flag
  * sleeps in slices and returns DIAMOND_VM_INTERRUPTED through *status. */
+DIAMOND_INTERNAL bool readpartial_limit(DiamondVm *vm,DiamondValue value,const char *type,size_t *out);
 DIAMOND_INTERNAL int poll_interruptible(DiamondVm *vm,struct pollfd *fds,nfds_t count,
     int timeout_ms,DiamondVmStatus *status);
 /* IO.poll's wait: poll_interruptible, but while the VM traps a signal it also returns -1/EINTR once
@@ -1261,11 +1250,8 @@ DIAMOND_INTERNAL bool pollable_buffered(DiamondValue value);
 DIAMOND_INTERNAL bool poll_register_fd(struct pollfd *fds,nfds_t *fd_count,size_t max_fds,
         int fd,short want_events,size_t *out_slot);
 
-DIAMOND_INTERNAL DiamondSqlite3Handle *allocate_sqlite3_handle(DiamondVm *vm,sqlite3 *db);
 
-DIAMOND_INTERNAL DiamondPostgresHandle *allocate_postgres_handle(DiamondVm *vm,PGconn *conn);
 
-DIAMOND_INTERNAL DiamondMysqlHandle *allocate_mysql_handle(DiamondVm *vm,MYSQL *conn);
 
 DIAMOND_INTERNAL DiamondProcessResult *allocate_process_result(DiamondVm *vm);
 
@@ -1422,6 +1408,13 @@ DIAMOND_INTERNAL DiamondVmStatus sha256_hex_helper(DiamondVm *vm,DiamondValue ke
 
 DIAMOND_INTERNAL DiamondVmStatus sha1_hex_helper(DiamondVm *vm,DiamondValue key_value,
         DiamondValue data_value,bool keyed,DiamondValue *out_result);
+
+DIAMOND_INTERNAL DiamondVmStatus pbkdf2_sha256_helper(DiamondVm *vm,DiamondValue password_value,
+        DiamondValue salt_value,DiamondValue iterations_value,DiamondValue length_value,
+        DiamondValue *out_result);
+
+DIAMOND_INTERNAL DiamondVmStatus rsa_encrypt_helper(DiamondVm *vm,DiamondValue key_value,
+        DiamondValue data_value,DiamondValue *out_result);
 
 DIAMOND_INTERNAL DiamondVmStatus hmac_verify_helper(DiamondVm *vm,DiamondValue data_value,
         DiamondValue key_value,DiamondValue signature_value,DiamondValue *out_result);
@@ -2175,7 +2168,19 @@ DIAMOND_INTERNAL void budget_unregister(DiamondVm *vm);
 /* vm_outlined.c: run_chunk's outlined case bodies (see docs/internal/vm-source-layout.md) */
 DIAMOND_INTERNAL DiamondVmStatus outlined_tls_connect(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         uint8_t instruction,size_t *ip_ref);
-DIAMOND_INTERNAL DiamondVmStatus outlined_mysql_open(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+DIAMOND_INTERNAL DiamondVmStatus outlined_unix_socket(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus outlined_pbkdf2(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus database_rows_helper(DiamondVm *vm,bool mysql,DiamondValue buffer_value,DiamondValue offset_value,
+        DiamondValue columns_value,DiamondValue rows_value,DiamondValue *result);
+DIAMOND_INTERNAL DiamondVmStatus outlined_database_rows(DiamondVm *vm,bool mysql,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus statement_release_helper(DiamondVm *vm,DiamondValue handle_value,DiamondValue number,
+        DiamondValue *result);
+DIAMOND_INTERNAL DiamondVmStatus outlined_statement_release(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
+        size_t *ip_ref);
+DIAMOND_INTERNAL DiamondVmStatus outlined_rsa_encrypt(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_semver(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
@@ -2194,8 +2199,6 @@ DIAMOND_INTERNAL DiamondVmStatus outlined_tcp_listen_nonblock(DiamondVm *vm,cons
 DIAMOND_INTERNAL DiamondVmStatus outlined_channel_new(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_dir_entries(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
-        size_t *ip_ref);
-DIAMOND_INTERNAL DiamondVmStatus outlined_postgres_open(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_compile_method(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t *ip_ref);
@@ -2265,8 +2268,6 @@ DIAMOND_INTERNAL DiamondVmStatus outlined_tcp_connect_nonblock(DiamondVm *vm,con
 DIAMOND_INTERNAL DiamondVmStatus outlined_dns_resolve(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_program_builder_new(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
-        size_t depth,size_t *ip_ref);
-DIAMOND_INTERNAL DiamondVmStatus outlined_sqlite3_open(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,size_t *ip_ref);
 DIAMOND_INTERNAL DiamondVmStatus outlined_regexp_new(DiamondVm *vm,const DiamondChunk *chunk,DiamondValue *registers,
         size_t depth,size_t *ip_ref);

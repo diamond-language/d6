@@ -1,8 +1,8 @@
 name: ffi macos
 
-# The experimental FFI (packages/ffi, built with `make FFI=1`) on macOS: arm64, clang,
+# FFI (packages/ffi) on macOS: arm64, clang,
 # libSystem, Homebrew's libffi. macOS runners are scarce and often never pick a job
-# up, and no release build includes FFI, so this runs apart from the test workflow:
+# up, so this runs apart from the test workflow:
 # on pull requests that touch FFI, weekly, and by hand. Linux x86-64 and arm64 FFI
 # jobs stay in ci.yml.
 on:

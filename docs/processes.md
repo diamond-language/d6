@@ -52,7 +52,7 @@ result.exit_code()         # => 3
 ```
 
 One constructor, one native result type (`DIAMOND_OBJECT_PROCESS_RESULT`),
-compiling to a dedicated opcode the same way `Time.at`/`SQLite3.open` do:
+compiling to a dedicated opcode the same way `Time.at`/`TCPSocket.connect` do:
 
 - `Process.run(argv)` — `argv` is an `Array` of `String`s, the command
   followed by its arguments (`argv[0]` is resolved against `PATH`, same
@@ -187,7 +187,7 @@ waiting for exit:
 - **File mode validation**: `File.open` passes `mode` straight through
   to `fopen` with no d6-level checking.
 - **Transactions as a dedicated *native* API**: no `.transaction { ... }`-
-  style block helper built into `SQLite3`/`PostgreSQL`/`MySQL` themselves
+  style block helper in the `sqlite3`, `postgresql` and `mysql` cuts themselves
   — `db.execute("BEGIN")`/`"COMMIT"`/`"ROLLBACK"` already work today
   through plain SQL, and `packages/active_record`'s
   `ActiveRecord::Transaction.run`/`.run_nested` already builds exactly

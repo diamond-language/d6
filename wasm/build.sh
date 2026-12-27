@@ -35,8 +35,9 @@ if [ ! -f "$sqlite_dir/sqlite3.c" ]; then
 fi
 
 flags=(--target=wasm32-wasip1 --sysroot="$sdk/share/wasi-sysroot"
-    -DDIAMOND_NO_MYSQL -DDIAMOND_NO_POSTGRES -DDIAMOND_NO_ZLIB
+    -DDIAMOND_NO_ZLIB
     -DDIAMOND_NO_TLS -DDIAMOND_NO_CRYPTO
+    -DDIAMOND_FFI -DDIAMOND_FFI_BUILTIN
     -I"$root/wasm/include" -I"$sqlite_dir"
     -include "$root/wasm/include/diamond_wasm_shim.h"
     -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS

@@ -2,12 +2,11 @@
 # cased Instance/Array/Hash (identity), Symbol (content), Time (by
 # epoch value), and Bignum (handled earlier) -- every other native
 # object kind (Closure, Fiber, File, Listener, Socket, UdpSocket,
-# TlsSocket, Regexp, ProgramBuilder, Thread, SQLite3, SQLite3
-# Statement, Postgres, MySQL, ProcessResult) unconditionally fell
+# TlsSocket, Regexp, ProgramBuilder, Thread, ProcessResult) unconditionally fell
 # through to a final default that read String fields (chars/length)
 # off the object's underlying struct -- garbage for anything that
 # isn't actually a String, and a genuine segfault when actually
-# exercised (confirmed live: `cache[SQLite3.open(":memory:")] = x`
+# exercised (confirmed live: a database connection as a Hash key
 # crashed the whole process before this fix). Found while spiking a
 # statement-cache design that needed to key a Hash by a connection
 # object. Fixed by giving every otherwise-unhandled object kind
@@ -18,9 +17,9 @@ require "../../lib/minitest"
 def compute_for_thread_identity_test() = 1 + 1
 
 def run_tests()
-  def test_distinct_connections_hash_and_compare_by_identity()
-    a = SQLite3.open(":memory:")
-    b = SQLite3.open(":memory:")
+  def test_distinct_channels_hash_and_compare_by_identity()
+    a = Channel.new(1)
+    b = Channel.new(1)
     cache = {}
     cache[a] = "value-for-a"
     Minitest.assert_equal("value-for-a", cache[a])
@@ -50,8 +49,8 @@ def run_tests()
   end
 
   suite = Minitest.new()
-  suite.test("distinct native objects (SQLite3 connections) hash/compare by identity, not crash",
-             test_distinct_connections_hash_and_compare_by_identity)
+  suite.test("distinct native objects (channels) hash/compare by identity, not crash",
+             test_distinct_channels_hash_and_compare_by_identity)
   suite.test("other native object kinds (Regexp, Thread) also hash/compare by identity",
              test_regexp_and_thread_also_hash_and_compare_by_identity)
   suite.run!()

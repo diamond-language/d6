@@ -631,8 +631,7 @@ static bool values_equal_at_depth(DiamondValue left, DiamondValue right, int dep
             }
             /* Every other native object kind (Closure, Fiber, File,
              * Listener, Socket, UdpSocket, TlsSocket, Regexp,
-             * ProgramBuilder, Thread, SQLite3, SQLite3 Statement,
-             * Postgres, MySQL, ProcessResult, and any future addition)
+             * ProgramBuilder, Thread, ProcessResult, and any future addition)
              * has no meaningful value-equality of its own -- compare by
              * identity, the same rule Instance/Array/Hash above already
              * use, instead of falling through to reading String fields
@@ -880,14 +879,13 @@ static uint64_t hash_value_at_depth(DiamondValue value, int depth) {
             }
             /* Every other native object kind (Closure, Fiber, File,
              * Listener, Socket, UdpSocket, TlsSocket, Regexp,
-             * ProgramBuilder, Thread, SQLite3, SQLite3 Statement,
-             * Postgres, MySQL, ProcessResult, and any future addition)
+             * ProgramBuilder, Thread, ProcessResult, and any future addition)
              * has no meaningful value-equality of its own -- hash by
              * identity, the same rule Instance/Array/Hash above already
              * use, instead of falling through to reading String fields
              * (chars/length) off an unrelated struct layout. This was a
-             * real, reproducible segfault: `cache[SQLite3.open(...)] =
-             * x` read garbage chars/length off the connection struct
+             * real, reproducible segfault: `cache[handle] = x`
+             * read garbage chars/length off a native handle's struct
              * and dereferenced them. Must stay consistent with
              * values_equal's own identical fallback above. */
             return hash_mix64((uint64_t)(uintptr_t)object);

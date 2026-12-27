@@ -3573,8 +3573,8 @@ read_message >/dev/null
 
 # The built-in class methods completion offers are exactly the ones
 # docs/api/ documents (prelude classes and modules complete from their own
-# tables and are left out of both sides).
-documented="$(command grep -hoE '^### `[A-Z][A-Za-z0-9]*\.[a-z_0-9?!]+' docs/api/*.md |
+# tables and are left out of both sides; database.md is about cuts).
+documented="$(command grep -hoE '^### `[A-Z][A-Za-z0-9]*\.[a-z_0-9?!]+' $(ls docs/api/*.md | command grep -v /database.md) |
     sed -E 's/^### `//' | command grep -vE '^(JSON|Math|Range|StringBuilder|URI)\.' | sort -u)"
 listed="$(command grep -oE '^    \{"[A-Za-z0-9]+","[a-z_0-9?!]+","' lsp/receiver.c |
     sed -E 's/^    \{"([A-Za-z0-9]+)","([a-z_0-9?!]+)",.*/\1.\2/' | sort -u)"

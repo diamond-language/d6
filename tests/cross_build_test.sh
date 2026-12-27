@@ -5,7 +5,7 @@
 # DIAMOND_CROSS_TARGET are set (DIAMOND_CROSS_FLAGS_EXTRA passes
 # CROSS_FLAGS_EXTRA, DIAMOND_CROSS_MAKE_ARGS adds make variables such as
 # "STATIC=1" for a static musl kit (with a sysroot from tools/musl_sysroot.sh, it also checks
-# that MySQL and BCrypt work), and DIAMOND_CROSS_RUN names an
+# that SQLite and BCrypt work), and DIAMOND_CROSS_RUN names an
 # emulator such as "qemu-aarch64-static -L /path/to/sysroot").
 set -euo pipefail
 
@@ -77,18 +77,15 @@ if [ -n "${DIAMOND_CROSS_SYSROOT:-}" ] && [ -n "${DIAMOND_CROSS_TARGET:-}" ]; th
         # shellcheck disable=SC2086
         test "$($DIAMOND_CROSS_RUN ./cross)" = "42"
     fi
-    # A static kit with MySQL (a sysroot from tools/musl_sysroot.sh): every library it links
-    # answers. MySQL reaches the network instead of saying it isn't compiled in, and BCrypt
-    # works, which musl's own crypt() can't do.
+    # A static kit (a sysroot from tools/musl_sysroot.sh): every library it links answers. The
+    # sqlite3 cut uses the SQLite linked in, and BCrypt works, which musl's own crypt() can't do.
     case " ${DIAMOND_CROSS_MAKE_ARGS:-} " in
-        *" STATIC=1 "*" NO_MYSQL=1 "* | *" NO_MYSQL=1 "*" STATIC=1 "*) ;;
         *" STATIC=1 "*)
+            mkdir cuts
+            cp -R "$repo_dir/packages/ffi" "$repo_dir/packages/sqlite3" cuts/
             cat > libraries.d6 <<'EOF'
-begin
-  MySQL.open("127.0.0.1", "nobody", "secret", "nothing", 1)
-rescue error: MySQLError
-  puts("mysql: #{error.message()}")
-end
+require_cut "sqlite3"
+
 digest = BCrypt.hash("hunter2", 4)
 puts("bcrypt: #{BCrypt.verify("hunter2", digest)}")
 db = SQLite3.open(":memory:")
@@ -101,9 +98,8 @@ EOF
             if [ -n "${DIAMOND_CROSS_RUN:-}" ]; then
                 # shellcheck disable=SC2086
                 $DIAMOND_CROSS_RUN ./libraries > libraries.out
-                grep -q "^mysql: Can't connect" libraries.out || { cat libraries.out >&2; exit 1; }
                 printf '%s\n' 'bcrypt: true' 'sqlite: 2' 'gzip: ok' 'sha256: ba7816bf' > libraries.expected
-                tail -n 4 libraries.out | diff libraries.expected - >&2
+                diff libraries.expected libraries.out >&2
             fi
             ;;
     esac

@@ -51,6 +51,7 @@ module GraphQL
   ##
   ## ```ruby
   ## require_cut "graphql"
+  ## require_cut "sqlite3"
   ##
   ## SDL = <<~GRAPHQL
   ##   type Book { id: ID! title: String! inStock: Boolean! }

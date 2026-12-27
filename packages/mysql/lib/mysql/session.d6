@@ -1,0 +1,540 @@
+# One open connection, speaking the client/server protocol MySQL and MariaDB share. MySQL and
+# MySQLStatement use it.
+class MySQLSession
+  # The size of one read, enough for most whole results.
+  CHUNK = 65536
+  NUL = [0].pack("C")
+  # The longest packet. Anything as long as this goes on in another.
+  PACKET_MAX = 16777215
+  UTF8MB4 = 45
+  # What this client can do: long passwords and column flags, the 4.1
+  # protocol, transactions, several results from a CALL, and login plugins with long answers.
+  WITH_DATABASE = 8
+  ABILITIES = 1 | 4 | 512 | 8192 | 32768 | 131072 | 262144 | 524288 | 2097152
+  TLS_ABILITY = 2048
+  MORE_RESULTS = 8
+  # Column types: BIGINT, DOUBLE, TINYINT, NULL and text, for parameters.
+  INT_TYPE = [8, 0].pack("CC")
+  FLOAT_TYPE = [5, 0].pack("CC")
+  BOOL_TYPE = [1, 0].pack("CC")
+  NULL_TYPE = [6, 0].pack("CC")
+  TEXT_TYPE = [254, 0].pack("CC")
+  UNSIGNED = 32
+  LARGEST = 9223372036854775807
+  SMALLEST = -9223372036854775808
+  # How many different result shapes to remember.
+  CACHED_SHAPES = 256
+  # Every byte, as a String of its own.
+  BYTES = (0..255).to_a().map() do |byte| [byte].pack("C") end
+  # Where servers keep their Unix socket.
+  SOCKETS = ["/run/mysqld/mysqld.sock", "/var/run/mysqld/mysqld.sock", "/var/lib/mysql/mysql.sock", "/tmp/mysql.sock"]
+
+  def initialize(host: String, user: String, password: String, database: String, port: Int, options)
+    @socket = nil
+    @buffer = ""
+    @at = 0
+    # True while a reply is on its way: a connection left there by an error on the socket can't be
+    # used again.
+    @busy = true
+    @closed = false
+    @shapes = {}
+    @insert_id = 0
+    # Statements to close along with the next request: the ones execute and query made, and the
+    # prepared ones the program closed or dropped.
+    @closing = ""
+    @releases = __diamond_statement_release(nil, nil)
+    begin
+      self.connect(host, port, options)
+      self.log_in(host, user, password, database, options)
+    rescue error: IOError | IndexError
+      self.drop()
+      raise MySQLError.new("Can't connect to server on '#{host}': #{self.reason(error)}")
+    rescue error: MySQLError
+      self.drop()
+      raise error
+    end
+  end
+
+  # --- connecting ---
+
+  def connect(host, port, options)
+    @private = false
+    times = {}
+    ["connect_timeout_ms", "read_timeout_ms"].each() do |name|
+      times[name] = options[name] if options[name] != nil
+    end
+    path = self.socket_path(host, options)
+    if path == nil
+      @socket = TCPSocket.connect(host, port, times)
+    else
+      @socket = UNIXSocket.connect(path, times)
+      @private = true
+    end
+  end
+
+  # As in the C clients, "localhost" means the Unix socket. Without one it is an ordinary host.
+  def socket_path(host, options)
+    return host if host.start_with?("/")
+    return nil if host != "localhost" || options["tls"]
+    named = ENV["MYSQL_UNIX_PORT"]
+    return named if named != nil && named != ""
+    SOCKETS.find() do |path| File.exist?(path) end
+  end
+
+  def log_in(host, user, password, database, options)
+    greeting = self.next_packet()
+    raise MySQLError.new(self.error_text(greeting)) if greeting.getbyte(0) == 255
+    if greeting.getbyte(0) != 10
+      raise MySQLError.new("unsupported protocol version #{greeting.getbyte(0)}")
+    end
+    # Protocol, version text, connection number, 8 random bytes, a 0, abilities, character set,
+    # status, more abilities, the length of all the random bytes, 10 unused, the rest of them, and
+    # the login method.
+    at = self.nul_after(greeting, 1) + 5
+    challenge = greeting.byteslice(at, 8)
+    abilities = greeting.byteslice(at + 9, 2).unpack1("v") | (greeting.byteslice(at + 14, 2).unpack1("v") << 16)
+    length = greeting.getbyte(at + 16)
+    rest = length > 21 ? length - 8 : 13
+    challenge = challenge + greeting.byteslice(at + 27, rest - 1)
+    name = at + 27 + rest
+    plugin = "mysql_native_password"
+    plugin = greeting.byteslice(name, self.nul_after(greeting, name) - name) if name < greeting.bytesize()
+
+    sequence = 1
+    settings = database == "" ? ABILITIES : ABILITIES | WITH_DATABASE
+    if options["tls"]
+      raise MySQLError.new("the server does not support TLS") if abilities & TLS_ABILITY == 0
+      settings = settings | TLS_ABILITY
+      self.send(self.settings(settings), sequence)
+      self.start_tls(host, options)
+      sequence = 2
+    end
+    answer = MySQLLogin.answer(plugin, password, challenge, @private)
+    body = self.settings(settings) + user + NUL + MySQLSession.sized(answer)
+    body = body + database + NUL if database != ""
+    self.send(body + plugin + NUL, sequence)
+    self.finish_login(plugin, password, challenge, sequence + 2)
+    @busy = false
+  end
+
+  def settings(abilities) -> String = [abilities, 1073741824, UTF8MB4].pack("VVC") + NUL * 23
+
+  # The server accepts, refuses, asks for another method, or goes on with the one it has.
+  def finish_login(plugin, password, challenge, sequence)
+    while true
+      reply = self.next_packet()
+      kind = reply.getbyte(0)
+      data = reply.byteslice(1, reply.bytesize() - 1)
+      return nil if kind == 0
+      raise MySQLError.new(self.error_text(reply)) if kind == 255
+      if kind == 254
+        stop = self.nul_after(data, 0)
+        plugin = data.byteslice(0, stop)
+        challenge = data.byteslice(stop + 1, 20)
+        self.send(MySQLLogin.answer(plugin, password, challenge, @private), sequence)
+      elsif kind != 1
+        raise MySQLError.new("unexpected reply while logging in")
+      elsif data.start_with?("-----BEGIN")
+        self.send(MySQLLogin.sealed(password, challenge, data), sequence)
+      elsif plugin == "caching_sha2_password" && data.getbyte(0) == 4
+        # The server hasn't seen this user lately and needs the password itself. 2 asks for its key.
+        self.send(@private ? password + NUL : [2].pack("C"), sequence)
+      elsif plugin == "caching_sha2_password" && data.getbyte(0) == 3
+        # The password matched; the acceptance follows, and no answer is due.
+        next
+      else
+        raise MySQLError.new("unexpected reply while logging in")
+      end
+      sequence = sequence + 2
+    end
+  end
+
+  def start_tls(host, options)
+    tls = {}
+    ["ca_file", "ca_path", "cert", "key", "read_timeout_ms"].each() do |name|
+      tls[name] = options[name] if options[name] != nil
+    end
+    connection = TLSSocket.start_handshake(@socket, host, tls)
+    @socket = connection
+    while (direction = connection.finish_handshake()) != nil
+      IO.poll(direction == "read" ? [connection] : [], direction == "write" ? [connection] : [], 1000)
+    end
+    @private = true
+  end
+
+  # --- requests ---
+
+  # Runs one statement by its text. Returns [rows, how many rows it affected].
+  def run(sql: String, params) -> Array
+    prepared = self.prepare_statement(sql)
+    begin
+      self.run_statement(prepared[0], prepared[1], params)
+    ensure
+      @closing = @closing + self.close_message(prepared[0])
+    end
+  end
+
+  # Prepares a statement. Returns [its number, parameter count, release handle]: the server keeps the
+  # statement until the handle is closed or collected.
+  def prepare(sql: String) -> Array
+    prepared = self.prepare_statement(sql)
+    [prepared[0], prepared[1], __diamond_statement_release(@releases, prepared[0])]
+  end
+
+  def run_prepared(number: Int, count: Int, params) -> Array
+    self.check_ready()
+    self.run_statement(number, count, params)
+  end
+
+  def last_insert_row_id() -> Int
+    self.check_ready()
+    @insert_id
+  end
+
+  def closed?() -> Bool = @closed
+
+  def close()
+    if !@closed && !@busy
+      begin
+        self.send([1].pack("C"), 0)
+      rescue error: IOError
+        # The server went first.
+      end
+    end
+    self.drop()
+  end
+
+  def drop()
+    @closed = true
+    @socket.close() if @socket != nil
+    @socket = nil
+    @buffer = ""
+  end
+
+  def check_ready()
+    raise MySQLError.new("MySQL connection is closed") if @closed
+    if @busy
+      self.drop()
+      raise MySQLError.new("MySQL connection is closed: an earlier query was cut short")
+    end
+  end
+
+  def prepare_statement(sql) -> Array
+    self.check_ready()
+    @busy = true
+    begin
+      self.request("\x16" + sql)
+      reply = self.next_packet()
+      if reply.getbyte(0) == 255
+        @busy = false
+        raise MySQLError.new(self.error_text(reply))
+      end
+      number = MySQLSession.little_endian(reply, 1, 4)
+      columns = MySQLSession.little_endian(reply, 5, 2)
+      count = MySQLSession.little_endian(reply, 7, 2)
+      # Descriptions of both, each list with an end marker. The columns are described again with
+      # every result.
+      @at = self.reach(count + 1) if count > 0
+      @at = self.reach(columns + 1) if columns > 0
+      @busy = false
+      [number, count]
+    rescue error: IOError | IndexError
+      self.fail(error)
+    end
+  end
+
+  def run_statement(number, count, params) -> Array
+    given = params == nil ? 0 : params.length()
+    if given != count
+      raise ArgumentError.new("MySQL statement expects #{count} bound parameter(s), got #{given}")
+    end
+    message = "\x17" + MySQLSession.number(number) + RUN_ONCE
+    message = message + self.bind(params) if count > 0
+    @busy = true
+    begin
+      self.request(message)
+      result = self.read_result()
+      # A CALL can have more. They are read, since the connection is stuck until they are.
+      while @more
+        self.read_result()
+      end
+      result
+    rescue error: IOError | IndexError
+      self.fail(error)
+    end
+  end
+
+  RUN_ONCE = [0, 1].pack("CV")
+
+  # One result: [rows, affected].
+  def read_result() -> Array
+    head = self.next_packet()
+    first = head.getbyte(0)
+    if first == 0
+      affected = MySQLSession.counted(head, 1)
+      insert_id = MySQLSession.counted(head, affected[1])
+      @insert_id = insert_id[0]
+      self.finish_result(head, insert_id[1])
+      return [[], affected[0]]
+    elsif first == 255
+      @busy = false
+      raise MySQLError.new(self.error_text(head))
+    elsif first == 251
+      raise IOError.new("LOAD DATA LOCAL is not supported")
+    end
+    columns = self.columns(MySQLSession.counted(head, 0)[0])
+    rows = []
+    while true
+      @at = __diamond_mysql_rows(@buffer, @at, columns, rows)
+      if __diamond_mysql_rows(@buffer, @at, 1, nil) < 0
+        # A row that is only partly here is decoded once the rest of it is.
+        self.fill(self.missing())
+        next
+      end
+      last = self.next_packet()
+      if last.getbyte(0) == 255
+        @busy = false
+        raise MySQLError.new(self.error_text(last))
+      elsif last.getbyte(0) != 254
+        raise IOError.new("unexpected reply from the server")
+      end
+      self.finish_result(last, 3)
+      # The C client's count for a statement that returns rows.
+      return [rows, -1]
+    end
+  end
+
+  def finish_result(packet, status_at)
+    @more = MySQLSession.little_endian(packet, status_at, 2) & MORE_RESULTS != 0
+    @busy = @more
+  end
+
+  # The values of an execute request: a bit per NULL, a 1, the types, then the values.
+  def bind(params) -> String
+    types = "\x01"
+    values = ""
+    nulls = nil
+    index = 0
+    count = params.length()
+    while index < count
+      value = params[index]
+      if value is String
+        types = types + TEXT_TYPE
+        values = values + MySQLSession.sized(value)
+      elsif value is Int && value >= SMALLEST && value <= LARGEST
+        types = types + INT_TYPE
+        values = values + MySQLSession.wide_number(value)
+      elsif value == nil
+        types = types + NULL_TYPE
+        nulls = [0] * ((count + 7) / 8) if nulls == nil
+        nulls[index / 8] = nulls[index / 8] | (1 << (index % 8))
+      elsif value is Float
+        types = types + FLOAT_TYPE
+        values = values + [value].pack("E")
+      elsif value is Bool
+        types = types + BOOL_TYPE
+        values = values + (value ? "\x01" : NUL)
+      else
+        raise TypeError.new("unsupported MySQL parameter type at position #{index + 1}")
+      end
+      index = index + 1
+    end
+    bitmap = nulls == nil ? NUL * ((count + 7) / 8) : nulls.pack("C*")
+    bitmap + types + values
+  end
+
+  # Reading past the end of a packet means the server sent a damaged one.
+  def reason(error) -> String = error is IndexError ? "malformed packet from the server" : error.message()
+
+  def fail(error)
+    self.drop()
+    raise MySQLError.new(self.reason(error))
+  end
+
+  # --- packets ---
+
+  # Sends a command, after the closing of statements nobody needs.
+  def request(body)
+    released = __diamond_statement_release(@releases, nil)
+    if released.length() > 0
+      released.each() do |number| @closing = @closing + self.close_message(number) end
+    end
+    size = body.bytesize()
+    if size < PACKET_MAX
+      @socket.write(@closing + MySQLSession.number(size) + body)
+    else
+      @socket.write(@closing)
+      self.send(body, 0)
+    end
+    @closing = ""
+  end
+
+  def close_message(number) -> String = CLOSE + MySQLSession.number(number)
+
+  CLOSE = [5, 0, 0, 0, 25].pack("C5")
+
+  def send(body, sequence)
+    size = body.bytesize()
+    return @socket.write(MySQLSession.header(size, sequence) + body) if size < PACKET_MAX
+    at = 0
+    while at <= size
+      part = body.byteslice(at, PACKET_MAX)
+      @socket.write(MySQLSession.header(part.bytesize(), sequence % 256) + part)
+      sequence = sequence + 1
+      at = at + PACKET_MAX
+    end
+  end
+
+  # The next whole packet, without its header and joined with the ones that continue it.
+  def next_packet() -> String
+    while (stop = __diamond_mysql_rows(@buffer, @at, 1, nil)) < 0
+      self.fill(self.missing())
+    end
+    start = @at + 4
+    @at = stop
+    raise IOError.new("malformed packet from the server") if stop == start
+    return @buffer.byteslice(start, stop - start) if stop - start <= PACKET_MAX
+    body = ""
+    while start <= stop
+      size = self.size_at(start - 4)
+      body = body + @buffer.byteslice(start, size)
+      start = start + size + 4
+    end
+    body
+  end
+
+  # How many bytes of the next packet, and of its continuation, aren't here yet, as far
+  # as can be told: 0 when it is whole.
+  def missing() -> Int
+    at = @at
+    available = @buffer.bytesize() - at
+    while true
+      return 4 - available if available < 4
+      size = self.size_at(at)
+      return size + 4 - available if available < size + 4
+      return 0 if size < PACKET_MAX
+      at = at + size + 4
+      available = available - size - 4
+    end
+  end
+
+  # Where the next `count` packets end, once they are all here.
+  def reach(count) -> Int
+    while (stop = __diamond_mysql_rows(@buffer, @at, count, nil)) < 0
+      self.fill(1)
+    end
+    stop
+  end
+
+  # Reads until at least `missing` more bytes are here. One long value takes many reads, which
+  # are joined once.
+  def fill(missing)
+    parts = [@buffer.byteslice(@at, @buffer.bytesize() - @at)]
+    while missing > 0
+      part = @socket.readpartial(CHUNK)
+      raise IOError.new("Lost connection to server during query") if part == nil
+      missing = missing - part.bytesize()
+      parts.push(part)
+    end
+    @buffer = parts.join("")
+    @at = 0
+  end
+
+  def size_at(at) -> Int
+    buffer = @buffer
+    buffer.getbyte(at) | (buffer.getbyte(at + 1) << 8) | (buffer.getbyte(at + 2) << 16)
+  end
+
+  # [names, kinds] from `count` column descriptions and their end marker. The same few shapes come
+  # back over and over.
+  def columns(count) -> Array
+    stop = self.reach(count)
+    description = @buffer.byteslice(@at, stop - @at)
+    @at = stop
+    @at = self.reach(1)
+    known = @shapes[description]
+    return known if known != nil
+    names = []
+    kinds = []
+    at = 0
+    count.times() do
+      # Catalog, schema, table and its real name come before the column's name; its real name and a
+      # fixed-size part follow.
+      field = at + 4
+      4.times() do field = MySQLSession.after_text(description, field) end
+      name = MySQLSession.counted(description, field)
+      names.push(description.byteslice(name[1], name[0]))
+      fixed = MySQLSession.after_text(description, MySQLSession.after_text(description, field)) + 1
+      type = description.getbyte(fixed + 6)
+      flags = MySQLSession.little_endian(description, fixed + 7, 2)
+      decimals = description.getbyte(fixed + 9)
+      kinds.push(type | (flags & UNSIGNED != 0 ? 256 : 0) | (decimals << 16))
+      at = at + 4 + MySQLSession.little_endian(description, at, 3)
+    end
+    @shapes = {} if @shapes.length() >= CACHED_SHAPES
+    @shapes[description] = [names, kinds]
+    [names, kinds]
+  end
+
+  # An error packet's text, after its number and a "#" with the SQLSTATE.
+  def error_text(packet) -> String
+    at = packet.byteslice(3, 1) == "#" ? 9 : 3
+    packet.byteslice(at, packet.bytesize() - at)
+  end
+
+  def nul_after(text, at) -> Int
+    at = at + 1 while at < text.bytesize() && text.getbyte(at) != 0
+    at
+  end
+
+  # --- numbers ---
+
+  def self.little_endian(text, at, width) -> Int
+    raise IOError.new("malformed packet from the server") if at + width > text.bytesize()
+    return text.getbyte(at) | (text.getbyte(at + 1) << 8) if width == 2
+    value = 0
+    while width > 0
+      width = width - 1
+      value = (value << 8) | text.getbyte(at + width)
+    end
+    value
+  end
+
+  # A number in the protocol's variable width. Returns [the number, where it ends].
+  def self.counted(text, at) -> Array
+    first = text.getbyte(at)
+    raise IOError.new("malformed packet from the server") if first == nil
+    return [first, at + 1] if first < 251
+    width = first == 252 ? 2 : (first == 253 ? 3 : 8)
+    [MySQLSession.little_endian(text, at + 1, width), at + 1 + width]
+  end
+
+  def self.after_text(text, at) -> Int
+    size = MySQLSession.counted(text, at)
+    size[0] + size[1]
+  end
+
+  def self.sized(text) -> String
+    size = text.bytesize()
+    return MySQLSession.byte(size) + text if size < 251
+    return [252, size].pack("Cv") + text if size < 65536
+    return [253, size & 255, size >> 8].pack("CCv") + text if size < 16777216
+    [254, size].pack("CQ<") + text
+  end
+
+  def self.header(size, sequence) -> String
+    return MySQLSession.number(size) if sequence == 0
+    MySQLSession.number(size | (sequence << 24))
+  end
+
+  def self.byte(value) -> String = BYTES[value]
+
+  # 32 bits, least significant first. Array#pack does the same several times slower.
+  def self.number(value) -> String
+    bytes = BYTES
+    bytes[value & 255] + bytes[(value >> 8) & 255] + bytes[(value >> 16) & 255] + bytes[(value >> 24) & 255]
+  end
+
+  # 64 bits, negative numbers too.
+  def self.wide_number(value) -> String = MySQLSession.number(value) + MySQLSession.number(value >> 32)
+end

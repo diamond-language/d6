@@ -916,7 +916,7 @@ types have operators built into the VM instead:
 
 `<<` binds tighter than comparisons and looser than `+` and `-`:
 `1 + 2 << 3` is `(1 + 2) << 3`, as in Ruby. Any other left operand raises
-`TypeError`. Other native types, such as `Hash`, `File` or `SQLite3`, have no
+`TypeError`. Other native types, such as `Hash`, `File` or `Regexp`, have no
 operators.
 
 `>>`, `&`, `|` and `^` are bitwise operators on `Int` only, not overloadable.

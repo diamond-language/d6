@@ -12,7 +12,6 @@ Pheint, Skindicate, application fixtures or external services.
 | `runtime_workflow_control` | Ordered side effects across spread and keyword arguments, safe-navigation short circuit, cleanup during return, retry and captures |
 | `runtime_workflow_regex` | Invalid-pattern recovery, multibyte/optional captures, failed-match state, expression reuse and JSON serialization |
 | `runtime_workflow_dispatch` | Included-module calls through subclass overrides, escaped self-capturing closures and dynamic method invocation |
-| `sqlite3_workflow_recovery` | Reuse prepared statements after bind/uniqueness failures; rollback and subsequent commit without stale bindings |
 | `process_workflow_streams` | Drain both large stdout/stderr pipes, preserve failure status and bytes, isolate per-child environment and feed large stdin |
 | `channel_workflow_payloads` | Structured payload copies across a thread, independent mutation, Unicode/false/nil preservation and drain-before-close |
 | `file_workflow_atomic` | Binary publish/copy, refusal to overwrite, rename replacement and temporary-file cleanup on failed publish |

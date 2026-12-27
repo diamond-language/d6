@@ -1,0 +1,21 @@
+def hex(bytes: String) -> String
+  digits = bytes.bytes().map() do |byte| byte.to_s(16).rjust(2, "0") end
+  digits.join("")
+end
+
+# RFC 7914, section 11, and the RFC 6070 inputs under SHA-256.
+puts(hex(PBKDF2.sha256("passwd", "salt", 1, 64)))
+puts(hex(PBKDF2.sha256("Password", "NaCl", 80000, 64)))
+puts(hex(PBKDF2.sha256("password", "salt", 4096)))
+puts(hex(PBKDF2.sha256("pass" + 0.chr() + "word", "sa" + 0.chr() + "lt", 4096, 16)))
+
+[[1, "salt", 1, 32], ["p", "salt", "1", 32], ["p", "salt", 0, 32], ["p", "salt", 1, 0],
+ ["p", "salt", 1, 1025]].each() do |bad|
+  begin
+    PBKDF2.sha256(bad[0], bad[1], bad[2], bad[3])
+    puts("no raise")
+  rescue error: StandardError
+    puts("#{error.class()}: #{error.message()}")
+  end
+end
+puts("pbkdf2 ok")

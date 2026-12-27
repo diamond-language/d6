@@ -13,6 +13,7 @@ module ActiveRecord
     ## Moving credit between accounts: both writes happen or neither does.
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_wallets(db)
     ##   db.execute("CREATE TABLE wallets (id INTEGER PRIMARY KEY, credits INTEGER)")
@@ -86,6 +87,7 @@ module ActiveRecord
     ## An order that still goes through when its optional gift-wrap step fails:
     ## ```ruby
     ## require_cut "active_record"
+    ## require_cut "sqlite3"
     ##
     ## def create_order_lines(db)
     ##   db.execute("CREATE TABLE order_lines (item TEXT)")
