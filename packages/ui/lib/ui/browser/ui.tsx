@@ -1,6 +1,14 @@
 // The shared components, from the d6 `ui` cut: copy them, don't edit them here. ui.css styles them, and the
 // app's CSS variables theme them. They set no style attributes, so they work under a `style-src 'self'` CSP.
-import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "error";
 
@@ -376,6 +384,7 @@ export function AuthLayout({
   description,
   children,
   footer,
+  corner,
 }: {
   brand: ReactNode;
   art: ReactNode;
@@ -383,11 +392,14 @@ export function AuthLayout({
   description?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
+  /** Sits in the top right corner: a `ThemeToggle`, say. */
+  corner?: ReactNode;
 }) {
   return (
     <main className="ui-auth">
       <div className="ui-auth-art">{art}</div>
       <div className="ui-auth-content">
+        {corner && <div className="ui-auth-corner">{corner}</div>}
         <div className="ui-auth-card">
           <div className="ui-auth-brand">{brand}</div>
           <h1>{title}</h1>
@@ -397,6 +409,86 @@ export function AuthLayout({
         </div>
       </div>
     </main>
+  );
+}
+
+// ---- Light and dark
+
+type Theme = "light" | "dark";
+const THEME_KEY = "theme";
+const THEME_CHANGED = "ui-theme-changed";
+
+const systemPrefersDark = () => window.matchMedia("(prefers-color-scheme: dark)");
+
+function systemTheme(): Theme {
+  return systemPrefersDark().matches ? "dark" : "light";
+}
+
+function chosenTheme(): Theme | null {
+  const chosen = localStorage.getItem(THEME_KEY);
+  return chosen === "light" || chosen === "dark" ? chosen : null;
+}
+
+function currentTheme(): Theme {
+  return chosenTheme() ?? systemTheme();
+}
+
+function showTheme() {
+  const chosen = chosenTheme();
+  if (chosen) document.documentElement.dataset.colorScheme = chosen;
+  else delete document.documentElement.dataset.colorScheme;
+  // A phone colors the bar around the page by these.
+  const page = getComputedStyle(document.body).backgroundColor;
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.setAttribute("content", page);
+  }
+  window.dispatchEvent(new Event(THEME_CHANGED));
+}
+
+/**
+ * Shows the theme the person chose with `ThemeToggle`, or the system's until they choose, and keeps up
+ * with a change in either. Call it once, before the first render, so the page never starts in the wrong one.
+ */
+export function startTheme() {
+  showTheme();
+  systemPrefersDark().addEventListener("change", showTheme);
+  window.addEventListener("storage", (event) => {
+    if (event.key === THEME_KEY || event.key === null) showTheme();
+  });
+}
+
+function onThemeChange(changed: () => void) {
+  window.addEventListener(THEME_CHANGED, changed);
+  return () => window.removeEventListener(THEME_CHANGED, changed);
+}
+
+/** Switches between light and dark. Choosing what the system has goes back to following the system. */
+export function ThemeToggle({ className }: { className?: string }) {
+  const theme = useSyncExternalStore(onThemeChange, currentTheme);
+  const other = theme === "dark" ? "light" : "dark";
+
+  function choose() {
+    if (other === systemTheme()) localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, other);
+    showTheme();
+  }
+
+  return (
+    <IconButton label={`Switch to the ${other} theme`} className={className} onClick={choose}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d={
+            theme === "dark"
+              ? "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+              : "M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"
+          }
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </IconButton>
   );
 }
 

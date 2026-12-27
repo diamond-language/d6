@@ -9,8 +9,8 @@ come only in minor releases, marked **Breaking** here.
 
 ### Added
 
-- The new `ui` cut 0.1.1 holds React components and a stylesheet for a web app to copy: buttons,
-  fields, dialogs, notices, page parts and a sign-in frame. An app themes them with one set of CSS
+- The new `ui` cut 0.2.0 holds React components and a stylesheet for a web app to copy: buttons,
+  fields, dialogs, notices, page parts, a sign-in frame and a light and dark toggle. An app themes them with one set of CSS
   variables, and its own CSS always wins.
 - `Logger.app` in the `logger` cut 0.6.4 writes an app's log to a file named after its environment,
   such as `log/production.log`, beside the program. `Logging::QueryTimer` adds each request's number of

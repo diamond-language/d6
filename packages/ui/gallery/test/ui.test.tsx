@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import {
@@ -9,9 +9,12 @@ import {
   ConfirmDialog,
   Dialog,
   Notice,
+  startTheme,
   TextField,
+  ThemeToggle,
 } from "../../lib/ui/browser/ui";
 import { Gallery } from "../Gallery";
+import { system } from "./setup";
 
 describe("Button", () => {
   it("doesn't submit a form unless told to, and can't be pressed while busy", async () => {
@@ -171,4 +174,52 @@ describe("ConfirmDialog", () => {
 it("sets no style attributes, which a strict CSP would refuse", () => {
   const { container } = render(<Gallery theme="summit" page="components" />);
   expect(container.querySelectorAll("[style]")).toHaveLength(0);
+});
+
+describe("ThemeToggle", () => {
+  const shown = () => document.documentElement.dataset.colorScheme;
+  const toggle = () => screen.getByRole("button", { name: /^Switch to the/ });
+
+  afterEach(() => {
+    localStorage.clear();
+    system.matches = false;
+  });
+
+  it("follows the system until someone chooses, and again once they choose the same", async () => {
+    system.matches = true;
+    startTheme();
+    render(<ThemeToggle />);
+    expect(shown()).toBeUndefined();
+    expect(toggle()).toHaveAccessibleName("Switch to the light theme");
+
+    await userEvent.click(toggle());
+    expect(shown()).toBe("light");
+    expect(localStorage.getItem("theme")).toBe("light");
+    expect(toggle()).toHaveAccessibleName("Switch to the dark theme");
+
+    await userEvent.click(toggle());
+    expect(shown()).toBeUndefined();
+    expect(localStorage.getItem("theme")).toBeNull();
+  });
+
+  it("starts with the choice from last time, and follows one made in another tab", () => {
+    localStorage.setItem("theme", "dark");
+    startTheme();
+    render(<ThemeToggle />);
+    expect(shown()).toBe("dark");
+
+    localStorage.setItem("theme", "light");
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "theme" })));
+    expect(shown()).toBe("light");
+    expect(toggle()).toHaveAccessibleName("Switch to the dark theme");
+  });
+
+  it("notices the system changing", () => {
+    startTheme();
+    render(<ThemeToggle />);
+    expect(toggle()).toHaveAccessibleName("Switch to the dark theme");
+    system.matches = true;
+    act(() => void system.dispatchEvent(new Event("change")));
+    expect(toggle()).toHaveAccessibleName("Switch to the light theme");
+  });
 });
