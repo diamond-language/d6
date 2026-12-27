@@ -302,8 +302,6 @@
         "http": "^0.2.8"
       },
       "name": "opentelemetry",
-      "published_sha256": "e0fa4b1eefe3f4f049eebc8b9aa5bb51dc335d7d7eaf40e554e05b17ca6d9c0e",
-      "published_size": 85504,
       "sha256": "36b6d0cd95b687e0efdb1db1966f8c1116d1a320d4ef5db6d8fb03a825d9241e",
       "size": 85504,
       "version": "0.2.0"
