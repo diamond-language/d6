@@ -424,4 +424,4 @@ fragments cannot exhaust the stack).
 
 The parser refuses a document nested more than `GraphQL::Language::Parser.max_nesting()` (20) levels deep, counting selection sets,
 list and object literals and list types, with a parse error. Parsing, validation and execution recurse once per level and a call
-stack is only about 90 frames deep (a request handler runs on a fiber), so an unbounded document would otherwise crash the server.
+stack is only 150 frames deep on a fiber, where a request handler runs, so an unbounded document would otherwise crash the server.

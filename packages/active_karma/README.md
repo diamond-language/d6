@@ -4,7 +4,7 @@ Project trust signals into a persona state with write and visibility decisions.
 
 ## Installation
 
-`active_karma` is not published to the registry yet. Until it is, copy `packages/active_karma` from a checkout of the [d6 repository](https://github.com/diamond-language/d6) into your project as `cuts/active_karma/`, then load it with `require_cut "active_karma"`. `facet install` and `facet update` leave hand-copied cuts in place.
+`active_karma` is not in the registry. To use it, copy `packages/active_karma` from a checkout of the [d6 repository](https://github.com/diamond-language/d6) into your project as `cuts/active_karma/`, then load it with `require_cut "active_karma"`. `facet install` and `facet update` leave hand-copied cuts in place.
 
 ## Usage
 
@@ -31,8 +31,10 @@ state = ActiveKarma::Projector.project(events)
 state.blocked?()            # => true
 state.can_write?()          # => false
 
-ActiveKarma::Projector.project([{"event_type": ActiveKarma::Signal::MANUALLY_CLEARED, "created_at": 3000}]).normal?()
-# => true: MANUALLY_CLEARED resets every dimension
+# MANUALLY_CLEARED resets every dimension.
+events.push({"event_type": ActiveKarma::Signal::MANUALLY_CLEARED, "created_at": 3000})
+state = ActiveKarma::Projector.project(events)
+state.normal?()             # => true
 
 ActiveKarma::PersonaState.default()   # the zero-signal baseline: normal, allowed, visible
 ```

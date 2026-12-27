@@ -205,7 +205,7 @@ puts(nickname)                  # => ada
   and empty collections are *true*. Blocks end with `end`, not a dedent.
 - **JavaScript**: there is no `undefined`, no `===`, and no implicit
   conversion: `"1" + 1` raises an error instead of producing `"11"`.
-- **Ruby**: calls need parentheses, strings need double quotes, and strings
+- **Ruby**: calls need parentheses, blocks are always `do ... end`, and strings
   are immutable, so there is no `<<` or `gsub!`.
 
 Next: [Control flow](control-flow.md).

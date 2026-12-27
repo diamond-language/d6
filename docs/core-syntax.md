@@ -237,12 +237,23 @@ Matching follows Ruby's `===` rules:
 
 - A `Range` tests whether the subject is inside it.
 - A `Regexp` searches a String subject.
-- A user class name matches instances of the class or its subclasses.
+- A class name matches its instances and those of its subclasses. Built-in types work the
+  same way: `when Int`, `when String`.
 - Anything else uses equality with the pattern as receiver, so a class can
   customize matching with `def ==(value)`.
 
-Native type names such as `String` can't be patterns, because native types are
-not classes.
+```ruby
+def describe(value)
+  case value
+  when Int then "a number"
+  when /^#/ then "a comment"
+  when String then "text"
+  else "something else"
+  end
+end
+describe(5)          # => "a number"
+describe("# note")   # => "a comment"
+```
 
 ### Array patterns
 

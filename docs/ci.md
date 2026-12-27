@@ -140,8 +140,7 @@ version and `~` sorts a development build before its release.
 ## Timeout budgets
 
 The reference durations below come from earlier successful runs, including setup
-and teardown. They exclude the November 10 mirror delays described above and
-are not upper bounds on current successful runs. Timeouts leave room for runner
+and teardown. They are not upper bounds on current successful runs. Timeouts leave room for runner
 and mirror variation:
 
 | Job | Earlier reference duration | Timeout |

@@ -19,8 +19,8 @@ An instance holds:
 - its field count and the fields themselves, as `DiamondValue`s.
 
 A class's metadata holds its name, optional superclass, method table and ordered table of
-instance variable names. Classes belong to the compiled program, not the heap: a class isn't an
-ordinary object (see [Metaprogramming boundaries](#metaprogramming-boundaries)).
+instance variable names. Classes belong to the compiled program, not the heap: a class
+value is a small handle to it (see [Metaprogramming boundaries](#metaprogramming-boundaries)).
 
 ## Fields
 
@@ -120,7 +120,7 @@ Not implemented:
 
 - **General `eval`.** `compile_method` only makes method bodies with no captures, never code
   running in the caller's scope.
-- **Classes as ordinary objects.** A class can't be stored in a variable or passed around; it
-  appears as a value only as `self` in a class method and as a `case`/`when` pattern. Making
-  classes instances of `Class` was decided against; the roadmap's "Explicitly deferred" section
-  says why.
+- **Classes made at run time.** A class is a value of type `Class` that can be stored, passed and
+  called on ([classes as values](api/object.md#classes-as-values)), but a program can't build a new
+  class while it runs or look one up from a computed name. The roadmap's "Explicitly deferred"
+  section says why.

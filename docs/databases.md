@@ -191,7 +191,7 @@ Lifetimes:
   statement inside a transaction sends no SQL on that transaction.
 - PostgreSQL statement names starting with `d6_statement_` are reserved.
 
-Prepare new statements when you replace a connection. Arel 0.35.7 caches statements on the
+Prepare new statements when you replace a connection. Arel caches statements on the
 connection that prepared them, and executes directly when a connection has no `prepare`.
 See the [Database API reference](api/database.md#statement).
 
