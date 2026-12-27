@@ -244,8 +244,9 @@ bool diamond_function_set_register_known_class(DiamondFunction *function,size_t 
     if(reg>=function->register_known_class_count) {
         uint16_t *table=realloc(function->register_known_class,(reg+1)*sizeof *table);
         if(table==nullptr)return false;
-        memset(table+function->register_known_class_count,0,
-            (reg+1-function->register_known_class_count)*sizeof *table);
+        /* The registers skipped over have no fact. 0 would say class 0. */
+        for(size_t skipped=function->register_known_class_count;skipped<reg;skipped++)
+            table[skipped]=DIAMOND_NO_CLASS;
         function->register_known_class=table;
         function->register_known_class_count=(uint16_t)(reg+1);
     }
