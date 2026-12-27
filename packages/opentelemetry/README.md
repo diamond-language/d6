@@ -127,7 +127,9 @@ never its SQL, the root field of a GraphQL request and never its text, and the c
 It has the `request_id` that `RequestLogging` writes on each log line, which is where to look for the rest. The
 [`graphql`](https://github.com/diamond-language/d6/tree/main/packages/graphql) cut times its stages, and the fields that take a millisecond or more, from 0.4.5 on.
 
-A trace keeps 200 steps and says how many it left out in `trace.steps_left_out`.
+A trace keeps 200 steps and says how many it left out in `trace.steps_left_out`. Between sends each worker keeps 300 steps in
+all, about 20 ordinary requests. When a busy server has more, it drops the fastest requests and sends the slowest. The metrics
+still count every request.
 
 nginx can start the trace with its [OpenTelemetry module](https://nginx.org/en/docs/ngx_otel_module.html), so that one trace shows
 the time in both. Set `otel_trace_context inject;` there, which replaces what a client sent, and

@@ -4,7 +4,7 @@ module OpenTelemetry
   # `environment` is ENV, or a Hash in a test. A bad value is reported once on standard error
   # and its default used, since a monitoring setting must not stop a program.
   class Config
-    VERSION = "0.2.0"
+    VERSION = "0.2.1"
 
     # A random (version 4) UUID.
     def self.uuid() -> String

@@ -17,7 +17,7 @@ come only in minor releases, marked **Breaking** here.
   database queries and their time to its log line, and logs slow queries.
 - `RequestLogging.fold_repeats` in the `logger` cut 0.6.5 keeps polling out of a server's log: a request
   a client keeps repeating is logged once in a while, with a count, unless it fails or is slow.
-- The new `opentelemetry` cut 0.2.0 sends a program's metrics and traces to any performance monitoring service
+- The new `opentelemetry` cut 0.2.1 sends a program's metrics and traces to any performance monitoring service
   that takes OpenTelemetry's open protocol, such as New Relic, Datadog or Grafana. It has counters,
   gauges and histograms, measures HTTP requests, GraphQL requests, database queries, mail and the process, and
   shows the steps inside a slow request. The standard `OTEL_*` variables configure it, and without an
