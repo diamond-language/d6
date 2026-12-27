@@ -147,7 +147,7 @@ Build and install the interpreter, the package manager (`facet`), the language
 server and the debug adapter:
 
 ```sh
-git clone --branch v2.6.1 https://github.com/diamond-language/d6.git
+git clone --branch v2.6.2 https://github.com/diamond-language/d6.git
 cd d6
 make release facet lsp dap
 make install PREFIX=$HOME/.local
