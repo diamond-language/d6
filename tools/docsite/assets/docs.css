@@ -220,6 +220,8 @@ a:hover { text-decoration: underline; }
 .prose th, .prose td { padding: 8px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-soft); }
 .prose th { background: var(--bg-raised); font-weight: 600; }
 .prose tr:last-child td { border-bottom: 0; }
+/* A code word keeps whole in a table: the column grows, and a wide table scrolls in its frame. */
+.prose td code, .prose th code { overflow-wrap: break-word; }
 
 /* ---- Previous / next and edit link ---- */
 

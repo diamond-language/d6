@@ -44,7 +44,7 @@ run_cases_abs="$(realpath ./build/run_cases)"
 # saying so; a release build prints the bare version. A build from a git
 # checkout other than the clean release tag adds its revision first
 # (tools/version_suffix.sh).
-expected_version="d6 2.6.1"
+expected_version="d6 2.6.2"
 actual="$($diamond --version)"
 debug_note=" (debug build: unoptimized, much slower than \`make release\`)"
 version_part="${actual%"$debug_note"}"
@@ -2286,6 +2286,7 @@ DIAMOND_BIN="$diamond" bash tests/signal_interrupt.sh
 DIAMOND_BIN="$diamond" bash tests/supervisor_stdin.sh
 bash tests/signal_threads.sh "$diamond"
 DIAMOND_BIN="$diamond" bash tests/sleep_signal.sh
+DIAMOND_BIN="$diamond" bash tests/signal_loops.sh
 "$diamond" tests/native_members_test.d6
 
 # STDIN.raw, STDOUT.winsize, STDIN.readpartial and a WINCH trap with no terminal

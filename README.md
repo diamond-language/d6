@@ -3,30 +3,14 @@
 [![Version](https://img.shields.io/github/v/tag/diamond-language/d6?label=version&color=blue)](https://github.com/diamond-language/d6/tags)
 [![Build status](https://github.com/diamond-language/d6/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/diamond-language/d6/actions/workflows/ci.yml)
 
-d6, formerly Diamond, is an object-oriented language with gradual, checked static typing,
-compiled to a register-bytecode VM written in C23 (with an optional x86-64
-JIT). It builds to one standalone executable, and runs in your browser at
-[rolld6.codes](https://rolld6.codes).
+d6 is an object-oriented language with blocks, mixins and types you can add where you want
+them checked. It compiles to bytecode for a small VM written in C23, with an optional x86-64
+JIT, and `d6 build` turns a program into one executable. Try it in your browser at
+[rolld6.codes](https://rolld6.codes). It used to be called Diamond.
 
-[d6 2.6.1](docs/release-2.6.1.md) fixes method calls that failed in compiled code when the JIT
-is on.
-
-[d6 2.6.0](docs/release-2.6.0.md) warns when a program opens a database without its cut, which
-d6 3.0 will require, and ships a tarball that runs on any Linux.
-
-[d6 2.5.2](docs/release-2.5.2.md) fixes `dig` past the end of an Array. Since 2.5.1 the
-arel cut has also fixed SQL injection through `Arel.function` (run `facet update`).
-
-[d6 2.5.1](docs/release-2.5.1.md) fixes a hang after a failed MySQL or MariaDB statement.
-
-[d6 2.5.0](docs/release-2.5.0.md) adds Linux desktop windows and build
-feature checks in facet. To build a desktop app with HTML and JavaScript,
-install the matching `d6-lang-window` package and run `facet add window`
-in your project. The [window guide](packages/window/README.md) walks through
-calling d6 from a page.
-
-For direct calls to C libraries, the experimental [ffi cut](packages/ffi/README.md)
-requires a source build with `FFI=1`. Release binaries leave it disabled.
+The latest release is [2.6.2](docs/release-2.6.2.md). `main` is on its way to
+[3.0](https://github.com/diamond-language/d6/blob/main/docs/release-3.0.0.md), which moves the database drivers into cuts and lets every build
+call C libraries. The [changelog](CHANGELOG.md) has the rest.
 
 ```ruby
 class Counter
@@ -59,21 +43,16 @@ package ecosystem are its own.
   not `Foo.new`. There is no bare-call form.
 - **Types are optional but real.** Annotations, union types with nil
   narrowing, generics, and structural interfaces (no `implements` -- any
-  class with a matching method satisfies one) are all checked at compile
-  time, not just documentation.
-- **Compiled, not just interpreted.** Source goes through a real Pratt
-  compiler to register bytecode, run on a VM with inline caches, object
-  shapes, quickening, and an opt-in x86-64 JIT. `d6 build` produces a
-  standalone executable, no separate interpreter or `.d6` file needed at run
-  time, and no C compiler needed to build it; with a target kit it cross-compiles,
-  and with a musl kit it links fully statically.
+  class with a matching method satisfies one). A mismatch the compiler can prove is a
+  compile error, and the rest is checked when the program runs.
+- **One file to deploy.** `d6 build` makes a standalone executable, without a C
+  compiler, that needs no interpreter or `.d6` file on the machine it runs on. It can
+  build for another CPU, and into a fully static binary.
 - **Concurrency doesn't share mutable state.** Threads use isolated heaps;
   values are copied across boundaries instead of shared. A `Channel` gives
-  threads an ongoing mailbox, and a `Supervisor` restarts a crashed worker
-  automatically (Erlang's `one_for_one`, not exception handling).
-- **A sandbox mode is built into the language itself**
-  (`d6 --sandbox`), not bolted on: denies filesystem, network, and
-  subprocess access for running untrusted code.
+  threads an ongoing mailbox, and a `Supervisor` restarts a worker that crashes.
+- **A sandbox.** `d6 --sandbox` runs a program without access to files, the network,
+  other programs or C libraries.
 - **No general `eval`.** `ClassName.compile_method` compiles a capture-free
   method body from a source string; there's no arbitrary code evaluation in
   the calling scope.
@@ -86,13 +65,7 @@ installing it to a tested project built into a standalone executable. Each
 (Ubuntu 26.04 and 24.04, Debian 13) and `.rpm` (Fedora 44 and 45) packages and a static tarball for mise or unpacking
 on any Linux, each for x86-64 and arm64.
 
-`.d6` is the default and preferred extension for d6 source files; compiled bytecode
-caches use `.d6c` and live in `~/.cache/d6` (docs/caching.md). Backward
-compatibility with `.di` source files is retained
-for existing projects and published cuts. Use `.d6` for new files to avoid
-colliding with D interface files and to get automatic editor recognition.
-When both `helper.d6` and `helper.di` exist, `require "helper"` loads
-`helper.d6`; see the [import precedence example](docs/core-syntax.md#source-files-and-imports).
+To build it from source, install the [dependencies](CONTRIBUTING.md#build-and-test), then:
 
 ```sh
 make
@@ -110,14 +83,8 @@ builds):
 ./app
 ```
 
-Try it without installing anything: the REPL at [rolld6.codes](https://rolld6.codes)
-runs the interpreter as WebAssembly (`wasm/build.sh`, see
-[docs/internal/wasm.md](docs/internal/wasm.md)).
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for required system dependencies
-(per-platform install commands), build/test targets, and the loopback-network
-and sanitizer/ptrace notes relevant to running in a container or agent
-sandbox.
+Source files end in `.d6`. The older `.di` still works
+([source files and imports](docs/core-syntax.md#source-files-and-imports)).
 
 ## Repository layout
 
@@ -127,19 +94,10 @@ sandbox.
 - `tests/`: executable cases and native/differential harnesses
 - `lsp/`: language server; `dap/`: Debug Adapter Protocol server
 - `editors/vscode/`: editor extension
-- `packages/`: independently consumable d6 libraries (HTTP, Rack-style
-  middleware, Arel-style SQL builder, ActiveRecord-style ORM, GraphQL, ...)
-- [`examples/`](examples/README.md), `applications/`: runnable sample apps, from a two-table CRUD
-  app and a WebSocket chat room to a standalone log-summary CLI and a
-  from-scratch GPT-style transformer, plus smaller tours of one area each:
-  `agenda` (Time and calendars), `calc` (parsing and pattern matching), `generators` (fibers), `grades`
-  (the type system), `kvstore` (TCP and IO.poll), `ledger`
-  (the object model), `markdown` (strings and Regexp), `models`
-  (metaprogramming), `parallel`
-  (threads, channels, supervisors), `task_board` (a Mjolnir-backed terminal board),
-  `taskrun` (processes), and `vault`
-  (crypto and encoding); `make test-examples` runs the standalone tours, and
-  `make test-task-board` checks the task board
+- `packages/`: the cuts published from this repository: web servers and clients, GraphQL,
+  databases, SQL and data mapping, sign-in, jobs, terminal and desktop programs, and more
+- [`examples/`](examples/README.md): applications and short programs to run and read
+- `applications/`: the cut registry, and an example GraphQL application
 - `fuzz/`: compiler, bytecode-execution and differential (interpreter vs JIT)
   fuzz targets
 - `wasm/`: WebAssembly build script, REPL driver and browser module

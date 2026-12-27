@@ -5,6 +5,16 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## 2.6.2
+
+Released 2026-12-27. See the [release notes](docs/release-2.6.2.md) and
+[download packages](https://github.com/diamond-language/d6/releases/tag/v2.6.2).
+
+### Fixed
+
+- With the JIT on (`DIAMOND_JIT=1`), a program ignored trapped signals such as `SIGTERM` while it ran a compiled
+  loop, so a busy one could only be killed.
+
 ## 2.6.1
 
 Released 2026-12-27. See the [release notes](docs/release-2.6.1.md) and

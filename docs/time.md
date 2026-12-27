@@ -133,7 +133,7 @@ repeated one is the first of the two (01:30 EDT, not EST, on 2026-11-01).
 Calendar movement and boundaries stay in the zone, as they do for local time.
 
 The zones come from the system's zoneinfo files (the `tzdata` package):
-`` if it is set to an absolute path, else `/usr/share/zoneinfo`. A zone
+`$TZDIR` if it is set to an absolute path, else `/usr/share/zoneinfo`. A zone
 is read once per process, the first time a program names it. An unknown name,
 or a file that is not a zone, raises `ArgumentError`; names may not leave the
 zoneinfo directory, and the leap-second `right/` zones are not offered. Instants
@@ -329,6 +329,3 @@ changing the system clock neither stretches nor shortens it
 - No free-form or locale-dependent parsing.
 - No numeric month/year duration because those units need a reference date;
   use calendar movement on a `Time` value.
-
-For lower-level implementation-adjacent I/O reference material, see
-[I/O and native services](io.md).

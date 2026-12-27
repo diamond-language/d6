@@ -429,6 +429,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `graphsql` | GraphQL-aware SQL selection and association preloading |
 | `gremlin` | Concurrent fiber-based HTTP server with [keep-alive and timing events](networking.md#gremlin-http-and-timing) |
 | `http` | HTTP server and client with reusable sessions and [custom transports](networking.md#http-and-websocket-client-transports) |
+| `gtk4` | Native GTK 4 forms on Linux, through FFI |
 | `heimdall` | Accounts for GraphQL apps on mjolnir: passwords, sessions, reset and verify tokens, rate limits, a mail outbox and `@auth` |
 | `html` | Parse HTML into a tree and query it with CSS selectors |
 | `jobs` | Durable database-backed background jobs |
