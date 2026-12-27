@@ -697,7 +697,7 @@ pre-migration nginx/Caddy configs are in `/root/proxy-migration-20260925T050335Z
 
 ## Monitoring
 
-Goblin, Pheint, Skindicate 4 and Summit send metrics and request traces to New Relic with the `opentelemetry` cut. The
+Goblin, Pheint, Skindicate 4, Summit and WhatUp send metrics and request traces to New Relic with the `opentelemetry` cut. The
 license key and the other `OTEL_*` settings are in each one's `/etc/NAME/NAME.env` (root, 0600).
 
 nginx traces the requests it passes to the apps with its own [OpenTelemetry module](https://nginx.org/en/docs/ngx_otel_module.html),

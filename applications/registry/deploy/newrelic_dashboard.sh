@@ -74,9 +74,10 @@ GraphQL|line|6|SQL statement time, 95th percentile (s)|SELECT percentile(db.clie
 Traces|table|12|Slowest requests|SELECT duration.ms, service.name, name, request_id, trace.id FROM Span WHERE span.kind = 'server' AND service.name != 'nginx' AND duration.ms > 100 SINCE 1 day ago LIMIT 100
 Traces|line|6|At nginx, 95th percentile (ms)|SELECT percentile(duration.ms, 95) FROM Span WHERE service.name = 'nginx' FACET name TIMESERIES
 Traces|table|6|Steps that take the most time|SELECT sum(duration.ms) AS 'total ms', average(duration.ms) AS 'average ms', count(*) FROM Span WHERE span.kind != 'server' FACET service.name, name LIMIT 50 SINCE 1 day ago
-Contents|table|4|Accounts|SELECT latest(goblin.accounts) AS 'Goblin', latest(summit.accounts) AS 'Summit' FROM Metric SINCE 1 hour ago
-Contents|bar|4|Skindicate accounts|SELECT latest(skindicate.accounts) FROM Metric FACET origin SINCE 1 hour ago
-Contents|bar|4|Pheint accounts|SELECT latest(pheint.accounts) FROM Metric FACET kind SINCE 1 hour ago
+Contents|table|3|Accounts|SELECT latest(goblin.accounts) AS 'Goblin', latest(summit.accounts) AS 'Summit' FROM Metric SINCE 1 hour ago
+Contents|table|3|WhatUp|SELECT latest(whatup.accounts) AS 'accounts', latest(whatup.events) AS 'events', latest(whatup.attendances) AS 'going' FROM Metric SINCE 1 hour ago
+Contents|bar|3|Skindicate accounts|SELECT latest(skindicate.accounts) FROM Metric FACET origin SINCE 1 hour ago
+Contents|bar|3|Pheint accounts|SELECT latest(pheint.accounts) FROM Metric FACET kind SINCE 1 hour ago
 Contents|line|6|Skindicate downloads and favorites|SELECT latest(skindicate.downloads), latest(skindicate.favorites) FROM Metric TIMESERIES SINCE 1 week ago
 Contents|line|6|Goblin messages|SELECT latest(goblin.messages) FROM Metric TIMESERIES SINCE 1 week ago
 Contents|line|4|Mail waiting|SELECT latest(mail.waiting) FROM Metric FACET service.name TIMESERIES
