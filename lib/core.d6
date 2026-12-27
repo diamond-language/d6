@@ -1104,7 +1104,7 @@ end
 # defines -- the same "several methods derived from one" relationship
 # Enumerable has with `each`, just for ordering instead of iteration.
 # `<=>` itself returns Nil for a genuinely incomparable pair (see
-# DIAMOND_OP_COMPARE's own comment, vm.c) rather than raising, so these
+# DIAMOND_OP_COMPARE's own comment, vm_run_chunk.c) rather than raising, so these
 # derived comparisons still end up raising on the very next operator
 # (`nil < 0`) for that case -- no bespoke error handling needed here.
 module Comparable
@@ -1123,7 +1123,7 @@ end
 
 # `1..5` (inclusive) / `1...5` (exclusive) desugar directly to
 # `Range.new(1, 5, false)` / `Range.new(1, 5, true)` at parse time (see
-# compiler.c's range-desugaring branch in parse_precedence) -- Range
+# compiler_expressions.c's range-desugaring branch in parse_precedence) -- Range
 # itself is a plain class here, not a native object, same precedent as
 # StringBuilder. `end` is a reserved keyword, hence `end_value`/`@end`.
 class Range

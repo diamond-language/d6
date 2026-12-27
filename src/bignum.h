@@ -66,7 +66,7 @@ double diamond_bignum_to_double(const DiamondBignum *value);
 uint64_t diamond_bignum_hash(const DiamondBignum *value);
 
 /* Truncating double -> Int/bignum conversion, for to_i on a Float
- * outside int64_t range (see DIAMOND_OP_TO_INT in vm.c). Precondition:
+ * outside int64_t range (see DIAMOND_OP_TO_INT in vm_run_chunk.c). Precondition:
  * `value` is finite. Any finite double already has no fractional part
  * once its magnitude is large enough to need a bignum at all (IEEE-754
  * doubles run out of fractional precision well before 2^63), so this

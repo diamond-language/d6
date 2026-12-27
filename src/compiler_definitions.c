@@ -30,6 +30,7 @@ typedef struct EnclosingScope {
     uint16_t next_register;
     DiamondSpan method;
     bool in_method;
+    bool self_missing;
     bool in_singleton_method;
     bool in_function;
     bool in_block;
@@ -82,6 +83,7 @@ static bool enclosing_scope_save(Compiler *compiler,EnclosingScope *scope) {
     scope->next_register=compiler->next_register;
     scope->method=compiler->current_method;
     scope->in_method=compiler->in_method;
+    scope->self_missing=compiler->self_missing;
     scope->in_singleton_method=compiler->in_singleton_method;
     scope->in_function=compiler->in_function;
     scope->in_block=compiler->in_block;
@@ -174,6 +176,7 @@ static void enclosing_scope_restore(Compiler *compiler,EnclosingScope *scope,
     compiler->last_instruction_offset=SIZE_MAX;
     compiler->current_method = scope->method;
     compiler->in_method = scope->in_method;
+    compiler->self_missing = scope->self_missing;
     compiler->in_singleton_method = scope->in_singleton_method;
     compiler->in_function=scope->in_function;
     compiler->in_block=scope->in_block;
@@ -629,7 +632,7 @@ uint16_t compile_block(Compiler *compiler) {
      * block is written somewhere `self` already exists -- materialized
      * into its own register 0 below, the same way a `closure name()
      * ... end` (captures_self) already does; call_closure_helper
-     * (src/vm.c) already shifts real arguments to register 1+ for any
+     * (src/vm_calls.c) already shifts real arguments to register 1+ for any
      * owner_class!=DIAMOND_OWNER_NONE callable, so reusing that exact sentinel
      * here needs no further runtime changes at all. compiler->in_method
      * is deliberately left untouched anywhere in this function (still
@@ -1074,7 +1077,7 @@ static void parse_definition_parameters(Compiler *compiler,DiamondFunction *func
                  * self, exactly like a real method, but (unlike a real
                  * method) its own arity/required_arity are never inflated
                  * to account for that slot -- call_closure_helper's own
-                 * needs_self_slot padding (src/vm.c) still shifts the
+                 * needs_self_slot padding (src/vm_calls.c) still shifts the
                  * *runtime* argument_count/arguments by +1 for it
                  * regardless, so the fixed_count operand here must add
                  * that slot back to line up with what DIAMOND_OP_
@@ -1693,9 +1696,9 @@ static void emit_definition_closure(Compiler *compiler, size_t function_index,
  * eligible for redefine_method/define_method" -- checked as an
  * *exact* value match against a real class index
  * (DIAMOND_OP_REDEFINE_METHOD's own `new_function->owner_class!=
- * class_operand`, src/vm.c) -- and (2) "register 0 is already
+ * class_operand`, src/vm_run_chunk.c) -- and (2) "register 0 is already
  * spoken for, every calling convention that places arguments must
- * skip it" (parameter_offset, computed everywhere in src/vm.c as a
+ * skip it" (parameter_offset, computed throughout src/vm_*.c as a
  * plain `fn->owner_class==DIAMOND_OWNER_NONE?0:1` binary check -- confirmed
  * nowhere in this codebase tests for one *specific* non-DIAMOND_OWNER_NONE
  * value except the assignment sites themselves, so any other
@@ -1717,7 +1720,7 @@ static void emit_definition_closure(Compiler *compiler, size_t function_index,
  * while permanently failing (1)'s exact-match check.
  *
  * One more site needed a matching fix, not just this one:
- * call_closure_helper's own needs_self_slot padding (src/vm.c) --
+ * call_closure_helper's own needs_self_slot padding (src/vm_calls.c) --
  * used by CALL_CLOSURE and tap's block-invocation sites, the only
  * ways a Callable *value* (as opposed to ordinary method dispatch)
  * ever actually runs -- inflates its own arity-bounds check by one
@@ -1755,7 +1758,7 @@ static void enter_definition_body(Compiler *compiler,DiamondFunction *function,D
      * parse_self_class_method_call/DIAMOND_OP_INVOKE_SELF_METHOD, not an
      * ordinary instance-shaped call -- and that opcode reads its class
      * receiver from register 0 unconditionally (confirmed directly in
-     * src/vm.c, not just a compiler convention the way GET_IVAR's own
+     * src/vm_run_chunk.c, not just a compiler convention the way GET_IVAR's own
      * receiver operand is), which is exactly the register this closure's
      * own self-capture materializes into below. Nested any deeper than
      * directly inside the singleton method gets neither, the same
@@ -1765,6 +1768,7 @@ static void enter_definition_body(Compiler *compiler,DiamondFunction *function,D
     compiler->in_singleton_method =
         (at_top_level && module_singleton) ||
         (captures_self && nested_in_singleton_method);
+    compiler->self_missing=!at_top_level && !captures_self && !nested_in_singleton_method;
     compiler->current_loop=nullptr;
     compiler->current_exception=-1;
     compiler->current_retry_target=SIZE_MAX;
@@ -1834,6 +1838,13 @@ static void finish_definition_body(Compiler *compiler,DiamondFunction *function,
     }
 }
 
+bool require_self(Compiler *compiler,DiamondSpan use) {
+    if(!compiler->self_missing)return true;
+    fail(compiler,use,"a nested 'def' has no 'self' -- "
+        "use 'closure name()' to keep the method's");
+    return false;
+}
+
 uint16_t compile_definition(Compiler *compiler, bool captures_self) {
     const bool at_top_level = compiler->function == &compiler->program->entry;
     if(captures_self && !compiler->in_method) {
@@ -1841,6 +1852,7 @@ uint16_t compile_definition(Compiler *compiler, bool captures_self) {
              "closure requires an enclosing method -- no 'self' is available here");
         return 0;
     }
+    if(captures_self&&!require_self(compiler,compiler->current.span))return 0;
     advance_token(compiler);
     bool module_singleton,is_index_operator;
     DiamondSpan name;
@@ -1877,7 +1889,7 @@ uint16_t compile_definition(Compiler *compiler, bool captures_self) {
      * never a nested closure's). A closure nested *immediately* inside a
      * singleton method (`def self.make_patch(); def replacement(...); ...;
      * end; replacement; end`) is a deliberate exception: redefine_method's
-     * patch-factory idiom (vm.c) relies on such a closure carrying the
+     * patch-factory idiom (src/vm_program_builder.c) relies on such a closure carrying the
      * same owner_class/self-register treatment a genuine instance method
      * gets, even though it's just a local closure value -- confirmed by
      * legacy_0093.d6/legacy_0094.d6/legacy_0095.d6, which construct

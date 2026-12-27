@@ -70,7 +70,7 @@ DiamondVmStatus invoke_operator_method(DiamondVm *vm,
 }
 
 /* JIT trampoline for DIAMOND_OP_EQUAL/NOT_EQUAL's general case -- Phase 2e
- * fix, extracted verbatim from that case's own real tail (src/vm.c's
+ * fix, extracted verbatim from that case's own real tail (src/vm_run_chunk.c's
  * EQUAL/NOT_EQUAL case, right after this file's own INT fast path, which
  * the JIT's own compile_equal_op already replicates directly in generated
  * code and never routes through here). The Phase 2d version of this
@@ -212,7 +212,7 @@ DiamondVmStatus case_match_value(DiamondVm *vm,const DiamondChunk *chunk,
  * a real "no such superclass method" error, a separate method table) that
  * silently redirecting through method_missing would be more likely to
  * surprise than help; a class wanting custom behavior there defines the
- * specific method directly. See docs/design.md. */
+ * specific method directly. See docs/internal/design.md. */
 DiamondVmStatus method_missing_helper(DiamondVm *vm,const DiamondChunk *owner,
         const DiamondInstance *receiver,const char *attempted_name,size_t attempted_length,
         const DiamondValue *call_args,size_t call_arg_count,size_t depth,

@@ -167,7 +167,7 @@ def redis_read_reply(conn)
     # as a bare decimal string. Diamond has no userland way to build an
     # arbitrary-precision integer value from a String (bignum support
     # is a VM-internal overflow behavior on ordinary Int arithmetic,
-    # docs/design.md -- not something this package can reach into), so
+    # docs/internal/design.md -- not something this package can reach into), so
     # this stays a String rather than silently truncating precision by
     # forcing it through `to_i()`. None of the commands this package
     # covers ever actually return one; only here so a reply carrying

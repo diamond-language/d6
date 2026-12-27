@@ -36,7 +36,7 @@ typedef enum DiamondTokenKind {
      * here, not folded into DIAMOND_TOKEN_DOT with a "how many dots"
      * count, so the parser can dispatch on token kind the same way it
      * already does for every other operator, rather than re-inspecting
-     * the source text. See compiler.c's range desugaring for why no new
+     * the source text. See compiler_expressions.c's range desugaring for why no new
      * DiamondOpCode was needed for this. */
     DIAMOND_TOKEN_DOT_DOT,
     DIAMOND_TOKEN_DOT_DOT_DOT,
@@ -45,7 +45,7 @@ typedef enum DiamondTokenKind {
     /* Ternary `cond ? a : b` -- QUESTION is its own token only when not
      * glued onto a preceding identifier (`respond_to?`, `exclusive?` stay
      * one predicate-method IDENTIFIER token, handled already by the
-     * existing identifier scan). See compiler.c's parse_ternary for why
+     * existing identifier scan). See compiler_expressions.c's parse_ternary for why
      * no new DiamondOpCode is needed: pure sugar over JUMP_IF_FALSE/MOVE/
      * JUMP, the same shape parse_if's own then/else already uses. */
     DIAMOND_TOKEN_QUESTION,
@@ -70,11 +70,11 @@ typedef enum DiamondTokenKind {
     /* Compound assignment (`x += 1`, ...) -- pure syntax sugar, expanded
      * entirely at parse time into the same opcode sequence the plain
      * `x = x + 1` spelling would already produce (see compile_compound_
-     * assignment, compiler.c), so no new DiamondOpCode is needed for
+     * assignment, compiler_assignment.c), so no new DiamondOpCode is needed for
      * these. DIAMOND_TOKEN_OR_OR_EQUAL/AND_AND_EQUAL live here too,
      * next to their arithmetic siblings, rather than next to AND_AND/
      * OR_OR above -- keeping every compound-assignment token together
-     * matches how compound_assignment_ahead (compiler.c) checks them
+     * matches how compound_assignment_ahead (compiler_assignment.c) checks them
      * as one group. */
     DIAMOND_TOKEN_PLUS_EQUAL,
     DIAMOND_TOKEN_MINUS_EQUAL,

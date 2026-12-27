@@ -1,0 +1,10 @@
+class A
+  def helper() = 1
+  def go(n: Int)
+    def inner()
+      closure deep() = self.helper()
+      deep()
+    end
+    inner()
+  end
+end

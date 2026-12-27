@@ -19,7 +19,7 @@ def run_tests()
   end
   # Bundled into one Array local rather than five separate ones, and no
   # separate `host` local either -- nested functions and blocks capture
-  # every outer local unconditionally (capped at 16, see src/compiler.c),
+  # every outer local unconditionally (at most DIAMOND_MAX_CAPTURES, src/object.h),
   # and this file's dozen nested test_* helpers already use most of that
   # headroom.
   conn = [ENV["DIAMOND_MYSQL_TEST_HOST"], ENV["DIAMOND_MYSQL_TEST_USER"],

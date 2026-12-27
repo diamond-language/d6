@@ -20,7 +20,7 @@
  * minimal DiamondChunk built straight from raw fuzzer bytes -- the exact
  * surface ProgramBuilder-constructed bytecode exposes to run_chunk, and
  * a gap compile_fuzzer.c structurally can't cover since it only ever
- * calls diamond_compile, never diamond_vm_run (see docs/fuzzing.md).
+ * calls diamond_compile, never diamond_vm_run (see docs/internal/fuzzing.md).
  * This input is raw bytecode bytes, not Diamond source text -- a
  * complement to compile_fuzzer, not a replacement.
  *

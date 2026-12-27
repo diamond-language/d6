@@ -242,7 +242,7 @@ static bool run_one_case(const char *cases_dir, const char *output_dir, const ch
 
     /* The prelude, compiled exactly once for the whole run and reused
      * as a diamond_compile_incremental template by every case below --
-     * see compiler.c's own doc comment on that function. Every case
+     * see compiler_program.c's own doc comment on that function. Every case
      * gets the same JSON-inclusive prelude regardless of whether its
      * own source needs JSON: cheap (a handful of otherwise-unused
      * functions/one otherwise-unused class), and building two
@@ -380,7 +380,7 @@ static bool should_run_case(const char *cases_dir, const char *name) {
 }
 
 int main(int argc, char **argv) {
-    /* DIAMOND_MAX_CALL_DEPTH (src/vm.c) is tuned against an ordinary
+    /* DIAMOND_MAX_CALL_DEPTH (src/vm_internal.h) is tuned against an ordinary
      * 8MB main-thread stack -- deep Diamond-level recursion (see
      * legacy_0092.d6's own SystemStackError regression case) is expected
      * to hit that guard well before run_chunk's own C recursion could

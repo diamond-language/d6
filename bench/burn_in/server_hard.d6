@@ -1,5 +1,5 @@
 # A modest push past bench/burn_in/server.d6's baseline (20000 sessions/
-# worker) -- see bench/burn_in/README.md and docs/gc-generational-design.md
+# worker) -- see bench/burn_in/README.md and docs/internal/gc-generational-design.md
 # for the full context. Only the session-cache cap differs from server.d6;
 # see run_hard.sh for why this pairs with an active RSS watchdog rather
 # than trusting a projection from the smaller baseline (a naive linear

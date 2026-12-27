@@ -1,0 +1,10 @@
+class Base
+  def name() = "base"
+end
+
+class Child < Base
+  def name()
+    def shout() = super().upcase()
+    shout()
+  end
+end

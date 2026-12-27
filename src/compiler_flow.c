@@ -216,7 +216,7 @@ uint16_t parse_if(Compiler *compiler,bool inverted) {
      * heap cost; only a flow_reg_count beyond that -- reachable in real
      * programs, since allocate_register never recycles a slot within one
      * function body -- falls back to malloc. Mirrors run_chunk's own
-     * inline-then-heap register-array fallback (vm.c,
+     * inline-then-heap register-array fallback (vm_run_chunk.c,
      * DIAMOND_INLINE_REGISTER_COUNT) rather than widening these to a
      * fixed DIAMOND_REGISTER_COUNT, which would cost every ordinary
      * if/elsif four ~12KB stack arrays whether it needs them or not.

@@ -17,7 +17,7 @@
  * Diamond has real File/TCPSocket/Regexp bridges (see docs/io.md), so
  * actually executing an arbitrary fuzzer-mutated program isn't safe
  * without sandboxing/resource limits this harness doesn't attempt --
- * see docs/fuzzing.md for the full reasoning and what a future
+ * see docs/internal/fuzzing.md for the full reasoning and what a future
  * execution-fuzzing harness would need first.
  *
  * Deliberately doesn't prepend lib/core.d6 the way src/main.c's

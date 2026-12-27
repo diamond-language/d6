@@ -7,7 +7,7 @@ set -euo pipefail
 # fast to load, still broad coverage) and runs it for a fixed, short
 # amount of wall-clock time so `make test-all` stays fast. A real
 # campaign (hours/days, no time bound) is a separate, manual invocation
-# -- see docs/fuzzing.md.
+# -- see docs/internal/fuzzing.md.
 
 fuzzer="$(realpath ./build/compile_fuzzer)"
 execute_fuzzer="$(realpath ./build/execute_fuzzer)"

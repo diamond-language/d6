@@ -1,6 +1,6 @@
 # Regression test for this phase's own record_field_known_type fix's
 # second bypass site: a struct's generated `initialize` (compile_struct,
-# src/compiler.c) also used to emit SET_IVAR without ever touching
+# src/compiler_classes.c) also used to emit SET_IVAR without ever touching
 # field_type_status/field_known_class, for the same reason attr_
 # accessor's own generated writer did (jit_ivar_local_attr_accessor.d6's
 # own identical regression). A struct field is always explicitly typed

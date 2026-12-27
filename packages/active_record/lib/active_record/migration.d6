@@ -19,7 +19,7 @@ module ActiveRecord
   # compile time (confirmed directly: `Foo` alone as a bare expression is
   # an "undefined local variable" compile error, and `Foo.baz()` where
   # `baz` isn't declared on `Foo` is a compile-time error, not a runtime
-  # one -- see docs/design.md's "method_missing" section). Migrator only
+  # one -- see docs/internal/design.md's "method_missing" section). Migrator only
   # ever sees a migration as one element of a generic runtime Array, so a
   # class-shaped migration could never have its methods called at all.
   #

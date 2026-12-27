@@ -3498,6 +3498,7 @@ int field_index(Compiler *compiler, DiamondSpan name, bool create) {
         fail(compiler, name, "instance variable used outside a method");
         return -1;
     }
+    if(!require_self(compiler,name))return -1;
     DiamondClass *class = compiler->program->classes[(size_t)compiler->current_class];
     for (size_t index = 0; index < class->field_count; index++) {
         if (name_equals(compiler, class->fields[index], name, true)) return (int)index;
@@ -3607,6 +3608,7 @@ int class_variable_index(Compiler *compiler, DiamondSpan name, bool create) {
 }
 
 uint16_t module_field_name(Compiler *compiler,DiamondSpan name) {
+    if(!require_self(compiler,name))return 0;
     compiler->function->uses_instance_state=true;
     DiamondModule *module=
         compiler->program->modules[(size_t)compiler->current_module];

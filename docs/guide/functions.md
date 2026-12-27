@@ -170,6 +170,9 @@ puts(counter())     # => 3
 
 Blocks are closures too: a block can read and assign the variables around it.
 
+A `def` inside a method sees the method's local variables, but not its `self` or its
+`@fields`. Write `closure` instead of `def` for those; see [`closure`](../classes-and-modules.md#closure-name--end).
+
 ```ruby
 total = 0
 [5, 10, 15].each() do |n| total += n end

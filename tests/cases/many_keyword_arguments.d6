@@ -3,7 +3,7 @@
 # separate keyword-argument-normalization buffers (keyword_names[]/
 # keyword_registers[]/keyword_slots[], compiler-side and VM-side alike),
 # now DIAMOND_MAX_DECLARED_PARAMETERS (32) since a keyword can only ever
-# name one of a callee's declared parameter slots. See docs/design.md's
+# name one of a callee's declared parameter slots. See docs/internal/design.md's
 # "No artificial call-argument/parameter ceiling".
 #
 # Direct top-level function calls resolve keyword arguments entirely at

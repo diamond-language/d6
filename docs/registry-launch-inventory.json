@@ -18,7 +18,7 @@
       "name": "active_record",
       "published_sha256": "ca1571d99e86d5acf55aa2b57d5c07e6000fb3e28122624f43048f4754505f1b",
       "published_size": 151552,
-      "sha256": "4664114c3cf593e15a9427f258bfd0a208b880a18b3d5675f41e62c9cd3af3b2",
+      "sha256": "fb8249c29c786b6997f1da091545b5e55b950f5afa19f83d7f91ffae8bcfad95",
       "size": 156672,
       "version": "0.21.6"
     },
@@ -75,8 +75,10 @@
       "code_sha256": "b2d4e1d01dd02da7de2eb82758f97f57b4ac4cd72b0043a22ab5ed74c1ea6356",
       "dependencies": {},
       "name": "cookies",
-      "sha256": "dc612bfceadb3eb2414c306bfb66e4fac01968dfb88f213fa625d095af79d921",
-      "size": 48640,
+      "published_sha256": "dc612bfceadb3eb2414c306bfb66e4fac01968dfb88f213fa625d095af79d921",
+      "published_size": 48640,
+      "sha256": "b45e49430ab10b1f25b2713d20ce8f1c2ddd6ee924a9de29bc2c3ad831956014",
+      "size": 48128,
       "version": "0.2.11"
     },
     {
@@ -119,14 +121,14 @@
     },
     {
       "archive": "sqlite3.tar",
-      "code_sha256": "065e2ba0919747dd29d3af7c03f593b8e743c0f3ac439e1721bb76cd27034c05",
+      "code_sha256": "fd591c59da0c2a1752c0ced5708c3143c492e5734b8918253098c4746a0497f0",
       "dependencies": {
         "ffi": "^1.0.0"
       },
       "name": "sqlite3",
-      "sha256": "b7b901f54eba24d35b629a624eeedf23d752c88fda11e25bc8a6e05951cfeed1",
-      "size": 15360,
-      "version": "1.1.0"
+      "sha256": "8c336353c9cca2506f272fc9746253631eb738c920f5729b1f221f098a24086a",
+      "size": 16384,
+      "version": "1.1.1"
     },
     {
       "archive": "database_config.tar",
@@ -166,7 +168,9 @@
       "code_sha256": "473e39f7493ebf5f6760b06ca1aab3500686417f380275cb6fa5c0ae35921447",
       "dependencies": {},
       "name": "div",
-      "sha256": "8ab18cd4a53e6e31de7817bea2d9451754d9860bc49e3925db92f8e44df5702d",
+      "published_sha256": "8ab18cd4a53e6e31de7817bea2d9451754d9860bc49e3925db92f8e44df5702d",
+      "published_size": 39424,
+      "sha256": "598f3ef20ef448d4e2401ec84c3a75f73ce97ad41c4fdd679c3bc2a142d9146e",
       "size": 39424,
       "version": "0.4.0"
     },
@@ -214,8 +218,8 @@
       "name": "gremlin",
       "published_sha256": "435371cf5d0b54dfb9fb940680601a148112cf7ca6bcdcb67ab23f6df26c01a5",
       "published_size": 78336,
-      "sha256": "68dfbbcd6698997d667c873325dbf71d45318cfbef74fff74e72a0f1c089276a",
-      "size": 78336,
+      "sha256": "154489c656e45fb0d40a38e1bd3bfd1bd9e343998802677e6d1b4aed3e4a5d5c",
+      "size": 77824,
       "version": "0.5.17"
     },
     {
@@ -380,7 +384,9 @@
       "code_sha256": "531659937cb6ff9bd2d468af8cb13ee8473ad165e90aeb858dd4d08cc83300c9",
       "dependencies": {},
       "name": "redis",
-      "sha256": "149ea4588bdb8abc1e64bf9fadbff99ea35cf03848abfb3435be80aeba568fce",
+      "published_sha256": "149ea4588bdb8abc1e64bf9fadbff99ea35cf03848abfb3435be80aeba568fce",
+      "published_size": 55296,
+      "sha256": "4681b1bf6aff8c7495534cda416b51c3a2277af57fc54ad86193f2c69dc79353",
       "size": 55296,
       "version": "0.4.0"
     },

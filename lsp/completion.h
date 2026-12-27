@@ -35,7 +35,7 @@
  *     Nested-`def`-into-outer-scope capture visibility works too, for
  *     free: an outer function's own recorded range spans everything
  *     nested inside it, including any closures it declares, the same
- *     way the compiler's own capture mechanism (compiler.c's
+ *     way the compiler's own capture mechanism (struct Compiler's
  *     enclosing_locals) actually resolves them.
  *   - Every method (including inherited ones) on the class(es) a
  *     `receiver.<partial>` expression resolves to, via

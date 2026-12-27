@@ -146,7 +146,7 @@ static const char *const NATIVE_MEMBERS_FLOAT[]={
 
 /* The methods each native object kind answers, for respond_to? and the API
  * reference check (tools/check_builtin_api_docs.d6 reads these lists by name).
- * tests/cases/native_object_members.d6 calls every name on a real object, so
+ * tests/native_members_test.d6 calls every name on a real object, so
  * a name the VM does not dispatch fails CI. Regexp's prelude methods
  * (regexp_*, lib/core/regexp.d6) are found by name instead, like String's.
  * Every kind also answers NATIVE_OBJECT_MEMBERS_UNIVERSAL. */

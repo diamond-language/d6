@@ -4,7 +4,7 @@
 /* The slice of OpenSSL's libcrypto Diamond uses for Digest, HMAC, SecureRandom, Base64 and
  * constant-time comparison, implemented without OpenSSL. Compiled in place of <openssl/...>
  * when DIAMOND_NO_CRYPTO is defined (make NO_CRYPTO=1), under the same names so the callers in
- * src/vm.c need no changes. AES-GCM (Cipher) has no portable version here: its entry points
+ * src/vm_crypto.c need no changes. AES-GCM (Cipher) has no portable version here: its entry points
  * fail, and the Cipher helpers report that. */
 
 #include <stddef.h>

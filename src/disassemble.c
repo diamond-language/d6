@@ -444,7 +444,7 @@ static bool disassemble_loads(DisassemblyWalk *walk) {
         case DIAMOND_OP_ARGUMENT_PROVIDED:
             /* Second operand is a parameter position (checked against
              * argument_count at runtime, DIAMOND_OP_ARGUMENT_PROVIDED
-             * in vm.c), not a register -- despite sharing two_
+             * in vm_run_chunk.c), not a register -- despite sharing two_
              * registers' 2-byte-per-operand shape (both are uniform-
              * width per emit_instruction, see read_operand's own
              * comment), it isn't bounded by register_count. */
@@ -1515,7 +1515,7 @@ static bool disassemble_invokes_and_variables(DisassemblyWalk *walk) {
          * a string-pool index (the field's name, resolved to an
          * index at runtime and checked against chunk->string_count),
          * not a register -- see DIAMOND_OP_GET_IVAR_NAME/SET_IVAR_
-         * NAME's shared handler in vm.c for the write-dependent
+         * NAME's shared handler in vm_run_chunk.c for the write-dependent
          * operand-role split this mirrors. */
         case DIAMOND_OP_GET_IVAR_NAME:
             if(!require_bytes(stream,chunk,offset,7)){valid=false;offset=chunk->code_count;break;}
@@ -1618,7 +1618,7 @@ static bool disassemble_natives_and_debugging(DisassemblyWalk *walk) {
          * (`<unknown opcode N>`, below) and, having no idea how many
          * operand bytes to skip, leaves every instruction after it
          * misaligned and unreadable for the rest of the dump -- a
-         * debug-tool-only problem (run_chunk's own dispatch, src/vm.c,
+         * debug-tool-only problem (run_chunk's own dispatch, src/vm_run_chunk.c,
          * reads each opcode's real operands directly and was never
          * affected), but worth closing now that it's been found. */
         case DIAMOND_OP_CHANNEL_NEW:

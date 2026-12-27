@@ -110,9 +110,7 @@ def gremlin_worker(port, handler, tick_interval = nil, on_tick = nil, limits = n
   # Graceful shutdown on SIGTERM/SIGINT ("someone asked this process to
   # stop" -- Signal.trap's own motivating use case, docs/networking.md).
   # State lives in GremlinShutdown's class variables, not a local here --
-  # see that file's own comment for why (gremlin_worker's nested defs
-  # were already right at this codebase's 16-binding lexical-capture
-  # cap). Passed by singleton method reference (no wrapping def needed
+  # see that file's own comment for why. Passed by singleton method reference (no wrapping def needed
   # here). GremlinShutdown.request both flags the shutdown *and* closes
   # `listener` itself -- see that method's own comment for why closing
   # it is required, not optional: IO.poll's EINTR-retry hardening
@@ -244,7 +242,7 @@ def gremlin_worker(port, handler, tick_interval = nil, on_tick = nil, limits = n
     # Once shutdown is requested, `listener` has already been closed (by
     # GremlinShutdown.request itself) and must not be polled again --
     # IO.poll rejects a closed listener outright (DIAMOND_VM_IO_ERROR,
-    # src/vm.c's pollable_fd), and there's no reason to accept new
+    # src/vm_signals.c's pollable_fd), and there's no reason to accept new
     # connections during drain anyway. resume_if_ready below reads its
     # own matching offset back out of GremlinShutdown.requested?()
     # rather than a captured local, for the same reason as everywhere

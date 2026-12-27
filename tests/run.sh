@@ -44,7 +44,7 @@ run_cases_abs="$(realpath ./build/run_cases)"
 # saying so; a release build prints the bare version. A build from a git
 # checkout other than the clean release tag adds its revision first
 # (tools/version_suffix.sh).
-expected_version="d6 3.0.0-dev"
+expected_version="d6 3.0.0-rc2"
 actual="$($diamond --version)"
 debug_note=" (debug build: unoptimized, much slower than \`make release\`)"
 version_part="${actual%"$debug_note"}"
@@ -2112,7 +2112,7 @@ rm -f "$error_file"
 
 # UDPSocket#receive(0) is a real, distinct operation (consumes/discards a
 # queued datagram without copying any of it) rather than an error -- see
-# src/vm.c's own comment on why this used to be rejected outright and no
+# src/vm_network.c's own comment on why this used to be rejected outright and no
 # longer is, aligning with File#read/Socket#read/TLSSocket#read/
 # Process::Stream#read's own "0 means an immediate empty result" behavior.
 udp_zero_port=18749
@@ -2258,6 +2258,7 @@ DIAMOND_BIN="$diamond" bash tests/signal_interrupt.sh
 DIAMOND_BIN="$diamond" bash tests/supervisor_stdin.sh
 bash tests/signal_threads.sh "$diamond"
 DIAMOND_BIN="$diamond" bash tests/sleep_signal.sh
+DIAMOND_BIN="$diamond" bash tests/signal_loops.sh
 "$diamond" tests/native_members_test.d6
 
 # STDIN.raw, STDOUT.winsize, STDIN.readpartial and a WINCH trap with no terminal

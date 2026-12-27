@@ -2,7 +2,7 @@
 # the same class -- this is also the regression case for a real bug found
 # during this feature's own testing: a naive `fields[]` copy alone reads
 # back as all-nil unless the copy's `shape` is also carried over (see
-# vm.c's own dup comment for why).
+# vm_values.c's own dup comment for why).
 class Point
   def initialize(x, y)
     @x = x

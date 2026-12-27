@@ -111,6 +111,9 @@ jobs:
       matrix:
         cc: [gcc, clang]
         suite: [test-builds, test-integration, test-fuzz]
+        include:
+          # Every cut's tests on compiled code; once is enough, the JIT is the same on each.
+          - {cc: gcc, suite: test-packages-jit, os: {name: ubuntu}}
         # The images: tools/ci_images/fedora (Fedora latest) and tools/ci_images/ubuntu (26.04).
         os:
           - name: fedora

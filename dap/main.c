@@ -526,7 +526,7 @@ static void handle_continue(DapServer *server, const JsonValue *request) {
 /* next/stepIn/stepOut (docs/debugging.md's own "Stepping" section)
  * share this exact shape with handle_continue above: write one bare
  * `{"command":"<name>"}` over the control channel (`name` is the same
- * literal string src/vm.c's own parse_debug_command recognizes -- no
+ * literal string src/vm_debugger.c's own parse_debug_command recognizes -- no
  * translation table needed anywhere) and respond to the DAP client.
  * Only ever meaningful while the debuggee is genuinely stopped -- a real
  * DAP client only ever sends these against an already-paused debuggee,
@@ -766,7 +766,7 @@ static void handle_disconnect_or_terminate(DapServer *server, const JsonValue *r
 }
 
 /* Called once the control channel delivers a `{"event":"paused",...}`
- * payload (debugger_structured_helper's own format, src/vm.c) -- stashes
+ * payload (debugger_structured_helper's own format, src/vm_debugger.c) -- stashes
  * it (replacing whatever was stashed before; there is only ever one live
  * pause at a time) and fires the DAP `stopped` event. */
 static void handle_stopped_payload(DapServer *server, JsonValue *message) {
@@ -776,7 +776,7 @@ static void handle_stopped_payload(DapServer *server, JsonValue *message) {
     server->stopped_locals = json_object_get(message, "locals");
     server->stopped_targets = json_object_get(message, "targets");
     /* "breakpoint" or "step" (docs/debugging.md's own "Stepping"
-     * section) -- src/vm.c's own debugger_structured_helper always
+     * section) -- src/vm_debugger.c's own debugger_structured_helper always
      * includes this now; the fallback is only for a message that
      * somehow lacks it (there is no other producer of this payload
      * today, but this is cheap insurance against ever silently

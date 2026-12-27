@@ -17,7 +17,7 @@
  * own explicit, length-prefixed byte range right after the owning
  * struct -- diamond_program_read_compiled reconstructs each one via
  * diamond_function_copy (the same deep-copy clone_program_from_chunk,
- * src/vm.c, already uses for Thread.new's own cross-heap program clone),
+ * src/vm_concurrency.c, already uses for Thread.new's own cross-heap program clone),
  * never by trusting a raw pointer value read from the file.
  *
  * classes[]/interfaces[]/modules[] are each written field-by-field
@@ -388,7 +388,7 @@ static const uint8_t *take(const uint8_t **cursor, const uint8_t *end, size_t si
  * DiamondFunction whose pointer fields point directly into `*cursor`
  * (valid only for the duration of this call), then deep-copying it via
  * diamond_function_copy -- the exact same clone clone_program_from_chunk
- * (src/vm.c) already trusts for this. */
+ * (src/vm_concurrency.c) already trusts for this. */
 /* The inverse of write_type_member; `out` must already be zeroed. */
 static bool read_type_member(const uint8_t **cursor, const uint8_t *end, DiamondTypeMember *out) {
     enum { SCALARS = 2 + 2 + 2 + 1 + 2 + 1 + 2 + 1 };
@@ -793,7 +793,7 @@ static bool read_program_body(const uint8_t *data, size_t size, DiamondProgram *
      * assumed (a user-defined class's own instance-variable reads
      * returned Nil without this, since field access resolves through a
      * shape whose `class` pointer no longer matched the class actually
-     * being read). run_compile_pass's own tail (src/compiler.c) recomputes
+     * being read). run_compile_pass's own tail (src/compiler_program.c) recomputes
      * this for free after an ordinary compile, but nothing runs a compile
      * pass over an already-fully-compiled deserialized program the way
      * diamond_compile_incremental against a template does for the

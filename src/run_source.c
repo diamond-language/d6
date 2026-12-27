@@ -631,7 +631,7 @@ int diamond_run_source_with_template(const char *name, const char *source,
  * diamond_program_init_fresh, not diamond_program_init: `template` is
  * freshly calloc'd right here and never reused, so the ordinary
  * function's own memset would just re-zero memory calloc already
- * zeroed (see that function's own comment, src/compiler.c) --
+ * zeroed (see that function's own comment, src/compiler_program.c) --
  * read_compiled immediately overwrites every field that matters anyway.
  * Returns nullptr (never asserts/aborts) if the embedded blob somehow
  * fails to deserialize -- should never happen for a buffer this same

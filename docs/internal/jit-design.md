@@ -10,7 +10,7 @@ and [benchmark results](../../bench/RESULTS.md) for measurements.
 calls, closures and captured locals, exception handlers, non-local block exits,
 and Array `each`/`map` loops. Calls and shared-cell stores are non-replayable
 effects: a later error is handled or propagated without rerunning those effects.
-Supervised cancellation is checked at native loop back edges and block entries.
+Supervised cancellation and trapped signals are checked at native loop back edges and block entries.
 VM instruction, wall-clock and memory budgets keep execution interpreted.
 The dated phase notes below describe how this implementation developed;
 their earlier limitations are historical, not the current feature set.
@@ -2267,6 +2267,14 @@ The Array `each`/`map` native loop emits the same interrupt poll before each
 block entry. C-driven loops reach `block_call_run`, which checks interruption
 before directly entering a compiled block. A block without its own backward
 jump therefore still cooperates with cancellation when called repeatedly.
+
+The same three places look at trapped signals (`emit_signal_poll`, `run_waiting_signals`), which
+the interpreter does between instructions: a test of the process-wide mask
+`diamond_pending_signals`, and a call to `diamond_jit_run_signals` when a bit is set. The call links
+a frame around itself if the function has none, so a collection in the handler sees the function's
+registers. What a handler raises goes to the catch stub or propagates, never a retry: the
+interpreter would run the loop again without the exception. A blocking call that returns early for a
+signal, such as `Channel#wait_readable`, relies on this when compiled code calls it in a loop.
 
 `JIT_VM` is `r12`, whose ModRM base encoding needs a SIB byte; `emit_load_r64` does not emit
 one, so the poll copies it to `rax` first (the same trap as RSP in `emit_lea`).

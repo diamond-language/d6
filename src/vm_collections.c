@@ -1324,7 +1324,7 @@ bool array_value_satisfies_constraints(DiamondArray *array,
  * immediately. Returns 1 with `*out_start`/`*out_length` set
  * otherwise -- length already clamped to whatever's actually
  * available past `start`, matching String#slice's own established
- * convention (docs/design.md): an over-long range is not an error,
+ * convention (docs/internal/design.md): an over-long range is not an error,
  * only an out-of-bounds start is. */
 static int resolve_array_range(DiamondVm *vm,const DiamondChunk *chunk,
         const char *container,DiamondValue index_value,size_t array_count,

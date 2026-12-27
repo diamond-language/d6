@@ -172,7 +172,7 @@ DiamondProgram *clone_program_from_chunk(const DiamondChunk *chunk) {
      * above (already all-zero) and never reused across calls -- a new
      * Thread.new spawn always gets its own brand-new clone -- so
      * diamond_program_init's own memset would just re-zero memory
-     * calloc already zeroed. See its own comment (src/compiler.c). */
+     * calloc already zeroed. See its own comment (src/compiler_program.c). */
     diamond_program_init_fresh(clone);
     const DiamondTypeSet *entry_types=chunk->type_sets;
     size_t entry_type_count=chunk->type_set_count;
@@ -698,7 +698,7 @@ DiamondVmStatus fiber_invoke_helper(DiamondVm *vm,
      * barrier has to reach back to the owning
      * DiamondFiberHandle (registers[recv]'s own object) for
      * a promoted fiber to stay correctly remembered. See
-     * docs/gc-generational-design.md's "sharpest risk". */
+     * docs/internal/gc-generational-design.md's "sharpest risk". */
     if(!gc_write_barrier(vm,registers[recv].as.object))
         return DIAMOND_VM_OUT_OF_MEMORY;
     if(target_fiber->status!=DIAMOND_VM_OK&&

@@ -27,7 +27,7 @@ typedef struct DiamondProgram {
      * shares DiamondFunction's DIAMOND_MAX_FUNCTION_NAME (64-byte) buffer
      * with every ordinary function/class/field name, but a real source
      * path (as set by the ProgramBuilder#expand_source native bridge, see
-     * src/vm.c) routinely exceeds that. diamond_program_chunk() prefers
+     * src/vm_program_builder.c) routinely exceeds that. diamond_program_chunk() prefers
      * this field over entry.name when it's set. Native's own run_source
      * (src/main.c) sidesteps the whole problem by overwriting chunk.name
      * with its own unbounded `name` pointer after compiling; the bridge
@@ -58,7 +58,7 @@ typedef struct DiamondProgram {
      * default) until then/if never found. */
     uint16_t range_class_index;
     /* True the moment DIAMOND_OP_REDEFINE_METHOD is emitted anywhere
-     * during this compile (parse_redefine_method_call, src/compiler.c) --
+     * during this compile (parse_redefine_method_call, src/compiler_builtins.c) --
      * broadcast onto every DiamondFunction.redefine_method_used_anywhere
      * at the end of diamond_compile_impl's real pass (see that field's
      * own comment, src/vm.h, for why src/jit.c needs this snapshotted
@@ -101,7 +101,7 @@ void diamond_program_init(DiamondProgram *program);
  * calloc's own zero-fill already guarantees this; anything else, e.g.
  * a struct diamond_program_free was just called on for reuse, does
  * NOT and must go through diamond_program_init instead). See
- * diamond_program_init_builtins's own comment (src/compiler.c) for
+ * diamond_program_init_builtins's own comment (src/compiler_program.c) for
  * measurements: that memset alone costs several milliseconds per call
  * purely from first-touch page faults across DiamondProgram's ~27MB,
  * paid for nothing when the memory was already zero. */
@@ -109,7 +109,7 @@ void diamond_program_init_fresh(DiamondProgram *program);
 void diamond_program_free(DiamondProgram *program);
 /* Recomputes every class's own shapes[] (self-referential `shape->class`
  * back-pointers) in `program`. A fresh compile always gets this for free
- * from run_compile_pass's own tail (src/compiler.c); anything that
+ * from run_compile_pass's own tail (src/compiler_program.c); anything that
  * populates program->classes[] without running a real compile pass
  * afterward -- diamond_program_init_fresh's own built-in exception
  * classes, or diamond_program_read_compiled (src/compiled_prelude.c)
@@ -169,14 +169,14 @@ bool diamond_compile(const char *source, DiamondProgram *program,
 bool diamond_compile_for_tooling(const char *source,DiamondProgram *program,
     DiamondDiagnostic *diagnostic);
 
-/* See its own doc comment in compiler.c: compiles `source` against an
+/* See its own doc comment in compiler_program.c: compiles `source` against an
  * already-compiled `template` program (e.g. the prelude alone) without
  * re-parsing whatever produced `template`. */
 bool diamond_compile_incremental(const char *source, DiamondProgram *program,
                                  const DiamondProgram *template,
                                  DiamondDiagnostic *diagnostic);
 /* Same as diamond_compile, but additionally emits a
- * DIAMOND_OP_BREAKPOINT_CHECK (see emit_breakpoint_check in compiler.c)
+ * DIAMOND_OP_BREAKPOINT_CHECK (see emit_breakpoint_check in compiler_builtins.c)
  * at the start of *every* statement -- the compile-time half of the live
  * step-debugger's editor-breakpoint mechanism (docs/debugging.md's "live
  * breakpoints" section; the DAP server, dap/main.c, drives it). Unlike

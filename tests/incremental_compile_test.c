@@ -1,4 +1,4 @@
-/* Standalone verification for diamond_compile_incremental (src/compiler.c):
+/* Standalone verification for diamond_compile_incremental (src/compiler_program.c):
  * compiles the prelude once into a template DiamondProgram, then compiles
  * several small user programs against it without ever re-parsing the
  * prelude's own source, checking each scenario the mechanism has to get

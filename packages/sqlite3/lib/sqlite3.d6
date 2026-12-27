@@ -87,7 +87,7 @@ class SQLite3
       raise SQLite3Error.new("SQLite3#execute/#query/#prepare only support one statement per call")
     end
     columns = native.column_count().call(statement)
-    returns_rows = columns != 0 && !sql.lstrip().downcase().start_with?("pragma")
+    returns_rows = columns != 0 && !self.runs_without_rows?(sql)
     SQLite3Statement.new(owned, @connection.address(), returns_rows ? columns : 0)
   end
 
@@ -123,6 +123,21 @@ class SQLite3
     end
     @cache[sql] = statement
     statement
+  end
+
+  # Whether `execute` may run a statement that has columns. SQLite gives some that
+  # change the schema a column or more: 3.46 does for `ALTER TABLE ... ADD COLUMN`
+  # with a CHECK. A PRAGMA is allowed too, though it can answer with rows.
+  def runs_without_rows?(sql: String) -> Bool
+    text = sql.lstrip()
+    while text.start_with?("--") || text.start_with?("/*")
+      closing = if text.start_with?("--") then "\n" else "*/" end
+      closed_at = text.index(closing)
+      return false if closed_at == nil
+      text = text.slice(closed_at + closing.length(), text.length()).lstrip()
+    end
+    first_word = text.slice(0, 6).downcase()
+    ["pragma", "alter ", "create"].include?(first_word) || first_word.start_with?("drop")
   end
 
   def check_open()

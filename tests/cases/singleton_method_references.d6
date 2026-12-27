@@ -3,7 +3,7 @@
 # is a Callable value: a small synthesized zero-capture wrapper function
 # forwarding into the target via the exact same compiled call shape an
 # ordinary `ClassName.method(args)` call site already produces. See
-# docs/design.md's "Bare singleton method references" section.
+# docs/internal/design.md's "Bare singleton method references" section.
 #
 # The two compile-time rejections (a variadic target, a generic target)
 # were verified directly against the built CLI rather than encoded here

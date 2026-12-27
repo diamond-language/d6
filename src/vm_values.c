@@ -1085,7 +1085,7 @@ DiamondVmStatus diamond_jit_dup(DiamondVm *vm, const DiamondValue *receiver,
         *out=DIAMOND_OBJECT(copy);return DIAMOND_VM_OK;
     }
     if(dup_kind==DIAMOND_OBJECT_INSTANCE) {
-        /* Phase 6: an Instance's own `dup`/`freeze`/`frozen?` (src/vm.c's
+        /* Phase 6: an Instance's own `dup`/`freeze`/`frozen?` (src/vm_calls.c's
          * real INVOKE case) is only ever intercepted here when its class
          * does NOT define its own same-named method -- lookup_method is a
          * pure, deterministic table lookup, never arbitrary code, so

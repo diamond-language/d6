@@ -1,7 +1,7 @@
 # `foo(*array)` -- call-site spread, the caller-side counterpart to
 # `def foo(*rest)` (tests/cases/variadic_parameters.d6). Only a bare
 # top-level function call, and only when the spread argument is the
-# call's sole argument -- see docs/design.md's "Call-site spread"
+# call's sole argument -- see docs/internal/design.md's "Call-site spread"
 # section for the full scope and mechanism.
 require "../../lib/minitest"
 

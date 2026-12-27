@@ -5,7 +5,7 @@
 # already works everywhere else this shape exists). Deliberately scoped
 # to ordinary instance method calls only -- not operator overloading,
 # not #to_s, not super, not self.-singleton dispatch (see
-# docs/design.md's "method_missing" section for why).
+# docs/internal/design.md's "method_missing" section for why).
 
 class Plain
 end
