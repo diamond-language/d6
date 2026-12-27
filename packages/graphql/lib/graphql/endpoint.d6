@@ -10,6 +10,12 @@ module GraphQL
       operations.find() do |operation| operation.name() == operation_name end
     end
 
+    # The first field an operation asks for, or nil when it starts with a fragment.
+    def self.root_field(operation)
+      first = operation.selection_set().find() do |selection| selection is GraphQL::Language::Field end
+      if first == nil then nil else first.name() end
+    end
+
     ## Measures the operation `operation_name` picks (the only one when it is nil), with
     ## fragments expanded, against `schema`'s limits (`max_query_depth`, `max_query_nodes`,
     ## `max_query_levels`) or the defaults when `schema` is nil. Returns
@@ -45,7 +51,8 @@ module GraphQL
       max_levels = if schema == nil then 30 else schema.max_query_levels() end
       fragments = GraphQL::Validation::Validator.index_fragments(document)
       measured = GraphQL::Validation::Validator.measure_operation(operation, fragments, {}, max_levels)
-      cost = {"operation": operation.name(), "operation_type": operation.operation(), "depth": 0, "fields": 0, "too_large": nil}
+      cost = {"operation": operation.name(), "operation_type": operation.operation(), "depth": 0, "fields": 0, "too_large": nil,
+        "root_field": QueryCost.root_field(operation)}
       if measured == nil
         cost["too_large"] = "selections and fragments nest more than #{max_levels} levels deep"
         return cost
@@ -88,6 +95,7 @@ module GraphQL
     ##
     ## | Field | What it says |
     ## |---|---|
+    ## | `root_field` | the first field a query that ran asked for, which names an operation that has no name |
     ## | `error_codes` | the different `extensions.code`s among the errors |
     ## | `internal_error`, `internal_error_at` | the first error the client saw only as "Internal server error": its class, path and message, and the line that raised it |
     ## | `resolvers` | how many fields were resolved: far more than `query_fields` when lists are long |
@@ -119,7 +127,7 @@ module GraphQL
       if info == nil then return nil end
       fields = {"operation": info["operation"], "operation_type": info["operation_type"] || "query",
         "query_fields": info["fields"], "query_depth": info["depth"], "graphql_errors": info["errors"]}
-      ["error_codes", "internal_error", "internal_error_at", "resolvers", "call_depth", "parse_ms", "prepare_ms",
+      ["error_codes", "internal_error", "internal_error_at", "resolvers", "call_depth", "root_field", "parse_ms", "prepare_ms",
           "validate_ms", "execute_ms", "slowest_field", "slowest_ms", "response_bytes"].each() do |name|
         if info[name] != nil then fields[name] = info[name] end
       end
@@ -226,12 +234,14 @@ module GraphQL
       query = payload["query"]
 
       started = Time.monotonic()
+      root_field = nil
       cost = QueryCost.measure(query, name, schema)
       measure_ms = GraphQL::Execution::Trace.since(started)
       info["operation"] = name
       if cost != nil
         info = {"operation": cost["operation"], "operation_type": cost["operation_type"],
           "fields": cost["fields"], "depth": cost["depth"], "errors": 0}
+        root_field = cost["root_field"]
       end
       if info["operation"] != nil && info["operation"].length() > 100 then info["operation"] = info["operation"][0, 100] end
       context["graphql"] = info
@@ -249,6 +259,8 @@ module GraphQL
       context["graphql_trace"] = trace
       result = GraphQL::Fail.annotate(schema.execute(query, variables, context, nil, name))
       Endpoint.add_trace(info, trace, measure_ms)
+      # Only a query that ran: until then a client could have written anything here.
+      if trace.resolvers() > 0 && root_field != nil then info["root_field"] = root_field end
       errors = result["errors"]
       if errors is Array && !errors.empty?()
         info["errors"] = errors.length()

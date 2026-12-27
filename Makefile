@@ -775,6 +775,10 @@ test-logger-package: $(TARGET)
 test-ui-package:
 	bash packages/ui/test.sh
 
+.PHONY: test-opentelemetry-package
+test-opentelemetry-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/opentelemetry/test.sh
+
 .PHONY: test-stealth-package
 test-stealth-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/stealth/test.sh
@@ -1434,6 +1438,7 @@ test-integration:
 	$(MAKE) test-logger-package
 	$(MAKE) test-minitest-package
 	$(MAKE) test-stealth-package
+	$(MAKE) test-opentelemetry-package
 	$(MAKE) test-presence-package
 	$(MAKE) test-sqlite3-package
 	$(MAKE) test-postgresql-package

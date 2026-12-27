@@ -1,0 +1,34 @@
+## Measures a program and sends the numbers to any service that speaks OpenTelemetry (OTLP):
+## New Relic, Datadog, Grafana, Honeycomb, or a collector of your own.
+##
+## Where they go comes from the standard `OTEL_*` environment variables. Until
+## `OTEL_EXPORTER_OTLP_ENDPOINT` is set, everything here does nothing and costs next to nothing.
+module OpenTelemetry
+  ## Names the program in what it sends. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` win
+  ## over these. Call it before the first measurement, in every worker (a rack chain builder is
+  ## a good place).
+  ##
+  ## ```ruby
+  ## require_cut "opentelemetry"
+  ##
+  ## OpenTelemetry.configure("shop", {"service.version": "1.4.0", "deployment.environment.name": "production"})
+  ## OpenTelemetry.meter().counter("orders.placed").add(1, {"plan": "pro"})
+  ## ```
+  def self.configure(service_name: String, attributes: Hash = {}, environment = nil)
+    @@meter = Meter.new(Config.new(environment || ENV, service_name, attributes))
+  end
+
+  ## This worker's `Meter`, which hands out the instruments. Each thread has its own.
+  def self.meter() -> Meter
+    @@meter ||= Meter.new(Config.new(ENV, "unknown_service:d6", {}))
+  end
+
+  ## Sends what was measured once the export interval has passed, on a thread of its own.
+  ## Recording a measurement checks this too; call it from gremlin's `on_tick` so an idle
+  ## server's last numbers go out.
+  def self.tick() = OpenTelemetry.meter().tick()
+
+  ## Sends everything measured so far and waits for it, for the end of a script or a job.
+  ## Returns true if it was accepted, or there was nothing to send.
+  def self.flush() -> Bool = OpenTelemetry.meter().flush()
+end

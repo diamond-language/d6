@@ -1,0 +1,105 @@
+module OpenTelemetry
+  # The settings, read from the standard environment variables:
+  # https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/
+  # `environment` is ENV, or a Hash in a test. A bad value is reported once on standard error
+  # and its default used, since a monitoring setting must not stop a program.
+  class Config
+    VERSION = "0.1.0"
+
+    # A random (version 4) UUID.
+    def self.uuid() -> String
+      hex = SecureRandom.hex(16)
+      "#{hex[0, 8]}-#{hex[8, 4]}-4#{hex[13, 3]}-a#{hex[17, 3]}-#{hex[20, 12]}"
+    end
+
+    def self.report(message: String)
+      warn("opentelemetry: #{message}")
+      nil
+    end
+
+    attr_reader endpoint, headers: Hash, timeout_ms: Int, interval: Float, delta: Bool, gzip: Bool, resource: Hash
+
+    def initialize(environment, service_name: String, attributes: Hash)
+      @environment = environment
+      @endpoint = find_endpoint()
+      if @endpoint != nil then check_protocol() end
+      @headers = pairs("OTEL_EXPORTER_OTLP_HEADERS").merge(pairs("OTEL_EXPORTER_OTLP_METRICS_HEADERS"))
+      @timeout_ms = milliseconds(either("TIMEOUT"), "OTEL_EXPORTER_OTLP_TIMEOUT", 10000)
+      @interval = milliseconds(setting("OTEL_METRIC_EXPORT_INTERVAL"), "OTEL_METRIC_EXPORT_INTERVAL", 60000) / 1000.0
+      # "lowmemory" differs from "delta" only for a kind of instrument this cut doesn't have.
+      preference = (setting("OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE") || "cumulative").downcase()
+      @delta = preference == "delta" || preference == "lowmemory"
+      @gzip = (either("COMPRESSION") || "gzip") == "gzip"
+
+      # Every worker measures on its own, so each is an instance of the service: without its
+      # own id, two workers' totals would overwrite each other.
+      own = {"service.name": service_name, "service.instance.id": Config.uuid(),
+        "host.name": Process.hostname(), "process.pid": Process.pid(), "telemetry.sdk.name": "d6-opentelemetry",
+        "telemetry.sdk.language": "d6", "telemetry.sdk.version": VERSION}
+      @resource = own.merge(attributes).merge(pairs("OTEL_RESOURCE_ATTRIBUTES"))
+      name = setting("OTEL_SERVICE_NAME")
+      if name != nil then @resource["service.name"] = name end
+    end
+
+    ## Whether anything is measured and sent.
+    def enabled?() -> Bool = @endpoint != nil
+
+    # An empty variable counts as unset, as the specification says.
+    def setting(name: String)
+      value = @environment[name]
+      if value == nil || value.strip() == "" then nil else value.strip() end
+    end
+
+    # The metrics-only variable, or the one for every kind of data.
+    def either(name: String) = setting("OTEL_EXPORTER_OTLP_METRICS_#{name}") || setting("OTEL_EXPORTER_OTLP_#{name}")
+
+    def find_endpoint()
+      if (setting("OTEL_SDK_DISABLED") || "").downcase() == "true" then return nil end
+      if setting("OTEL_METRICS_EXPORTER") == "none" then return nil end
+      url = setting("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT")
+      if url == nil
+        base = setting("OTEL_EXPORTER_OTLP_ENDPOINT")
+        if base == nil then return nil end
+        url = if base.end_with?("/") then "#{base}v1/metrics" else "#{base}/v1/metrics" end
+      end
+      if !url.start_with?("http://") && !url.start_with?("https://")
+        Config.report("the OTLP endpoint must start with http:// or https://, so nothing is sent")
+        return nil
+      end
+      url
+    end
+
+    def check_protocol()
+      protocol = either("PROTOCOL")
+      if protocol != nil && protocol != "http/protobuf"
+        Config.report("OTEL_EXPORTER_OTLP_PROTOCOL #{protocol} isn't supported; sending http/protobuf")
+      end
+    end
+
+    def milliseconds(value, name: String, default: Int) -> Int
+      if value == nil then return default end
+      if value.match?(/\A[0-9]{1,9}\z/) && value.to_i() > 0 then return value.to_i() end
+      Config.report("#{name} must be a number of milliseconds; using #{default}")
+      default
+    end
+
+    # "a=1,b=two%20words". The values can be secret, so a bad entry is reported without them.
+    def pairs(name: String) -> Hash
+      found = {}
+      (setting(name) || "").split(",").each() do |pair|
+        at = pair.index("=")
+        if at == nil || at == 0
+          if pair.strip() != "" then Config.report("#{name} has an entry that isn't name=value") end
+        else
+          value = pair[at + 1, pair.length()].strip()
+          begin
+            found[pair[0, at].strip()] = URI.decode_component(value)
+          rescue error: StandardError
+            Config.report("#{name} has a value with a bad % escape")
+          end
+        end
+      end
+      found
+    end
+  end
+end

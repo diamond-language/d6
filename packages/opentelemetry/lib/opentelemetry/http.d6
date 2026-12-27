@@ -1,0 +1,58 @@
+module OpenTelemetry
+  ## [`rack`](https://github.com/diamond-language/d6/tree/main/packages/rack) middleware that times every
+  ## request as `http.server.request.duration`, the name services build their web dashboards from.
+  class Http
+    METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE", "QUERY"]
+
+    def self.record(request, started: Float, status: Int, error)
+      elapsed = Time.monotonic() - started
+      # A client can send any method, so an unknown one doesn't get a series of its own.
+      method = if METHODS.include?(request["method"]) then request["method"] else "_OTHER" end
+      scheme = if (request["headers"] || {})["x-forwarded-proto"] == "https" then "https" else "http" end
+      attributes = {"http.request.method": method, "url.scheme": scheme, "http.response.status_code": status}
+      if error != nil then attributes["error.type"] = error end
+      attributes = attributes.merge(request["otel_attributes"] || {})
+      duration = OpenTelemetry.meter().histogram("http.server.request.duration", unit: "s", description: "Duration of HTTP server requests.")
+      duration.record(elapsed, attributes)
+    end
+
+    ## The middleware. Put it first, or right after `RequestLogging.call`.
+    ##
+    ## ```ruby
+    ## require_cut "rack"
+    ## require_cut "opentelemetry"
+    ##
+    ## class Shop
+    ##   def self.route(request, context)
+    ##     OpenTelemetry::Http.annotate(request, {"http.route": "/orders/{id}"})
+    ##     [200, {"Content-Type": "text/plain"}, "order"]
+    ##   end
+    ## end
+    ##
+    ## chain = rack_compose([OpenTelemetry::Http.call], Shop.route)
+    ## rack_run_chain(chain, 0, {"method": "GET", "path": "/orders/7", "headers": {}}, {})[0]   # => 200
+    ## ```
+    def self.call(request, context, forward)
+      if !OpenTelemetry.meter().enabled?() then return forward(request, context) end
+      started = Time.monotonic()
+      begin
+        response = forward(request, context)
+      rescue error: StandardError
+        Http.record(request, started, 500, error.class().to_s())
+        raise error
+      end
+      # A handler that took over the connection returns nil, as a WebSocket upgrade does.
+      status = if response == nil then 101 else response[0] end
+      Http.record(request, started, status, if status >= 500 then status.to_s() else nil end)
+      response
+    end
+
+    ## Adds attributes to this request's measurement. `http.route` is the useful one: the route's
+    ## pattern, never the path itself, which has a different value for every id.
+    def self.annotate(request, attributes: Hash)
+      known = request["otel_attributes"]
+      request["otel_attributes"] = if known == nil then attributes else known.merge(attributes) end
+      nil
+    end
+  end
+end

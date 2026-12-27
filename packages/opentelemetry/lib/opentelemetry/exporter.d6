@@ -1,0 +1,69 @@
+module OpenTelemetry
+  # Sends one encoded request. It runs on its own thread, so it takes and returns plain values.
+  class Exporter
+    # The only statuses the specification says to try again.
+    RETRYABLE = [408, 429, 502, 503, 504]
+
+    def self.seconds(header)
+      if header == nil || !header.match?(/\A[0-9]{1,6}\z/) then return nil end
+      header.to_i()
+    end
+
+    # A service can accept a request and still turn down some of it:
+    # ExportMetricsServiceResponse{partial_success{rejected_data_points, error_message}}.
+    def self.rejected(body)
+      if body == nil || body == "" then return nil end
+      begin
+        partial = Wire.read(body).find() do |field| field[0] == 1 end
+        if partial == nil then return nil end
+        rejected = 0
+        message = ""
+        Wire.read(partial[1]).each() do |field|
+          if field[0] == 1 then rejected = field[1] end
+          if field[0] == 2 then message = field[1] end
+        end
+        if rejected == 0 && message == "" then return nil end
+        "the service rejected #{rejected} points: #{message[0, 300]}"
+      rescue error: StandardError
+        # Some services answer 200 with a body of their own.
+        nil
+      end
+    end
+
+    # Returns nil when the service took everything, or what went wrong. The text never has the
+    # headers in it, since they hold the key. Tries again, waiting longer each time, until
+    # `timeout_ms` is used up.
+    def self.send(url: String, headers: Hash, payload: String, timeout_ms: Int, gzip: Bool)
+      sent = {"Content-Type": "application/x-protobuf", "User-Agent": "OTel-OTLP-Exporter-d6/#{Config::VERSION}"}
+      body = payload
+      if gzip
+        body = Gzip.compress(payload)
+        sent["Content-Encoding"] = "gzip"
+      end
+      sent = sent.merge(headers)
+      deadline = Time.monotonic() + timeout_ms / 1000.0
+      wait = 0.5
+      problem = "timed out"
+      while true
+        left = ((deadline - Time.monotonic()) * 1000).to_i()
+        if left <= 0 then return problem end
+        retry_after = nil
+        begin
+          response = http_post(url, body, sent, {"connect_timeout_ms": left, "read_timeout_ms": left, "write_timeout_ms": left})
+          status = response["status"]
+          if status >= 200 && status < 300 then return Exporter.rejected(response["body"]) end
+          problem = "the service answered HTTP #{status}"
+          if !RETRYABLE.include?(status) then return problem end
+          retry_after = Exporter.seconds((response["headers"] || {})["retry-after"])
+        rescue error: StandardError
+          problem = "can't reach the service (#{error.class()})"
+        end
+        # Up to half as long again, so that many programs don't all return at once.
+        pause = retry_after || wait * (1.0 + SecureRandom.bytes(1).getbyte(0) / 512.0)
+        if Time.monotonic() + pause >= deadline then return problem end
+        sleep(pause)
+        wait *= 2
+      end
+    end
+  end
+end
