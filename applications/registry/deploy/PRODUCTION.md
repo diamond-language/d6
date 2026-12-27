@@ -16,7 +16,19 @@ The trimmed seed contained websocket 0.2.10 (`cfe5ed1dcd6a6ea3`) and calls 0.1.0
 reinstalled with the same lock. Credential 94 was revoked and its local file deleted.
 
 
-Runtime: none on the host. Since 2026-12-25 05:00 UTC the release is standalone `d6 build` programs
+Runtime: none on the host. Since 2026-12-27 10:57 UTC the release is built from
+`d6-lang_2.6.1-1_amd64.deb` (sha256 `8c72371d3891f825f0170b2cfaf583fbc7c86bf58a27a796c5e7a356cb5316ab`)
+at `6bec2e95` (#858) on the `2.6` branch, in `/opt/diamond-registry/releases/6bec2e959018-*`. The ship followed a
+verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-27-105658-pre-ship`); the cut backed up the host data
+(`20261227T105722Z-before-6bec2e959018`). It came up healthy at 23 MB resident and the outside checks passed.
+
+While the registry runs d6 2.x, ship it from a clone of the `2.6` branch, because the cuts on `main` need d6 3.0. In that
+clone, run `git remote set-head origin 2.6` so the deploy cut checks for merged code there, and
+`tools/install_local_cuts.sh .` so the snapshot check can load `sqlite3`. The ship's last step then stops at "locked archive
+differs from inventory", since that branch's `launch-cuts.json` is older than the published cuts. Run
+`tools/verify_registry_launch.d6` from `main` instead: all 43 public cuts passed.
+
+Previously, from 2026-12-25 05:00 UTC, the release was standalone `d6 build` programs
 (`bin/registry`, `bin/credentials`, `bin/backup`, `bin/scrub`) plus `bin/facet`, built by the deploy cut's
 `[binary]` from `d6-lang_2.6.0-1_amd64.deb` (sha256 `3fed68c73e67d8fb98b1a3a95ba62caea13cd93652fef998b157514b1f3831f6`)
 in `ubuntu:26.04`, from main `1a26358b` (#839), in `/opt/diamond-registry/releases/1a26358bebe1-*`. The ship
