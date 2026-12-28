@@ -77,4 +77,45 @@ if (cd "$app" && "$deploy" build "$work/release-2" --runtime "$work/runtime" --a
     echo "built with uncommitted changes"; exit 1
 fi
 grep -q "commit tracked changes first" "$work/out" || { cat "$work/out"; exit 1; }
-echo "deploy: config, host and build tests passed"
+revision="$(git -C "$app" rev-parse HEAD)"
+grep -qF "OTEL_RESOURCE_ATTRIBUTES=service.version=$revision,process.runtime.name=d6,process.runtime.version=0.0.0-test\"" "$release/deploy/shop.service" ||
+    { echo "the unit does not say the versions"; exit 1; }
+
+# deploy ship and rollback against a stand-in host: each sends one trace of what it did.
+mkdir "$work/bin"
+cat > "$work/bin/ssh" <<'SH'
+#!/usr/bin/env bash
+command=${!#}
+case "$command" in
+    *mktemp*) echo /opt/shop/.incoming.Abc12345 ;;
+    *"host.sh install"*) printf '== checks\nok\n== install 0123456789ab\n'; [[ ! -f "$HOST/broken" ]] ;;
+    *"host.sh rollback"*) printf '== roll back to 0123456789ab-20260101T000000Z\n' ;;
+    "cat "*) printf '%s\nd6 2.6.2 (built)\nsum\n' "$(printf '%040d' 7)" ;;
+    *"host.sh report"*) cat > "$HOST/trace"; if [[ -f "$HOST/silent" ]]; then echo "STOP: it broke" >&2; exit 1; fi; echo "reported to the monitoring service" ;;
+esac
+SH
+printf '#!/bin/sh\n' > "$work/bin/rsync"
+printf '#!/bin/sh\nprintf "\\n200"\n' > "$work/bin/curl"
+chmod +x "$work/bin/"*
+export HOST="$work/host"
+mkdir "$HOST"
+git -C "$app" checkout -q -- backend
+printf '\n[telemetry]\nservice = "storefront"\n\n[[check]]\npath = "/"\n' >> "$app/deploy.toml"
+on_host() { (cd "$app" && PATH="$work/bin:$PATH" "$deploy" "$@" > "$work/out" 2>&1); }
+in_trace() { local word; for word; do grep -qaF -- "$word" "$HOST/trace" || { echo "the trace lacks $word"; exit 1; }; done; }
+
+on_host ship "$release" || { cat "$work/out"; echo "ship failed"; exit 1; }
+in_trace storefront production "$revision" 0.0.0-test deployment.status succeeded verify upload checks install "checks from outside"
+grep -q "^reported to the monitoring service" "$work/out" || { cat "$work/out"; exit 1; }
+touch "$HOST/broken"
+if on_host ship "$release"; then echo "a failed install passed"; exit 1; fi
+in_trace "$revision" failed Deploy::Failure
+grep -q "the install on root@example.com stopped (exit 1)" "$work/out" || { cat "$work/out"; exit 1; }
+rm "$HOST/broken"
+on_host rollback || { cat "$work/out"; echo "rollback failed"; exit 1; }
+in_trace rollback "$(printf '%040d' 7)" 2.6.2 "roll back to" succeeded
+# A monitoring service that fails doesn't fail the deploy.
+touch "$HOST/silent"
+on_host ship "$release" || { cat "$work/out"; echo "an unreported ship failed"; exit 1; }
+grep -q "^not reported to the monitoring service: STOP: it broke" "$work/out" || { cat "$work/out"; exit 1; }
+echo "deploy: config, host, build and ship tests passed"

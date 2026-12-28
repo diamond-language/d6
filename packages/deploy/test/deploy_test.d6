@@ -43,7 +43,7 @@ def run_tests()
   end
 
   suite.test("mistakes name the table and key at fault") do
-    Minitest.assert_equal("deploy.toml: unknown key \"prot\" (expected one of: name, host, domain, aliases, port, acme_webroot, runtime, binary, build, service, web, backup, check)",
+    Minitest.assert_equal("deploy.toml: unknown key \"prot\" (expected one of: name, host, domain, aliases, port, acme_webroot, runtime, binary, build, service, web, backup, telemetry, check)",
       error_for(minimal().sub("port = 18300", "port = 18300\nprot = 1")))
     Minitest.assert_equal("deploy.toml: \"port\" must be an integer from 1024 to 65535", error_for(minimal().sub("18300", "80")))
     Minitest.assert_equal("deploy.toml: \"name\" must be lower-case letters, digits and dashes, starting with a letter",
@@ -224,6 +224,28 @@ def run_tests()
       error_for(text.sub("\"bin/backup\" =", "\"runtime/d6\" =")))
     Minitest.assert_equal("[binary]: \"app\" is reserved for the release's own files or already in [build.copy]",
       error_for(text.sub("\"bin/backup\" =", "app =")))
+  end
+
+  suite.test("the unit says which version of the app and of d6 it runs") do
+    versions = Deploy::Report.versions("5936ddf964ba6a1b2c3d4e5f60718293a4b5c6d7", Deploy::Report.d6_version("d6 3.0.0-rc2 (built into the programs, in x)\n"))
+    ours = "service.version=5936ddf964ba6a1b2c3d4e5f60718293a4b5c6d7,process.runtime.name=d6,process.runtime.version=3.0.0-rc2"
+    unit = Deploy::Render.files(Deploy::Config.parse(minimal()), versions)["shop.service"]
+    Minitest.assert(unit.include?("Environment=\"OTEL_RESOURCE_ATTRIBUTES=#{ours}\"\n"))
+    # What deploy.toml says comes last, which wins.
+    own = Deploy::Config.parse(minimal() + "\n[service.env]\nOTEL_RESOURCE_ATTRIBUTES = \"team=dice\"\n")
+    Minitest.assert(Deploy::Render.unit(own, versions).include?("Environment=\"OTEL_RESOURCE_ATTRIBUTES=#{ours},team=dice\"\n"))
+    # A preview has no release, and a release without d6 has no version of it.
+    Minitest.refute(Deploy::Render.unit(own).include?("service.version"))
+    Minitest.assert_nil(Deploy::Report.d6_version("none: the build steps put the service's program in the release\n"))
+    Minitest.assert_equal({"service.version": "1"}, Deploy::Report.versions("1", nil))
+  end
+
+  suite.test("a step's name leaves out commits and paths") do
+    Minitest.assert_equal("install", Deploy::Report.step_name("install 5936ddf964ba"))
+    Minitest.assert_equal("verify", Deploy::Report.step_name("verify /home/me/release"))
+    Minitest.assert_equal("upload", Deploy::Report.step_name("upload 5936ddf964ba to root@example.com"))
+    Minitest.assert_equal("roll back to", Deploy::Report.step_name("roll back to 5936ddf964ba-20261227T231754Z"))
+    Minitest.assert_equal("backup before switching", Deploy::Report.step_name("backup before switching"))
   end
 
   suite.run!()

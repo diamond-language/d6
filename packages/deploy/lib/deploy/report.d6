@@ -1,0 +1,73 @@
+# Tells a monitoring service about a deploy, as an OpenTelemetry trace: one span for the whole and
+# one for each step. The trace is written here and sent from the host (host.sh report), which
+# has the service's address and key.
+module Deploy
+  class Report
+    # `action` is "deploy" or "rollback".
+    def initialize(action: String)
+      @action = action
+      @clock = Time.monotonic()
+      @wall = OpenTelemetry::Meter.now()
+      @steps = []
+      @step = nil
+      @step_started = @clock
+    end
+
+    # A step's name without what differs each time, such as a commit or a path:
+    # "install 1f2e3d4c5b6a" is "install".
+    def self.step_name(text: String) -> String
+      kept = text.strip().split(" ").take_while() do |word|
+        !word.include?("/") && !word.match?(/\A[0-9a-f]{12}(-[0-9TZ]+)?\z/)
+      end
+      kept.join(" ")
+    end
+
+    ## Ends the step before this one and starts `text`.
+    def step(text: String)
+      self.end_step(nil)
+      @step = Report.step_name(text)
+      @step_started = Time.monotonic()
+      nil
+    end
+
+    def end_step(problem)
+      if @step != nil
+        @steps.push([@step, OpenTelemetry::Tracing::INTERNAL, @step_started, Time.monotonic(), {}, problem])
+      end
+      @step = nil
+    end
+
+    ## The finished trace as an OTLP request. `version` is the application's and `d6` the version of
+    ## d6 it runs on, or nil. After a failure the last step carries the error.
+    def finish(config: Hash, version: String, d6, failed: Bool) -> String
+      problem = if failed then "Deploy::Failure" else nil end
+      self.end_step(problem)
+      telemetry = config["telemetry"]
+      # Every step names the deploy, so that a query can tell it from a step of a request.
+      named = {"deployment.name": "#{config["name"]} #{version}"}
+      status = if failed then "failed" else "succeeded" end
+      steps = @steps.map() do |step| step.take(4) + [named, step[5]] end
+      steps.push([@action, OpenTelemetry::Tracing::INTERNAL, @clock, Time.monotonic(), named.merge({"deployment.status": status}), problem])
+      resource = {"service.name": telemetry["service"], "deployment.environment.name": telemetry["environment"]}
+        .merge(Report.versions(version, d6))
+      trace = {"wall": @wall, "clock": @clock, "steps": steps, "parent": nil}
+      OpenTelemetry::Spans.requests([trace], resource)[0]
+    end
+
+    ## The attributes that say what is running, under OpenTelemetry's standard names.
+    def self.versions(version: String, d6) -> Hash
+      found = {"service.version": version}
+      if d6 != nil
+        found["process.runtime.name"] = "d6"
+        found["process.runtime.version"] = d6
+      end
+      found
+    end
+
+    ## The d6 version in a release's RUNTIME file, such as "3.0.0-rc2", or nil if it has no d6.
+    def self.d6_version(runtime: String)
+      found = runtime.match(/\Ad6 (\S+)/)
+      if found == nil then nil else found[1] end
+    end
+  end
+end

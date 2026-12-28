@@ -146,6 +146,17 @@
       "version": "0.2.7"
     },
     {
+      "archive": "opentelemetry.tar",
+      "code_sha256": "1e020c89a009619a1f549719e3a0ae963cac1471ebb365f75266950286456315",
+      "dependencies": {
+        "http": "^0.2.8"
+      },
+      "name": "opentelemetry",
+      "sha256": "c11afb762b48eb8c5165e9c83cad389c53494a40f3539ed4bb69050036178417",
+      "size": 86528,
+      "version": "0.2.1"
+    },
+    {
       "archive": "toml.tar",
       "code_sha256": "3c5049b4d83b397673a8d4029ec9df43141b7a4f69b332f27a242d86ba5616c5",
       "dependencies": {},
@@ -156,14 +167,15 @@
     },
     {
       "archive": "deploy.tar",
-      "code_sha256": "8341f5d3b252d1a47fcd89d3f1195f93a1280a5bcb7b52eb216decd44576f72f",
+      "code_sha256": "35906e52ad8f5ff95bc97d455bef96f2331b84ed13b9bf2e958bab644439c346",
       "dependencies": {
+        "opentelemetry": "^0.2.1",
         "toml": "^0.1.4"
       },
       "name": "deploy",
-      "sha256": "e4339660ae076fad499a4baf4033b1ed3333128e130e4d7f9313acc8641d6271",
-      "size": 93184,
-      "version": "0.5.3"
+      "sha256": "4cd93693f5d9c50cfbcb5f6a77781a419c454d99870f6ce1f18fbe91051e5505",
+      "size": 103936,
+      "version": "0.6.0"
     },
     {
       "archive": "div.tar",
@@ -349,17 +361,6 @@
       "sha256": "0da296fbb84a3deaaa88076675fe664082d2752b2eb6ae23c61a9efb3d9235ec",
       "size": 16384,
       "version": "0.2.7"
-    },
-    {
-      "archive": "opentelemetry.tar",
-      "code_sha256": "1e020c89a009619a1f549719e3a0ae963cac1471ebb365f75266950286456315",
-      "dependencies": {
-        "http": "^0.2.8"
-      },
-      "name": "opentelemetry",
-      "sha256": "c11afb762b48eb8c5165e9c83cad389c53494a40f3539ed4bb69050036178417",
-      "size": 86528,
-      "version": "0.2.1"
     },
     {
       "archive": "presence.tar",

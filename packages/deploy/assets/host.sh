@@ -5,6 +5,7 @@
 #   host.sh rollback          switch back to the release before the current one
 #   host.sh backup [nightly]  back up the SQLite databases now (the timer passes nightly)
 #   host.sh status            what runs, what it would roll back to, the newest backup
+#   host.sh report            send the trace on standard input to the monitoring service
 #
 # Layout: releases in /opt/NAME/releases, /opt/NAME/current and /opt/NAME/previous link
 # to two of them, state in /var/lib/NAME (systemd's StateDirectory), log files in
@@ -392,7 +393,41 @@ run_in_service() { # args...
         -- "${program[@]}" "$@"
 }
 
-[[ $EUID == 0 || -n "$R" ]] || stop "run host.sh as root"
+# Sends an OTLP trace, given on standard input, where the service sends its own. systemd reads
+# the settings the way it does for the service, so the key is in no argument or output here.
+report() {
+    local unit properties=() line
+    load_settings "$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
+    unit=$current/deploy/$NAME.service
+    while IFS= read -r line; do
+        case "$line" in Environment=*|EnvironmentFile=*) properties+=(-p "$line") ;; esac
+    done < "$unit"
+    systemd-run --quiet --wait --pipe --collect --service-type=exec -p DynamicUser=yes "${properties[@]}" \
+        -- /bin/bash "/opt/$NAME/current/deploy/host.sh" post
+}
+
+# The other half of report, which runs without root and with the service's settings.
+post() {
+    local url=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-} pairs pair value code
+    if [[ -z "$url" && -n "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]]; then url=${OTEL_EXPORTER_OTLP_ENDPOINT%/}/v1/traces; fi
+    if [[ -z "$url" || "${OTEL_SDK_DISABLED:-}" == true || "${OTEL_TRACES_EXPORTER:-}" == none ]]; then
+        echo "no monitoring service to report to"
+        return 0
+    fi
+    # "a=1,b=two%20words", as the opentelemetry cut reads it.
+    IFS=, read -ra pairs <<< "${OTEL_EXPORTER_OTLP_HEADERS:-},${OTEL_EXPORTER_OTLP_TRACES_HEADERS:-}"
+    for pair in "${pairs[@]}"; do
+        [[ "$pair" == *=* ]] || continue
+        value=${pair#*=}
+        value=${value//\\/\\\\}
+        printf '%s: %b\n' "${pair%%=*}" "${value//%/\\x}"
+    done > "$work/headers"
+    code=$(curl -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/x-protobuf' \
+        -H "@$work/headers" --data-binary @- "$url") || stop "can't reach the monitoring service"
+    [[ "$code" == 2* ]] || stop "the monitoring service answered HTTP $code"
+    echo "reported to the monitoring service"
+}
+[[ $EUID == 0 || -n "$R" || "${1:-}" == post ]] || stop "run host.sh as root"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 case "${1:-}" in
@@ -402,8 +437,10 @@ case "${1:-}" in
         load_settings "$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
         if [[ "${2:-}" == nightly ]]; then backup_now nightly; else backup_now manual; fi ;;
     status) status ;;
+    report) report ;;
+    post) post ;;
     run)
         load_settings "$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
         shift; run_in_service "$@" ;;
-    *) echo "usage: host.sh install STAGE | rollback | backup [nightly] | status | run ARGS..." >&2; exit 64 ;;
+    *) echo "usage: host.sh install STAGE | rollback | backup [nightly] | status | report | run ARGS..." >&2; exit 64 ;;
 esac
