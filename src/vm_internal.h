@@ -1556,20 +1556,17 @@ static inline void value_copy_from_callee(DiamondValue *destination,
     memcpy((char *)destination+8,&high,8);
 }
 
-/* An instance's shape is class->shapes[n]: fields 0..n-1 are materialized
- * (written, or below a field that was). A read past the shape is nil, and
- * a write past it moves the instance to shapes[field + 1]. Both used to go
- * through a per-site cache keyed by shape, but its only answers were these
- * two comparisons, which cost less than the cache's hash and probe. */
+/* Both used to go through a per-site cache, whose only answers were these two comparisons, which cost
+ * less than the cache's hash and probe. */
 static inline DiamondValue instance_field_value(const DiamondInstance *instance,
         uint8_t field) {
-    return (size_t)field<instance->shape->field_count?instance->fields[field]:DIAMOND_NIL;
+    return (size_t)field<instance->materialized_fields?instance->fields[field]:DIAMOND_NIL;
 }
 
 static inline void instance_materialize_field(DiamondVm *vm,DiamondInstance *instance,
         uint8_t field) {
-    if((size_t)field>=instance->shape->field_count) {
-        instance->shape=&instance->class->shapes[(size_t)field+1];
+    if((size_t)field>=instance->materialized_fields) {
+        instance->materialized_fields=(size_t)field+1;
         vm->shape_transitions++;
     }
 }

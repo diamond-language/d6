@@ -136,8 +136,7 @@ enum {
      * bytecode operand limits this. */
     DIAMOND_MAX_METHODS = 4096,
     /* Instance variables per class (or module). The bytecode operand is
-     * 16-bit, but DiamondShape.field_count and the JIT's ivar helpers
-     * hold a field index in a byte. */
+     * 16-bit, but the JIT's ivar helpers hold a field index in a byte. */
     DIAMOND_MAX_FIELDS = UINT8_MAX,
     /* Class variables per class: DiamondVm.class_variables is a
      * class-by-slot grid of this width. */
@@ -1219,11 +1218,6 @@ typedef struct DiamondModule {
 
 typedef struct DiamondClass DiamondClass;
 
-typedef struct DiamondShape {
-    const DiamondClass *class;
-    uint8_t field_count;
-} DiamondShape;
-
 #define DIAMOND_CLASS_TYPE_PARAMETER_COUNT(c) ((c)->type_parameter[0]=='\0'?0u:((c)->second_type_parameter[0]=='\0'?1u:2u))
 
 struct DiamondClass {
@@ -1235,8 +1229,10 @@ struct DiamondClass {
     bool swaps_parent_arguments;
     bool transforms_parent_arguments;
     /* One owned template per parent slot, in the child's variable namespace. */
-    DiamondTypeBinding parent_type_bindings[2];
-    DiamondTypeBinding fixed_type_bindings[2];
+    /* Two each, in one allocation, or both nullptr: few classes are generic with a generic parent, and a
+     * binding is over 1 KB. Allocated by diamond_class_reserve_bindings before either flag above is set. */
+    DiamondTypeBinding *parent_type_bindings;
+    DiamondTypeBinding *fixed_type_bindings;
     /* This class's own position in its program's classes[] table (set when
      * the class is created or deserialized). Lets a class pointer be mapped
      * to the same class in a copy of the program without pointer arithmetic
@@ -1320,9 +1316,6 @@ struct DiamondClass {
      * conditions; read by the real pass's GET_IVAR and generated readers. */
     uint64_t scalar_int_fields[4];
     uint64_t scalar_float_fields[4];
-    /* Inline, unlike the tables above: instances and inline caches point
-     * at these entries, so they must never move. */
-    DiamondShape shapes[DIAMOND_MAX_FIELDS + 1];
     /* Class variable *names* only -- compile-time metadata like `fields`
      * above, deep-copied with the class (diamond_class_copy). The actual
      * per-variable *values* are runtime, per-VM state and live on

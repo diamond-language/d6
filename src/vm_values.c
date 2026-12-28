@@ -149,24 +149,8 @@ static bool copy_instance_step(DiamondVm *dest_vm, DiamondValue value,
             gc_unprotect(dest_vm,mark);return false;
         }
     }
-    /* allocate_instance always starts a fresh instance at
-     * class->shapes[0] (nothing "materialized" yet, in the
-     * gradual-field-initialization sense GET_IVAR relies
-     * on -- see instance_field_value in vm_internal.h) since it
-     * has no way to know how many fields this particular caller is about to fill in. Writing `fields[]`
-     * directly above (never going through the real SET_IVAR
-     * opcode, which is what normally advances an instance's shape
-     * one field at a time) leaves that shape stuck at 0 -- every
-     * field would read back as a cache-materialized nil despite
-     * genuinely holding a copied value, exactly the same class of
-     * bug this session's DiamondInstance.owner fix targeted, just
-     * one field over. Fixed by rebasing `source`'s own shape the
-     * same way its class was rebased/adopted just above: shapes[]
-     * is a fixed-size array *inside* DiamondClass (not separately
-     * allocated), so the shape index within it is portable the
-     * same way a class index is. */
-    copy->shape=&copy->class->shapes[
-        (size_t)(source->shape-source->class->shapes)];
+    /* The fields were written directly above, not through SET_IVAR, which is what counts them. */
+    copy->materialized_fields=source->materialized_fields;
     gc_unprotect(dest_vm,mark);
     *out=DIAMOND_OBJECT(copy);return true;
 }
@@ -1106,7 +1090,7 @@ DiamondVmStatus diamond_jit_dup(DiamondVm *vm, const DiamondValue *receiver,
             memcpy(copy->type_binding,instance->type_binding,DIAMOND_CLASS_TYPE_PARAMETER_COUNT(instance->class)*sizeof(DiamondTypeBinding));
         for(size_t index=0;index<instance->field_count;index++)
             copy->fields[index]=instance->fields[index];
-        copy->shape=instance->shape;
+        copy->materialized_fields=instance->materialized_fields;
         *out=DIAMOND_OBJECT(copy);return DIAMOND_VM_OK;
     }
     return DIAMOND_VM_TYPE_ERROR; /* not dup_defined -- caller must fall back */

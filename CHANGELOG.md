@@ -7,6 +7,12 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Performance
+
+- Threads and channels use much less memory: a thread shares the parts of the program that never change instead of copying
+  them, and a channel copies only the classes. In a web app with about 2,600 functions a thread went from 12 MB to 3.5 MB, a
+  channel from 12 MB to 0.5 MB, and starting a thread from about 3 ms to 1 ms.
+
 ## 3.0.0-rc3
 
 ### Security

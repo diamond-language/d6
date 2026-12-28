@@ -887,7 +887,7 @@ DiamondInstance *allocate_instance(DiamondVm *vm,const DiamondClass *class,
         instance=malloc(size); if(instance==nullptr)return nullptr;
     }
     instance->object=(DiamondObject){.next=vm->young_objects,.kind=DIAMOND_OBJECT_INSTANCE};
-    instance->class=class; instance->shape=&class->shapes[0]; instance->owner=chunk;
+    instance->class=class; instance->materialized_fields=0; instance->owner=chunk;
     instance->field_count=class->field_count;
     instance->type_binding=generic?
         (DiamondTypeBinding *)(instance->fields+instance->field_count):nullptr;

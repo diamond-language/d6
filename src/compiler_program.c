@@ -703,7 +703,18 @@ bool diamond_class_grow_methods_while_running(DiamondClass *class,size_t count) 
     return true;
 }
 
+bool diamond_class_reserve_bindings(DiamondClass *class) {
+    if(class->parent_type_bindings!=nullptr)return true;
+    DiamondTypeBinding *tables=calloc(2,DIAMOND_CLASS_BINDINGS_SIZE);
+    if(tables==nullptr)return false;
+    class->parent_type_bindings=tables;
+    class->fixed_type_bindings=tables+2;
+    return true;
+}
+
 void diamond_class_free_tables(DiamondClass *class) {
+    free(class->parent_type_bindings);
+    class->parent_type_bindings=nullptr;class->fixed_type_bindings=nullptr;
     free(class->methods);
     free(class->singleton_methods);
     free(class->discovered_methods);
@@ -801,6 +812,11 @@ bool diamond_class_copy(DiamondClass *destination,const DiamondClass *source) {
         source->discovered_method_count,sizeof *source->discovered_methods);
     destination->discovered_method_capacity=source->discovered_method_count;
     destination->retired_methods=nullptr;destination->retired_method_count=0;
+    destination->parent_type_bindings=nullptr;destination->fixed_type_bindings=nullptr;
+    const bool has_bindings=source->parent_type_bindings!=nullptr;
+    const bool bindings_copied=!has_bindings||diamond_class_reserve_bindings(destination);
+    if(has_bindings&&bindings_copied)
+        memcpy(destination->parent_type_bindings,source->parent_type_bindings,2*DIAMOND_CLASS_BINDINGS_SIZE);
     const size_t fields=source->field_count;
     destination->fields=duplicate_table(source->fields,fields,sizeof *source->fields);
     destination->field_type_status=duplicate_table(source->field_type_status,fields,
@@ -817,7 +833,8 @@ bool diamond_class_copy(DiamondClass *destination,const DiamondClass *source) {
     destination->class_variables=duplicate_table(source->class_variables,
         source->class_variable_count,sizeof *source->class_variables);
     destination->class_variable_capacity=source->class_variable_count;
-    if((source->method_count>0&&destination->methods==nullptr)||
+    if(!bindings_copied||
+       (source->method_count>0&&destination->methods==nullptr)||
        (source->singleton_method_count>0&&destination->singleton_methods==nullptr)||
        (source->discovered_method_count>0&&destination->discovered_methods==nullptr)||
        (fields>0&&(destination->fields==nullptr||destination->field_type_status==nullptr||
@@ -966,36 +983,6 @@ bool diamond_program_reserve_namespace_constants(DiamondProgram *program,size_t 
  * DiamondProgram across 1285+ calls) -- only diamond_program_init
  * itself is safe there, since its memset is what actually wipes stale
  * content in that case, not redundant waste. */
-/* Recomputes every class's own shapes[] (DiamondClass, src/vm.h) --
- * self-referential (`shape->class` points back at the owning class)
- * entries a fresh compile always gets for free from run_compile_pass's
- * own tail, so anything that populates program->classes[] *without*
- * running a real compile pass afterward needs to call this explicitly
- * or every shape lookup reads stale/dangling `class` pointers instead.
- * Two callers: diamond_program_init_fresh below (bootstrapping the
- * built-in exception classes with no compile pass involved at all) and
- * diamond_program_read_compiled (src/compiled_prelude.c) -- a
- * deserialized program's own classes[] array lives at a different
- * memory address than whatever program it was originally serialized
- * from, so the raw shapes[] bytes the dump carries over point at the
- * *wrong* classes[] array entirely; nothing else ever calls a compile
- * pass over an already-fully-compiled deserialized program to fix that
- * up implicitly the way diamond_compile_incremental against a template
- * already does for the prelude's own template-seeded classes. Confirmed
- * directly, not assumed: a user-defined class's own instance-variable
- * reads returned Nil after an uncorrected write_compiled/read_compiled
- * round-trip, since field access resolves through a shape whose
- * `class` pointer no longer matched the class actually being read. */
-void diamond_program_recompute_shapes(DiamondProgram *program) {
-    for(size_t class_index=0;class_index<program->class_count;class_index++) {
-        DiamondClass *class=program->classes[class_index];
-        for(size_t field_count=0;field_count<=class->field_count;field_count++) {
-            class->shapes[field_count]=(DiamondShape){
-                .class=class,.field_count=(uint8_t)field_count};
-        }
-    }
-}
-
 void diamond_program_init_fresh(DiamondProgram *program) {
     static const struct {
         const char *name;
@@ -1073,14 +1060,6 @@ void diamond_program_init_fresh(DiamondProgram *program) {
         (void)snprintf(class->fields[1],DIAMOND_MAX_FUNCTION_NAME,"cause");
         (void)snprintf(class->fields[2],DIAMOND_MAX_FUNCTION_NAME,"backtrace");
     }
-    /* diamond_compile only computes shapes for every class (built-in and
-     * user-declared) once compilation finishes -- done here too, so a
-     * program that never gets that far (e.g. a ProgramBuilder that only
-     * ever calls this function, never diamond_compile) still has
-     * instantiable built-in exception classes from construction on, the
-     * same guarantee diamond_compile itself provides. See diamond_
-     * program_recompute_shapes' own comment just above. */
-    diamond_program_recompute_shapes(program);
     snprintf(program->entry.name, sizeof(program->entry.name), "<main>");
 }
 
@@ -1277,7 +1256,6 @@ static bool run_compile_pass(const char *source, DiamondProgram *program,
         record_scope_locals(&compiler,0,compiler.local_count,strlen(source));
         program->entry.body_end=strlen(source);
         emit_instruction(&compiler, DIAMOND_OP_RETURN, result, 0, 0, 1);
-        diamond_program_recompute_shapes(program);
 #ifdef DIAMOND_DEBUG
         /* run_chunk treats register_count==0 as "unset" and zeroes a full
          * 4096-register (64 KB) file on every call to that function -- a

@@ -333,8 +333,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             entry->required_arity = arity;
             program->functions[function_index]->owner_class = (uint16_t)class_index;
         }
-        for (size_t field_count = 0; field_count <= class->field_count; field_count++)
-            class->shapes[field_count] = (DiamondShape){.class = class, .field_count = (uint8_t)field_count};
     }
     /* Type sets and interfaces, after the classes (a type id may name a class or an
      * interface). Interface method annotations index the entry function's type sets, as

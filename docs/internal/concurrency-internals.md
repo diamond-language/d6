@@ -31,10 +31,13 @@ releases its native stack.
 
 ## Threads
 
-Each spawned `Thread` owns an independent `DiamondVm` and a clone of the
-program's function, class, and interface tables. This avoids sharing the GC,
-inline caches, object shapes, or runtime class tables between pthreads. The
-tradeoff is higher memory use and copy-only communication.
+Each spawned `Thread` owns an independent `DiamondVm`, its own function records and
+bytecode (running code rewrites itself), and its own class and interface tables. This
+avoids sharing the GC, inline caches, or runtime class tables between pthreads. What
+never changes after compiling is shared: each function's line and column tables,
+constants, strings, type sets and compile-time facts sit in one counted block
+(`DiamondFunction.tables`), freed by the last thread to let go of it. A channel copies
+only the classes, since nothing runs in it. Communication is still by copy.
 
 Arguments and results use `copy_value_into_vm` in rebase mode. Composite
 values are copied recursively, instance class pointers are rebased to the

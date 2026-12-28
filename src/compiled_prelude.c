@@ -30,19 +30,7 @@
  * but per its own comment (src/vm.h) both are non-null *only* for a
  * method installed at runtime via ClassName.compile_method/
  * .define_method, which the prelude's own source never does to itself
- * -- checked directly below (assert_methods_are_plain), not assumed.
- * DiamondClass.shapes[].class (a self-referential pointer) is never
- * written -- the raw bytes a write/read round-trip would carry over
- * point at the *original* program's own classes[] array, not `out`'s;
- * diamond_program_read_compiled's own tail calls diamond_program_
- * recompute_shapes (src/compiler.h) explicitly instead of relying on a
- * later compile pass to fix it up the way an ordinary diamond_compile(_
- * incremental) call's own run_compile_pass tail already does for a
- * freshly-compiled program (template-seeded classes included) -- a
- * caller that only ever deserializes an already-fully-compiled program,
- * never compiling anything further against it, has no such later pass
- * to rely on. Confirmed directly, not assumed: a user-defined class's
- * own instance-variable reads returned Nil without this. */
+ * -- checked directly below (assert_methods_are_plain), not assumed. */
 
 /* See bignum.c's own identical comment: needed transitively for vm.h's
  * <ucontext.h> use (via compiler.h), only under musl (docs/portability.md). */
@@ -203,9 +191,7 @@ static void assert_methods_are_plain(const DiamondMethod *methods, size_t count)
 }
 
 /* Writes the used entries of a class's own methods[]/singleton_methods[]/
- * fields[]/class_variables[] tables -- see this file's own top comment. shapes[]
- * is never written: always safely recomputed on the read side before
- * anything reads it. */
+ * fields[]/class_variables[] tables -- see this file's own top comment. */
 static bool write_class(FILE *file, const DiamondClass *class) {
     if (!write_all(file, class->name, sizeof class->name)) return false;
     if (!write_all(file, class->type_parameter, sizeof class->type_parameter)) return false;
@@ -218,8 +204,8 @@ static bool write_class(FILE *file, const DiamondClass *class) {
     if(!write_all(file,&swapped,sizeof swapped))return false;
     const uint8_t transformed=class->transforms_parent_arguments?1:0;
     if(!write_all(file,&transformed,sizeof transformed))return false;
-    if(transformed&&!write_all(file,class->parent_type_bindings,sizeof class->parent_type_bindings))return false;
-    if(fixed&&!write_all(file,class->fixed_type_bindings,sizeof class->fixed_type_bindings))return false;
+    if(transformed&&!write_all(file,class->parent_type_bindings,DIAMOND_CLASS_BINDINGS_SIZE))return false;
+    if(fixed&&!write_all(file,class->fixed_type_bindings,DIAMOND_CLASS_BINDINGS_SIZE))return false;
     if (!write_all(file, &class->declaration_line, sizeof class->declaration_line)) return false;
     if (!write_all(file, &class->declaration_column, sizeof class->declaration_column)) return false;
     if (!write_all(file, &class->declaration_start, sizeof class->declaration_start)) return false;
@@ -596,8 +582,9 @@ static bool read_class(const uint8_t **cursor, const uint8_t *end, DiamondClass 
     uint8_t transformed=0;
     if(!read_bytes(cursor,end,&transformed,sizeof transformed)||transformed>1)return false;
     out->transforms_parent_arguments=transformed!=0;
-    if(transformed&&!read_bytes(cursor,end,out->parent_type_bindings,sizeof out->parent_type_bindings))return false;
-    if(fixed&&(!read_bytes(cursor,end,out->fixed_type_bindings,sizeof out->fixed_type_bindings)||
+    if((transformed||fixed)&&!diamond_class_reserve_bindings(out))return false;
+    if(transformed&&!read_bytes(cursor,end,out->parent_type_bindings,DIAMOND_CLASS_BINDINGS_SIZE))return false;
+    if(fixed&&(!read_bytes(cursor,end,out->fixed_type_bindings,DIAMOND_CLASS_BINDINGS_SIZE)||
        DIAMOND_CLASS_TYPE_PARAMETER_COUNT(out)==0))return false;
     if (!read_bytes(cursor, end, &out->declaration_line, sizeof out->declaration_line)) return false;
     if (!read_bytes(cursor, end, &out->declaration_column, sizeof out->declaration_column)) return false;
@@ -785,25 +772,8 @@ static bool read_program_body(const uint8_t *data, size_t size, DiamondProgram *
         warning->deprecated = deprecated == 1;
     }
 
-    /* Every class's own shapes[] (self-referential `shape->class`
-     * back-pointers) must be recomputed here, not left as whatever the
-     * raw classes[] dump carried over: those pointers were computed
-     * against the *original* program's own classes[] array, at a
-     * different memory address than `out`'s -- confirmed directly, not
-     * assumed (a user-defined class's own instance-variable reads
-     * returned Nil without this, since field access resolves through a
-     * shape whose `class` pointer no longer matched the class actually
-     * being read). run_compile_pass's own tail (src/compiler_program.c) recomputes
-     * this for free after an ordinary compile, but nothing runs a compile
-     * pass over an already-fully-compiled deserialized program the way
-     * diamond_compile_incremental against a template does for the
-     * prelude's own template-seeded classes -- see diamond_program_
-     * recompute_shapes' own comment (src/compiler.h). interfaces[].
-     * type_sets is fixed up the same way diamond_compile's own tail
-     * already does after an ordinary compile, for the same reason: it's
-     * read before any compile pass could otherwise fix it up (a lookup
-     * could reference an interface by name without redeclaring it). */
-    diamond_program_recompute_shapes(out);
+    /* As diamond_compile's own tail does: a lookup may reference an interface by name before anything
+     * redeclares it. */
     for (size_t index = 0; index < out->interface_count; index++)
         out->interfaces[index]->type_sets = out->entry.type_sets;
 
@@ -927,7 +897,7 @@ static bool fixed_class_bindings_valid(const DiamondProgram *program,const Diamo
     const size_t count=DIAMOND_CLASS_TYPE_PARAMETER_COUNT(class);
     if(count==0||count!=DIAMOND_CLASS_TYPE_PARAMETER_COUNT(parent))return false;
     if(parent->fixed_type_arguments&&memcmp(class->fixed_type_bindings,parent->fixed_type_bindings,
-        sizeof class->fixed_type_bindings)!=0)return false;
+        DIAMOND_CLASS_BINDINGS_SIZE)!=0)return false;
     const bool zero=false;
     for(size_t i=0;i<count;i++) {
         const DiamondTypeBinding *binding=&class->fixed_type_bindings[i];

@@ -48,18 +48,6 @@ static DiamondClass *program_builder_class(DiamondProgram *program,
     return program->classes[class_index];
 }
 
-/* Recomputes shapes[0..field_count] for a class -- mirrors the loop
- * diamond_compile itself runs once, over every class, right after
- * compilation finishes (src/compiler_program.c). ProgramBuilder#declare_field
- * needs the same recomputation done incrementally, since a
- * ProgramBuilder-built program never goes through diamond_compile at
- * all. */
-static void program_builder_recompute_shapes(DiamondClass *class) {
-    for(size_t field_count=0;field_count<=class->field_count;field_count++)
-        class->shapes[field_count]=(DiamondShape){
-            .class=class,.field_count=(uint8_t)field_count};
-}
-
 /* ProgramBuilder#run's real body, factored out of run_chunk's own opcode
  * switch for the same stack-frame-isolation reason as regexp_new_helper
  * above -- but far more load-bearing here: a bare local DiamondVm is
@@ -459,7 +447,6 @@ static DiamondVmStatus program_builder_declare_class(DiamondVm *vm, DiamondProgr
         memcpy(class->fields,parent->fields,
             parent->field_count*DIAMOND_MAX_FUNCTION_NAME);
     }
-    program_builder_recompute_shapes(class);
     *result=DIAMOND_INT(new_index);return DIAMOND_VM_OK;
 }
 
@@ -565,7 +552,6 @@ static DiamondVmStatus program_builder_declare_field(DiamondVm *vm, DiamondProgr
     memcpy(class->fields[class->field_count],fname->chars,fname->length);
     class->fields[class->field_count][fname->length]='\0';
     class->field_count++;
-    program_builder_recompute_shapes(class);
     *result=DIAMOND_INT(new_index);return DIAMOND_VM_OK;
 }
 
@@ -574,8 +560,7 @@ static DiamondVmStatus program_builder_declare_field(DiamondVm *vm, DiamondProgr
  * (src/compiler.c's own class_variable_index uses the same storage
  * natively) instead of class->fields[]/field_count -- a class
  * variable is per-class state, not part of an instance's own field
- * layout, so unlike declare_field this never touches
- * program_builder_recompute_shapes. */
+ * layout. */
 static DiamondVmStatus program_builder_declare_class_variable(DiamondVm *vm, DiamondProgram *built,
         DiamondValue *registers, uint16_t base, uint8_t argc, DiamondValue *result) {
     if(argc!=2)return DIAMOND_VM_ARITY_ERROR;
@@ -972,7 +957,6 @@ static DiamondVmStatus program_builder_include_module(DiamondProgram *built,
         class->methods[class->method_count]=module->methods[method];
         class->methods[class->method_count++].included=true;
     }
-    program_builder_recompute_shapes(class);
     *result=DIAMOND_NIL;return DIAMOND_VM_OK;
 }
 
@@ -1712,6 +1696,7 @@ static DiamondVmStatus program_builder_set_parent_type_arguments(DiamondVm *vm, 
             "ProgramBuilder#set_parent_type_arguments arguments must be (subclass index, function index, Array)");
         return DIAMOND_VM_TYPE_ERROR;
     }
+    if(!diamond_class_reserve_bindings(class))return DIAMOND_VM_OUT_OF_MEMORY;
     const DiamondArray *sets=(const DiamondArray *)list.as.object;
     const DiamondClass *parent=program_builder_class(built,class->superclass);
     const size_t subclass_parameters=DIAMOND_CLASS_TYPE_PARAMETER_COUNT(class);
@@ -1725,9 +1710,9 @@ static DiamondVmStatus program_builder_set_parent_type_arguments(DiamondVm *vm, 
         if(sets->count>0)problem="non-generic superclass does not accept type arguments";
     } else if(problem==nullptr&&parent->fixed_type_arguments) {
         if(subclass_parameters>0) {
-            memcpy(class->parent_type_bindings,parent->fixed_type_bindings,sizeof class->parent_type_bindings);
+            memcpy(class->parent_type_bindings,parent->fixed_type_bindings,DIAMOND_CLASS_BINDINGS_SIZE);
             class->transforms_parent_arguments=true;
-        } else memcpy(class->fixed_type_bindings,parent->fixed_type_bindings,sizeof class->fixed_type_bindings);
+        } else memcpy(class->fixed_type_bindings,parent->fixed_type_bindings,DIAMOND_CLASS_BINDINGS_SIZE);
     } else if(problem==nullptr&&sets->count!=parent_parameters) {
         problem=sets->count==0?(subclass_parameters>0?"generic superclass requires forwarded type arguments":
             "generic superclass requires fixed type arguments"):"wrong number of superclass type arguments";
