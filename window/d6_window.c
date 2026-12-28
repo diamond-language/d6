@@ -24,9 +24,9 @@
  *   d6.call(name, ...args)  a Promise of what the bound d6 function returns
  *   d6.on(name, fn)         runs fn(data) for each Window#emit(name, data)
  *
- * Only the app's own origin gets the bridge: following a link elsewhere opens
- * it in the system browser instead. End of input (the d6 program exited)
- * closes the window.
+ * Only the app's own top page gets the bridge: a page in a frame can't call d6,
+ * and following a link elsewhere opens it in the system browser instead. End
+ * of input (the d6 program exited) closes the window.
  */
 
 #include <gio/gunixinputstream.h>
@@ -34,16 +34,22 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/random.h>
 #include <webkit/webkit.h>
 
+/* Called with the key that marks a message as this script's. WebKit gives every frame the message
+ * handler, other sites' included, but only the top frame gets this script. It keeps what it calls,
+ * so a page that replaces them later doesn't see the key. */
 static const char *BRIDGE_SCRIPT =
-    "(() => {\n"
+    "((key) => {\n"
     "  if (window.d6) return;\n"
+    "  const handler = window.webkit.messageHandlers.d6;\n"
+    "  const send = handler.postMessage.bind(handler);\n"
+    "  const stringify = JSON.stringify;\n"
     "  let next = 1;\n"
     "  const pending = new Map();\n"
     "  const listeners = new Map();\n"
-    "  const post = (message) =>\n"
-    "    window.webkit.messageHandlers.d6.postMessage(JSON.stringify(message));\n"
+    "  const post = (message) => send(key + stringify(message));\n"
     "  window.d6 = Object.freeze({\n"
     "    call(name, ...args) {\n"
     "      return new Promise((resolve, reject) => {\n"
@@ -66,7 +72,9 @@ static const char *BRIDGE_SCRIPT =
     "      for (const listener of listeners.get(name) || []) listener(data);\n"
     "    },\n"
     "  });\n"
-    "})();\n";
+    "})";
+
+#define KEY_LENGTH 32
 
 typedef struct {
     GMainLoop *loop;
@@ -75,6 +83,8 @@ typedef struct {
     GDataInputStream *input;
     /* scheme://host:port of the app's own pages; NULL until a page loads. */
     char *origin;
+    /* What the bridge puts in front of its messages. */
+    char key[KEY_LENGTH + 1];
     gboolean closed;
 } App;
 
@@ -266,18 +276,28 @@ static gboolean on_close_request(GtkWindow *window, gpointer data) {
 
 static gboolean same_origin(App *app, const char *uri);
 
+/* Fills `key` with random hex digits, or ends the program. */
+static void make_key(char key[KEY_LENGTH + 1]) {
+    unsigned char bytes[KEY_LENGTH / 2];
+    if (getrandom(bytes, sizeof bytes, 0) != (ssize_t)sizeof bytes) {
+        perror("d6-window: getrandom");
+        exit(1);
+    }
+    for (size_t i = 0; i < sizeof bytes; i++) snprintf(key + 2 * i, 3, "%02x", bytes[i]);
+}
+
 static void on_script_message(WebKitUserContentManager *manager, JSCValue *message, gpointer data) {
     (void)manager;
     App *app = data;
     if (!jsc_value_is_string(message)) return;
-    /* The bridge is only in the top frame, so the view's page is the sender.
-     * A page from anywhere else gets no calls through. */
+    char *text = jsc_value_to_string(message);
     const char *page = webkit_web_view_get_uri(app->view);
-    if (page == NULL || !same_origin(app, page)) return;
-    char *json = jsc_value_to_string(message);
-    /* JSON.stringify never writes a raw newline, so this stays one line. */
-    write_line(json);
-    g_free(json);
+    /* The key shows that the bridge sent this and not a frame, and the address that the app's own
+     * page is the one open. JSON.stringify never writes a raw newline, so this stays one line. */
+    if (page != NULL && same_origin(app, page) && strncmp(text, app->key, KEY_LENGTH) == 0) {
+        write_line(text + KEY_LENGTH);
+    }
+    g_free(text);
 }
 
 static void on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data) {
@@ -300,7 +320,8 @@ static void on_web_process_terminated(WebKitWebView *view, WebKitWebProcessTermi
 }
 
 static gboolean same_origin(App *app, const char *uri) {
-    if (g_str_has_prefix(uri, "about:") || g_str_has_prefix(uri, "data:")) return TRUE;
+    /* A page loaded as text without a base has no origin, and its address is about:blank. */
+    if (g_str_has_prefix(uri, "about:")) return app->origin == NULL;
     char *origin = origin_of(uri);
     gboolean same = origin != NULL && app->origin != NULL && strcmp(origin, app->origin) == 0;
     g_free(origin);
@@ -427,11 +448,14 @@ int main(int argc, char **argv) {
 
     app.view = WEBKIT_WEB_VIEW(webkit_web_view_new());
     WebKitUserContentManager *content = webkit_web_view_get_user_content_manager(app.view);
+    make_key(app.key);
+    char *script = g_strconcat(BRIDGE_SCRIPT, "('", app.key, "');\n", NULL);
     WebKitUserScript *bridge =
-        webkit_user_script_new(BRIDGE_SCRIPT, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+        webkit_user_script_new(script, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
                                WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
     webkit_user_content_manager_add_script(content, bridge);
     webkit_user_script_unref(bridge);
+    g_free(script);
     webkit_user_content_manager_register_script_message_handler(content, "d6", NULL);
     g_signal_connect(content, "script-message-received::d6", G_CALLBACK(on_script_message), &app);
     g_signal_connect(app.view, "load-changed", G_CALLBACK(on_load_changed), &app);
