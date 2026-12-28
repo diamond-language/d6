@@ -261,13 +261,13 @@
     },
     {
       "archive": "heimdall.tar",
-      "code_sha256": "f9f137c950d3a29bcf292c59cbffbf13029d62dd628bc60bfb692610866ea146",
+      "code_sha256": "c8266acf33ff0f29ec0001aac0b9acd3c284bce7e4f91e0c08c17ed4ef2f2eca",
       "dependencies": {
         "graphql": ">=0.4.0 <0.5.0",
         "mjolnir": ">=0.4.4 <0.8.0"
       },
       "name": "heimdall",
-      "sha256": "a9abc492ba216211a55dd87ff386863c51c722fb856748c36fb5313f51c86f5d",
+      "sha256": "b35379c0b69ce9d6942479df8d7a8c4bfb3df9c4f1467702a78072c25104d59f",
       "size": 114688,
       "version": "0.3.0"
     },
