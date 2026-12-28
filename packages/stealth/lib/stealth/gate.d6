@@ -58,8 +58,8 @@ module Stealth
       raise ArgumentError.new("stealth needs a secret of at least 32 characters") if secret.length() < 32
       raise ArgumentError.new("stealth needs keys: or guests:, or nobody could get in") if keys.empty?() && guests == nil
       raise ArgumentError.new("invites: true needs guests:, to save who asked") if invites && guests == nil
-      raise ArgumentError.new("accent is a color like #ffd98a") unless Regexp.new("^#[0-9a-fA-F]{6}$").match?(accent)
-      raise ArgumentError.new("path is like /stealth") unless Regexp.new("^(/[A-Za-z0-9_-]+)+$").match?(path)
+      raise ArgumentError.new("accent is a color like #ffd98a") unless Regexp.new("\\A#[0-9a-fA-F]{6}\\z").match?(accent)
+      raise ArgumentError.new("path is like /stealth") unless Regexp.new("\\A(/[A-Za-z0-9_-]+)+\\z").match?(path)
       raise ArgumentError.new("days must be at least 1") if days < 1
       keys.each() do |key|
         raise ArgumentError.new("a beta key is missing: is its environment variable set?") if key == nil
@@ -231,7 +231,7 @@ module Stealth
     # `to` if it's a path on this site, else "/". "//host" and "/\host" are other sites.
     def self.local(to) -> String
       return "/" if to == nil || to.length() > 2000
-      Regexp.new("^/([^/\\\\[:cntrl:]][^\\\\[:cntrl:]]*)?$").match?(to) ? to : "/"
+      Regexp.new("\\A/([^/\\\\[:cntrl:]][^\\\\[:cntrl:]]*)?\\z").match?(to) ? to : "/"
     end
 
     def go(to: String, extra: Hash = {}) = [303, {"Location": to, "Cache-Control": "no-store"}.merge(extra), ""]

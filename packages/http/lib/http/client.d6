@@ -343,12 +343,14 @@ def http_send(conn, method, parsed, headers, body, limit = http_max_body_size())
   unless parsed["port"] == parsed["default_port"]
     host_header = "#{host_header}:#{parsed["port"]}"
   end
-  conn.write("#{method} #{parsed["path"]} HTTP/1.1\r\n")
-  conn.write("Host: #{host_header}\r\n")
-  def write_request_header(name, value)
-    conn.write("#{name}: #{value}\r\n")
+  target = parsed["path"]
+  if target.include?("\n") || target.include?("\r")
+    raise ArgumentError.new("the URL has a line break in it")
   end
-  headers.each(write_request_header)
+  lines = [http_header_line("Host", host_header)]
+  headers.each() do |name, value| lines.push(http_header_line(name, value)) end
+  conn.write("#{method} #{target} HTTP/1.1\r\n")
+  conn.write(lines.join(""))
   if body.length() > 0
     conn.write("Content-Length: #{body.bytesize()}\r\n")
   end

@@ -101,6 +101,9 @@ def run_tests()
   suite.test("credentials reject bad emails and passwords and verify against a dummy digest") do
     Minitest.assert_nil(Heimdall::Credentials.email_problem("  Ada@Example.COM "))
     Minitest.refute_nil(Heimdall::Credentials.email_problem("ada@localhost"))
+    ["ada@example.com\nsubject: hi\n\ntext", "x\nada@example.com", "ada@example.com\r\nbcc: b@example.com"].each() do |email|
+      Minitest.refute_nil(Heimdall::Credentials.email_problem(email), email)
+    end
     Minitest.refute_nil(Heimdall::Credentials.password_problem("short"))
     Minitest.refute_nil(Heimdall::Credentials.password_problem("x" * 73))
     Minitest.assert_nil(Heimdall::Credentials.password_problem("long enough"))
@@ -408,6 +411,14 @@ def run_tests()
     thread.join()
     db.close()
     Dir.delete_tree(dir)
+  end
+
+  suite.test("a message's headers hold only what the app wrote") do
+    row = {"to_address": "ada@example.com", "subject": "Eve\r\nBcc: b@example.com\n\nhello invited you", "body": "Hi"}
+    message = Heimdall::Mailer.message_text(row, "Notes <hello@notes.example>")
+    Minitest.assert(message.include?("\r\nSubject: Eve  Bcc: b@example.com  hello invited you\r\nContent-Type: "))
+    row["to_address"] = "ada@example.com\nbcc: b@example.com"
+    Minitest.assert_raises[ArgumentError]() do Heimdall::Mailer.message_text(row, "hello@notes.example") end
   end
 
   suite.run!()

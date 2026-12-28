@@ -57,7 +57,7 @@ module Stealth
       return nil if text == nil
       address = text.strip().downcase()
       return nil if address.length() > 254
-      Regexp.new("^[^@[:space:][:cntrl:]<>\",;]+@[^@[:space:][:cntrl:]<>\",;]+[.][^@.[:space:][:cntrl:]<>\",;]+$").match?(address) ? address : nil
+      Regexp.new("\\A[^@[:space:][:cntrl:]<>\",;]+@[^@[:space:][:cntrl:]<>\",;]+[.][^@.[:space:][:cntrl:]<>\",;]+\\z").match?(address) ? address : nil
     end
 
     ## Puts an address on the waitlist. Returns false if it was there already, and raises

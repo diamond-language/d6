@@ -7,6 +7,15 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Security
+
+- `heimdall` 0.3.1: an email address with a line break in it is refused. It used to pass, and with a sendmail-style command
+  as the sender it could change the subject and text of the message. `Mailer.message_text` also keeps line breaks in a subject
+  out of the headers. Update any app that uses `Mailer.command_sender`.
+- `http` 0.2.15: a line break in a header or a request's URL raises `ArgumentError` instead of being sent, where it could
+  add headers. This covers `gremlin` too.
+- `stealth` 0.1.1: a link with a line break in `to` can't send a visitor to another site.
+
 ### Added
 
 - The `deploy` cut 0.6.0 reports each deploy and rollback to the service's OpenTelemetry endpoint as a trace, with a timed

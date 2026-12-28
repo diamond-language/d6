@@ -134,7 +134,8 @@ def run_tests()
   end
 
   def test_only_paths_on_this_site_are_gone_to()
-    ["//evil.example", "/\\evil.example", "https://evil.example", "evil", "", "/a\r\nSet-Cookie: x=1", "/a\\b", "/\t/evil.example"].each() do |to|
+    ["//evil.example", "/\\evil.example", "https://evil.example", "evil", "", "/a\r\nSet-Cookie: x=1", "/a\\b", "/\t/evil.example",
+      "//evil.example\n/", "/a\n/b"].each() do |to|
       Minitest.assert_equal("/", Stealth::Gate.local(to), to)
     end
     ["/", "/a", "/a/b?c=d&e=//f"].each() do |to| Minitest.assert_equal(to, Stealth::Gate.local(to)) end
@@ -200,6 +201,7 @@ def run_tests()
     guests = new_guests()
     gate = Stealth::Gate.new("Lantern", SECRET, guests: guests, invites: true)
     Minitest.assert(browse(gate, "/")[2].include?("Request an invite"))
+    Minitest.assert_nil(Stealth::GuestList.email("ada@example.com\nbcc: b@example.com"))
     ["Ada@Example.com", "ada@example.com", "bob@example.com"].each() do |email|
       Minitest.assert_equal("/stealth?asked=1", ask(gate, email)[1]["Location"])
     end

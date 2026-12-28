@@ -215,6 +215,8 @@ module Heimdall
     end
 
     ## The outbox row as an RFC 5322 message from `from`: what a sendmail-style command reads.
+    ## A line break in the subject becomes a space, and one in the address raises `ArgumentError`:
+    ## either would add headers, or a body, that the app didn't write.
     ##
     ## ```ruby
     ## require_cut "heimdall"
@@ -223,8 +225,14 @@ module Heimdall
     ## Heimdall::Mailer.message_text(row, "Notes <hello@notes.example>")   # => "From: Notes <hello@notes.example>\r\nTo: ada@example.com\r\nSubject: Hi\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello\r\n"
     ## ```
     def self.message_text(row, from)
-      "From: #{from}\r\nTo: #{row["to_address"]}\r\nSubject: #{row["subject"]}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n#{row["body"]}\r\n"
+      to = "#{row["to_address"]}"
+      if to != Mailer.header_text(to) then raise ArgumentError.new("the address to send to has a line break in it") end
+      subject = Mailer.header_text(row["subject"])
+      "From: #{from}\r\nTo: #{to}\r\nSubject: #{subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n#{row["body"]}\r\n"
     end
+
+    # Text for one line of a message's headers.
+    def self.header_text(text) -> String = "#{text}".gsub("\r", " ").gsub("\n", " ").gsub("\0", " ")
 
     ## A sender that logs each message, body included, at `info` as `mail.logged` instead of
     ## sending it. For development, where you copy the token out of the log.

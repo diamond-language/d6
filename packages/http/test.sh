@@ -44,6 +44,41 @@ wait "$http_pid" 2>/dev/null || true
 [[ "$http_response" == $'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 13\r\n\r\nhello, /world' ]]
 rm -f "$http_out"
 
+# A line break in a header is refused, and the server goes on.
+http_port=18759
+http_src="$(cat <<'HTTPEOF'
+require "./lib/http"
+def handler(request)
+  headers = if request["path"] == "/bad" then {"Location": "/a\r\nSet-Cookie: x=1"} else {"Set-Cookie": ["a=1", "b=2"]} end
+  [200, headers, "ok"]
+end
+http_serve(HTTP_PORT, handler, "127.0.0.1")
+HTTPEOF
+)"
+timeout 10 "$diamond" -e "${http_src/HTTP_PORT/$http_port}" >/dev/null 2>&1 &
+http_pid=$!
+wait_for_port "$http_port"
+printf 'GET /bad HTTP/1.1\r\nHost: localhost\r\n\r\n' >&3
+http_response="$(cat <&3)"
+[[ "$http_response" == "HTTP/1.1 500 "* && "$http_response" != *Set-Cookie* ]]
+client_out="$("$diamond" -e 'require "./lib/http"
+puts(http_get("http://127.0.0.1:18759/")["body"])
+begin
+  http_get("http://127.0.0.1:18759/", {"X-Name" => "a\r\nX-Admin: 1"})
+rescue error: ArgumentError
+  puts("header refused")
+end
+begin
+  http_get("http://127.0.0.1:18759/a HTTP/1.1\r\nX-Admin: 1")
+rescue error: ArgumentError
+  puts("URL refused")
+end
+exit(0)')"
+[[ "$client_out" == $'ok\nheader refused\nURL refused' ]] || { echo "http: got $client_out"; exit 1; }
+{ exec 3<&- 3>&-; } 2>/dev/null || true
+kill "$http_pid" 2>/dev/null || true
+wait "$http_pid" 2>/dev/null || true
+
 http_port=18744
 http_out="$(mktemp)"
 http_src="$(cat <<'HTTPEOF'
