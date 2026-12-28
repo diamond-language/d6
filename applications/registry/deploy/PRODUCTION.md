@@ -1466,3 +1466,20 @@ On 2026-12-28 UTC we published `deploy` 0.6.0 from d6 main `83f81db1` (#864). Th
 (`~/diamond-registry-backups/cutbackup-2026-12-28-010118-pre-deploy`). We shredded the local file and revoked credential
 130 (30 minutes, publishing only this cut) immediately after publication. The archive was verified after upload, and
 `tools/verify_registry_launch.d6` passed for all 43 public cuts.
+
+On 2026-12-28 UTC we published `blobs` 0.2.0 and `heimdall` 0.3.0 from d6 main `5e60b13b` (#865). The archive SHA-256s are
+`0ed1ce76525d4a9e2dbeb8d59601728cfb329fd39084ec6cd5e46d73a1adce3b` and
+`b35379c0b69ce9d6942479df8d7a8c4bfb3df9c4f1467702a78072c25104d59f`. The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-28-034307-pre-blobs-heimdall`). We shredded the local file and revoked credential
+131 (30 minutes, publishing only these cuts) immediately after publication. The archives were verified after upload, and
+`tools/verify_registry_launch.d6` passed for all 43 public cuts.
+
+On 2026-12-28 UTC we published the new cuts `accounts`, `app_scripts` and `graphql_server` 0.1.0, and `opentelemetry` 0.2.2, from
+d6 main `a41b4044` (#866). The archive SHA-256s are, in that order,
+`cc83137fbce2aedf06ab83b52361bd937e13097bd7be9059229099be51e4d165`,
+`68c8a6e6a54f0baee887848e29996d4ae2962d004c026ee6665d8853fd008fde`,
+`42bd5003ba431f06738dac04abc694124d48f038ca27d6af9c796f75ec35f630` and
+`eeaa0ac10d3b0ffbe163ec8ca4eca517703a723897f9704babc797fb0c4484a1`. The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-28-043339-pre-accounts-app_scripts-graphql_server-opentelemetry`). We shredded the
+local file and revoked credential 132 (30 minutes, publishing only these cuts) immediately after publication. The archives were
+verified after upload, and `tools/verify_registry_launch.d6` passed for all 46 public cuts.
