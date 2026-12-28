@@ -143,7 +143,6 @@ typedef struct DiamondBignum {
 } DiamondBignum;
 
 typedef struct DiamondClass DiamondClass;
-typedef struct DiamondShape DiamondShape;
 typedef struct DiamondTypeSet DiamondTypeSet;
 typedef struct DiamondInterface DiamondInterface;
 typedef struct DiamondChunk DiamondChunk;
@@ -182,7 +181,8 @@ typedef struct DiamondTypeBinding {
 typedef struct DiamondInstance {
     DiamondObject object;
     const DiamondClass *class;
-    const DiamondShape *shape;
+    /* Fields 0 up to this one have been written, or sit below one that has. A read past it is nil. */
+    size_t materialized_fields;
     /* nullptr (the ordinary case) means `class` (and its own superclass
      * chain / method function indices) resolve against whatever chunk is
      * ambient at each dispatch site, same as before this field existed --

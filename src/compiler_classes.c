@@ -1197,6 +1197,9 @@ static void compile_class_body(Compiler *compiler, DiamondClass *class) {
  * must supply them. */
 static bool parse_generic_parent_arguments(Compiler *compiler,DiamondClass *class,
         const DiamondClass *generic_parent,DiamondSpan superclass_span) {
+    if(!diamond_class_reserve_bindings(class)) {
+        fail(compiler,superclass_span,"out of memory");return false;
+    }
     const size_t subclass_parameters=DIAMOND_CLASS_TYPE_PARAMETER_COUNT(class);
     if(subclass_parameters>0) {
         const size_t parent_parameters=DIAMOND_CLASS_TYPE_PARAMETER_COUNT(generic_parent);
@@ -1207,7 +1210,7 @@ static bool parse_generic_parent_arguments(Compiler *compiler,DiamondClass *clas
             return true;
         }
         if(generic_parent->fixed_type_arguments) {
-            memcpy(class->parent_type_bindings,generic_parent->fixed_type_bindings,sizeof class->parent_type_bindings);
+            memcpy(class->parent_type_bindings,generic_parent->fixed_type_bindings,DIAMOND_CLASS_BINDINGS_SIZE);
             class->transforms_parent_arguments=true;
             return true;
         }
@@ -1263,7 +1266,7 @@ static bool parse_generic_parent_arguments(Compiler *compiler,DiamondClass *clas
         const size_t count=DIAMOND_CLASS_TYPE_PARAMETER_COUNT(generic_parent);
         if(generic_parent->fixed_type_arguments) {
             memcpy(class->fixed_type_bindings,generic_parent->fixed_type_bindings,
-                sizeof class->fixed_type_bindings);
+                DIAMOND_CLASS_BINDINGS_SIZE);
         } else {
             if(compiler->current.kind!=DIAMOND_TOKEN_LEFT_BRACKET) {
                 fail(compiler,superclass_span,"generic superclass requires fixed type arguments");return false;
@@ -1722,7 +1725,7 @@ static DiamondClass *declare_struct_class(Compiler *compiler, DiamondSpan name,
         class->fixed_type_arguments=false;
     }
     class->swaps_parent_arguments=false;class->transforms_parent_arguments=false;
-    memset(class->parent_type_bindings,0,sizeof class->parent_type_bindings);
+    if(class->parent_type_bindings!=nullptr)memset(class->parent_type_bindings,0,DIAMOND_CLASS_BINDINGS_SIZE);
     class->generated_struct=true;
     class->declaration_line=(uint32_t)name.line;
     class->declaration_column=(uint32_t)name.column;

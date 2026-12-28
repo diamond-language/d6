@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <ctype.h>
 #include <stdlib.h>
@@ -23,6 +24,13 @@ typedef struct DiamondMetadataBlock {
     size_t used,capacity;
     max_align_t data[];
 } DiamondMetadataBlock;
+
+/* The start of a function's shared block (see DiamondFunction.tables, src/vm.h). The tables follow it. */
+typedef struct DiamondFunctionTables {
+    atomic_size_t references;
+} DiamondFunctionTables;
+
+static void release_function_tables(DiamondFunctionTables *tables);
 
 void *diamond_function_metadata_alloc(DiamondFunction *function,size_t size) {
     const size_t alignment=alignof(max_align_t);
@@ -103,10 +111,10 @@ DiamondFunction *diamond_program_add_function(DiamondProgram *program) {
 }
 
 bool diamond_function_reserve_code(DiamondFunction *function,size_t capacity) {
-    /* See DiamondFunction.owns_combined_buffer's own comment (src/vm.h):
+    /* See DiamondFunction.tables's own comment (src/vm.h):
      * a combined-allocated function's code/lines/columns are interior
      * pointers into one shared block, never independently reallocable. */
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     if(capacity<=function->code_capacity)return true;
     if(capacity>DIAMOND_MAX_CODE)return false;
     uint8_t *code=malloc(capacity*sizeof *code);
@@ -128,7 +136,7 @@ bool diamond_function_reserve_code(DiamondFunction *function,size_t capacity) {
 
 bool diamond_function_reserve_constants(DiamondFunction *function,
                                          size_t capacity) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     if(capacity<=function->constant_capacity)return true;
     if(capacity>DIAMOND_MAX_CONSTANTS)return false;
     DiamondValue *constants=realloc(function->constants,
@@ -139,7 +147,7 @@ bool diamond_function_reserve_constants(DiamondFunction *function,
 }
 
 bool diamond_function_reserve_strings(DiamondFunction *function,size_t capacity) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     if(capacity<=function->string_capacity)return true;
     if(capacity>DIAMOND_MAX_STRING_CONSTANTS)return false;
     const size_t previous_capacity=function->string_capacity;
@@ -153,7 +161,7 @@ bool diamond_function_reserve_strings(DiamondFunction *function,size_t capacity)
 }
 
 bool diamond_function_reserve_type_sets(DiamondFunction *function,size_t capacity) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     if(capacity<=function->type_set_capacity)return true;
     if(capacity>DIAMOND_MAX_TYPE_SETS)return false;
     const size_t previous_capacity=function->type_set_capacity;
@@ -184,7 +192,7 @@ static bool reserve_scope_table(void **table,size_t *capacity,size_t count,
 
 bool diamond_function_set_parameter_name(DiamondFunction *function,size_t index,
         const char *chars,size_t length) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     if(index>=DIAMOND_MAX_DECLARED_PARAMETERS)return false;
     if(index>=function->parameter_name_count) {
         char (*names)[DIAMOND_MAX_FUNCTION_NAME]=realloc(function->parameter_names,
@@ -203,7 +211,7 @@ bool diamond_function_set_parameter_name(DiamondFunction *function,size_t index,
 }
 
 char *diamond_function_type_variable_slot(DiamondFunction *function,size_t index) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     if(index>=DIAMOND_MAX_FUNCTION_TYPE_VARIABLES)return nullptr;
     if(function->type_variables==nullptr) {
         function->type_variables=calloc(DIAMOND_MAX_FUNCTION_TYPE_VARIABLES,
@@ -239,7 +247,7 @@ bool diamond_function_copy_type_variables(DiamondFunction *destination,
 
 bool diamond_function_set_register_known_class(DiamondFunction *function,size_t reg,
         uint16_t known_class) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     if(reg>=DIAMOND_JIT_MAX_REGISTERS)return false;
     if(reg>=function->register_known_class_count) {
         uint16_t *table=realloc(function->register_known_class,(reg+1)*sizeof *table);
@@ -255,7 +263,7 @@ bool diamond_function_set_register_known_class(DiamondFunction *function,size_t 
 }
 
 bool diamond_function_add_invoke_site(DiamondFunction *function,DiamondInvokeSiteFact fact) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     void *table=function->invoke_site_known_class;
     size_t capacity=function->invoke_site_known_class_capacity;
     const bool reserved=reserve_scope_table(&table,&capacity,
@@ -269,7 +277,7 @@ bool diamond_function_add_invoke_site(DiamondFunction *function,DiamondInvokeSit
 }
 
 bool diamond_function_reserve_scope_locals(DiamondFunction *function,size_t count) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     void *table=function->scope_locals;
     const bool reserved=reserve_scope_table(&table,&function->scope_local_capacity,count,
         DIAMOND_MAX_SCOPE_LOCALS,sizeof *function->scope_locals);
@@ -278,7 +286,7 @@ bool diamond_function_reserve_scope_locals(DiamondFunction *function,size_t coun
 }
 
 bool diamond_function_reserve_scope_type_facts(DiamondFunction *function,size_t count) {
-    assert(!function->owns_combined_buffer);
+    assert(function->tables==nullptr);
     void *table=function->scope_type_facts;
     const bool reserved=reserve_scope_table(&table,&function->scope_type_fact_capacity,count,
         DIAMOND_MAX_SCOPE_TYPE_FACTS,sizeof *function->scope_type_facts);
@@ -298,21 +306,16 @@ static size_t align_up_max(size_t offset) {
     return (offset+alignment-1)&~(alignment-1);
 }
 
-/* Deep-copies `source` into `destination` (already-valid contents
- * overwritten, not freed -- every caller passes a fresh/zeroed
- * destination). Every dynamic array (code/lines/columns/constants/
- * strings/type_sets) is copied into ONE combined malloc'd block instead
- * of 6 separate ones, with `destination->code` as that block's real
- * base pointer and the other 5 fields as interior pointers into the
- * same allocation (see DiamondFunction.owns_combined_buffer's own
- * comment, src/vm.h, for why this is safe and what it costs: the result
- * can never be independently regrown, only freed as a whole). This
- * matters wherever many functions get cloned per call --
- * seed_program_from_template, clone_program_from_chunk (Thread.new),
- * diamond_program_read_compiled -- since 1 malloc instead of 6 per
- * function is the difference between a few hundred and a few thousand
- * allocations for a prelude-sized template; measured directly against a
- * cold process, not assumed. */
+/* A copy's function starts out not compiled: machine code belongs to the thread that made it (see
+ * docs/internal/jit-design.md), so each thread warms up and compiles for itself. */
+static void reset_jit_state(DiamondFunction *function) {
+    function->jit_code=nullptr;function->jit_code_size=0;
+    function->jit_call_count=0;function->jit_ineligible=false;
+}
+
+/* Deep-copies `source` into `destination`, whose old contents are overwritten, not freed: every
+ * caller passes a fresh one. All of its arrays go into one counted block (DiamondFunction.tables),
+ * which is also much faster than an allocation for each when a whole program is copied. */
 bool diamond_function_copy(DiamondFunction *destination,
                            const DiamondFunction *source) {
     *destination=*source;
@@ -329,19 +332,12 @@ bool diamond_function_copy(DiamondFunction *destination,
     destination->parameter_names=nullptr;destination->parameter_name_count=0;
     destination->scope_locals=nullptr;destination->scope_local_capacity=0;
     destination->scope_type_facts=nullptr;destination->scope_type_fact_capacity=0;
-    destination->owns_combined_buffer=false;
-    /* jit_code is executable memory tied to the SOURCE's own lifetime/
-     * process, never shared across a Thread.new/gremlin_serve clone --
-     * see docs/internal/jit-design.md's threading section. The clone
-     * starts back at "not yet compiled," exactly like a brand-new
-     * function; it will re-warm up and (if hot enough) re-compile
-     * independently in its own thread. */
-    destination->jit_code=nullptr;destination->jit_code_size=0;
-    destination->jit_call_count=0;destination->jit_ineligible=false;
+    destination->tables=nullptr;
+    reset_jit_state(destination);
 
     size_t code_offset=0,lines_offset=0,columns_offset=0;
     size_t constants_offset=0,strings_offset=0,type_sets_offset=0;
-    size_t size=0;
+    size_t size=align_up_max(sizeof(DiamondFunctionTables));
     if(source->code_count>0) {
         code_offset=size;size+=source->code_count*sizeof *destination->code;
         size=align_up_max(size);
@@ -389,11 +385,11 @@ bool diamond_function_copy(DiamondFunction *destination,
         size+=source->type_sets[i].count*sizeof(DiamondTypeMember);
     const size_t chars_offset=size;
     for(size_t i=0;i<source->string_count;i++)size+=source->strings[i].length+1;
-    if(size==0)return true;
 
     uint8_t *block=malloc(size);
     if(block==nullptr)return false;
-    destination->code=block;
+    DiamondFunctionTables *block_tables=(DiamondFunctionTables *)(void *)block;
+    atomic_init(&block_tables->references,1);
 
     if(source->code_count>0) {
         destination->code=block+code_offset;
@@ -487,24 +483,50 @@ bool diamond_function_copy(DiamondFunction *destination,
             source->scope_type_fact_count*sizeof *destination->scope_type_facts);
         destination->scope_type_fact_capacity=source->scope_type_fact_count;
     }
-    destination->owns_combined_buffer=true;
+    destination->tables=block_tables;
     return true;
 }
 
-/* Frees `function`'s own dynamic arrays (but not `function` itself --
- * callers own that separately, see diamond_program_free below). A
- * combined-allocated function (diamond_function_copy's own
- * owns_combined_buffer, see its comment in src/vm.h) has only one real
- * allocation, `code`; the other 5 fields are interior pointers into
- * that same block and must never be passed to free() themselves. */
+void diamond_function_share(DiamondFunction *destination,const DiamondFunction *source,uint8_t *code) {
+    assert(source->tables!=nullptr);
+    *destination=*source;
+    atomic_fetch_add_explicit(&source->tables->references,1,memory_order_relaxed);
+    destination->metadata=nullptr;
+    if(source->code_count>0) {
+        memcpy(code,source->code,source->code_count);
+        destination->code=code;
+    }
+    reset_jit_state(destination);
+}
+
+bool diamond_program_freeze_functions(DiamondProgram *program) {
+    for(size_t index=0;index<program->function_count;index++) {
+        DiamondFunction *function=program->functions[index];
+        if(function->tables!=nullptr)continue;
+        DiamondFunction frozen;
+        if(!diamond_function_copy(&frozen,function))return false;
+        diamond_function_free_arrays(function);
+        *function=frozen;
+    }
+    return true;
+}
+
+static void release_function_tables(DiamondFunctionTables *tables) {
+    /* The last thread out must see every other thread's reads as finished before it frees. */
+    if(atomic_fetch_sub_explicit(&tables->references,1,memory_order_acq_rel)==1)free(tables);
+}
+
+/* Frees `function`'s own dynamic arrays, but not `function` itself (see diamond_program_free below).
+ * With shared tables it drops this function's reference; the bytecode is in the tables' block or in
+ * the program's code_arena, so it is never freed here. */
 void diamond_function_free_arrays(DiamondFunction *function) {
     while(function->metadata!=nullptr) {
         DiamondMetadataBlock *block=function->metadata;
         function->metadata=block->next;
         free(block);
     }
-    if(function->owns_combined_buffer) {
-        free(function->code);
+    if(function->tables!=nullptr) {
+        release_function_tables(function->tables);
     } else {
         free(function->code);free(function->lines);free(function->columns);
         free(function->constants);
@@ -535,7 +557,7 @@ void diamond_function_free_arrays(DiamondFunction *function) {
     function->string_capacity=0;
     function->type_sets=nullptr;function->type_set_count=0;
     function->type_set_capacity=0;
-    function->owns_combined_buffer=false;
+    function->tables=nullptr;
     /* jit_code is executable memory (mmap), never one of the arrays above --
      * see jit.h/docs/internal/jit-design.md. */
     diamond_jit_free(function->jit_code,function->jit_code_size);
@@ -681,7 +703,18 @@ bool diamond_class_grow_methods_while_running(DiamondClass *class,size_t count) 
     return true;
 }
 
+bool diamond_class_reserve_bindings(DiamondClass *class) {
+    if(class->parent_type_bindings!=nullptr)return true;
+    DiamondTypeBinding *tables=calloc(2,DIAMOND_CLASS_BINDINGS_SIZE);
+    if(tables==nullptr)return false;
+    class->parent_type_bindings=tables;
+    class->fixed_type_bindings=tables+2;
+    return true;
+}
+
 void diamond_class_free_tables(DiamondClass *class) {
+    free(class->parent_type_bindings);
+    class->parent_type_bindings=nullptr;class->fixed_type_bindings=nullptr;
     free(class->methods);
     free(class->singleton_methods);
     free(class->discovered_methods);
@@ -779,6 +812,11 @@ bool diamond_class_copy(DiamondClass *destination,const DiamondClass *source) {
         source->discovered_method_count,sizeof *source->discovered_methods);
     destination->discovered_method_capacity=source->discovered_method_count;
     destination->retired_methods=nullptr;destination->retired_method_count=0;
+    destination->parent_type_bindings=nullptr;destination->fixed_type_bindings=nullptr;
+    const bool has_bindings=source->parent_type_bindings!=nullptr;
+    const bool bindings_copied=!has_bindings||diamond_class_reserve_bindings(destination);
+    if(has_bindings&&bindings_copied)
+        memcpy(destination->parent_type_bindings,source->parent_type_bindings,2*DIAMOND_CLASS_BINDINGS_SIZE);
     const size_t fields=source->field_count;
     destination->fields=duplicate_table(source->fields,fields,sizeof *source->fields);
     destination->field_type_status=duplicate_table(source->field_type_status,fields,
@@ -795,7 +833,8 @@ bool diamond_class_copy(DiamondClass *destination,const DiamondClass *source) {
     destination->class_variables=duplicate_table(source->class_variables,
         source->class_variable_count,sizeof *source->class_variables);
     destination->class_variable_capacity=source->class_variable_count;
-    if((source->method_count>0&&destination->methods==nullptr)||
+    if(!bindings_copied||
+       (source->method_count>0&&destination->methods==nullptr)||
        (source->singleton_method_count>0&&destination->singleton_methods==nullptr)||
        (source->discovered_method_count>0&&destination->discovered_methods==nullptr)||
        (fields>0&&(destination->fields==nullptr||destination->field_type_status==nullptr||
@@ -869,6 +908,8 @@ void diamond_program_free(DiamondProgram *program) {
     }
     free(program->functions);
     program->functions=nullptr;
+    free(program->code_arena);
+    program->code_arena=nullptr;
     program->function_count=0;
     program->function_capacity=0;
     for(size_t index=0;index<DIAMOND_MAX_CLASSES;index++) {
@@ -942,36 +983,6 @@ bool diamond_program_reserve_namespace_constants(DiamondProgram *program,size_t 
  * DiamondProgram across 1285+ calls) -- only diamond_program_init
  * itself is safe there, since its memset is what actually wipes stale
  * content in that case, not redundant waste. */
-/* Recomputes every class's own shapes[] (DiamondClass, src/vm.h) --
- * self-referential (`shape->class` points back at the owning class)
- * entries a fresh compile always gets for free from run_compile_pass's
- * own tail, so anything that populates program->classes[] *without*
- * running a real compile pass afterward needs to call this explicitly
- * or every shape lookup reads stale/dangling `class` pointers instead.
- * Two callers: diamond_program_init_fresh below (bootstrapping the
- * built-in exception classes with no compile pass involved at all) and
- * diamond_program_read_compiled (src/compiled_prelude.c) -- a
- * deserialized program's own classes[] array lives at a different
- * memory address than whatever program it was originally serialized
- * from, so the raw shapes[] bytes the dump carries over point at the
- * *wrong* classes[] array entirely; nothing else ever calls a compile
- * pass over an already-fully-compiled deserialized program to fix that
- * up implicitly the way diamond_compile_incremental against a template
- * already does for the prelude's own template-seeded classes. Confirmed
- * directly, not assumed: a user-defined class's own instance-variable
- * reads returned Nil after an uncorrected write_compiled/read_compiled
- * round-trip, since field access resolves through a shape whose
- * `class` pointer no longer matched the class actually being read. */
-void diamond_program_recompute_shapes(DiamondProgram *program) {
-    for(size_t class_index=0;class_index<program->class_count;class_index++) {
-        DiamondClass *class=program->classes[class_index];
-        for(size_t field_count=0;field_count<=class->field_count;field_count++) {
-            class->shapes[field_count]=(DiamondShape){
-                .class=class,.field_count=(uint8_t)field_count};
-        }
-    }
-}
-
 void diamond_program_init_fresh(DiamondProgram *program) {
     static const struct {
         const char *name;
@@ -1049,14 +1060,6 @@ void diamond_program_init_fresh(DiamondProgram *program) {
         (void)snprintf(class->fields[1],DIAMOND_MAX_FUNCTION_NAME,"cause");
         (void)snprintf(class->fields[2],DIAMOND_MAX_FUNCTION_NAME,"backtrace");
     }
-    /* diamond_compile only computes shapes for every class (built-in and
-     * user-declared) once compilation finishes -- done here too, so a
-     * program that never gets that far (e.g. a ProgramBuilder that only
-     * ever calls this function, never diamond_compile) still has
-     * instantiable built-in exception classes from construction on, the
-     * same guarantee diamond_compile itself provides. See diamond_
-     * program_recompute_shapes' own comment just above. */
-    diamond_program_recompute_shapes(program);
     snprintf(program->entry.name, sizeof(program->entry.name), "<main>");
 }
 
@@ -1253,7 +1256,6 @@ static bool run_compile_pass(const char *source, DiamondProgram *program,
         record_scope_locals(&compiler,0,compiler.local_count,strlen(source));
         program->entry.body_end=strlen(source);
         emit_instruction(&compiler, DIAMOND_OP_RETURN, result, 0, 0, 1);
-        diamond_program_recompute_shapes(program);
 #ifdef DIAMOND_DEBUG
         /* run_chunk treats register_count==0 as "unset" and zeroes a full
          * 4096-register (64 KB) file on every call to that function -- a

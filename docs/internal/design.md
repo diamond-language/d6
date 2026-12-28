@@ -302,15 +302,12 @@ per-dispatch, not cached alongside the monomorphic or polymorphic call-site
 caches, so a call site that has warmed on one receiver class still correctly
 validates arity against whichever class actually shows up next.
 
-Each class owns a pointer-stable chain of shapes representing materialized field
-prefixes. Fresh instances begin at shape zero; writing a field advances to the
-shape that includes its slot, while an unmaterialized read produces `nil`.
+Each instance counts its materialized fields. The count starts at zero; writing a field
+raises it to include that slot, while a read past it produces `nil`.
 Method dispatch is independent of field state, so each dynamic invoke bytecode
 site uses a VM-owned four-entry polymorphic cache guarded by class pointer. A hit
 bypasses lookup; a miss performs normal lookup and fills or replaces an entry.
-Field bytecode sites use parallel four-entry polymorphic caches guarded by shape
-pointer. Cached reads remember whether their slot is materialized; cached writes
-remember the resulting shape, avoiding repeated shape-chain decisions.
+Field reads and writes compare against the count directly and need no cache.
 
 Nested functions compile to heap-allocated closure objects. A closure identifies
 its bytecode function and traces captured values through the garbage collector;

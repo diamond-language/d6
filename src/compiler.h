@@ -37,6 +37,8 @@ typedef struct DiamondProgram {
     DiamondFunction **functions;
     size_t function_count;
     size_t function_capacity;
+    /* The bytecode of every function here made by diamond_function_share, or nullptr. */
+    uint8_t *code_arena;
     DiamondClass *classes[DIAMOND_MAX_CLASSES];
     size_t class_count;
     DiamondInterface *interfaces[DIAMOND_MAX_INTERFACES];
@@ -107,17 +109,10 @@ void diamond_program_init(DiamondProgram *program);
  * paid for nothing when the memory was already zero. */
 void diamond_program_init_fresh(DiamondProgram *program);
 void diamond_program_free(DiamondProgram *program);
-/* Recomputes every class's own shapes[] (self-referential `shape->class`
- * back-pointers) in `program`. A fresh compile always gets this for free
- * from run_compile_pass's own tail (src/compiler_program.c); anything that
- * populates program->classes[] without running a real compile pass
- * afterward -- diamond_program_init_fresh's own built-in exception
- * classes, or diamond_program_read_compiled (src/compiled_prelude.c)
- * deserializing an already-fully-compiled program into a fresh
- * DiamondProgram at a different memory address -- must call this
- * explicitly or every shape lookup reads stale/dangling `class`
- * pointers instead. */
-void diamond_program_recompute_shapes(DiamondProgram *program);
+/* Bytes in each of a class's two binding tables. */
+#define DIAMOND_CLASS_BINDINGS_SIZE (2*sizeof(DiamondTypeBinding))
+/* Gives `class` its zeroed binding tables if it has none. False if memory runs out. */
+bool diamond_class_reserve_bindings(DiamondClass *class);
 /* Appends one zeroed, independently allocated function record, growing the
  * stable pointer table geometrically without moving existing records. */
 DiamondFunction *diamond_program_add_function(DiamondProgram *program);
@@ -160,6 +155,12 @@ bool diamond_function_reserve_type_members(DiamondFunction *function,size_t inde
 bool diamond_function_copy_type_sets(DiamondFunction *destination,
     const DiamondFunction *source);
 void diamond_function_free_arrays(DiamondFunction *function);
+/* Makes `destination` use `source`'s tables, with its own copy of the bytecode at `code`, which must have
+ * room for source->code_count bytes and outlive it. `source` must have `tables`. */
+void diamond_function_share(DiamondFunction *destination,const DiamondFunction *source,uint8_t *code);
+/* Moves every function's tables into counted blocks, so that threads can share them. For a program that is done
+ * compiling and has not started running. Returns false if memory runs out; the program is still good then. */
+bool diamond_program_freeze_functions(DiamondProgram *program);
 bool diamond_function_copy(DiamondFunction *destination,
                            const DiamondFunction *source);
 bool diamond_compile(const char *source, DiamondProgram *program,

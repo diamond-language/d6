@@ -132,9 +132,9 @@ static inline int closure_pool_index(size_t count,size_t type_binding_count) {
  *
  * `private_vm`/`private_program` exist purely as GC-managed storage for
  * queued values, never to run bytecode: nothing ever calls run_chunk
- * against private_vm. private_program is a clone_program_from_chunk
- * clone of whatever program was ambient at Channel.new time (identical
- * shape to how Thread.new clones one for a spawned thread's own use) --
+ * against private_vm. private_program holds a copy of the classes
+ * of whatever program was ambient at Channel.new time, and no functions
+ * (clone_classes_from_chunk) --
  * send() rebases an incoming value from the sender's own ambient classes
  * into private_program's classes (via copy_value_into_vm, exactly like
  * Thread.new's own argument copy); receive() rebases the other direction
@@ -1173,6 +1173,7 @@ DIAMOND_INTERNAL int create_vm_thread(pthread_t *handle,
         void *(*entry)(void *), void *argument);
 
 DIAMOND_INTERNAL DiamondProgram *clone_program_from_chunk(const DiamondChunk *chunk);
+DIAMOND_INTERNAL DiamondProgram *clone_classes_from_chunk(const DiamondChunk *chunk);
 
 DIAMOND_INTERNAL void *thread_entry_trampoline(void *argument);
 
@@ -1555,20 +1556,17 @@ static inline void value_copy_from_callee(DiamondValue *destination,
     memcpy((char *)destination+8,&high,8);
 }
 
-/* An instance's shape is class->shapes[n]: fields 0..n-1 are materialized
- * (written, or below a field that was). A read past the shape is nil, and
- * a write past it moves the instance to shapes[field + 1]. Both used to go
- * through a per-site cache keyed by shape, but its only answers were these
- * two comparisons, which cost less than the cache's hash and probe. */
+/* Both used to go through a per-site cache, whose only answers were these two comparisons, which cost
+ * less than the cache's hash and probe. */
 static inline DiamondValue instance_field_value(const DiamondInstance *instance,
         uint8_t field) {
-    return (size_t)field<instance->shape->field_count?instance->fields[field]:DIAMOND_NIL;
+    return (size_t)field<instance->materialized_fields?instance->fields[field]:DIAMOND_NIL;
 }
 
 static inline void instance_materialize_field(DiamondVm *vm,DiamondInstance *instance,
         uint8_t field) {
-    if((size_t)field>=instance->shape->field_count) {
-        instance->shape=&instance->class->shapes[(size_t)field+1];
+    if((size_t)field>=instance->materialized_fields) {
+        instance->materialized_fields=(size_t)field+1;
         vm->shape_transitions++;
     }
 }

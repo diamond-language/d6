@@ -136,8 +136,7 @@ enum {
      * bytecode operand limits this. */
     DIAMOND_MAX_METHODS = 4096,
     /* Instance variables per class (or module). The bytecode operand is
-     * 16-bit, but DiamondShape.field_count and the JIT's ivar helpers
-     * hold a field index in a byte. */
+     * 16-bit, but the JIT's ivar helpers hold a field index in a byte. */
     DIAMOND_MAX_FIELDS = UINT8_MAX,
     /* Class variables per class: DiamondVm.class_variables is a
      * class-by-slot grid of this width. */
@@ -1219,11 +1218,6 @@ typedef struct DiamondModule {
 
 typedef struct DiamondClass DiamondClass;
 
-typedef struct DiamondShape {
-    const DiamondClass *class;
-    uint8_t field_count;
-} DiamondShape;
-
 #define DIAMOND_CLASS_TYPE_PARAMETER_COUNT(c) ((c)->type_parameter[0]=='\0'?0u:((c)->second_type_parameter[0]=='\0'?1u:2u))
 
 struct DiamondClass {
@@ -1235,8 +1229,10 @@ struct DiamondClass {
     bool swaps_parent_arguments;
     bool transforms_parent_arguments;
     /* One owned template per parent slot, in the child's variable namespace. */
-    DiamondTypeBinding parent_type_bindings[2];
-    DiamondTypeBinding fixed_type_bindings[2];
+    /* Two each, in one allocation, or both nullptr: few classes are generic with a generic parent, and a
+     * binding is over 1 KB. Allocated by diamond_class_reserve_bindings before either flag above is set. */
+    DiamondTypeBinding *parent_type_bindings;
+    DiamondTypeBinding *fixed_type_bindings;
     /* This class's own position in its program's classes[] table (set when
      * the class is created or deserialized). Lets a class pointer be mapped
      * to the same class in a copy of the program without pointer arithmetic
@@ -1320,9 +1316,6 @@ struct DiamondClass {
      * conditions; read by the real pass's GET_IVAR and generated readers. */
     uint64_t scalar_int_fields[4];
     uint64_t scalar_float_fields[4];
-    /* Inline, unlike the tables above: instances and inline caches point
-     * at these entries, so they must never move. */
-    DiamondShape shapes[DIAMOND_MAX_FIELDS + 1];
     /* Class variable *names* only -- compile-time metadata like `fields`
      * above, deep-copied with the class (diamond_class_copy). The actual
      * per-variable *values* are runtime, per-VM state and live on
@@ -1530,22 +1523,14 @@ typedef struct DiamondFunction {
     /* Stable arena blocks for mutable compilation/ProgramBuilder metadata.
      * Immutable clones carry characters and members in their combined buffer. */
     struct DiamondMetadataBlock *metadata;
-    /* True only for a function built by diamond_function_copy (src/
-     * compiler_program.c) -- code/lines/columns/constants/strings/type_sets
-     * above all point into ONE combined malloc'd block instead of 6
-     * separate ones (that function's own comment explains why: cuts a
-     * clone from 6 small allocations to 1, which matters wherever many
-     * functions get cloned per call -- seed_program_from_template,
-     * clone_program_from_chunk for Thread.new, diamond_program_read_
-     * compiled). Only `code` is the block's real, freeable base pointer
-     * in that case; the other 5 are interior pointers realloc()/free()
-     * must never see directly. diamond_program_free checks this before
-     * freeing a function's arrays, and diamond_function_reserve_code/
-     * _constants/_strings/_type_sets assert it's false before ever
-     * growing one of these arrays in place -- a combined-allocated
-     * function is a fixed-size, immutable snapshot for its entire
-     * lifetime, never grown after diamond_function_copy returns. */
-    bool owns_combined_buffer;
+    /* Set for a function built by diamond_function_copy (src/compiler_program.c): the one counted
+     * block that holds its lines, columns, constants, strings, type sets and compile-time tables,
+     * which never change again. Threads share it: diamond_function_share adds a reference and
+     * diamond_function_free_arrays drops one. `code` is not shared, because running code rewrites
+     * itself: it is either in this block, for the function the block was made for, or in the
+     * code_arena of the program that owns this function. No pointer above may be passed to
+     * realloc() or free() while this is set, and diamond_function_reserve_* assert it is not. */
+    struct DiamondFunctionTables *tables;
     uint8_t arity;
     uint8_t required_arity;
     /* Set only by a `*name` parameter. It occupies the final slot unless a

@@ -550,6 +550,8 @@ static int run_source_from_bundle_program(const char *name, DiamondSourceBundle 
             fprintf(stderr, "cache: wrote %s\n", cache_path);
     }
 
+    /* Lets threads share these tables. If memory runs out here, each thread copies them instead. */
+    (void)diamond_program_freeze_functions(program);
     return run_compiled_chunk(name, diamond_program_chunk(program), dump_bytecode,
         script_argc, script_argv, trace_startup, start_time, loaded_time, compiled_time,
         prelude_length+reset_length+source_length, prelude_length, source_length,
@@ -602,6 +604,8 @@ static int run_source_from_bundle_template(const char *name, DiamondSourceBundle
             fprintf(stderr, "cache: wrote %s\n", cache_path);
     }
 
+    /* Lets threads share these tables. If memory runs out here, each thread copies them instead. */
+    (void)diamond_program_freeze_functions(program);
     return run_compiled_chunk(name, diamond_program_chunk(program), dump_bytecode,
         script_argc, script_argv, trace_startup, start_time, loaded_time, compiled_time,
         source_length, 0, source_length,

@@ -1740,8 +1740,8 @@ static void compile_get_ivar(JitCompiler *jc, size_t instruction_start, uint16_t
     emit_bail_if_al_nonzero(jc);
 }
 
-/* GET_IVAR read inline: an Instance whose shape covers the field gives the
- * field, one whose shape stops short of it gives nil (instance_field_value).
+/* GET_IVAR read inline: an Instance that has materialized the field gives
+ * it, one that has not gives nil (instance_field_value).
  * Anything else, an error included, takes diamond_jit_get_ivar. */
 static void compile_get_ivar_inline(JitCompiler *jc, size_t instruction_start, uint16_t dest,
         uint16_t recv, uint16_t field) {
@@ -1752,13 +1752,12 @@ static void compile_get_ivar_inline(JitCompiler *jc, size_t instruction_start, u
         (size_t)field * sizeof(DiamondValue));
     emit_object_kind_guard(buf, JIT_REGISTERS_BASE, reg_disp(recv, 0),
         DIAMOND_OBJECT_INSTANCE, slow, &slow_count);
-    emit_load_r64(buf, REG_RCX, REG_RDX, (int32_t)offsetof(DiamondInstance, shape));
-    emit_load_byte_zx(buf, REG_RAX, REG_RCX, (int32_t)offsetof(DiamondShape, field_count));
-    emit_cmp_imm32_32(buf, REG_RAX, field);
-    const size_t past_shape = emit_jcc_placeholder(buf, JCC_BE);
+    emit_load_r64(buf, REG_RAX, REG_RDX, (int32_t)offsetof(DiamondInstance, materialized_fields));
+    emit_cmp_imm32_64(buf, REG_RAX, field);
+    const size_t past_materialized = emit_jcc_placeholder(buf, JCC_BE);
     emit_copy_value(buf, JIT_REGISTERS_BASE, reg_disp(dest, 0), REG_RDX, field_at);
     const size_t read = emit_jmp_placeholder(buf);
-    patch_rel32_to_here(buf, past_shape);
+    patch_rel32_to_here(buf, past_materialized);
     emit_load_r64(buf, REG_RCX, REG_RDX, (int32_t)offsetof(DiamondInstance, field_count));
     emit_cmp_imm32_64(buf, REG_RCX, field);
     slow[slow_count++] = emit_jcc_placeholder(buf, JCC_BE);
@@ -1774,8 +1773,8 @@ static void compile_get_ivar_inline(JitCompiler *jc, size_t instruction_start, u
 }
 
 /* SET_IVAR written inline when nothing about it is unusual: an unfrozen
- * Instance with the field, moved to the next shape if this is the field's
- * first write (instance_materialize_field), and no write barrier needed
+ * Instance with the field, counted as materialized if this is the
+ * field's first write (instance_materialize_field), and no write barrier needed
  * (a young object, or an old one already remembered). Anything else takes
  * diamond_jit_set_ivar, which repeats the store, so a value already written
  * before the barrier check is simply written again. */
@@ -1794,20 +1793,17 @@ static void compile_set_ivar_inline(JitCompiler *jc, size_t instruction_start, u
     emit_load_r64(buf, REG_RCX, REG_RDX, (int32_t)offsetof(DiamondInstance, field_count));
     emit_cmp_imm32_64(buf, REG_RCX, field);
     slow[slow_count++] = emit_jcc_placeholder(buf, JCC_BE);
-    emit_load_r64(buf, REG_RCX, REG_RDX, (int32_t)offsetof(DiamondInstance, shape));
-    emit_load_byte_zx(buf, REG_RAX, REG_RCX, (int32_t)offsetof(DiamondShape, field_count));
-    emit_cmp_imm32_32(buf, REG_RAX, field);
-    const size_t shaped = emit_jcc_placeholder(buf, JCC_A);
-    emit_load_r64(buf, REG_RAX, REG_RDX, (int32_t)offsetof(DiamondInstance, class));
-    emit_lea(buf, REG_RAX, REG_RAX, (int32_t)(offsetof(DiamondClass, shapes) +
-        ((size_t)field + 1) * sizeof(DiamondShape)));
-    emit_store_r64(buf, REG_RDX, (int32_t)offsetof(DiamondInstance, shape), REG_RAX);
+    emit_load_r64(buf, REG_RAX, REG_RDX, (int32_t)offsetof(DiamondInstance, materialized_fields));
+    emit_cmp_imm32_64(buf, REG_RAX, field);
+    const size_t counted = emit_jcc_placeholder(buf, JCC_A);
+    emit_mov_imm64(buf, REG_RAX, (uint64_t)field + 1);
+    emit_store_r64(buf, REG_RDX, (int32_t)offsetof(DiamondInstance, materialized_fields), REG_RAX);
     emit_mov_rr(buf, REG_RCX, JIT_VM);
     /* add qword [rcx + shape_transitions], 1 */
     emit_u8(buf, 0x48); emit_u8(buf, 0x83); emit_u8(buf, 0x81);
     emit_u32_le(buf, (uint32_t)offsetof(DiamondVm, shape_transitions));
     emit_u8(buf, 1);
-    patch_rel32_to_here(buf, shaped);
+    patch_rel32_to_here(buf, counted);
     emit_copy_value(buf, REG_RDX, field_at, JIT_REGISTERS_BASE, reg_disp(source, 0));
     emit_load_byte_zx(buf, REG_RAX, REG_RDX, (int32_t)offsetof(DiamondObject, old));
     emit_test_r8(buf, REG_RAX);
@@ -2521,7 +2517,7 @@ static void compile_tail_call_other(JitCompiler *jc, uint16_t dest,
     emit_ret(buf);
 }
 
-/* self.method()/typed-param.method()-shaped DIAMOND_OP_INVOKE/INVOKE_MONO --
+/* self.method()/typed-param.method()-counted DIAMOND_OP_INVOKE/INVOKE_MONO --
  * calls diamond_jit_invoke_instance with type_argument_count/type_arguments
  * always 0/nullptr and a compile-time-known `recv` register index (the
  * trampoline itself does registers[recv] internally, exactly like the
@@ -3557,8 +3553,8 @@ typedef struct {
 /* A listed class whose method is a trivial accessor (DiamondJitCallEntry's
  * accessor fields, entry in RDX): the getter's field is copied to dest, or
  * the setter's argument stored and copied to dest, here and without a call,
- * when trivial_getter_result or trivial_setter_result would answer it. Its
- * shape must already cover the field, and a setter's receiver must be
+ * when trivial_getter_result or trivial_setter_result would answer it. The
+ * field must already be materialized, and a setter's receiver must be
  * unfrozen and need no write barrier. Anything else jumps to `call` and
  * the method runs. Returns the jump past the call. Keeps RDX; clobbers RAX,
  * RCX, RSI, R8 and R9. */
@@ -3572,8 +3568,7 @@ static size_t emit_invoke_accessor_inline(JitCompiler *jc, uint16_t dest, uint16
     emit_load_r64(buf, REG_R8, JIT_REGISTERS_BASE, reg_disp(recv, AS_OFF));
     emit_cmp_r64_mem(buf, REG_RCX, REG_R8, (int32_t)offsetof(DiamondInstance, field_count));
     call[(*call_count)++] = emit_jcc_placeholder(buf, JCC_AE);
-    emit_load_r64(buf, REG_R9, REG_R8, (int32_t)offsetof(DiamondInstance, shape));
-    emit_load_byte_zx(buf, REG_RAX, REG_R9, (int32_t)offsetof(DiamondShape, field_count));
+    emit_load_r64(buf, REG_RAX, REG_R8, (int32_t)offsetof(DiamondInstance, materialized_fields));
     emit_u8(buf, 0x39); emit_u8(buf, 0xC8);                       /* cmp eax, ecx */
     call[(*call_count)++] = emit_jcc_placeholder(buf, JCC_BE);
     if (argc == 1) {

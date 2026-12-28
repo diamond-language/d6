@@ -636,6 +636,33 @@ static void check_generic_class_round_trip(const DiamondProgram *template) {
     diamond_program_free(program);free(program);
 }
 
+/* A thread's functions use the program's own tables and private bytecode, whichever is freed first. */
+static void check_shared_functions(void) {
+    DiamondProgram *program=calloc(1,sizeof *program);
+    DiamondDiagnostic diagnostic={0};
+    const char *text="def greet() = \"hello\"\ngreet()\n";
+    const bool compiled=program!=nullptr&&diamond_compile(text,program,&diagnostic);
+    check(compiled,"program to share compiles");
+    if(!compiled) {diamond_program_free(program);free(program);return;}
+    check(diamond_program_freeze_functions(program),"functions freeze");
+    const DiamondFunction *source=program->functions[program->function_count-1];
+    DiamondFunction shared;
+    uint8_t *code=malloc(source->code_count);
+    check(code!=nullptr,"bytecode copy allocates");
+    if(code!=nullptr) {
+        diamond_function_share(&shared,source,code);
+        check(shared.lines==source->lines&&shared.strings==source->strings,"tables are shared");
+        check(shared.code!=source->code&&memcmp(shared.code,source->code,source->code_count)==0,
+            "bytecode is private");
+        const uint32_t line=source->lines[0];
+        diamond_program_free(program);
+        check(shared.lines[0]==line,"shared tables outlive the program they came from");
+        diamond_function_free_arrays(&shared);
+        free(code);
+    } else diamond_program_free(program);
+    free(program);
+}
+
 static void check_compact_metadata(void) {
     enum { SETS=5000, STRINGS=1000 };
     DiamondFunction *source=calloc(1,sizeof *source),*copy=calloc(1,sizeof *copy);
@@ -660,7 +687,7 @@ static void check_compact_metadata(void) {
     check(copied,"metadata-only function clones without bytecode");
     if(copied) {
         const char *end=copy->strings[STRINGS-1].chars+4;
-        const size_t footprint=(size_t)(end-(const char *)copy->code);
+        const size_t footprint=(size_t)(end-(const char *)(const void *)copy->tables);
         check(footprint<512*1024,"5000 sets and 1000 short strings occupy less than 512 KiB");
         check(copy->type_sets[0].members!=source->type_sets[0].members&&
             copy->strings[0].chars!=source->strings[0].chars,"clone owns its member and character data");
@@ -683,6 +710,7 @@ static void check_compact_metadata(void) {
 
 int main(void) {
     check_compact_metadata();
+    check_shared_functions();
     const size_t prelude_length = diamond_prelude_length(true);
     char *prelude_source = malloc(prelude_length + 1);
     diamond_prelude_write(prelude_source, true);

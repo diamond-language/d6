@@ -148,7 +148,7 @@ int create_vm_thread(pthread_t *handle,
 }
 
 /* Builds a fresh, independently-owned DiamondProgram whose
- * function records and classes[]/interfaces[] tables are a deep copy of
+ * function records, bytecode and classes[]/interfaces[] tables are a copy of
  * whatever program `chunk` is a view into -- see docs/threads.md. Used by
  * Thread.new so the spawned thread runs against its own program, never
  * the ambient one (sidesteps REDEFINE_METHOD racing another thread's own
@@ -163,6 +163,50 @@ int create_vm_thread(pthread_t *handle,
  * nullptr only on allocation failure. */
 static size_t interface_type_end(size_t end,uint16_t index) {
     return index==DIAMOND_NO_TYPE_SET||index<end?end:(size_t)index+1;
+}
+
+/* Gives `clone` its own function records, which share the running program's tables, and its own bytecode
+ * (see DiamondFunction.tables, src/vm.h). A function whose tables were never frozen is copied whole. */
+static bool clone_functions(DiamondProgram *clone,const DiamondChunk *chunk) {
+    size_t code_size=0;
+    for(size_t index=0;index<chunk->function_count;index++)
+        if(chunk->functions[index]->tables!=nullptr)code_size+=chunk->functions[index]->code_count;
+    if(code_size>0) {
+        clone->code_arena=malloc(code_size);
+        if(clone->code_arena==nullptr)return false;
+    }
+    size_t used=0;
+    for(size_t index=0;index<chunk->function_count;index++) {
+        const DiamondFunction *source=chunk->functions[index];
+        DiamondFunction *function=diamond_program_add_function(clone);
+        if(function==nullptr)return false;
+        if(source->tables!=nullptr) {
+            diamond_function_share(function,source,clone->code_arena+used);
+            used+=source->code_count;
+        } else if(!diamond_function_copy(function,source))return false;
+    }
+    return true;
+}
+
+static bool clone_classes(DiamondProgram *clone,const DiamondChunk *chunk) {
+    for(size_t index=0;index<chunk->class_count;index++) {
+        DiamondClass *copy=diamond_program_class_slot(clone,index);
+        if(copy==nullptr||!diamond_class_copy(copy,chunk->classes[index]))return false;
+        copy->index=(uint16_t)index;
+    }
+    clone->class_count=chunk->class_count;
+    return true;
+}
+
+/* The classes alone, for a channel: the values waiting in it need a class to belong to, and nothing in it runs. */
+DiamondProgram *clone_classes_from_chunk(const DiamondChunk *chunk) {
+    DiamondProgram *clone=calloc(1,sizeof *clone);
+    if(clone==nullptr)return nullptr;
+    diamond_program_init_fresh(clone);
+    if(!clone_classes(clone,chunk)) {
+        diamond_program_free(clone);free(clone);return nullptr;
+    }
+    return clone;
 }
 
 DiamondProgram *clone_program_from_chunk(const DiamondChunk *chunk) {
@@ -222,26 +266,9 @@ DiamondProgram *clone_program_from_chunk(const DiamondChunk *chunk) {
         }
         clone->entry.type_set_count=entry_type_count;
     }
-    for(size_t index=0;index<chunk->function_count;index++) {
-        DiamondFunction *function=diamond_program_add_function(clone);
-        if(function==nullptr) {
-            diamond_program_free(clone);free(clone);return nullptr;
-        }
-        if(!diamond_function_copy(function,chunk->functions[index])) {
-            diamond_program_free(clone);free(clone);return nullptr;
-        }
+    if(!clone_functions(clone,chunk)||!clone_classes(clone,chunk)) {
+        diamond_program_free(clone);free(clone);return nullptr;
     }
-    for(size_t index=0;index<chunk->class_count;index++) {
-        DiamondClass *copy=diamond_program_class_slot(clone,index);
-        if(copy==nullptr) {
-            diamond_program_free(clone);free(clone);return nullptr;
-        }
-        if(!diamond_class_copy(copy,chunk->classes[index])) {
-            diamond_program_free(clone);free(clone);return nullptr;
-        }
-        copy->index=(uint16_t)index;
-    }
-    clone->class_count=chunk->class_count;
     for(size_t index=0;index<chunk->interface_count;index++) {
         DiamondInterface *copy=diamond_program_interface_slot(clone,index);
         if(copy==nullptr) {
