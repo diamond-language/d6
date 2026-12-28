@@ -7,6 +7,8 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+## 3.0.0-rc4
+
 ### Performance
 
 - Threads and channels use much less memory: a thread shares the parts of the program that never change instead of copying
