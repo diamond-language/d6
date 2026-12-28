@@ -391,12 +391,12 @@
     },
     {
       "archive": "window.tar",
-      "code_sha256": "8701100e016cc66e03c077a8bcaa2124af542853cc640c2bbcf399fca8291d1a",
+      "code_sha256": "5a91187d1cfa9dc43397c95b18a763e60e40bcbe13d3374248f8f94d1ef79a2d",
       "dependencies": {},
       "name": "window",
-      "sha256": "56a21e41574f4dba1343551d641fc4b67d11ec447d5fb6070399602623700628",
-      "size": 18944,
-      "version": "0.1.0"
+      "sha256": "2a77d000d93e98ed6008c77d44e38997dfeae44d999da912d37cef01cd3d13fc",
+      "size": 19456,
+      "version": "0.1.1"
     }
   ],
   "format": 1

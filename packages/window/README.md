@@ -75,7 +75,8 @@ and Hashes with String keys. A result that can't be sent rejects the Promise.
 
 Only the app's own pages can call d6: the origin of the URL given to
 `load_url`, or of `base:` for `load_html`. Clicking a link to anywhere else
-opens it in the system browser.
+opens it in the system browser. A page shown in a frame can't call d6, whoever
+it belongs to.
 
 ## Window
 
