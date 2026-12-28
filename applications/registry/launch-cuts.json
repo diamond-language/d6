@@ -31,7 +31,7 @@
   "multipart": "0.3.5",
   "mysql": "1.1.0",
   "network_safety": "0.2.7",
-  "opentelemetry": "0.3.0",
+  "opentelemetry": "0.2.2",
   "presence": "0.1.0",
   "rack": "0.4.0",
   "postgresql": "1.1.0",

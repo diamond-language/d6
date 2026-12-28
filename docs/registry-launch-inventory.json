@@ -165,14 +165,14 @@
     },
     {
       "archive": "opentelemetry.tar",
-      "code_sha256": "f44c74b7b0aca9b9f6dfca2afd0db0b1205de555abd5bf745363fa361a0e3768",
+      "code_sha256": "210e5cc5b0fc64eea96d9aef72dd43afc3af0d8a27a57ab80d79687ef525b88b",
       "dependencies": {
         "http": "^0.2.8"
       },
       "name": "opentelemetry",
-      "sha256": "be8bfaa51aec6b390fad3abcc64d21b938d83012fbea99efd0a7533c7ab811d5",
+      "sha256": "eeaa0ac10d3b0ffbe163ec8ca4eca517703a723897f9704babc797fb0c4484a1",
       "size": 87552,
-      "version": "0.3.0"
+      "version": "0.2.2"
     },
     {
       "archive": "toml.tar",
@@ -261,16 +261,16 @@
     },
     {
       "archive": "graphql_server.tar",
-      "code_sha256": "a562beacbeab41de8e950b2b58dd93cf6cae53789876d93d4ae43b041b2a8920",
+      "code_sha256": "9bd18e6f9daf235ad3aa1464b5cbd2ee08b30700519f070bb4abd394a89d05aa",
       "dependencies": {
         "graphql": "^0.4.5",
         "heimdall": "^0.3.0",
         "logger": "^0.6.6",
-        "opentelemetry": "^0.3.0",
+        "opentelemetry": "^0.2.2",
         "rack": ">=0.2.5 <0.5.0"
       },
       "name": "graphql_server",
-      "sha256": "d743b539e69801d55d1fe381d2bffee1d31f16ab96dc310750c7e5baaf448aa6",
+      "sha256": "42bd5003ba431f06738dac04abc694124d48f038ca27d6af9c796f75ec35f630",
       "size": 25088,
       "version": "0.1.0"
     },

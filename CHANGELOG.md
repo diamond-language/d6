@@ -17,7 +17,7 @@ come only in minor releases, marked **Breaking** here.
   a forgotten password and verifying an email. It holds React files for a web app to copy.
 - `graphql_server` 0.1.0, a new cut: the server around a GraphQL API with accounts. `GraphQL::Server` signs in, rate limits, logs and
   measures each request, and serves the schema, a health check and routes of the app's own. `facet new graphql --auth` uses it.
-- `opentelemetry` 0.3.0: `OpenTelemetry.configure_app` names the service, its environment and the release it runs from.
+- `opentelemetry` 0.2.2: `OpenTelemetry.configure_app` names the service, its environment and the release it runs from.
 - `app_scripts` 0.1.0, a new cut: scripts for an app to copy that run its local stack and its tests, and generate GraphQL types.
 
 ## 3.0.0-rc2
