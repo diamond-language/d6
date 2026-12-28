@@ -1,0 +1,1 @@
+{"name": "accounts", "version": "0.1.0", "summary": "Sign-in pages, a session and a GraphQL client in React to copy into a web app on heimdall", "license": "MIT", "d6": ">=2.5.0", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}], "dependencies": {}}

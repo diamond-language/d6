@@ -408,6 +408,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 
 | Package | What it is |
 | --- | --- |
+| `accounts` | Sign-in pages, a session and a GraphQL client in React to copy into a web app on `heimdall` |
 | `active_auth` | Account, session, password reset, and recovery-code models (not published) |
 | `active_discussion` | Threaded comments, karma votes, and moderation signals (not published) |
 | `active_karma` | Project trust signals into persona state (not published) |

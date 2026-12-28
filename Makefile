@@ -763,6 +763,10 @@ test-logger-package: $(TARGET)
 test-ui-package:
 	bash packages/ui/test.sh
 
+.PHONY: test-accounts-package
+test-accounts-package:
+	bash packages/accounts/test.sh
+
 .PHONY: test-opentelemetry-package
 test-opentelemetry-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/opentelemetry/test.sh
