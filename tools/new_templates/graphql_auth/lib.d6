@@ -2,9 +2,7 @@
 # resolver classes here compute the fields that need code. heimdall does the account
 # work: passwords, sessions, reset and verify tokens, rate limits and the mail outbox.
 # POST /graphql runs a query, GET /schema.graphql shows the schema.
-require_cut "graphql"
-require_cut "rack"
-require_cut "heimdall"
+require_cut "graphql_server"
 require_cut "sqlite3"
 
 def plain_row(row) = row
@@ -40,8 +38,10 @@ class AppState
       "password_digest": :string, "email_verified_at": :int, "created_at": :int}, plain_row)
     @notes = Mjolnir::Schema.new("notes", {"id": :int, "user_id": :int, "text": :string, "created_at": :int}, plain_row)
     @mailer = Heimdall::Mailer.new(store, sender)
+    limiter = Heimdall::RateLimiter.new(store)
+    @limits = Heimdall::RequestLimits.new(limiter)
     @realm = Heimdall::Realm.new("user", @users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
-      Heimdall::AccountTokens.new(store), Heimdall::RateLimiter.new(store), @mailer,
+      Heimdall::AccountTokens.new(store), limiter, @mailer,
       app_name: "{{name}}", reset_url: ENV["RESET_URL"], verify_url: ENV["VERIFY_URL"])
   end
 
@@ -51,6 +51,7 @@ class AppState
   def notes() = @notes
   def mailer() = @mailer
   def realm() = @realm
+  def limits() = @limits
 end
 
 # One method per field that needs code, named after it in snake_case and called as
@@ -162,52 +163,28 @@ class {{Name}}
   # take seconds to answer. The workers' mailers only queue.
   def self.mailer() = AppState.new({{Name}}.database(), {{Name}}.sender()).mailer()
 
-  # This worker's state. A test puts "database" and "mail_sender" in the context first.
-  def self.state(context)
-    if context["state"] == nil
-      database = context["database"] || {{Name}}.database()
-      sender = if context.has_key?("mail_sender") then context["mail_sender"] else :queue end
-      context["state"] = AppState.new(database, sender)
-    end
-    context["state"]
+  # This worker's state, built on its first request. A test puts "database" and "mail_sender"
+  # in the context first.
+  def self.build_state(context)
+    database = context["database"] || {{Name}}.database()
+    sender = if context.has_key?("mail_sender") then context["mail_sender"] else :queue end
+    AppState.new(database, sender)
   end
 
-  # Runs one POST /graphql request. GraphQL::Endpoint checks the body, refuses
-  # oversized queries with QUERY_TOO_COMPLEX, and gives every error a code, so a
-  # client can branch on extensions.code and never on the message text.
-  def self.execute(request, context)
-    context["schema"] ||= {{Name}}.schema()
-    state = {{Name}}.state(context)
-    # A fresh context per request: who is calling, and from where. TRUST_PROXY=1
-    # reads the address from X-Forwarded-For, which is only safe behind a proxy
-    # that overwrites it.
-    request_context = {"state": state,
-      "principal": Heimdall.principal([state.realm()], request["headers"]["authorization"]),
-      "client_ip": Heimdall.client_address(request, ENV["TRUST_PROXY"] == "1")}
-    GraphQL::Endpoint.call(context["schema"], request, request_context)
+  def self.state(context) = {{Name}}.server().state(context)
+
+  # GraphQL::Server answers /graphql, /schema.graphql and /health. It signs each request in and holds
+  # it to the rate limits, and gives every error a code, so a client can branch on extensions.code
+  # and never on the message text. Each gremlin worker runs in its own VM, with a server of its own.
+  # Add routes with .route("GET", "/files/{id}", Files.show); the graphql_server cut's README says more.
+  #
+  # Requests are logged to the terminal. TRUST_PROXY=1 reads the client's address from
+  # X-Forwarded-For, which is only safe behind a proxy that overwrites it.
+  def self.server() -> GraphQL::Server
+    @@server ||= GraphQL::Server.new("{{name}}", {{Name}}.schema, {{Name}}.build_state, schema_text: SCHEMA_TEXT,
+      logger: Logger.new("{{name}}", ENV["LOG_LEVEL"] || "info"), trust_proxy: ENV["TRUST_PROXY"] == "1")
   end
 
-  def self.route(request, context)
-    method = request["method"]
-    path = request["path"]
-    if path == "/graphql" && method == "POST"
-      {{Name}}.execute(request, context)
-    elsif path == "/graphql"
-      [405, {"Allow": "POST", "Content-Type": "text/plain; charset=utf-8"}, "POST a JSON query to /graphql\n"]
-    elsif method == "GET" && path == "/schema.graphql"
-      [200, {"Content-Type": "text/plain; charset=utf-8"}, SCHEMA_TEXT]
-    elsif method == "GET" && path == "/health"
-      [200, {"Content-Type": "application/json"}, "{\"status\": \"ok\"}\n"]
-    else
-      [404, {"Content-Type": "text/plain; charset=utf-8"}, "Not found\n"]
-    end
-  end
-
-  # Middleware runs in the order listed, outermost first. SecurityHeaders
-  # adds nosniff, frame and referrer headers the route did not set.
-  def self.build_chain() = rack_compose([SecurityHeaders.call], {{Name}}.route)
-
-  # The handler gremlin calls. Each gremlin worker runs in its own VM, so
-  # RackChain builds the chain once per worker.
-  def self.call(request, context) = rack_run_chain(RackChain.get({{Name}}.build_chain), 0, request, context)
+  # The handler gremlin calls.
+  def self.call(request, context) = {{Name}}.server().call(request, context)
 end

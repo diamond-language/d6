@@ -408,12 +408,14 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 
 | Package | What it is |
 | --- | --- |
+| `accounts` | Sign-in pages, a session and a GraphQL client in React to copy into a web app on `heimdall` |
 | `active_auth` | Account, session, password reset, and recovery-code models (not published) |
 | `active_discussion` | Threaded comments, karma votes, and moderation signals (not published) |
 | `active_karma` | Project trust signals into persona state (not published) |
 | `active_record` | SQL repositories, models, validation, and migrations |
 | `active_social` | Follower relationships backed by ActiveRecord (not published) |
 | `active_tagging` | Normalized tags and tagging relationships (not published) |
+| `app_scripts` | Scripts to copy into an app: run its local stack, run its tests, generate GraphQL types |
 | `arel` | Immutable SQL builder with dialect visitors and a [prepared statement cache](databases.md#reusable-postgresql-and-mysql-statements) |
 | `blobs` | Content-addressed file storage for uploads: atomic writes, deduplication, type sniffing and a grace-period sweep |
 | `calls` | Voice and video calls: WebRTC signaling over WebSocket for rooms the app chooses, across gremlin workers |
@@ -426,6 +428,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `div` | Compile view templates into d6 source |
 | `ffi` | Call functions in C libraries |
 | `graphql` | GraphQL schema, query execution, and a `POST /graphql` endpoint |
+| `graphql_server` | The server around a GraphQL API with accounts: routes, sign-in, rate limits, a request log and OpenTelemetry |
 | `graphsql` | GraphQL-aware SQL selection and association preloading |
 | `gremlin` | Concurrent fiber-based HTTP server with [keep-alive and timing events](networking.md#gremlin-http-and-timing) |
 | `http` | HTTP server and client with reusable sessions and [custom transports](networking.md#http-and-websocket-client-transports) |

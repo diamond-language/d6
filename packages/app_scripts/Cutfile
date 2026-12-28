@@ -1,0 +1,1 @@
+{"name": "app_scripts", "version": "0.1.0", "summary": "Shell scripts for an app with a d6 backend and a web app: run the local stack, run the tests, generate GraphQL types", "license": "MIT", "maintainers": [{"name": "Chad 'Matrix9180' Ingram", "contact": "https://github.com/diamond-language/d6"}]}

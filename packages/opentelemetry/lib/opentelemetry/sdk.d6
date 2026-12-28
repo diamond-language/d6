@@ -18,6 +18,39 @@ module OpenTelemetry
     @@meter = Meter.new(Config.new(environment || ENV, service_name, attributes))
   end
 
+  ## `configure` for an app the `deploy` cut ships: names the environment, and reads the version from
+  ## the release directory the program runs from, so each deploy shows as a version of its own. Safe
+  ## to call from several places; a thread is set up once.
+  ##
+  ## ```ruby
+  ## require_cut "opentelemetry"
+  ##
+  ## OpenTelemetry.configure_app("shop", "production")
+  ## ```
+  def self.configure_app(service_name: String, environment: String)
+    if @@configured_app then return nil end
+    @@configured_app = true
+    attributes = {"deployment.environment.name": environment}
+    version = OpenTelemetry.release_version(Process.executable())
+    if version != nil then attributes["service.version"] = version end
+    OpenTelemetry.configure(service_name, attributes)
+    nil
+  end
+
+  ## The git revision in the path of a program the `deploy` cut put on a server, or `nil` for any
+  ## other program. Each release is in a directory named REVISION-TIME.
+  ##
+  ## ```ruby
+  ## require_cut "opentelemetry"
+  ##
+  ## OpenTelemetry.release_version("/opt/shop/releases/1a2b3c4d5e6f-20270102T030405Z/server")   # => "1a2b3c4d5e6f"
+  ## OpenTelemetry.release_version("/usr/bin/d6")   # => nil
+  ## ```
+  def self.release_version(program: String)
+    found = program.match(/\/releases\/([0-9a-f]{7,40})-[^\/]+\//)
+    if found == nil then nil else found[1] end
+  end
+
   ## This worker's `Meter`, which hands out the instruments. Each thread has its own.
   def self.meter() -> Meter
     @@meter ||= Meter.new(Config.new(ENV, "unknown_service:d6", {}))

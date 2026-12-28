@@ -1,0 +1,50 @@
+module GraphQL
+  # One route: a method, a path pattern and what answers it. In a pattern, `{id}` stands for one part of
+  # the path, and `{rest...}` at the end for everything left, which may be nothing.
+  class ServerRoute
+    def initialize(method: String, pattern: String, handler, admit: Bool, write: Bool, max_body)
+      if !pattern.start_with?("/") then raise ArgumentError.new("a route starts with /, not #{pattern}") end
+      @method = method
+      @pattern = pattern
+      @parts = pattern.split("/")
+      @handler = handler
+      @admit = admit
+      @write = write
+      @max_body = max_body
+    end
+
+    def method() = @method
+    def pattern() = @pattern
+    def handler() = @handler
+    def admit() = @admit
+    def write() = @write
+    def max_body() = @max_body
+
+    # What the pattern's names stand for in this path, or nil when the path is another route's.
+    # `parts` is the path split at its slashes.
+    def match(parts: Array)
+      found = {}
+      count = @parts.length()
+      index = 0
+      while index < count
+        wanted = @parts[index]
+        if wanted.end_with?("...}")
+          if parts.length() <= index then return nil end
+          rest = parts.slice(index, parts.length() - index).join("/")
+          found[wanted.slice(1, wanted.length() - 5)] = rest
+          return found
+        end
+        if index >= parts.length() then return nil end
+        part = parts[index]
+        if wanted.start_with?("{")
+          if part == "" then return nil end
+          found[wanted.slice(1, wanted.length() - 2)] = part
+        elsif part != wanted
+          return nil
+        end
+        index += 1
+      end
+      if parts.length() == count then found else nil end
+    end
+  end
+end
