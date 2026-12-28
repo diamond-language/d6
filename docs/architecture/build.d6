@@ -1,0 +1,62 @@
+# Draws the architecture diagrams: index.html, README.md for GitHub, and one SVG for each figure in svg/.
+# Run it in this folder after changing figures.d6:  d6 build.d6
+require "draw"
+require "figures"
+
+LANGUAGE = [running(), runtime(), registry()]
+APPS = [production(), cuts(), request(), live(), deploying()]
+
+# What each app adds to what they all share. From its backend/lib, Cutfile and deploy.toml.
+APP_ROWS = [
+  ["Goblin", "Chat servers, direct messages, voice", "2.6.1", "WebSocket for messages and activity; LiveKit calls", "In SQLite", "Web, terminal"],
+  ["Pheint", "Scores, achievements and friends for games", "2.6.2, JIT on", "Asks again on a timer", "In a folder: replays", "Player web app, developer web app, C SDK"],
+  ["Skindicate", "Winamp skin archive", "2.6.1", "None", "In a folder: skins", "Web, with Webamp to play skins"],
+  ["Summit", "Projects: messages, to-dos, chat, files", "3.0.0-rc2", "WebSocket chat; LiveKit calls", "In SQLite", "Web"],
+  ["WhatUp", "Events, venues and live stages", "3.0.0-rc2", "LiveKit stages", "In a folder: photos", "Web"]
+]
+
+def figure(d: Drawing) -> String =
+  "<figure id=\"#{d.name()}\"><h3>#{escape(d.title())}</h3><div class=\"scroll\">#{d.svg(false)}</div><figcaption>#{escape(d.claim())}</figcaption></figure>"
+
+def row(cells: Array, tag: String) -> String = "<tr>" + cells.map() do |cell| "<#{tag}>#{escape(cell)}</#{tag}>" end.join("") + "</tr>"
+
+def links(list: Array) -> String = list.map() do |d| "<li><a href=\"##{d.name()}\">#{escape(d.title())}</a></li>" end.join("")
+
+table = "<div class=\"scroll\"><table><thead>" + row(["App", "What it is", "d6", "Live updates", "Uploaded files", "Clients"], "th") + "</thead><tbody>" +
+  APP_ROWS.map() do |cells| row(cells, "td") end.join("") + "</tbody></table></div>"
+
+page = "<!doctype html>
+<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>d6 architecture</title>
+<style>
+:root{color-scheme:light;#{LIGHT}}
+:root[data-theme=dark]{color-scheme:dark;#{DARK}}
+#{STYLE}
+body{margin:0 auto;max-width:1100px;padding:32px 24px 80px;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:start;gap:16px} h1{margin:0;font-size:30px} h2{margin:56px 0 0;font-size:23px} h3{margin:0 0 12px;font-size:18px}
+a{color:var(--key)} nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 32px;margin-top:20px} nav p{margin:0;font-weight:600} nav ul{margin:4px 0 0;padding-left:20px}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--box);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+figure{margin:36px 0 0} figcaption{margin-top:10px;max-width:75ch} .scroll{overflow-x:auto} svg{display:block;width:100%;min-width:860px;height:auto}
+table{border-collapse:collapse;min-width:860px;font-size:14.5px;margin-top:20px} th,td{text-align:left;vertical-align:top;padding:9px 16px 9px 0;border-bottom:1px solid var(--line)} td:first-child{font-weight:600}
+</style></head><body>
+<header><h1>d6 architecture</h1><button id=\"theme\" type=\"button\"></button></header>
+<p>The language, and the five apps that run on it, as they were on #{Time.now().to_s().slice(0, 10)}. The highlighted box is the part each figure is about. Dashed arrows are fallbacks or side paths.</p>
+<nav><div><p>The language</p><ul>#{links(LANGUAGE)}</ul></div><div><p>The apps</p><ul>#{links(APPS)}</ul></div></nav>
+<h2>The language</h2>#{LANGUAGE.map(figure).join("\n")}
+<h2>The apps</h2>#{table}#{APPS.map(figure).join("\n")}
+<script>
+const root = document.documentElement, button = document.getElementById('theme');
+function show(theme) { root.dataset.theme = theme; button.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme'; }
+let saved = null; try { saved = localStorage.getItem('theme'); } catch {}
+show(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+button.onclick = () => { const next = root.dataset.theme === 'dark' ? 'light' : 'dark'; show(next); try { localStorage.setItem('theme', next); } catch {} };
+</script></body></html>
+"
+File.write("index.html", page)
+def section(d: Drawing) -> String = "### #{d.title()}\n\n![#{d.title()}](svg/#{d.name()}.svg)\n\n#{d.claim()}\n"
+
+readme = "# Architecture\n\nThe language, and the five apps that run on it. `index.html` shows the same figures on one page. " +
+  "They are drawn by `build.d6` from `figures.d6`; change those, not the SVGs.\n\n" +
+  "## The language\n\n#{LANGUAGE.map(section).join("\n")}\n## The apps\n\n#{APPS.map(section).join("\n")}"
+File.write("README.md", readme)
+LANGUAGE.concat(APPS).each() do |d| File.write("svg/#{d.name()}.svg", d.svg(true)) end
+puts("wrote index.html, README.md and #{LANGUAGE.length() + APPS.length()} figures")

@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" role="img" aria-label="graphql_server gathers what every app needs around its API. An arrow means the upper cut requires the lower one."><style>:root{--page:#ffffff;--ink:#1c2230;--soft:#596275;--line:#a3abba;--box:#f3f5f9;--key:#b3401f;--keybox:#fdf0ea}@media(prefers-color-scheme:dark){:root{--page:#14171d;--ink:#e7eaf0;--soft:#a5aebd;--line:#5b6576;--box:#1e232c;--key:#ff9468;--keybox:#33211a}}
+  .page{fill:var(--page)} text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  .t{font-size:13px;font-weight:600} .s{font-size:11.5px;fill:var(--soft)} .l{font-size:11.5px;fill:var(--ink)}
+  .z{font-size:11.5px;font-weight:600;fill:var(--soft)}
+  .halo{paint-order:stroke;stroke:var(--page);stroke-width:5px;stroke-linejoin:round}
+  .box{fill:var(--box);stroke:var(--line)} .key{fill:var(--keybox);stroke:var(--key);stroke-width:1.6}
+  .out{fill:none;stroke:var(--line)} .zone{fill:none;stroke:var(--line);stroke-dasharray:5 4}
+  .a{fill:none;stroke:var(--ink);stroke-width:1.3} .d{stroke-dasharray:5 4} .k{stroke:var(--key);stroke-width:1.8}
+  .head{fill:var(--ink)} .khead{fill:var(--key)}
+</style><defs><marker id="cuts-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="cuts-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="560"/><rect class="box" x="30" y="40" width="110" height="56" rx="6"/>
+<text class="t" x="85" y="65" text-anchor="middle">live</text>
+<text class="s" x="85" y="81" text-anchor="middle">live updates</text>
+<rect class="box" x="180" y="40" width="110" height="56" rx="6"/>
+<text class="t" x="235" y="65" text-anchor="middle">calls</text>
+<text class="s" x="235" y="81" text-anchor="middle">voice and video</text>
+<rect class="box" x="340" y="40" width="120" height="56" rx="6"/>
+<text class="t" x="400" y="65" text-anchor="middle">resend</text>
+<text class="s" x="400" y="81" text-anchor="middle">sends mail</text>
+<rect class="box" x="500" y="40" width="130" height="56" rx="6"/>
+<text class="t" x="565" y="65" text-anchor="middle">gremlin</text>
+<text class="s" x="565" y="81" text-anchor="middle">the web server</text>
+<rect class="key" x="760" y="40" width="190" height="56" rx="6"/>
+<text class="t" x="855" y="65" text-anchor="middle">graphql_server</text>
+<text class="s" x="855" y="81" text-anchor="middle">the server around an API</text>
+<rect class="box" x="90" y="190" width="130" height="56" rx="6"/>
+<text class="t" x="155" y="223" text-anchor="middle">websocket</text>
+<rect class="box" x="330" y="190" width="140" height="56" rx="6"/>
+<text class="t" x="400" y="215" text-anchor="middle">http</text>
+<text class="s" x="400" y="231" text-anchor="middle">HTTP client, parsing</text>
+<rect class="box" x="510" y="190" width="110" height="56" rx="6"/>
+<text class="t" x="565" y="223" text-anchor="middle">logger</text>
+<rect class="box" x="650" y="190" width="150" height="56" rx="6"/>
+<text class="t" x="725" y="215" text-anchor="middle">opentelemetry</text>
+<text class="s" x="725" y="231" text-anchor="middle">metrics and traces</text>
+<rect class="box" x="860" y="190" width="90" height="56" rx="6"/>
+<text class="t" x="905" y="215" text-anchor="middle">rack</text>
+<text class="s" x="905" y="231" text-anchor="middle">middleware</text>
+<rect class="box" x="970" y="190" width="110" height="56" rx="6"/>
+<text class="t" x="1025" y="215" text-anchor="middle">heimdall</text>
+<text class="s" x="1025" y="231" text-anchor="middle">accounts, mail</text>
+<rect class="box" x="800" y="330" width="120" height="56" rx="6"/>
+<text class="t" x="860" y="363" text-anchor="middle">graphql</text>
+<rect class="box" x="970" y="330" width="110" height="56" rx="6"/>
+<text class="t" x="1025" y="355" text-anchor="middle">mjolnir</text>
+<text class="s" x="1025" y="371" text-anchor="middle">the database</text>
+<rect class="box" x="800" y="450" width="120" height="56" rx="6"/>
+<text class="t" x="860" y="475" text-anchor="middle">arel</text>
+<text class="s" x="860" y="491" text-anchor="middle">builds SQL</text>
+<rect class="box" x="970" y="420" width="110" height="46" rx="6"/>
+<text class="t" x="1025" y="448" text-anchor="middle">sqlite3</text>
+<rect class="box" x="970" y="500" width="110" height="46" rx="6"/>
+<text class="t" x="1025" y="520" text-anchor="middle">ffi</text>
+<text class="s" x="1025" y="536" text-anchor="middle">calls C libraries</text>
+<polyline class="a " points="85,96 125,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="225,96 185,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="270,96 355,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="400,96 400,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="535,96 445,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="575,96 555,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="775,96 590,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="800,96 735,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="830,96 830,328" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="905,96 905,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="930,96 1015,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="725,246 725,275 400,275 400,248" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="995,246 890,328" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="1025,246 1025,328" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="970,372 900,448" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="1025,386 1025,418" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="1025,466 1025,498" marker-end="url(#cuts-head)"/>
+<rect class="zone" x="30" y="320" width="690" height="226" rx="10"/>
+<text class="z" x="44" y="340" text-anchor="start">These need no other cut</text>
+<rect class="box" x="50" y="356" width="200" height="74" rx="6"/>
+<text class="t" x="150" y="382" text-anchor="middle">blobs</text>
+<text class="s" x="150" y="398" text-anchor="middle">checks uploads, stores files,</text>
+<text class="s" x="150" y="414" text-anchor="middle">removes photo locations</text>
+<rect class="box" x="275" y="356" width="200" height="74" rx="6"/>
+<text class="t" x="375" y="390" text-anchor="middle">presence</text>
+<text class="s" x="375" y="406" text-anchor="middle">who is online</text>
+<rect class="box" x="500" y="356" width="200" height="74" rx="6"/>
+<text class="t" x="600" y="390" text-anchor="middle">cancellation</text>
+<text class="s" x="600" y="406" text-anchor="middle">orderly shutdown</text>
+<rect class="box" x="50" y="450" width="200" height="78" rx="6"/>
+<text class="t" x="150" y="478" text-anchor="middle">accounts</text>
+<text class="s" x="150" y="494" text-anchor="middle">session and sign-in pages,</text>
+<text class="s" x="150" y="510" text-anchor="middle">copied into the web app</text>
+<rect class="box" x="275" y="450" width="200" height="78" rx="6"/>
+<text class="t" x="375" y="478" text-anchor="middle">ui</text>
+<text class="s" x="375" y="494" text-anchor="middle">themes and components,</text>
+<text class="s" x="375" y="510" text-anchor="middle">copied into the web app</text>
+<rect class="box" x="500" y="450" width="200" height="78" rx="6"/>
+<text class="t" x="600" y="478" text-anchor="middle">app_scripts</text>
+<text class="s" x="600" y="494" text-anchor="middle">dev.sh and test.sh,</text>
+<text class="s" x="600" y="510" text-anchor="middle">copied into each project</text></svg>

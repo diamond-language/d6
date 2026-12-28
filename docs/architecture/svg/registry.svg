@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 300" role="img" aria-label="A published version of a cut never changes, and the lock file records its digest, so everyone installs the same bytes."><style>:root{--page:#ffffff;--ink:#1c2230;--soft:#596275;--line:#a3abba;--box:#f3f5f9;--key:#b3401f;--keybox:#fdf0ea}@media(prefers-color-scheme:dark){:root{--page:#14171d;--ink:#e7eaf0;--soft:#a5aebd;--line:#5b6576;--box:#1e232c;--key:#ff9468;--keybox:#33211a}}
+  .page{fill:var(--page)} text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  .t{font-size:13px;font-weight:600} .s{font-size:11.5px;fill:var(--soft)} .l{font-size:11.5px;fill:var(--ink)}
+  .z{font-size:11.5px;font-weight:600;fill:var(--soft)}
+  .halo{paint-order:stroke;stroke:var(--page);stroke-width:5px;stroke-linejoin:round}
+  .box{fill:var(--box);stroke:var(--line)} .key{fill:var(--keybox);stroke:var(--key);stroke-width:1.6}
+  .out{fill:none;stroke:var(--line)} .zone{fill:none;stroke:var(--line);stroke-dasharray:5 4}
+  .a{fill:none;stroke:var(--ink);stroke-width:1.3} .d{stroke-dasharray:5 4} .k{stroke:var(--key);stroke-width:1.8}
+  .head{fill:var(--ink)} .khead{fill:var(--key)}
+</style><defs><marker id="registry-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="registry-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="300"/><rect class="box" x="20" y="60" width="160" height="74" rx="6"/>
+<text class="t" x="100" y="86" text-anchor="middle">Author</text>
+<text class="s" x="100" y="102" text-anchor="middle">a cut: Cutfile, code,</text>
+<text class="s" x="100" y="118" text-anchor="middle">README and tests</text>
+<rect class="key" x="320" y="60" width="190" height="74" rx="6"/>
+<text class="t" x="415" y="86" text-anchor="middle">Registry</text>
+<text class="s" x="415" y="102" text-anchor="middle">cuts.rolld6.codes; each</text>
+<text class="s" x="415" y="118" text-anchor="middle">version is published once</text>
+<rect class="box" x="690" y="60" width="170" height="74" rx="6"/>
+<text class="t" x="775" y="86" text-anchor="middle">facet install</text>
+<text class="s" x="775" y="102" text-anchor="middle">checks size and</text>
+<text class="s" x="775" y="118" text-anchor="middle">SHA-256 digest</text>
+<rect class="box" x="950" y="60" width="130" height="74" rx="6"/>
+<text class="t" x="1015" y="86" text-anchor="middle">cuts/</text>
+<text class="s" x="1015" y="102" text-anchor="middle">read by</text>
+<text class="s" x="1015" y="118" text-anchor="middle">require_cut</text>
+<polyline class="a " points="180,97 318,97" marker-end="url(#registry-head)"/>
+<text class="l halo" x="249" y="89" text-anchor="middle">facet publish</text>
+<polyline class="a " points="510,97 688,97" marker-end="url(#registry-head)"/>
+<text class="l halo" x="599" y="89" text-anchor="middle">archive</text>
+<polyline class="a " points="860,97 948,97" marker-end="url(#registry-head)"/>
+<text class="l halo" x="904" y="89" text-anchor="middle">unpacks</text>
+<rect class="box" x="520" y="200" width="170" height="74" rx="6"/>
+<text class="t" x="605" y="226" text-anchor="middle">Cutfile</text>
+<text class="s" x="605" y="242" text-anchor="middle">the ranges you accept,</text>
+<text class="s" x="605" y="258" text-anchor="middle">such as ^0.4.5</text>
+<rect class="box" x="800" y="200" width="170" height="74" rx="6"/>
+<text class="t" x="885" y="226" text-anchor="middle">Cutfile.lock</text>
+<text class="s" x="885" y="242" text-anchor="middle">exact versions</text>
+<text class="s" x="885" y="258" text-anchor="middle">and digests</text>
+<polyline class="a " points="605,200 605,165 735,165 735,136" marker-end="url(#registry-head)"/>
+<text class="l halo" x="650" y="158" text-anchor="middle">asks for</text>
+<polyline class="a " points="815,134 885,198" marker-end="url(#registry-head)"/>
+<text class="l halo" x="868" y="170" text-anchor="start">writes, then follows</text></svg>

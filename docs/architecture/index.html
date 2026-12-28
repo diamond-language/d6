@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>d6 architecture</title>
+<style>
+:root{color-scheme:light;--page:#ffffff;--ink:#1c2230;--soft:#596275;--line:#a3abba;--box:#f3f5f9;--key:#b3401f;--keybox:#fdf0ea}
+:root[data-theme=dark]{color-scheme:dark;--page:#14171d;--ink:#e7eaf0;--soft:#a5aebd;--line:#5b6576;--box:#1e232c;--key:#ff9468;--keybox:#33211a}
+
+  .page{fill:var(--page)} text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  .t{font-size:13px;font-weight:600} .s{font-size:11.5px;fill:var(--soft)} .l{font-size:11.5px;fill:var(--ink)}
+  .z{font-size:11.5px;font-weight:600;fill:var(--soft)}
+  .halo{paint-order:stroke;stroke:var(--page);stroke-width:5px;stroke-linejoin:round}
+  .box{fill:var(--box);stroke:var(--line)} .key{fill:var(--keybox);stroke:var(--key);stroke-width:1.6}
+  .out{fill:none;stroke:var(--line)} .zone{fill:none;stroke:var(--line);stroke-dasharray:5 4}
+  .a{fill:none;stroke:var(--ink);stroke-width:1.3} .d{stroke-dasharray:5 4} .k{stroke:var(--key);stroke-width:1.8}
+  .head{fill:var(--ink)} .khead{fill:var(--key)}
+
+body{margin:0 auto;max-width:1100px;padding:32px 24px 80px;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:start;gap:16px} h1{margin:0;font-size:30px} h2{margin:56px 0 0;font-size:23px} h3{margin:0 0 12px;font-size:18px}
+a{color:var(--key)} nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 32px;margin-top:20px} nav p{margin:0;font-weight:600} nav ul{margin:4px 0 0;padding-left:20px}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--box);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+figure{margin:36px 0 0} figcaption{margin-top:10px;max-width:75ch} .scroll{overflow-x:auto} svg{display:block;width:100%;min-width:860px;height:auto}
+table{border-collapse:collapse;min-width:860px;font-size:14.5px;margin-top:20px} th,td{text-align:left;vertical-align:top;padding:9px 16px 9px 0;border-bottom:1px solid var(--line)} td:first-child{font-weight:600}
+</style></head><body>
+<header><h1>d6 architecture</h1><button id="theme" type="button"></button></header>
+<p>The language, and the five apps that run on it, as they were on 2026-12-28. The highlighted box is the part each figure is about. Dashed arrows are fallbacks or side paths.</p>
+<nav><div><p>The language</p><ul><li><a href="#running">From source to a running program</a></li><li><a href="#runtime">Inside the runtime</a></li><li><a href="#registry">How a package gets from its author to your project</a></li></ul></div><div><p>The apps</p><ul><li><a href="#production">The server in production</a></li><li><a href="#cuts">The cuts under the five apps</a></li><li><a href="#request">One GraphQL request</a></li><li><a href="#live">Live updates and calls</a></li><li><a href="#deploying">From a commit to the live site</a></li></ul></div></nav>
+<h2>The language</h2><figure id="running"><h3>From source to a running program</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 440" role="img" aria-label="d6 joins a program's files, compiles them straight to bytecode unless a cached copy matches, and runs that. d6 build, the editor tools and the REPL use the same compiler."><defs><marker id="running-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="running-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="440"/><rect class="box" x="20" y="40" width="160" height="68" rx="6"/>
+<text class="t" x="100" y="63" text-anchor="middle">Your program</text>
+<text class="s" x="100" y="79" text-anchor="middle">main.d6 and the</text>
+<text class="s" x="100" y="95" text-anchor="middle">files it requires</text>
+<rect class="box" x="260" y="40" width="160" height="68" rx="6"/>
+<text class="t" x="340" y="63" text-anchor="middle">Loader</text>
+<text class="s" x="340" y="79" text-anchor="middle">joins the files</text>
+<text class="s" x="340" y="95" text-anchor="middle">into one source</text>
+<rect class="box" x="500" y="40" width="190" height="68" rx="6"/>
+<text class="t" x="595" y="63" text-anchor="middle">Bytecode cache</text>
+<text class="s" x="595" y="79" text-anchor="middle">~/.cache/d6: same source,</text>
+<text class="s" x="595" y="95" text-anchor="middle">same d6, checksum intact?</text>
+<rect class="box" x="780" y="40" width="130" height="68" rx="6"/>
+<text class="t" x="845" y="63" text-anchor="middle">Program</text>
+<text class="s" x="845" y="79" text-anchor="middle">bytecode for</text>
+<text class="s" x="845" y="95" text-anchor="middle">this d6</text>
+<rect class="key" x="970" y="40" width="110" height="68" rx="6"/>
+<text class="t" x="1025" y="71" text-anchor="middle">VM</text>
+<text class="s" x="1025" y="87" text-anchor="middle">runs it</text>
+<polyline class="a " points="180,74 258,74" marker-end="url(#running-head)"/>
+<polyline class="a " points="420,74 498,74" marker-end="url(#running-head)"/>
+<polyline class="a " points="690,74 778,74" marker-end="url(#running-head)"/>
+<text class="l halo" x="734" y="66" text-anchor="middle">hit</text>
+<polyline class="a " points="910,74 968,74" marker-end="url(#running-head)"/>
+<rect class="key" x="500" y="200" width="190" height="68" rx="6"/>
+<text class="t" x="595" y="223" text-anchor="middle">Compiler</text>
+<text class="s" x="595" y="239" text-anchor="middle">reads tokens, checks types,</text>
+<text class="s" x="595" y="255" text-anchor="middle">writes bytecode; no tree kept</text>
+<polyline class="a " points="560,108 560,198" marker-end="url(#running-head)"/>
+<text class="l halo" x="552" y="158" text-anchor="end">miss</text>
+<polyline class="a d" points="630,200 630,110" marker-end="url(#running-head)"/>
+<text class="l halo" x="638" y="158" text-anchor="start">saves the result</text>
+<polyline class="a " points="690,234 815,234 815,110" marker-end="url(#running-head)"/>
+<text class="l halo" x="752" y="226" text-anchor="middle">bytecode</text>
+<rect class="box" x="260" y="200" width="160" height="68" rx="6"/>
+<text class="t" x="340" y="223" text-anchor="middle">Core library</text>
+<text class="s" x="340" y="239" text-anchor="middle">lib/core.d6, already</text>
+<text class="s" x="340" y="255" text-anchor="middle">compiled into d6</text>
+<polyline class="a " points="420,234 498,234" marker-end="url(#running-head)"/>
+<rect class="box" x="950" y="200" width="130" height="68" rx="6"/>
+<text class="t" x="1015" y="223" text-anchor="middle">One binary</text>
+<text class="s" x="1015" y="239" text-anchor="middle">a copy of d6 with</text>
+<text class="s" x="1015" y="255" text-anchor="middle">the program in it</text>
+<polyline class="a " points="875,108 875,234 948,234" marker-end="url(#running-head)"/>
+<text class="l halo" x="883" y="158" text-anchor="start">d6 build</text>
+<rect class="zone" x="260" y="330" width="670" height="90" rx="10"/>
+<text class="z" x="274" y="350" text-anchor="start">Other ways in, same loader and compiler</text>
+<rect class="box" x="280" y="360" width="190" height="46" rx="6"/>
+<text class="t" x="375" y="380" text-anchor="middle">Language server</text>
+<text class="s" x="375" y="396" text-anchor="middle">editors, unsaved files too</text>
+<rect class="box" x="500" y="360" width="190" height="46" rx="6"/>
+<text class="t" x="595" y="380" text-anchor="middle">Debugger</text>
+<text class="s" x="595" y="396" text-anchor="middle">breakpoints and stepping</text>
+<rect class="box" x="720" y="360" width="190" height="46" rx="6"/>
+<text class="t" x="815" y="380" text-anchor="middle">REPL</text>
+<text class="s" x="815" y="396" text-anchor="middle">one line at a time</text>
+<polyline class="a " points="595,330 595,270" marker-end="url(#running-head)"/></svg>
+</div><figcaption>d6 joins a program's files, compiles them straight to bytecode unless a cached copy matches, and runs that. d6 build, the editor tools and the REPL use the same compiler.</figcaption></figure>
+<figure id="runtime"><h3>Inside the runtime</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 500" role="img" aria-label="Each thread is a whole VM with its own heap, so threads never share objects. Values cross between them as copies; only a Channel is shared."><defs><marker id="runtime-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="runtime-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="500"/><rect class="zone" x="20" y="20" width="720" height="460" rx="10"/>
+<text class="z" x="34" y="40" text-anchor="start">One VM, on one operating system thread</text>
+<rect class="key" x="50" y="60" width="200" height="84" rx="6"/>
+<text class="t" x="150" y="83" text-anchor="middle">Interpreter</text>
+<text class="s" x="150" y="99" text-anchor="middle">register bytecode,</text>
+<text class="s" x="150" y="115" text-anchor="middle">up to 256 registers</text>
+<text class="s" x="150" y="131" text-anchor="middle">in each call</text>
+<rect class="box" x="480" y="60" width="230" height="84" rx="6"/>
+<text class="t" x="595" y="83" text-anchor="middle">JIT (x86-64 Linux)</text>
+<text class="s" x="595" y="99" text-anchor="middle">off unless DIAMOND_JIT=1;</text>
+<text class="s" x="595" y="115" text-anchor="middle">compiles one function at a time</text>
+<text class="s" x="595" y="131" text-anchor="middle">to machine code</text>
+<polyline class="a " points="250,86 478,86" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="364" y="78" text-anchor="middle">a function's 50th call</text>
+<polyline class="a d" points="480,122 252,122" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="364" y="138" text-anchor="middle">gives up: run it from the start</text>
+<rect class="box" x="50" y="220" width="200" height="84" rx="6"/>
+<text class="t" x="150" y="243" text-anchor="middle">Built-in methods in C</text>
+<text class="s" x="150" y="259" text-anchor="middle">strings, collections, JSON,</text>
+<text class="s" x="150" y="275" text-anchor="middle">time, regexps, crypto,</text>
+<text class="s" x="150" y="291" text-anchor="middle">files, sockets, processes</text>
+<polyline class="a " points="150,144 150,218" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="158" y="186" text-anchor="start">calls</text>
+<rect class="box" x="50" y="376" width="200" height="74" rx="6"/>
+<text class="t" x="150" y="402" text-anchor="middle">Fibers</text>
+<text class="s" x="150" y="418" text-anchor="middle">each has its own stack; they</text>
+<text class="s" x="150" y="434" text-anchor="middle">take turns on this thread</text>
+<polyline class="a " points="50,413 34,413 34,102 48,102" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="42" y="344" text-anchor="start">resumed one at a time</text>
+<rect class="zone" x="330" y="200" width="380" height="250" rx="10"/>
+<text class="z" x="344" y="220" text-anchor="start">Heap</text>
+<rect class="box" x="355" y="250" width="145" height="74" rx="6"/>
+<text class="t" x="427" y="276" text-anchor="middle">Young objects</text>
+<text class="s" x="427" y="292" text-anchor="middle">every new object</text>
+<text class="s" x="427" y="308" text-anchor="middle">starts here</text>
+<rect class="box" x="545" y="250" width="145" height="74" rx="6"/>
+<text class="t" x="617" y="276" text-anchor="middle">Old objects</text>
+<text class="s" x="617" y="292" text-anchor="middle">checked only by a</text>
+<text class="s" x="617" y="308" text-anchor="middle">full collection</text>
+<polyline class="a " points="500,274 543,274" marker-end="url(#runtime-head)"/>
+<text class="s" x="520" y="412" text-anchor="middle">A small collection looks only at young objects</text>
+<text class="s" x="520" y="429" text-anchor="middle">and makes the survivors old. Objects never move.</text>
+<polyline class="a d" points="617,324 617,366 427,366 427,326" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="522" y="384" text-anchor="middle">old points at young: remembered</text>
+<polyline class="a " points="595,144 595,176 427,176 427,248" marker-end="url(#runtime-head)"/>
+<polyline class="a " points="220,144 220,176 427,176 427,248" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="436" y="194" text-anchor="start">allocates</text>
+<rect class="zone" x="880" y="20" width="200" height="460" rx="10"/>
+<text class="z" x="894" y="40" text-anchor="start">Another VM</text>
+<rect class="box" x="900" y="60" width="160" height="84" rx="6"/>
+<text class="t" x="980" y="91" text-anchor="middle">Thread.new</text>
+<text class="s" x="980" y="107" text-anchor="middle">its own interpreter,</text>
+<text class="s" x="980" y="123" text-anchor="middle">JIT and fibers</text>
+<rect class="box" x="900" y="250" width="160" height="74" rx="6"/>
+<text class="t" x="980" y="284" text-anchor="middle">Its own heap</text>
+<text class="s" x="980" y="300" text-anchor="middle">collected on its own</text>
+<polyline class="a k" points="740,102 898,102" marker-end="url(#runtime-khead)"/>
+<text class="l halo" x="812" y="94" text-anchor="middle">arguments: copied</text>
+<polyline class="a k" points="900,130 742,130" marker-end="url(#runtime-khead)"/>
+<text class="l halo" x="812" y="146" text-anchor="middle">result: copied</text>
+<rect class="key" x="758" y="376" width="104" height="74" rx="6"/>
+<text class="t" x="810" y="402" text-anchor="middle">Channel</text>
+<text class="s" x="810" y="418" text-anchor="middle">shared; its</text>
+<text class="s" x="810" y="434" text-anchor="middle">values copied</text>
+<polyline class="a " points="740,413 756,413" marker-end="url(#runtime-head)"/>
+<polyline class="a " points="862,413 878,413" marker-end="url(#runtime-head)"/></svg>
+</div><figcaption>Each thread is a whole VM with its own heap, so threads never share objects. Values cross between them as copies; only a Channel is shared.</figcaption></figure>
+<figure id="registry"><h3>How a package gets from its author to your project</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 300" role="img" aria-label="A published version of a cut never changes, and the lock file records its digest, so everyone installs the same bytes."><defs><marker id="registry-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="registry-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="300"/><rect class="box" x="20" y="60" width="160" height="74" rx="6"/>
+<text class="t" x="100" y="86" text-anchor="middle">Author</text>
+<text class="s" x="100" y="102" text-anchor="middle">a cut: Cutfile, code,</text>
+<text class="s" x="100" y="118" text-anchor="middle">README and tests</text>
+<rect class="key" x="320" y="60" width="190" height="74" rx="6"/>
+<text class="t" x="415" y="86" text-anchor="middle">Registry</text>
+<text class="s" x="415" y="102" text-anchor="middle">cuts.rolld6.codes; each</text>
+<text class="s" x="415" y="118" text-anchor="middle">version is published once</text>
+<rect class="box" x="690" y="60" width="170" height="74" rx="6"/>
+<text class="t" x="775" y="86" text-anchor="middle">facet install</text>
+<text class="s" x="775" y="102" text-anchor="middle">checks size and</text>
+<text class="s" x="775" y="118" text-anchor="middle">SHA-256 digest</text>
+<rect class="box" x="950" y="60" width="130" height="74" rx="6"/>
+<text class="t" x="1015" y="86" text-anchor="middle">cuts/</text>
+<text class="s" x="1015" y="102" text-anchor="middle">read by</text>
+<text class="s" x="1015" y="118" text-anchor="middle">require_cut</text>
+<polyline class="a " points="180,97 318,97" marker-end="url(#registry-head)"/>
+<text class="l halo" x="249" y="89" text-anchor="middle">facet publish</text>
+<polyline class="a " points="510,97 688,97" marker-end="url(#registry-head)"/>
+<text class="l halo" x="599" y="89" text-anchor="middle">archive</text>
+<polyline class="a " points="860,97 948,97" marker-end="url(#registry-head)"/>
+<text class="l halo" x="904" y="89" text-anchor="middle">unpacks</text>
+<rect class="box" x="520" y="200" width="170" height="74" rx="6"/>
+<text class="t" x="605" y="226" text-anchor="middle">Cutfile</text>
+<text class="s" x="605" y="242" text-anchor="middle">the ranges you accept,</text>
+<text class="s" x="605" y="258" text-anchor="middle">such as ^0.4.5</text>
+<rect class="box" x="800" y="200" width="170" height="74" rx="6"/>
+<text class="t" x="885" y="226" text-anchor="middle">Cutfile.lock</text>
+<text class="s" x="885" y="242" text-anchor="middle">exact versions</text>
+<text class="s" x="885" y="258" text-anchor="middle">and digests</text>
+<polyline class="a " points="605,200 605,165 735,165 735,136" marker-end="url(#registry-head)"/>
+<text class="l halo" x="650" y="158" text-anchor="middle">asks for</text>
+<polyline class="a " points="815,134 885,198" marker-end="url(#registry-head)"/>
+<text class="l halo" x="868" y="170" text-anchor="start">writes, then follows</text></svg>
+</div><figcaption>A published version of a cut never changes, and the lock file records its digest, so everyone installs the same bytes.</figcaption></figure>
+<h2>The apps</h2><div class="scroll"><table><thead><tr><th>App</th><th>What it is</th><th>d6</th><th>Live updates</th><th>Uploaded files</th><th>Clients</th></tr></thead><tbody><tr><td>Goblin</td><td>Chat servers, direct messages, voice</td><td>2.6.1</td><td>WebSocket for messages and activity; LiveKit calls</td><td>In SQLite</td><td>Web, terminal</td></tr><tr><td>Pheint</td><td>Scores, achievements and friends for games</td><td>2.6.2, JIT on</td><td>Asks again on a timer</td><td>In a folder: replays</td><td>Player web app, developer web app, C SDK</td></tr><tr><td>Skindicate</td><td>Winamp skin archive</td><td>2.6.1</td><td>None</td><td>In a folder: skins</td><td>Web, with Webamp to play skins</td></tr><tr><td>Summit</td><td>Projects: messages, to-dos, chat, files</td><td>3.0.0-rc2</td><td>WebSocket chat; LiveKit calls</td><td>In SQLite</td><td>Web</td></tr><tr><td>WhatUp</td><td>Events, venues and live stages</td><td>3.0.0-rc2</td><td>LiveKit stages</td><td>In a folder: photos</td><td>Web</td></tr></tbody></table></div><figure id="production"><h3>The server in production</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 690" role="img" aria-label="Everything runs on one small server: one CPU and 1 GB of memory. nginx is the only way in to the apps, and each app is one process with its own SQLite database."><defs><marker id="production-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="production-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="690"/><rect class="out" x="20" y="130" width="150" height="64" rx="6"/>
+<text class="t" x="95" y="159" text-anchor="middle">Browsers</text>
+<text class="s" x="95" y="175" text-anchor="middle">the web apps</text>
+<rect class="out" x="20" y="224" width="150" height="64" rx="6"/>
+<text class="t" x="95" y="253" text-anchor="middle">Goblin terminal app</text>
+<text class="s" x="95" y="269" text-anchor="middle">a d6 program</text>
+<rect class="out" x="20" y="318" width="150" height="64" rx="6"/>
+<text class="t" x="95" y="347" text-anchor="middle">Games</text>
+<text class="s" x="95" y="363" text-anchor="middle">the Pheint C SDK</text>
+<rect class="out" x="20" y="412" width="150" height="64" rx="6"/>
+<text class="t" x="95" y="441" text-anchor="middle">facet</text>
+<text class="s" x="95" y="457" text-anchor="middle">installs, publishes</text>
+<rect class="zone" x="230" y="20" width="640" height="650" rx="10"/>
+<text class="z" x="244" y="40" text-anchor="start">rolld6.codes: one server, 1 CPU, 1 GB</text>
+<rect class="box" x="255" y="100" width="150" height="400" rx="6"/>
+<text class="t" x="330" y="257" text-anchor="middle">nginx</text>
+<text class="s" x="330" y="273" text-anchor="middle">HTTPS</text>
+<text class="s" x="330" y="289" text-anchor="middle">the built web pages</text>
+<text class="s" x="330" y="305" text-anchor="middle">the d6 site and docs</text>
+<text class="s" x="330" y="321" text-anchor="middle"></text>
+<text class="s" x="330" y="337" text-anchor="middle">adds a start time, so</text>
+<text class="s" x="330" y="353" text-anchor="middle">queueing is measured</text>
+<polyline class="a " points="170,162 253,162" marker-end="url(#production-head)"/>
+<polyline class="a " points="170,256 253,256" marker-end="url(#production-head)"/>
+<polyline class="a " points="170,350 253,350" marker-end="url(#production-head)"/>
+<polyline class="a " points="170,444 253,444" marker-end="url(#production-head)"/>
+<text class="l halo" x="211" y="154" text-anchor="middle">HTTPS</text>
+<rect class="key" x="490" y="60" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="83" text-anchor="middle">Skindicate</text>
+<text class="s" x="575" y="99" text-anchor="middle">4 workers, port 18250</text>
+<rect class="box" x="725" y="60" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="83" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="99" text-anchor="middle">+ skin files</text>
+<polyline class="a " points="405,126 445,126 445,86 488,86" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,86 723,86" marker-end="url(#production-head)"/>
+<rect class="key" x="490" y="138" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="161" text-anchor="middle">Goblin</text>
+<text class="s" x="575" y="177" text-anchor="middle">port 18230</text>
+<rect class="box" x="725" y="138" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="161" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="177" text-anchor="middle">files inside</text>
+<polyline class="a " points="405,184 445,184 445,164 488,164" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,164 723,164" marker-end="url(#production-head)"/>
+<rect class="key" x="490" y="216" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="239" text-anchor="middle">Pheint</text>
+<text class="s" x="575" y="255" text-anchor="middle">port 18200, JIT on</text>
+<rect class="box" x="725" y="216" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="239" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="255" text-anchor="middle">+ replay files</text>
+<polyline class="a " points="405,242 445,242 445,242 488,242" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,242 723,242" marker-end="url(#production-head)"/>
+<rect class="key" x="490" y="294" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="317" text-anchor="middle">Summit</text>
+<text class="s" x="575" y="333" text-anchor="middle">port 18240</text>
+<rect class="box" x="725" y="294" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="317" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="333" text-anchor="middle">files inside</text>
+<polyline class="a " points="405,300 445,300 445,320 488,320" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,320 723,320" marker-end="url(#production-head)"/>
+<rect class="key" x="490" y="372" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="395" text-anchor="middle">WhatUp</text>
+<text class="s" x="575" y="411" text-anchor="middle">port 18260</text>
+<rect class="box" x="725" y="372" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="395" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="411" text-anchor="middle">+ photo files</text>
+<polyline class="a " points="405,358 445,358 445,398 488,398" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,398 723,398" marker-end="url(#production-head)"/>
+<rect class="box" x="490" y="450" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="473" text-anchor="middle">Registry</text>
+<text class="s" x="575" y="489" text-anchor="middle">port 18120</text>
+<rect class="box" x="725" y="450" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="473" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="489" text-anchor="middle">+ cut archives</text>
+<polyline class="a " points="405,416 445,416 445,476 488,476" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,476 723,476" marker-end="url(#production-head)"/>
+<rect class="box" x="490" y="540" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="563" text-anchor="middle">LiveKit</text>
+<text class="s" x="575" y="579" text-anchor="middle">voice and video</text>
+<rect class="box" x="490" y="606" width="170" height="48" rx="6"/>
+<text class="t" x="575" y="627" text-anchor="middle">coturn</text>
+<text class="s" x="575" y="643" text-anchor="middle">relay</text>
+<polyline class="a " points="330,500 330,566 488,566" marker-end="url(#production-head)"/>
+<text class="l halo" x="410" y="558" text-anchor="middle">joining a call</text>
+<polyline class="a " points="660,630 690,630 690,566 662,566" marker-end="url(#production-head)"/>
+<polyline class="a d" points="95,130 95,60 12,60 12,580 488,580" marker-end="url(#production-head)"/>
+<text class="l halo" x="130" y="572" text-anchor="start">sound and pictures, UDP 49200</text>
+<polyline class="a d" points="12,580 12,630 488,630" marker-end="url(#production-head)"/>
+<text class="l halo" x="130" y="622" text-anchor="start">when UDP is blocked, port 3478</text>
+<rect class="box" x="725" y="540" width="125" height="114" rx="6"/>
+<text class="t" x="787" y="578" text-anchor="middle">Nightly backups</text>
+<text class="s" x="787" y="594" text-anchor="middle">databases and</text>
+<text class="s" x="787" y="610" text-anchor="middle">file folders, in</text>
+<text class="s" x="787" y="626" text-anchor="middle">/var/backups</text>
+<polyline class="a " points="787,502 787,538" marker-end="url(#production-head)"/>
+<rect class="out" x="940" y="130" width="140" height="64" rx="6"/>
+<text class="t" x="1010" y="159" text-anchor="middle">New Relic</text>
+<text class="s" x="1010" y="175" text-anchor="middle">metrics, traces</text>
+<rect class="out" x="940" y="290" width="140" height="64" rx="6"/>
+<text class="t" x="1010" y="319" text-anchor="middle">Resend</text>
+<text class="s" x="1010" y="335" text-anchor="middle">delivers mail</text>
+<polyline class="a " points="870,162 938,162" marker-end="url(#production-head)"/>
+<text class="l halo" x="905" y="154" text-anchor="middle">OTLP</text>
+<polyline class="a " points="870,322 938,322" marker-end="url(#production-head)"/>
+<text class="l halo" x="905" y="314" text-anchor="middle">HTTPS</text>
+<text class="s" x="1010" y="214" text-anchor="middle">from nginx and the apps</text>
+<text class="s" x="1010" y="374" text-anchor="middle">from the five apps</text></svg>
+</div><figcaption>Everything runs on one small server: one CPU and 1 GB of memory. nginx is the only way in to the apps, and each app is one process with its own SQLite database.</figcaption></figure>
+<figure id="cuts"><h3>The cuts under the five apps</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" role="img" aria-label="graphql_server gathers what every app needs around its API. An arrow means the upper cut requires the lower one."><defs><marker id="cuts-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="cuts-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="560"/><rect class="box" x="30" y="40" width="110" height="56" rx="6"/>
+<text class="t" x="85" y="65" text-anchor="middle">live</text>
+<text class="s" x="85" y="81" text-anchor="middle">live updates</text>
+<rect class="box" x="180" y="40" width="110" height="56" rx="6"/>
+<text class="t" x="235" y="65" text-anchor="middle">calls</text>
+<text class="s" x="235" y="81" text-anchor="middle">voice and video</text>
+<rect class="box" x="340" y="40" width="120" height="56" rx="6"/>
+<text class="t" x="400" y="65" text-anchor="middle">resend</text>
+<text class="s" x="400" y="81" text-anchor="middle">sends mail</text>
+<rect class="box" x="500" y="40" width="130" height="56" rx="6"/>
+<text class="t" x="565" y="65" text-anchor="middle">gremlin</text>
+<text class="s" x="565" y="81" text-anchor="middle">the web server</text>
+<rect class="key" x="760" y="40" width="190" height="56" rx="6"/>
+<text class="t" x="855" y="65" text-anchor="middle">graphql_server</text>
+<text class="s" x="855" y="81" text-anchor="middle">the server around an API</text>
+<rect class="box" x="90" y="190" width="130" height="56" rx="6"/>
+<text class="t" x="155" y="223" text-anchor="middle">websocket</text>
+<rect class="box" x="330" y="190" width="140" height="56" rx="6"/>
+<text class="t" x="400" y="215" text-anchor="middle">http</text>
+<text class="s" x="400" y="231" text-anchor="middle">HTTP client, parsing</text>
+<rect class="box" x="510" y="190" width="110" height="56" rx="6"/>
+<text class="t" x="565" y="223" text-anchor="middle">logger</text>
+<rect class="box" x="650" y="190" width="150" height="56" rx="6"/>
+<text class="t" x="725" y="215" text-anchor="middle">opentelemetry</text>
+<text class="s" x="725" y="231" text-anchor="middle">metrics and traces</text>
+<rect class="box" x="860" y="190" width="90" height="56" rx="6"/>
+<text class="t" x="905" y="215" text-anchor="middle">rack</text>
+<text class="s" x="905" y="231" text-anchor="middle">middleware</text>
+<rect class="box" x="970" y="190" width="110" height="56" rx="6"/>
+<text class="t" x="1025" y="215" text-anchor="middle">heimdall</text>
+<text class="s" x="1025" y="231" text-anchor="middle">accounts, mail</text>
+<rect class="box" x="800" y="330" width="120" height="56" rx="6"/>
+<text class="t" x="860" y="363" text-anchor="middle">graphql</text>
+<rect class="box" x="970" y="330" width="110" height="56" rx="6"/>
+<text class="t" x="1025" y="355" text-anchor="middle">mjolnir</text>
+<text class="s" x="1025" y="371" text-anchor="middle">the database</text>
+<rect class="box" x="800" y="450" width="120" height="56" rx="6"/>
+<text class="t" x="860" y="475" text-anchor="middle">arel</text>
+<text class="s" x="860" y="491" text-anchor="middle">builds SQL</text>
+<rect class="box" x="970" y="420" width="110" height="46" rx="6"/>
+<text class="t" x="1025" y="448" text-anchor="middle">sqlite3</text>
+<rect class="box" x="970" y="500" width="110" height="46" rx="6"/>
+<text class="t" x="1025" y="520" text-anchor="middle">ffi</text>
+<text class="s" x="1025" y="536" text-anchor="middle">calls C libraries</text>
+<polyline class="a " points="85,96 125,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="225,96 185,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="270,96 355,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="400,96 400,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="535,96 445,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="575,96 555,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="775,96 590,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="800,96 735,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="830,96 830,328" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="905,96 905,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="930,96 1015,188" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="725,246 725,275 400,275 400,248" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="995,246 890,328" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="1025,246 1025,328" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="970,372 900,448" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="1025,386 1025,418" marker-end="url(#cuts-head)"/>
+<polyline class="a " points="1025,466 1025,498" marker-end="url(#cuts-head)"/>
+<rect class="zone" x="30" y="320" width="690" height="226" rx="10"/>
+<text class="z" x="44" y="340" text-anchor="start">These need no other cut</text>
+<rect class="box" x="50" y="356" width="200" height="74" rx="6"/>
+<text class="t" x="150" y="382" text-anchor="middle">blobs</text>
+<text class="s" x="150" y="398" text-anchor="middle">checks uploads, stores files,</text>
+<text class="s" x="150" y="414" text-anchor="middle">removes photo locations</text>
+<rect class="box" x="275" y="356" width="200" height="74" rx="6"/>
+<text class="t" x="375" y="390" text-anchor="middle">presence</text>
+<text class="s" x="375" y="406" text-anchor="middle">who is online</text>
+<rect class="box" x="500" y="356" width="200" height="74" rx="6"/>
+<text class="t" x="600" y="390" text-anchor="middle">cancellation</text>
+<text class="s" x="600" y="406" text-anchor="middle">orderly shutdown</text>
+<rect class="box" x="50" y="450" width="200" height="78" rx="6"/>
+<text class="t" x="150" y="478" text-anchor="middle">accounts</text>
+<text class="s" x="150" y="494" text-anchor="middle">session and sign-in pages,</text>
+<text class="s" x="150" y="510" text-anchor="middle">copied into the web app</text>
+<rect class="box" x="275" y="450" width="200" height="78" rx="6"/>
+<text class="t" x="375" y="478" text-anchor="middle">ui</text>
+<text class="s" x="375" y="494" text-anchor="middle">themes and components,</text>
+<text class="s" x="375" y="510" text-anchor="middle">copied into the web app</text>
+<rect class="box" x="500" y="450" width="200" height="78" rx="6"/>
+<text class="t" x="600" y="478" text-anchor="middle">app_scripts</text>
+<text class="s" x="600" y="494" text-anchor="middle">dev.sh and test.sh,</text>
+<text class="s" x="600" y="510" text-anchor="middle">copied into each project</text></svg>
+</div><figcaption>graphql_server gathers what every app needs around its API. An arrow means the upper cut requires the lower one.</figcaption></figure>
+<figure id="request"><h3>One GraphQL request</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 470" role="img" aria-label="All five apps share this path. The cheapest checks come first, so a refused request costs little, and sending mail never holds one up."><defs><marker id="request-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="request-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="470"/><rect class="out" x="20" y="50" width="120" height="64" rx="6"/>
+<text class="t" x="80" y="87" text-anchor="middle">Browser</text>
+<rect class="box" x="190" y="50" width="120" height="64" rx="6"/>
+<text class="t" x="250" y="79" text-anchor="middle">nginx</text>
+<text class="s" x="250" y="95" text-anchor="middle">real address</text>
+<rect class="box" x="360" y="50" width="150" height="64" rx="6"/>
+<text class="t" x="435" y="71" text-anchor="middle">gremlin worker</text>
+<text class="s" x="435" y="87" text-anchor="middle">one fiber for</text>
+<text class="s" x="435" y="103" text-anchor="middle">each connection</text>
+<rect class="box" x="560" y="50" width="170" height="64" rx="6"/>
+<text class="t" x="645" y="71" text-anchor="middle">Log and measure</text>
+<text class="s" x="645" y="87" text-anchor="middle">timings, never the</text>
+<text class="s" x="645" y="103" text-anchor="middle">query's contents</text>
+<polyline class="a " points="140,82 188,82" marker-end="url(#request-head)"/>
+<polyline class="a " points="310,82 358,82" marker-end="url(#request-head)"/>
+<polyline class="a " points="510,82 558,82" marker-end="url(#request-head)"/>
+<rect class="zone" x="20" y="160" width="1060" height="170" rx="10"/>
+<text class="z" x="34" y="180" text-anchor="start">graphql_server, in order</text>
+<rect class="box" x="45" y="195" width="160" height="68" rx="6"/>
+<text class="t" x="125" y="218" text-anchor="middle">Address limit</text>
+<text class="s" x="125" y="234" text-anchor="middle">requests from</text>
+<text class="s" x="125" y="250" text-anchor="middle">one address</text>
+<rect class="box" x="255" y="195" width="160" height="68" rx="6"/>
+<text class="t" x="335" y="218" text-anchor="middle">Query check</text>
+<text class="s" x="335" y="234" text-anchor="middle">size, cost and</text>
+<text class="s" x="335" y="250" text-anchor="middle">schema</text>
+<polyline class="a " points="205,229 253,229" marker-end="url(#request-head)"/>
+<rect class="box" x="465" y="195" width="160" height="68" rx="6"/>
+<text class="t" x="545" y="218" text-anchor="middle">Session</text>
+<text class="s" x="545" y="234" text-anchor="middle">who is asking,</text>
+<text class="s" x="545" y="250" text-anchor="middle">or a visitor</text>
+<polyline class="a " points="415,229 463,229" marker-end="url(#request-head)"/>
+<rect class="box" x="675" y="195" width="160" height="68" rx="6"/>
+<text class="t" x="755" y="218" text-anchor="middle">Account limits</text>
+<text class="s" x="755" y="234" text-anchor="middle">one account, and</text>
+<text class="s" x="755" y="250" text-anchor="middle">changes it makes</text>
+<polyline class="a " points="625,229 673,229" marker-end="url(#request-head)"/>
+<rect class="key" x="885" y="195" width="160" height="68" rx="6"/>
+<text class="t" x="965" y="218" text-anchor="middle">Resolvers</text>
+<text class="s" x="965" y="234" text-anchor="middle">the app's own</text>
+<text class="s" x="965" y="250" text-anchor="middle">code</text>
+<polyline class="a " points="835,229 883,229" marker-end="url(#request-head)"/>
+<polyline class="a " points="645,114 645,140 190,140 190,193" marker-end="url(#request-head)"/>
+<text class="s" x="125" y="298" text-anchor="middle">too many: 429</text>
+<text class="s" x="335" y="298" text-anchor="middle">bad query: error</text>
+<text class="s" x="755" y="298" text-anchor="middle">too many: 429</text>
+<polyline class="a d" points="125,263 125,284" marker-end="url(#request-head)"/>
+<polyline class="a d" points="335,263 335,284" marker-end="url(#request-head)"/>
+<polyline class="a d" points="755,263 755,284" marker-end="url(#request-head)"/>
+<rect class="box" x="885" y="380" width="160" height="64" rx="6"/>
+<text class="t" x="965" y="401" text-anchor="middle">SQLite</text>
+<text class="s" x="965" y="417" text-anchor="middle">the app's data and</text>
+<text class="s" x="965" y="433" text-anchor="middle">a mail outbox</text>
+<polyline class="a " points="965,263 965,378" marker-end="url(#request-head)"/>
+<text class="l halo" x="973" y="352" text-anchor="start">reads and writes</text>
+<rect class="box" x="560" y="380" width="190" height="64" rx="6"/>
+<text class="t" x="655" y="401" text-anchor="middle">Mail thread</text>
+<text class="s" x="655" y="417" text-anchor="middle">looks in the outbox</text>
+<text class="s" x="655" y="433" text-anchor="middle">every 2 seconds or so</text>
+<polyline class="a " points="885,412 752,412" marker-end="url(#request-head)"/>
+<text class="l halo" x="818" y="404" text-anchor="middle">waiting mail</text>
+<rect class="out" x="270" y="380" width="160" height="64" rx="6"/>
+<text class="t" x="350" y="409" text-anchor="middle">Resend</text>
+<text class="s" x="350" y="425" text-anchor="middle">delivers the mail</text>
+<polyline class="a " points="560,412 432,412" marker-end="url(#request-head)"/></svg>
+</div><figcaption>All five apps share this path. The cheapest checks come first, so a refused request costs little, and sending mail never holds one up.</figcaption></figure>
+<figure id="live"><h3>Live updates and calls</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" role="img" aria-label="Workers share nothing but the database. A change is saved there, each worker notices it on its next tick, and browsers are told to fetch what's new. Sound and pictures skip the app entirely."><defs><marker id="live-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="live-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="480"/><rect class="zone" x="20" y="20" width="1060" height="210" rx="10"/>
+<text class="z" x="34" y="40" text-anchor="start">Chat in Goblin and Summit</text>
+<rect class="out" x="45" y="90" width="140" height="68" rx="6"/>
+<text class="t" x="115" y="129" text-anchor="middle">Sender's browser</text>
+<rect class="box" x="300" y="90" width="150" height="68" rx="6"/>
+<text class="t" x="375" y="121" text-anchor="middle">A worker</text>
+<text class="s" x="375" y="137" text-anchor="middle">saves the message</text>
+<rect class="key" x="540" y="90" width="130" height="68" rx="6"/>
+<text class="t" x="605" y="121" text-anchor="middle">SQLite</text>
+<text class="s" x="605" y="137" text-anchor="middle">a newer revision</text>
+<rect class="box" x="740" y="90" width="130" height="68" rx="6"/>
+<text class="t" x="805" y="113" text-anchor="middle">Each worker</text>
+<text class="s" x="805" y="129" text-anchor="middle">looks every</text>
+<text class="s" x="805" y="145" text-anchor="middle">half second</text>
+<rect class="out" x="948" y="90" width="116" height="68" rx="6"/>
+<text class="t" x="1006" y="129" text-anchor="middle">Other browsers</text>
+<polyline class="a " points="185,124 298,124" marker-end="url(#live-head)"/>
+<text class="l halo" x="242" y="116" text-anchor="middle">GraphQL</text>
+<polyline class="a " points="450,124 538,124" marker-end="url(#live-head)"/>
+<polyline class="a " points="740,124 672,124" marker-end="url(#live-head)"/>
+<polyline class="a k" points="870,110 946,110" marker-end="url(#live-khead)"/>
+<polyline class="a " points="997,158 997,200 805,200 805,160" marker-end="url(#live-head)"/>
+<text class="l halo" x="908" y="102" text-anchor="middle">WebSocket</text>
+<text class="l halo" x="901" y="217" text-anchor="middle">GraphQL: fetch the new messages</text>
+<rect class="zone" x="20" y="260" width="1060" height="200" rx="10"/>
+<text class="z" x="34" y="280" text-anchor="start">Calls in Goblin and Summit, live stages in WhatUp</text>
+<rect class="out" x="45" y="330" width="140" height="68" rx="6"/>
+<text class="t" x="115" y="369" text-anchor="middle">Browser</text>
+<rect class="box" x="330" y="295" width="190" height="60" rx="6"/>
+<text class="t" x="425" y="322" text-anchor="middle">The app</text>
+<text class="s" x="425" y="338" text-anchor="middle">may this person join?</text>
+<rect class="key" x="330" y="385" width="190" height="60" rx="6"/>
+<text class="t" x="425" y="404" text-anchor="middle">LiveKit</text>
+<text class="s" x="425" y="420" text-anchor="middle">passes sound and</text>
+<text class="s" x="425" y="436" text-anchor="middle">pictures on</text>
+<rect class="out" x="920" y="385" width="140" height="60" rx="6"/>
+<text class="t" x="990" y="412" text-anchor="middle">Everyone else</text>
+<text class="s" x="990" y="428" text-anchor="middle">in the call</text>
+<rect class="box" x="620" y="295" width="180" height="60" rx="6"/>
+<text class="t" x="710" y="322" text-anchor="middle">SQLite</text>
+<text class="s" x="710" y="338" text-anchor="middle">who is in which room</text>
+<polyline class="a " points="185,350 240,350 240,325 328,325" marker-end="url(#live-head)"/>
+<text class="l halo" x="255" y="317" text-anchor="middle">WebSocket: join, get a pass</text>
+<polyline class="a k" points="185,380 240,380 240,415 328,415" marker-end="url(#live-khead)"/>
+<text class="l halo" x="245" y="436" text-anchor="middle">sound and pictures</text>
+<polyline class="a " points="520,325 618,325" marker-end="url(#live-head)"/>
+<polyline class="a k" points="520,415 918,415" marker-end="url(#live-khead)"/>
+<text class="l halo" x="720" y="407" text-anchor="middle">UDP, or through the coturn relay</text></svg>
+</div><figcaption>Workers share nothing but the database. A change is saved there, each worker notices it on its next tick, and browsers are told to fetch what's new. Sound and pictures skip the app entirely.</figcaption></figure>
+<figure id="deploying"><h3>From a commit to the live site</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 400" role="img" aria-label="A release is built from a commit and never changed on the server. If the new one isn't healthy within 30 seconds, the old one comes back by itself."><defs><marker id="deploying-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="deploying-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="400"/><rect class="zone" x="20" y="20" width="520" height="170" rx="10"/>
+<text class="z" x="34" y="40" text-anchor="start">On your machine</text>
+<rect class="box" x="45" y="70" width="130" height="80" rx="6"/>
+<text class="t" x="110" y="99" text-anchor="middle">main branch</text>
+<text class="s" x="110" y="115" text-anchor="middle">merged after CI</text>
+<text class="s" x="110" y="131" text-anchor="middle">has passed</text>
+<rect class="box" x="225" y="70" width="130" height="80" rx="6"/>
+<text class="t" x="290" y="99" text-anchor="middle">deploy build</text>
+<text class="s" x="290" y="115" text-anchor="middle">tests, web pages,</text>
+<text class="s" x="290" y="131" text-anchor="middle">one d6 binary</text>
+<rect class="box" x="405" y="70" width="115" height="80" rx="6"/>
+<text class="t" x="462" y="99" text-anchor="middle">Release</text>
+<text class="s" x="462" y="115" text-anchor="middle">files and their</text>
+<text class="s" x="462" y="131" text-anchor="middle">checksums</text>
+<polyline class="a " points="175,110 223,110" marker-end="url(#deploying-head)"/>
+<polyline class="a " points="355,110 403,110" marker-end="url(#deploying-head)"/>
+<rect class="zone" x="600" y="20" width="480" height="360" rx="10"/>
+<text class="z" x="614" y="40" text-anchor="start">On the server</text>
+<rect class="box" x="625" y="70" width="190" height="80" rx="6"/>
+<text class="t" x="720" y="99" text-anchor="middle">Check the server</text>
+<text class="s" x="720" y="115" text-anchor="middle">secrets, free port,</text>
+<text class="s" x="720" y="131" text-anchor="middle">nginx, certificate tools</text>
+<polyline class="a " points="520,110 623,110" marker-end="url(#deploying-head)"/>
+<text class="l halo" x="570" y="102" text-anchor="middle">deploy ship</text>
+<rect class="box" x="875" y="70" width="180" height="80" rx="6"/>
+<text class="t" x="965" y="107" text-anchor="middle">Back up</text>
+<text class="s" x="965" y="123" text-anchor="middle">the databases</text>
+<polyline class="a " points="815,110 873,110" marker-end="url(#deploying-head)"/>
+<rect class="box" x="875" y="185" width="180" height="70" rx="6"/>
+<text class="t" x="965" y="209" text-anchor="middle">Switch</text>
+<text class="s" x="965" y="225" text-anchor="middle">point current at it,</text>
+<text class="s" x="965" y="241" text-anchor="middle">restart the service</text>
+<polyline class="a " points="965,150 965,183" marker-end="url(#deploying-head)"/>
+<rect class="key" x="625" y="185" width="190" height="70" rx="6"/>
+<text class="t" x="720" y="209" text-anchor="middle">Healthy?</text>
+<text class="s" x="720" y="225" text-anchor="middle">asks /health for up</text>
+<text class="s" x="720" y="241" text-anchor="middle">to 30 seconds</text>
+<polyline class="a " points="875,220 817,220" marker-end="url(#deploying-head)"/>
+<rect class="box" x="625" y="300" width="190" height="60" rx="6"/>
+<text class="t" x="720" y="327" text-anchor="middle">Live</text>
+<text class="s" x="720" y="343" text-anchor="middle">nginx updated, then checked</text>
+<polyline class="a " points="720,255 720,298" marker-end="url(#deploying-head)"/>
+<text class="l halo" x="728" y="282" text-anchor="start">yes</text>
+<rect class="box" x="875" y="300" width="180" height="60" rx="6"/>
+<text class="t" x="965" y="327" text-anchor="middle">Previous release</text>
+<text class="s" x="965" y="343" text-anchor="middle">put back</text>
+<polyline class="a d" points="790,255 790,275 965,275 965,298" marker-end="url(#deploying-head)"/>
+<text class="l halo" x="880" y="270" text-anchor="middle">no</text></svg>
+</div><figcaption>A release is built from a commit and never changed on the server. If the new one isn't healthy within 30 seconds, the old one comes back by itself.</figcaption></figure>
+<script>
+const root = document.documentElement, button = document.getElementById('theme');
+function show(theme) { root.dataset.theme = theme; button.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme'; }
+let saved = null; try { saved = localStorage.getItem('theme'); } catch {}
+show(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+button.onclick = () => { const next = root.dataset.theme === 'dark' ? 'light' : 'dark'; show(next); try { localStorage.setItem('theme', next); } catch {} };
+</script></body></html>

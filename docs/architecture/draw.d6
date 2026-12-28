@@ -1,0 +1,75 @@
+# The drawing helpers build.d6 uses. Coordinates are the SVG's own units, about one per pixel.
+
+STYLE = "
+  .page{fill:var(--page)} text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  .t{font-size:13px;font-weight:600} .s{font-size:11.5px;fill:var(--soft)} .l{font-size:11.5px;fill:var(--ink)}
+  .z{font-size:11.5px;font-weight:600;fill:var(--soft)}
+  .halo{paint-order:stroke;stroke:var(--page);stroke-width:5px;stroke-linejoin:round}
+  .box{fill:var(--box);stroke:var(--line)} .key{fill:var(--keybox);stroke:var(--key);stroke-width:1.6}
+  .out{fill:none;stroke:var(--line)} .zone{fill:none;stroke:var(--line);stroke-dasharray:5 4}
+  .a{fill:none;stroke:var(--ink);stroke-width:1.3} .d{stroke-dasharray:5 4} .k{stroke:var(--key);stroke-width:1.8}
+  .head{fill:var(--ink)} .khead{fill:var(--key)}
+"
+LIGHT = "--page:#ffffff;--ink:#1c2230;--soft:#596275;--line:#a3abba;--box:#f3f5f9;--key:#b3401f;--keybox:#fdf0ea"
+DARK = "--page:#14171d;--ink:#e7eaf0;--soft:#a5aebd;--line:#5b6576;--box:#1e232c;--key:#ff9468;--keybox:#33211a"
+
+def swap(text: String, from: String, to: String) -> String = text.split(from).join(to)
+def escape(text) = swap(swap(swap(swap(text.to_s(), "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
+
+class Drawing
+  def initialize(name: String, width: Int, height: Int, title: String, claim: String)
+    @name = name
+    @width = width
+    @height = height
+    @title = title
+    @claim = claim
+    @parts = []
+  end
+
+  def name() = @name
+  def title() = @title
+  def claim() = @claim
+  def add(part: String) = @parts.push(part)
+
+  def text(x, y, words, style = "s", anchor = "start") =
+    self.add("<text class=\"#{style}\" x=\"#{x}\" y=\"#{y}\" text-anchor=\"#{anchor}\">#{escape(words)}</text>")
+
+  # A dashed boundary with its name in the top left corner.
+  def zone(x, y, w, h, label)
+    self.add("<rect class=\"zone\" x=\"#{x}\" y=\"#{y}\" width=\"#{w}\" height=\"#{h}\" rx=\"10\"/>")
+    self.text(x + 14, y + 20, label, "z")
+  end
+
+  # A box with a title and any number of smaller lines, centred. `style` is "box", "key" (the point of
+  # the figure) or "out" (someone else's).
+  def box(x, y, w, h, title, lines = [], style = "box")
+    self.add("<rect class=\"#{style}\" x=\"#{x}\" y=\"#{y}\" width=\"#{w}\" height=\"#{h}\" rx=\"6\"/>")
+    top = y + (h - 16 * lines.length()) / 2 + 5
+    self.text(x + w / 2, top, title, "t", "middle")
+    lines.each_with_index() do |line, i| self.text(x + w / 2, top + 16 * (i + 1), line, "s", "middle") end
+  end
+
+  # An arrow through `points`, a flat list of x and y. `style` may be "d" (dashed) or "k" (the point of the figure).
+  def arrow(points: Array, style = "")
+    pairs = (0...points.length() / 2).to_a().map() do |i| "#{points[i * 2]},#{points[i * 2 + 1]}" end
+    head = if style.include?("k") then "khead" else "head" end
+    self.add("<polyline class=\"a #{style}\" points=\"#{pairs.join(" ")}\" marker-end=\"url(##{@name}-#{head})\"/>")
+  end
+
+  # Words on an arrow, with a halo so that a line behind them doesn't show through.
+  def label(x, y, words, anchor = "middle") = self.text(x, y, words, "l halo", anchor)
+
+  # The figure. A file of its own (`alone`) carries its colours; the page has them already.
+  def svg(alone: Bool) -> String
+    style = if alone
+      "<style>:root{#{LIGHT}}@media(prefers-color-scheme:dark){:root{#{DARK}}}#{STYLE}</style>"
+    else
+      ""
+    end
+    marks = ["head", "khead"].map() do |kind|
+      "<marker id=\"#{@name}-#{kind}\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path class=\"#{kind}\" d=\"M0 0L10 5L0 10z\"/></marker>"
+    end
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 #{@width} #{@height}\" role=\"img\" aria-label=\"#{escape(@claim)}\">" +
+      "#{style}<defs>#{marks.join("")}</defs><rect class=\"page\" width=\"#{@width}\" height=\"#{@height}\"/>#{@parts.join("\n")}</svg>\n"
+  end
+end

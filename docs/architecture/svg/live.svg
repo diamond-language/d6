@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" role="img" aria-label="Workers share nothing but the database. A change is saved there, each worker notices it on its next tick, and browsers are told to fetch what's new. Sound and pictures skip the app entirely."><style>:root{--page:#ffffff;--ink:#1c2230;--soft:#596275;--line:#a3abba;--box:#f3f5f9;--key:#b3401f;--keybox:#fdf0ea}@media(prefers-color-scheme:dark){:root{--page:#14171d;--ink:#e7eaf0;--soft:#a5aebd;--line:#5b6576;--box:#1e232c;--key:#ff9468;--keybox:#33211a}}
+  .page{fill:var(--page)} text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  .t{font-size:13px;font-weight:600} .s{font-size:11.5px;fill:var(--soft)} .l{font-size:11.5px;fill:var(--ink)}
+  .z{font-size:11.5px;font-weight:600;fill:var(--soft)}
+  .halo{paint-order:stroke;stroke:var(--page);stroke-width:5px;stroke-linejoin:round}
+  .box{fill:var(--box);stroke:var(--line)} .key{fill:var(--keybox);stroke:var(--key);stroke-width:1.6}
+  .out{fill:none;stroke:var(--line)} .zone{fill:none;stroke:var(--line);stroke-dasharray:5 4}
+  .a{fill:none;stroke:var(--ink);stroke-width:1.3} .d{stroke-dasharray:5 4} .k{stroke:var(--key);stroke-width:1.8}
+  .head{fill:var(--ink)} .khead{fill:var(--key)}
+</style><defs><marker id="live-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="live-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="480"/><rect class="zone" x="20" y="20" width="1060" height="210" rx="10"/>
+<text class="z" x="34" y="40" text-anchor="start">Chat in Goblin and Summit</text>
+<rect class="out" x="45" y="90" width="140" height="68" rx="6"/>
+<text class="t" x="115" y="129" text-anchor="middle">Sender's browser</text>
+<rect class="box" x="300" y="90" width="150" height="68" rx="6"/>
+<text class="t" x="375" y="121" text-anchor="middle">A worker</text>
+<text class="s" x="375" y="137" text-anchor="middle">saves the message</text>
+<rect class="key" x="540" y="90" width="130" height="68" rx="6"/>
+<text class="t" x="605" y="121" text-anchor="middle">SQLite</text>
+<text class="s" x="605" y="137" text-anchor="middle">a newer revision</text>
+<rect class="box" x="740" y="90" width="130" height="68" rx="6"/>
+<text class="t" x="805" y="113" text-anchor="middle">Each worker</text>
+<text class="s" x="805" y="129" text-anchor="middle">looks every</text>
+<text class="s" x="805" y="145" text-anchor="middle">half second</text>
+<rect class="out" x="948" y="90" width="116" height="68" rx="6"/>
+<text class="t" x="1006" y="129" text-anchor="middle">Other browsers</text>
+<polyline class="a " points="185,124 298,124" marker-end="url(#live-head)"/>
+<text class="l halo" x="242" y="116" text-anchor="middle">GraphQL</text>
+<polyline class="a " points="450,124 538,124" marker-end="url(#live-head)"/>
+<polyline class="a " points="740,124 672,124" marker-end="url(#live-head)"/>
+<polyline class="a k" points="870,110 946,110" marker-end="url(#live-khead)"/>
+<polyline class="a " points="997,158 997,200 805,200 805,160" marker-end="url(#live-head)"/>
+<text class="l halo" x="908" y="102" text-anchor="middle">WebSocket</text>
+<text class="l halo" x="901" y="217" text-anchor="middle">GraphQL: fetch the new messages</text>
+<rect class="zone" x="20" y="260" width="1060" height="200" rx="10"/>
+<text class="z" x="34" y="280" text-anchor="start">Calls in Goblin and Summit, live stages in WhatUp</text>
+<rect class="out" x="45" y="330" width="140" height="68" rx="6"/>
+<text class="t" x="115" y="369" text-anchor="middle">Browser</text>
+<rect class="box" x="330" y="295" width="190" height="60" rx="6"/>
+<text class="t" x="425" y="322" text-anchor="middle">The app</text>
+<text class="s" x="425" y="338" text-anchor="middle">may this person join?</text>
+<rect class="key" x="330" y="385" width="190" height="60" rx="6"/>
+<text class="t" x="425" y="404" text-anchor="middle">LiveKit</text>
+<text class="s" x="425" y="420" text-anchor="middle">passes sound and</text>
+<text class="s" x="425" y="436" text-anchor="middle">pictures on</text>
+<rect class="out" x="920" y="385" width="140" height="60" rx="6"/>
+<text class="t" x="990" y="412" text-anchor="middle">Everyone else</text>
+<text class="s" x="990" y="428" text-anchor="middle">in the call</text>
+<rect class="box" x="620" y="295" width="180" height="60" rx="6"/>
+<text class="t" x="710" y="322" text-anchor="middle">SQLite</text>
+<text class="s" x="710" y="338" text-anchor="middle">who is in which room</text>
+<polyline class="a " points="185,350 240,350 240,325 328,325" marker-end="url(#live-head)"/>
+<text class="l halo" x="255" y="317" text-anchor="middle">WebSocket: join, get a pass</text>
+<polyline class="a k" points="185,380 240,380 240,415 328,415" marker-end="url(#live-khead)"/>
+<text class="l halo" x="245" y="436" text-anchor="middle">sound and pictures</text>
+<polyline class="a " points="520,325 618,325" marker-end="url(#live-head)"/>
+<polyline class="a k" points="520,415 918,415" marker-end="url(#live-khead)"/>
+<text class="l halo" x="720" y="407" text-anchor="middle">UDP, or through the coturn relay</text></svg>

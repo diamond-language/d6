@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 500" role="img" aria-label="Each thread is a whole VM with its own heap, so threads never share objects. Values cross between them as copies; only a Channel is shared."><style>:root{--page:#ffffff;--ink:#1c2230;--soft:#596275;--line:#a3abba;--box:#f3f5f9;--key:#b3401f;--keybox:#fdf0ea}@media(prefers-color-scheme:dark){:root{--page:#14171d;--ink:#e7eaf0;--soft:#a5aebd;--line:#5b6576;--box:#1e232c;--key:#ff9468;--keybox:#33211a}}
+  .page{fill:var(--page)} text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  .t{font-size:13px;font-weight:600} .s{font-size:11.5px;fill:var(--soft)} .l{font-size:11.5px;fill:var(--ink)}
+  .z{font-size:11.5px;font-weight:600;fill:var(--soft)}
+  .halo{paint-order:stroke;stroke:var(--page);stroke-width:5px;stroke-linejoin:round}
+  .box{fill:var(--box);stroke:var(--line)} .key{fill:var(--keybox);stroke:var(--key);stroke-width:1.6}
+  .out{fill:none;stroke:var(--line)} .zone{fill:none;stroke:var(--line);stroke-dasharray:5 4}
+  .a{fill:none;stroke:var(--ink);stroke-width:1.3} .d{stroke-dasharray:5 4} .k{stroke:var(--key);stroke-width:1.8}
+  .head{fill:var(--ink)} .khead{fill:var(--key)}
+</style><defs><marker id="runtime-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="runtime-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="500"/><rect class="zone" x="20" y="20" width="720" height="460" rx="10"/>
+<text class="z" x="34" y="40" text-anchor="start">One VM, on one operating system thread</text>
+<rect class="key" x="50" y="60" width="200" height="84" rx="6"/>
+<text class="t" x="150" y="83" text-anchor="middle">Interpreter</text>
+<text class="s" x="150" y="99" text-anchor="middle">register bytecode,</text>
+<text class="s" x="150" y="115" text-anchor="middle">up to 256 registers</text>
+<text class="s" x="150" y="131" text-anchor="middle">in each call</text>
+<rect class="box" x="480" y="60" width="230" height="84" rx="6"/>
+<text class="t" x="595" y="83" text-anchor="middle">JIT (x86-64 Linux)</text>
+<text class="s" x="595" y="99" text-anchor="middle">off unless DIAMOND_JIT=1;</text>
+<text class="s" x="595" y="115" text-anchor="middle">compiles one function at a time</text>
+<text class="s" x="595" y="131" text-anchor="middle">to machine code</text>
+<polyline class="a " points="250,86 478,86" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="364" y="78" text-anchor="middle">a function's 50th call</text>
+<polyline class="a d" points="480,122 252,122" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="364" y="138" text-anchor="middle">gives up: run it from the start</text>
+<rect class="box" x="50" y="220" width="200" height="84" rx="6"/>
+<text class="t" x="150" y="243" text-anchor="middle">Built-in methods in C</text>
+<text class="s" x="150" y="259" text-anchor="middle">strings, collections, JSON,</text>
+<text class="s" x="150" y="275" text-anchor="middle">time, regexps, crypto,</text>
+<text class="s" x="150" y="291" text-anchor="middle">files, sockets, processes</text>
+<polyline class="a " points="150,144 150,218" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="158" y="186" text-anchor="start">calls</text>
+<rect class="box" x="50" y="376" width="200" height="74" rx="6"/>
+<text class="t" x="150" y="402" text-anchor="middle">Fibers</text>
+<text class="s" x="150" y="418" text-anchor="middle">each has its own stack; they</text>
+<text class="s" x="150" y="434" text-anchor="middle">take turns on this thread</text>
+<polyline class="a " points="50,413 34,413 34,102 48,102" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="42" y="344" text-anchor="start">resumed one at a time</text>
+<rect class="zone" x="330" y="200" width="380" height="250" rx="10"/>
+<text class="z" x="344" y="220" text-anchor="start">Heap</text>
+<rect class="box" x="355" y="250" width="145" height="74" rx="6"/>
+<text class="t" x="427" y="276" text-anchor="middle">Young objects</text>
+<text class="s" x="427" y="292" text-anchor="middle">every new object</text>
+<text class="s" x="427" y="308" text-anchor="middle">starts here</text>
+<rect class="box" x="545" y="250" width="145" height="74" rx="6"/>
+<text class="t" x="617" y="276" text-anchor="middle">Old objects</text>
+<text class="s" x="617" y="292" text-anchor="middle">checked only by a</text>
+<text class="s" x="617" y="308" text-anchor="middle">full collection</text>
+<polyline class="a " points="500,274 543,274" marker-end="url(#runtime-head)"/>
+<text class="s" x="520" y="412" text-anchor="middle">A small collection looks only at young objects</text>
+<text class="s" x="520" y="429" text-anchor="middle">and makes the survivors old. Objects never move.</text>
+<polyline class="a d" points="617,324 617,366 427,366 427,326" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="522" y="384" text-anchor="middle">old points at young: remembered</text>
+<polyline class="a " points="595,144 595,176 427,176 427,248" marker-end="url(#runtime-head)"/>
+<polyline class="a " points="220,144 220,176 427,176 427,248" marker-end="url(#runtime-head)"/>
+<text class="l halo" x="436" y="194" text-anchor="start">allocates</text>
+<rect class="zone" x="880" y="20" width="200" height="460" rx="10"/>
+<text class="z" x="894" y="40" text-anchor="start">Another VM</text>
+<rect class="box" x="900" y="60" width="160" height="84" rx="6"/>
+<text class="t" x="980" y="91" text-anchor="middle">Thread.new</text>
+<text class="s" x="980" y="107" text-anchor="middle">its own interpreter,</text>
+<text class="s" x="980" y="123" text-anchor="middle">JIT and fibers</text>
+<rect class="box" x="900" y="250" width="160" height="74" rx="6"/>
+<text class="t" x="980" y="284" text-anchor="middle">Its own heap</text>
+<text class="s" x="980" y="300" text-anchor="middle">collected on its own</text>
+<polyline class="a k" points="740,102 898,102" marker-end="url(#runtime-khead)"/>
+<text class="l halo" x="812" y="94" text-anchor="middle">arguments: copied</text>
+<polyline class="a k" points="900,130 742,130" marker-end="url(#runtime-khead)"/>
+<text class="l halo" x="812" y="146" text-anchor="middle">result: copied</text>
+<rect class="key" x="758" y="376" width="104" height="74" rx="6"/>
+<text class="t" x="810" y="402" text-anchor="middle">Channel</text>
+<text class="s" x="810" y="418" text-anchor="middle">shared; its</text>
+<text class="s" x="810" y="434" text-anchor="middle">values copied</text>
+<polyline class="a " points="740,413 756,413" marker-end="url(#runtime-head)"/>
+<polyline class="a " points="862,413 878,413" marker-end="url(#runtime-head)"/></svg>

@@ -5,6 +5,8 @@ d6's own runtime and toolchain -- none of this is needed to write or
 run d6 programs. If you're looking for language/API documentation,
 start at [`docs/syntax.md`](../syntax.md) or [`docs/io.md`](../io.md) instead.
 
+- [Architecture diagrams](../architecture/README.md) -- how a program runs, the inside of the
+  runtime, the registry, and the apps in production.
 - [Design and VM architecture](design.md) -- implementation rationale, VM
   internals, and open design questions. Referenced throughout the public
   docs as background for *why*; not required reading to use the language.

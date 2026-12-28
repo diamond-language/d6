@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 400" role="img" aria-label="A release is built from a commit and never changed on the server. If the new one isn't healthy within 30 seconds, the old one comes back by itself."><style>:root{--page:#ffffff;--ink:#1c2230;--soft:#596275;--line:#a3abba;--box:#f3f5f9;--key:#b3401f;--keybox:#fdf0ea}@media(prefers-color-scheme:dark){:root{--page:#14171d;--ink:#e7eaf0;--soft:#a5aebd;--line:#5b6576;--box:#1e232c;--key:#ff9468;--keybox:#33211a}}
+  .page{fill:var(--page)} text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  .t{font-size:13px;font-weight:600} .s{font-size:11.5px;fill:var(--soft)} .l{font-size:11.5px;fill:var(--ink)}
+  .z{font-size:11.5px;font-weight:600;fill:var(--soft)}
+  .halo{paint-order:stroke;stroke:var(--page);stroke-width:5px;stroke-linejoin:round}
+  .box{fill:var(--box);stroke:var(--line)} .key{fill:var(--keybox);stroke:var(--key);stroke-width:1.6}
+  .out{fill:none;stroke:var(--line)} .zone{fill:none;stroke:var(--line);stroke-dasharray:5 4}
+  .a{fill:none;stroke:var(--ink);stroke-width:1.3} .d{stroke-dasharray:5 4} .k{stroke:var(--key);stroke-width:1.8}
+  .head{fill:var(--ink)} .khead{fill:var(--key)}
+</style><defs><marker id="deploying-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="deploying-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="400"/><rect class="zone" x="20" y="20" width="520" height="170" rx="10"/>
+<text class="z" x="34" y="40" text-anchor="start">On your machine</text>
+<rect class="box" x="45" y="70" width="130" height="80" rx="6"/>
+<text class="t" x="110" y="99" text-anchor="middle">main branch</text>
+<text class="s" x="110" y="115" text-anchor="middle">merged after CI</text>
+<text class="s" x="110" y="131" text-anchor="middle">has passed</text>
+<rect class="box" x="225" y="70" width="130" height="80" rx="6"/>
+<text class="t" x="290" y="99" text-anchor="middle">deploy build</text>
+<text class="s" x="290" y="115" text-anchor="middle">tests, web pages,</text>
+<text class="s" x="290" y="131" text-anchor="middle">one d6 binary</text>
+<rect class="box" x="405" y="70" width="115" height="80" rx="6"/>
+<text class="t" x="462" y="99" text-anchor="middle">Release</text>
+<text class="s" x="462" y="115" text-anchor="middle">files and their</text>
+<text class="s" x="462" y="131" text-anchor="middle">checksums</text>
+<polyline class="a " points="175,110 223,110" marker-end="url(#deploying-head)"/>
+<polyline class="a " points="355,110 403,110" marker-end="url(#deploying-head)"/>
+<rect class="zone" x="600" y="20" width="480" height="360" rx="10"/>
+<text class="z" x="614" y="40" text-anchor="start">On the server</text>
+<rect class="box" x="625" y="70" width="190" height="80" rx="6"/>
+<text class="t" x="720" y="99" text-anchor="middle">Check the server</text>
+<text class="s" x="720" y="115" text-anchor="middle">secrets, free port,</text>
+<text class="s" x="720" y="131" text-anchor="middle">nginx, certificate tools</text>
+<polyline class="a " points="520,110 623,110" marker-end="url(#deploying-head)"/>
+<text class="l halo" x="570" y="102" text-anchor="middle">deploy ship</text>
+<rect class="box" x="875" y="70" width="180" height="80" rx="6"/>
+<text class="t" x="965" y="107" text-anchor="middle">Back up</text>
+<text class="s" x="965" y="123" text-anchor="middle">the databases</text>
+<polyline class="a " points="815,110 873,110" marker-end="url(#deploying-head)"/>
+<rect class="box" x="875" y="185" width="180" height="70" rx="6"/>
+<text class="t" x="965" y="209" text-anchor="middle">Switch</text>
+<text class="s" x="965" y="225" text-anchor="middle">point current at it,</text>
+<text class="s" x="965" y="241" text-anchor="middle">restart the service</text>
+<polyline class="a " points="965,150 965,183" marker-end="url(#deploying-head)"/>
+<rect class="key" x="625" y="185" width="190" height="70" rx="6"/>
+<text class="t" x="720" y="209" text-anchor="middle">Healthy?</text>
+<text class="s" x="720" y="225" text-anchor="middle">asks /health for up</text>
+<text class="s" x="720" y="241" text-anchor="middle">to 30 seconds</text>
+<polyline class="a " points="875,220 817,220" marker-end="url(#deploying-head)"/>
+<rect class="box" x="625" y="300" width="190" height="60" rx="6"/>
+<text class="t" x="720" y="327" text-anchor="middle">Live</text>
+<text class="s" x="720" y="343" text-anchor="middle">nginx updated, then checked</text>
+<polyline class="a " points="720,255 720,298" marker-end="url(#deploying-head)"/>
+<text class="l halo" x="728" y="282" text-anchor="start">yes</text>
+<rect class="box" x="875" y="300" width="180" height="60" rx="6"/>
+<text class="t" x="965" y="327" text-anchor="middle">Previous release</text>
+<text class="s" x="965" y="343" text-anchor="middle">put back</text>
+<polyline class="a d" points="790,255 790,275 965,275 965,298" marker-end="url(#deploying-head)"/>
+<text class="l halo" x="880" y="270" text-anchor="middle">no</text></svg>

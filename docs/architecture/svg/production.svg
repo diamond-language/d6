@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 690" role="img" aria-label="Everything runs on one small server: one CPU and 1 GB of memory. nginx is the only way in to the apps, and each app is one process with its own SQLite database."><style>:root{--page:#ffffff;--ink:#1c2230;--soft:#596275;--line:#a3abba;--box:#f3f5f9;--key:#b3401f;--keybox:#fdf0ea}@media(prefers-color-scheme:dark){:root{--page:#14171d;--ink:#e7eaf0;--soft:#a5aebd;--line:#5b6576;--box:#1e232c;--key:#ff9468;--keybox:#33211a}}
+  .page{fill:var(--page)} text{font-family:system-ui,sans-serif;fill:var(--ink)}
+  .t{font-size:13px;font-weight:600} .s{font-size:11.5px;fill:var(--soft)} .l{font-size:11.5px;fill:var(--ink)}
+  .z{font-size:11.5px;font-weight:600;fill:var(--soft)}
+  .halo{paint-order:stroke;stroke:var(--page);stroke-width:5px;stroke-linejoin:round}
+  .box{fill:var(--box);stroke:var(--line)} .key{fill:var(--keybox);stroke:var(--key);stroke-width:1.6}
+  .out{fill:none;stroke:var(--line)} .zone{fill:none;stroke:var(--line);stroke-dasharray:5 4}
+  .a{fill:none;stroke:var(--ink);stroke-width:1.3} .d{stroke-dasharray:5 4} .k{stroke:var(--key);stroke-width:1.8}
+  .head{fill:var(--ink)} .khead{fill:var(--key)}
+</style><defs><marker id="production-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="production-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="690"/><rect class="out" x="20" y="130" width="150" height="64" rx="6"/>
+<text class="t" x="95" y="159" text-anchor="middle">Browsers</text>
+<text class="s" x="95" y="175" text-anchor="middle">the web apps</text>
+<rect class="out" x="20" y="224" width="150" height="64" rx="6"/>
+<text class="t" x="95" y="253" text-anchor="middle">Goblin terminal app</text>
+<text class="s" x="95" y="269" text-anchor="middle">a d6 program</text>
+<rect class="out" x="20" y="318" width="150" height="64" rx="6"/>
+<text class="t" x="95" y="347" text-anchor="middle">Games</text>
+<text class="s" x="95" y="363" text-anchor="middle">the Pheint C SDK</text>
+<rect class="out" x="20" y="412" width="150" height="64" rx="6"/>
+<text class="t" x="95" y="441" text-anchor="middle">facet</text>
+<text class="s" x="95" y="457" text-anchor="middle">installs, publishes</text>
+<rect class="zone" x="230" y="20" width="640" height="650" rx="10"/>
+<text class="z" x="244" y="40" text-anchor="start">rolld6.codes: one server, 1 CPU, 1 GB</text>
+<rect class="box" x="255" y="100" width="150" height="400" rx="6"/>
+<text class="t" x="330" y="257" text-anchor="middle">nginx</text>
+<text class="s" x="330" y="273" text-anchor="middle">HTTPS</text>
+<text class="s" x="330" y="289" text-anchor="middle">the built web pages</text>
+<text class="s" x="330" y="305" text-anchor="middle">the d6 site and docs</text>
+<text class="s" x="330" y="321" text-anchor="middle"></text>
+<text class="s" x="330" y="337" text-anchor="middle">adds a start time, so</text>
+<text class="s" x="330" y="353" text-anchor="middle">queueing is measured</text>
+<polyline class="a " points="170,162 253,162" marker-end="url(#production-head)"/>
+<polyline class="a " points="170,256 253,256" marker-end="url(#production-head)"/>
+<polyline class="a " points="170,350 253,350" marker-end="url(#production-head)"/>
+<polyline class="a " points="170,444 253,444" marker-end="url(#production-head)"/>
+<text class="l halo" x="211" y="154" text-anchor="middle">HTTPS</text>
+<rect class="key" x="490" y="60" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="83" text-anchor="middle">Skindicate</text>
+<text class="s" x="575" y="99" text-anchor="middle">4 workers, port 18250</text>
+<rect class="box" x="725" y="60" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="83" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="99" text-anchor="middle">+ skin files</text>
+<polyline class="a " points="405,126 445,126 445,86 488,86" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,86 723,86" marker-end="url(#production-head)"/>
+<rect class="key" x="490" y="138" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="161" text-anchor="middle">Goblin</text>
+<text class="s" x="575" y="177" text-anchor="middle">port 18230</text>
+<rect class="box" x="725" y="138" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="161" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="177" text-anchor="middle">files inside</text>
+<polyline class="a " points="405,184 445,184 445,164 488,164" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,164 723,164" marker-end="url(#production-head)"/>
+<rect class="key" x="490" y="216" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="239" text-anchor="middle">Pheint</text>
+<text class="s" x="575" y="255" text-anchor="middle">port 18200, JIT on</text>
+<rect class="box" x="725" y="216" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="239" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="255" text-anchor="middle">+ replay files</text>
+<polyline class="a " points="405,242 445,242 445,242 488,242" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,242 723,242" marker-end="url(#production-head)"/>
+<rect class="key" x="490" y="294" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="317" text-anchor="middle">Summit</text>
+<text class="s" x="575" y="333" text-anchor="middle">port 18240</text>
+<rect class="box" x="725" y="294" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="317" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="333" text-anchor="middle">files inside</text>
+<polyline class="a " points="405,300 445,300 445,320 488,320" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,320 723,320" marker-end="url(#production-head)"/>
+<rect class="key" x="490" y="372" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="395" text-anchor="middle">WhatUp</text>
+<text class="s" x="575" y="411" text-anchor="middle">port 18260</text>
+<rect class="box" x="725" y="372" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="395" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="411" text-anchor="middle">+ photo files</text>
+<polyline class="a " points="405,358 445,358 445,398 488,398" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,398 723,398" marker-end="url(#production-head)"/>
+<rect class="box" x="490" y="450" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="473" text-anchor="middle">Registry</text>
+<text class="s" x="575" y="489" text-anchor="middle">port 18120</text>
+<rect class="box" x="725" y="450" width="125" height="52" rx="6"/>
+<text class="t" x="787" y="473" text-anchor="middle">SQLite</text>
+<text class="s" x="787" y="489" text-anchor="middle">+ cut archives</text>
+<polyline class="a " points="405,416 445,416 445,476 488,476" marker-end="url(#production-head)"/>
+<polyline class="a " points="660,476 723,476" marker-end="url(#production-head)"/>
+<rect class="box" x="490" y="540" width="170" height="52" rx="6"/>
+<text class="t" x="575" y="563" text-anchor="middle">LiveKit</text>
+<text class="s" x="575" y="579" text-anchor="middle">voice and video</text>
+<rect class="box" x="490" y="606" width="170" height="48" rx="6"/>
+<text class="t" x="575" y="627" text-anchor="middle">coturn</text>
+<text class="s" x="575" y="643" text-anchor="middle">relay</text>
+<polyline class="a " points="330,500 330,566 488,566" marker-end="url(#production-head)"/>
+<text class="l halo" x="410" y="558" text-anchor="middle">joining a call</text>
+<polyline class="a " points="660,630 690,630 690,566 662,566" marker-end="url(#production-head)"/>
+<polyline class="a d" points="95,130 95,60 12,60 12,580 488,580" marker-end="url(#production-head)"/>
+<text class="l halo" x="130" y="572" text-anchor="start">sound and pictures, UDP 49200</text>
+<polyline class="a d" points="12,580 12,630 488,630" marker-end="url(#production-head)"/>
+<text class="l halo" x="130" y="622" text-anchor="start">when UDP is blocked, port 3478</text>
+<rect class="box" x="725" y="540" width="125" height="114" rx="6"/>
+<text class="t" x="787" y="578" text-anchor="middle">Nightly backups</text>
+<text class="s" x="787" y="594" text-anchor="middle">databases and</text>
+<text class="s" x="787" y="610" text-anchor="middle">file folders, in</text>
+<text class="s" x="787" y="626" text-anchor="middle">/var/backups</text>
+<polyline class="a " points="787,502 787,538" marker-end="url(#production-head)"/>
+<rect class="out" x="940" y="130" width="140" height="64" rx="6"/>
+<text class="t" x="1010" y="159" text-anchor="middle">New Relic</text>
+<text class="s" x="1010" y="175" text-anchor="middle">metrics, traces</text>
+<rect class="out" x="940" y="290" width="140" height="64" rx="6"/>
+<text class="t" x="1010" y="319" text-anchor="middle">Resend</text>
+<text class="s" x="1010" y="335" text-anchor="middle">delivers mail</text>
+<polyline class="a " points="870,162 938,162" marker-end="url(#production-head)"/>
+<text class="l halo" x="905" y="154" text-anchor="middle">OTLP</text>
+<polyline class="a " points="870,322 938,322" marker-end="url(#production-head)"/>
+<text class="l halo" x="905" y="314" text-anchor="middle">HTTPS</text>
+<text class="s" x="1010" y="214" text-anchor="middle">from nginx and the apps</text>
+<text class="s" x="1010" y="374" text-anchor="middle">from the five apps</text></svg>
