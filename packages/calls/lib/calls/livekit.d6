@@ -54,49 +54,110 @@ module Calls
     end
 
     ## Disconnects a browser from a room, without waiting for the server's answer. Someone who
-    ## has left already is not an error.
+    ## has left already is not an error. A LiveKit with `token_revocation` enabled also refuses the
+    ## tokens it has given that browser until now.
     def remove(room: String, id: String)
-      request("RemoveParticipant", room, {"room": room, "identity": id})
+      request("RemoveParticipant", room, LiveKit.removal(room, id))
     end
 
     ## Changes what a connected browser may send, without waiting for the server's answer.
     ## LiveKit stops anything it's sending that isn't in `transmit`.
     def permit(room: String, id: String, transmit: Array)
+      request("UpdateParticipant", room, LiveKit.permission(room, id, transmit))
+    end
+
+    ## Asks the server who is in `room`, and puts right what differs from `allowed`: a Hash from the
+    ## id of each connection in it to what that one may send. Whoever isn't in `allowed` is removed. The
+    ## hub calls this every few seconds, since a browser can come back with a token it still has. Someone
+    ## who is just joining may be missing from `allowed`, so only what is wrong twice in a row counts.
+    def check(room: String, allowed: Hash)
+      request("ListParticipants", room, {"room": room}, allowed)
+    end
+
+    def self.removal(room: String, id: String) -> Hash
+      {"room": room, "identity": id, "revoke_token_ts": Time.now().to_i() + 1}
+    end
+
+    def self.permission(room: String, id: String, transmit: Array) -> Hash
       numbers = LiveKit.sources(transmit).map() do |source| SOURCE_NUMBERS[source] end
       permission = {"can_subscribe": true, "can_publish": !transmit.empty?(), "can_publish_data": false,
         "can_publish_sources": numbers}
-      request("UpdateParticipant", room, {"room": room, "identity": id, "permission": permission})
+      {"room": room, "identity": id, "permission": permission}
     end
 
     def self.sources(transmit: Array) -> Array
       transmit.flat_map() do |name| SOURCES[name] end
     end
 
-    def request(method: String, room: String, body: Hash)
+    def request(method: String, room: String, body: Hash, allowed = nil)
       if @requests == nil
         @requests = Channel.new(QUEUE)
         Thread.new(LiveKit.send_each, @api_url, @requests)
       end
       admin = token({"sub": "calls", "video": {"room": room, "roomAdmin": true}})
-      @requests.try_send({"method": method, "body": JSON.stringify(body), "token": admin})
+      @requests.try_send({"method": method, "body": body, "token": admin, "allowed": allowed})
     rescue error: WouldBlockError
       puts("calls: LiveKit is not answering, so #{method} was dropped")
     end
 
     # Runs on its own thread, so a slow media server never holds up a worker.
     def self.send_each(api_url: String, requests)
+      # What was wrong in each room at its last check.
+      wrong = {}
       while (job = requests.receive()) != nil
-        method = job["method"]
-        begin
-          headers = {"Content-Type": "application/json", "Authorization": "Bearer #{job["token"]}"}
-          response = http_request("POST", api_url + "/twirp/livekit.RoomService/#{method}", headers, job["body"],
-            {"connect_timeout_ms": 2000, "read_timeout_ms": 5000})
-          status = response["status"]
-          if status != 200 && status != 404 then puts("calls: LiveKit refused #{method}: #{status}") end
-        rescue error: StandardError
-          puts("calls: LiveKit #{method} failed: #{error.message()}")
+        answer = LiveKit.post(api_url, job["token"], job["method"], job["body"])
+        if job["method"] == "ListParticipants" && answer != nil
+          LiveKit.put_right(api_url, job, answer["participants"] || [], wrong)
         end
       end
+    end
+
+    # The server's answer, or nil when it has none.
+    def self.post(api_url: String, token: String, method: String, body: Hash)
+      headers = {"Content-Type": "application/json", "Authorization": "Bearer #{token}"}
+      response = http_request("POST", api_url + "/twirp/livekit.RoomService/#{method}", headers, JSON.stringify(body),
+        {"connect_timeout_ms": 2000, "read_timeout_ms": 5000})
+      status = response["status"]
+      if status == 200 then return JSON.parse(response["body"]) end
+      if status != 404 then puts("calls: LiveKit refused #{method}: #{status}") end
+      nil
+    rescue error: StandardError
+      puts("calls: LiveKit #{method} failed: #{error.message()}")
+      nil
+    end
+
+    def self.put_right(api_url: String, job: Hash, people: Array, wrong: Hash)
+      room = job["body"]["room"]
+      before = wrong[room] || {}
+      found = {}
+      people.each() do |person|
+        id = person["identity"]
+        transmit = job["allowed"][id]
+        problem = LiveKit.problem(person, transmit)
+        if problem != nil
+          found[id] = problem
+          if before[id] == problem && problem == "stranger"
+            LiveKit.post(api_url, job["token"], "RemoveParticipant", LiveKit.removal(room, id))
+          elsif before[id] == problem
+            LiveKit.post(api_url, job["token"], "UpdateParticipant", LiveKit.permission(room, id, transmit))
+          end
+        end
+      end
+      if found.empty?() then wrong.delete(room) else wrong[room] = found end
+    end
+
+    # "stranger" for someone the room doesn't know, "permission" for someone who may send more than
+    # `transmit`, or nil. LiveKit's own recorders and agents are neither.
+    def self.problem(person: Hash, transmit)
+      if (person["kind"] || "STANDARD") != "STANDARD" then return nil end
+      if transmit == nil then return "stranger" end
+      permission = person["permission"] || {}
+      if permission["can_publish"] != true then return nil end
+      expected = LiveKit.sources(transmit).map() do |source| source.upcase() end
+      sources = permission["can_publish_sources"] || []
+      # An empty list means every source.
+      extra = if sources.empty?() then expected.length() < SOURCE_NUMBERS.length() else !(sources - expected).empty?() end
+      if extra then "permission" else nil end
     end
 
     # A JSON Web Token signed with the secret, the form LiveKit checks.

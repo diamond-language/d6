@@ -39,7 +39,13 @@ Connections are not encrypted unless you ask, as with the built-in driver. `opti
 | `"tls" => true` | Encrypt, and check the server's certificate and host name |
 | `"ca_file"`, `"ca_path"` | The authorities to trust instead of the system's, for a private or self-signed certificate |
 | `"cert"`, `"key"` | A client certificate |
+| `"server_public_key"` | A file with the server's public key (`public_key.pem` in its data directory), for sending the password without TLS |
+| `"get_server_public_key" => true` | Ask the server for that key. Someone between you and the server can answer with their own and read the password, so use it only on a network you trust |
 | `"connect_timeout_ms"`, `"read_timeout_ms"` | How long to wait |
+
+`caching_sha2_password` and `sha256_password` sometimes need the password itself. Over TLS or a Unix
+socket it is sent as it is. Otherwise it is locked with the server's public key, which takes one of the two
+options above unless the server is on this machine (`127.0.0.1`, `::1` or `localhost`).
 
 Passwords work with `caching_sha2_password`, `sha256_password` and `mysql_native_password`, and
 with `mysql_clear_password` over TLS or a Unix socket. MariaDB's `ed25519`, `parsec` and

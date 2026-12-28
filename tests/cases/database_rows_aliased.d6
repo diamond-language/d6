@@ -1,0 +1,17 @@
+# The rows a database cut decodes go in an Array of their own: pushing them on the names or kinds
+# being read would run past the end.
+def refused(what, names, kinds, rows)
+  buffer = "D" + [10].pack("N") + [1].pack("n") + [0].pack("N")
+  __diamond_postgres_rows(buffer + buffer, 0, [names, kinds], rows)
+  puts("#{what}: decoded #{rows.length()}")
+rescue error: TypeError
+  puts("#{what}: refused")
+end
+
+names = ["a"]
+kinds = [1]
+refused("its own", names, kinds, [])
+refused("names", names, kinds, names)
+refused("kinds", names, kinds, kinds)
+refused("frozen", names, kinds, [].freeze())
+names.length() + kinds.length()

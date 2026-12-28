@@ -378,7 +378,9 @@ DiamondVmStatus database_rows_helper(DiamondVm *vm,bool mysql,DiamondValue buffe
     const DiamondArray *rows=array_value(rows_value);
     bool valid=buffer_value.kind==DIAMOND_VALUE_OBJECT&&
         buffer_value.as.object->kind==DIAMOND_OBJECT_STRING&&offset_value.kind==DIAMOND_VALUE_INT&&
-        kinds!=nullptr&&rows!=nullptr&&names->count==kinds->count;
+        kinds!=nullptr&&rows!=nullptr&&names->count==kinds->count&&
+        /* Rows are pushed while names and kinds are read. */
+        rows!=names&&rows!=kinds&&rows!=columns&&!rows->object.frozen;
     for(size_t index=0;valid&&index<names->count;index++)
         valid=kinds->values[index].kind==DIAMOND_VALUE_INT&&
             names->values[index].kind==DIAMOND_VALUE_OBJECT&&

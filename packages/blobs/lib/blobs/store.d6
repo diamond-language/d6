@@ -31,7 +31,7 @@ module Blobs
 
     ## Whether `sha256` is a well-formed name: 64 lowercase hex digits. Every method that
     ## takes a name checks it, so a name from a request can't reach outside the store.
-    def self.valid?(sha256) -> Bool = sha256 is String && sha256.match?("^[0-9a-f]{64}$")
+    def self.valid?(sha256) -> Bool = sha256 is String && sha256.match?("\\A[0-9a-f]{64}\\z")
 
     def check!(sha256)
       unless Store.valid?(sha256) then raise ArgumentError.new("not a SHA-256 name: #{sha256}") end

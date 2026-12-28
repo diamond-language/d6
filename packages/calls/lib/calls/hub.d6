@@ -49,12 +49,14 @@ module Calls
     # Backgrounded tabs still get a timer about once a minute.
     SILENCE_SECONDS = 75
     SWEEP_SECONDS = 30
+    # How often the media server's list of people is held against the rooms' own.
+    MEDIA_CHECK_SECONDS = 3
     TURN_CREDENTIAL_SECONDS = 86400
     MAX_SIGNAL_BYTES = 65536
     # Every bit in Rooms::TRANSMIT.
     EVERYTHING = 7
-    STREAM_ID = Regexp.new("^[A-Za-z0-9{}_-]{1,64}$")
-    CONNECTION_ID = Regexp.new("^[a-f0-9]{32}$")
+    STREAM_ID = Regexp.new("\\A[A-Za-z0-9{}_-]{1,64}\\z")
+    CONNECTION_ID = Regexp.new("\\A[a-f0-9]{32}\\z")
 
     def initialize(db, source, max_participants: Int = 8, max_viewers: Int = 100, max_connections: Int = 256,
       recheck_seconds: Int = 10, prefix: String = "call", stun_urls: Array = [], turn_urls: Array = [], turn_secret = nil, allowed_origins = nil,
@@ -74,6 +76,7 @@ module Calls
       @media = media
       @connections = {}
       @sweep_at = 0.0
+      @media_check_at = 0.0
       @signal_count = 0
     end
 
@@ -478,6 +481,10 @@ module Calls
       end
 
       rooms = @connections.values().filter_map() do |entry| entry["room"] end.uniq()
+      if @media != nil && now >= @media_check_at
+        check_media(rooms)
+        @media_check_at = now + MEDIA_CHECK_SECONDS
+      end
       rooms.each() do |room| publish(room) end
 
       @connections.values().each() do |entry|
@@ -486,6 +493,19 @@ module Calls
           entry["heartbeat"] = now + HEARTBEAT_SECONDS
         end
       end
+    end
+
+    # Someone who left or was put out can still connect to the media server with a token from before,
+    # and nobody here would see them.
+    def check_media(rooms: Array)
+      if rooms.empty?() then return nil end
+      allowed = {}
+      rooms.each() do |room| allowed[room] = {} end
+      sql = "SELECT id, room, transmit FROM #{table("participants")} WHERE room IN (#{Rooms.marks(rooms)})"
+      @db.query(sql, rooms).each() do |row|
+        allowed[row["room"]][row["id"]] = Rooms.transmit_names(row["transmit"])
+      end
+      rooms.each() do |room| @media.check(room, allowed[room]) end
     end
 
     # Signals other workers queued for connections on this worker.

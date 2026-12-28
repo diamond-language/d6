@@ -21,9 +21,16 @@ def row(number, float, text) -> String
   packet(NUL * 2 + [number].pack("q<") + [float].pack("E") + sized(text))
 end
 
-def greeting() -> String
+def greeting(plugin = "mysql_native_password") -> String
   packet([10].pack("C") + "8.0-pretend" + NUL + [7].pack("V") + "12345678" + NUL + [65535, 45, 2, 65535, 21].pack("vCvvC") +
-    NUL * 10 + "123456789012" + NUL + "mysql_native_password" + NUL)
+    NUL * 10 + "123456789012" + NUL + plugin + NUL)
+end
+
+def log_in(host, port, options)
+  MySQL.open(host, "u", "p", "", port, options)
+  "logged in"
+rescue error: MySQLError
+  error.message()
 end
 
 # Runs the same query twice, in a thread of its own, and returns what came of it as text.
@@ -216,6 +223,36 @@ class MySQLTest
     Minitest.assert(MySQLTest.serve([], packet("\x0a8.0")).start_with?("refused: "))
   end
 
+  # What a client over TCP says to a server that starts with `welcome`.
+  def self.over_tcp(host, welcome, options = {}) -> String
+    listener = TCPServer.listen(0)
+    client = Thread.new(log_in, host, listener.port(), options)
+    conn = listener.accept()
+    conn.write(welcome)
+    conn.flush()
+    answer = client.join()
+    conn.close()
+    listener.close()
+    answer
+  end
+
+  # Someone between the two could add a login's answer, and rows, before TLS starts.
+  def self.test_nothing_comes_before_tls()
+    early = greeting() + packet(NUL * 3 + "\x02\x00\x00\x00", 2)
+    Minitest.assert(MySQLTest.over_tcp("127.0.0.1", early, {"tls" => true}).include?("unexpected data before TLS"))
+  end
+
+  # 0.0.0.0 is this machine too, but not by a name that says so.
+  def self.test_a_key_from_anyone_is_not_used()
+    refused = "this connection isn't encrypted"
+    Minitest.assert(MySQLTest.over_tcp("0.0.0.0", greeting("sha256_password")).include?(refused))
+    needs_it = greeting("caching_sha2_password") + packet("\x01\x04", 2)
+    Minitest.assert(MySQLTest.over_tcp("0.0.0.0", needs_it).include?(refused))
+    unasked = greeting() + packet("\x01-----BEGIN PUBLIC KEY-----", 2)
+    Minitest.assert(MySQLTest.over_tcp("127.0.0.1", unasked).include?("unexpected reply while logging in"))
+    Minitest.assert_raises[MySQLError]() do MySQLLogin.sealed("p", "", "key") end
+  end
+
   def self.test_options()
     Minitest.assert_raises[ArgumentError]() do MySQL.open("h", "u", "p", "d", 1, {"ssl" => true}) end
     Minitest.assert_raises[ArgumentError]() do MySQL.open("h", "u\x00", "p", "d", 1) end
@@ -234,5 +271,7 @@ suite.test("finding packets", MySQLTest.test_finding_packets)
 suite.test("a reply in pieces", MySQLTest.test_a_reply_in_pieces)
 suite.test("a server that goes away", MySQLTest.test_a_server_that_goes_away)
 suite.test("a server that refuses", MySQLTest.test_a_server_that_refuses)
+suite.test("nothing comes before TLS", MySQLTest.test_nothing_comes_before_tls)
+suite.test("a key from anyone is not used", MySQLTest.test_a_key_from_anyone_is_not_used)
 suite.test("options", MySQLTest.test_options)
 exit(suite.run() ? 0 : 1)

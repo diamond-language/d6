@@ -15,6 +15,20 @@ come only in minor releases, marked **Breaking** here.
 - `http` 0.2.15: a line break in a header or a request's URL raises `ArgumentError` instead of being sent, where it could
   add headers. This covers `gremlin` too.
 - `stealth` 0.1.1: a link with a line break in `to` can't send a visitor to another site.
+- `window` 0.1.1 and `d6-window`: a page shown in a frame can't call the app's d6 functions. It could before, whichever site it
+  came from. Install the new `d6-lang-window` package too; the fix is in the helper.
+- `mysql` 1.2.0: with `"tls"`, anything the server sends before encryption starts is refused. It used to be read as if it had come
+  over TLS. Without TLS, the password is no longer locked with whatever key the other side sends: give the server's in
+  `"server_public_key"`, or allow asking with `"get_server_public_key" => true`. A server on this machine needs neither.
+- `calls` 0.4.1: someone who left a call or was put out of it can't come back through LiveKit with an old token. The hub revokes
+  their tokens, and every few seconds compares LiveKit's list of people with its own.
+- The row decoder that the database cuts share refuses to add rows to the Array it reads names from, which read past the end of
+  memory. A sandboxed program could do that.
+- `postgresql` 1.1.1: a server has to finish a SCRAM login, and can't ask for more than ten million rounds of it. Starting TLS
+  has a time limit here and in `mysql`: `connect_timeout`, or 30 seconds.
+- `heimdall` 0.3.2: changing a password also ends any reset link that is still out.
+- `logger` 0.6.8: a text log quotes every value with a control character in it.
+- `blobs` 0.2.1, `live` 0.2.2 and `deploy` 0.6.1: names and settings with a line break in them are refused.
 
 ### Added
 

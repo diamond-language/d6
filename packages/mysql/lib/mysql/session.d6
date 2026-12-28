@@ -26,6 +26,8 @@ class MySQLSession
   CACHED_SHAPES = 256
   # Every byte, as a String of its own.
   BYTES = (0..255).to_a().map() do |byte| [byte].pack("C") end
+  # This machine, where nobody is between us and the server.
+  LOOPBACK = ["localhost", "127.0.0.1", "::1"]
   # Where servers keep their Unix socket.
   SOCKETS = ["/run/mysqld/mysqld.sock", "/var/run/mysqld/mysqld.sock", "/var/lib/mysql/mysql.sock", "/tmp/mysql.sock"]
 
@@ -105,11 +107,16 @@ class MySQLSession
     if options["tls"]
       raise MySQLError.new("the server does not support TLS") if abilities & TLS_ABILITY == 0
       settings = settings | TLS_ABILITY
+      # Anything sent before TLS starts could be from someone else, and would be read as if it came over TLS.
+      raise IOError.new("unexpected data before TLS") if @at < @buffer.bytesize()
       self.send(self.settings(settings), sequence)
       self.start_tls(host, options)
       sequence = 2
     end
-    answer = MySQLLogin.answer(plugin, password, challenge, @private)
+    @key = options["server_public_key"] == nil ? nil : File.read(options["server_public_key"])
+    @may_ask = options["get_server_public_key"] == true || LOOPBACK.include?(host)
+    @asked = false
+    answer = self.answer(plugin, password, challenge)
     body = self.settings(settings) + user + NUL + MySQLSession.sized(answer)
     body = body + database + NUL if database != ""
     self.send(body + plugin + NUL, sequence)
@@ -131,14 +138,15 @@ class MySQLSession
         stop = self.nul_after(data, 0)
         plugin = data.byteslice(0, stop)
         challenge = data.byteslice(stop + 1, 20)
-        self.send(MySQLLogin.answer(plugin, password, challenge, @private), sequence)
+        self.send(self.answer(plugin, password, challenge), sequence)
       elsif kind != 1
         raise MySQLError.new("unexpected reply while logging in")
-      elsif data.start_with?("-----BEGIN")
+      elsif @asked && data.start_with?("-----BEGIN")
+        @asked = false
         self.send(MySQLLogin.sealed(password, challenge, data), sequence)
       elsif plugin == "caching_sha2_password" && data.getbyte(0) == 4
-        # The server hasn't seen this user lately and needs the password itself. 2 asks for its key.
-        self.send(@private ? password + NUL : [2].pack("C"), sequence)
+        # The server hasn't seen this user lately and needs the password itself.
+        self.send(@private ? password + NUL : self.locked(password, challenge, 2), sequence)
       elsif plugin == "caching_sha2_password" && data.getbyte(0) == 3
         # The password matched; the acceptance follows, and no answer is due.
         next
@@ -149,14 +157,33 @@ class MySQLSession
     end
   end
 
+  def answer(plugin, password, challenge) -> String
+    return self.locked(password, challenge, 1) if plugin == "sha256_password" && !@private && password != ""
+    MySQLLogin.answer(plugin, password, challenge, @private)
+  end
+
+  # The password locked with the server's public key, or `request`, which asks the server for the key.
+  def locked(password, challenge, request) -> String
+    return MySQLLogin.sealed(password, challenge, @key) if @key != nil
+    unless @may_ask
+      raise MySQLError.new("the server needs the password, and this connection isn't encrypted: connect with \"tls\" => true, " +
+        "or give its key in \"server_public_key\"")
+    end
+    @asked = true
+    [request].pack("C")
+  end
+
   def start_tls(host, options)
     tls = {}
     ["ca_file", "ca_path", "cert", "key", "read_timeout_ms"].each() do |name|
       tls[name] = options[name] if options[name] != nil
     end
+    limit = options["connect_timeout_ms"] || 30000
+    deadline = Time.monotonic() + limit / 1000.0
     connection = TLSSocket.start_handshake(@socket, host, tls)
     @socket = connection
     while (direction = connection.finish_handshake()) != nil
+      raise IOError.new("TLS took more than #{limit} ms to start") if Time.monotonic() > deadline
       IO.poll(direction == "read" ? [connection] : [], direction == "write" ? [connection] : [], 1000)
     end
     @private = true

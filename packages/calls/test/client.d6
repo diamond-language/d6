@@ -152,7 +152,8 @@ def main()
     sleep(0.1)
   end
   admin = if removal == nil then nil else verified(removal["authorization"].sub("Bearer ", "")) end
-  check("removed from the media server", removal != nil && removal["body"] == {"room": "m", "identity": ready["id"]} &&
+  check("removed from the media server", removal != nil && removal["body"]["room"] == "m" && removal["body"]["identity"] == ready["id"] &&
+    removal["body"]["revoke_token_ts"] >= Time.now().to_i() - 10 &&
     admin["video"] == {"room": "m", "roomAdmin": true})
   check("everything allowed by default", ready["transmit"] == ["microphone", "camera", "screen"] &&
     claims["video"]["canPublishSources"] == ["microphone", "camera", "screen_share", "screen_share_audio"])
@@ -191,7 +192,7 @@ def stage()
 
   # Two viewers fit, and the one person taking part doesn't count.
   second = join("second", "stage", "/stage-calls")
-  next_of(second, "ready")
+  second_id = next_of(second, "ready")["id"]
   third = join("third", "stage", "/stage-calls")
   check("viewers have their own limit", closed_with(third) == "This call is full")
 
@@ -219,6 +220,23 @@ def stage()
   refused = join("host", "stage", "/calls")
   check("limits need a media server", next_of(refused, "ready")["type"] == "closed")
   check("the server goes on", get("/viewers?room=stage") == "2")
+
+  # People the media server has and the room doesn't are removed; its recorder stays. Someone who can send
+  # more than the room lets them is put right.
+  all = {"can_publish": true, "can_publish_sources": ["CAMERA", "MICROPHONE"]}
+  [{"identity": "ghost", "kind": "STANDARD"}, {"identity": "recorder", "kind": "EGRESS"},
+      {"identity": second_id, "kind": "STANDARD", "permission": all}].each() do |person|
+    http_post("http://#{base()}/ghost", JSON.stringify({"room": "stage", "person": person}))
+  end
+  removed = []
+  100.times() do
+    removed = JSON.parse(get("/removals")).map() do |removal| removal["body"]["identity"] end
+    if removed.include?("ghost") then break end
+    sleep(0.1)
+  end
+  check("a stranger is removed", removed.include?("ghost") && !removed.include?("recorder") && !removed.include?(second_id))
+  sent = permits_for(second_id)
+  check("extra permission is taken away", !sent.empty?() && sent[-1]["permission"]["can_publish"] == false)
 end
 
 # The participant list with this many viewers, skipping earlier lists.

@@ -32,6 +32,9 @@ class TestStatement
   def query(params = nil) = [params]
 end
 
+# A value can't start a line of its own or move the cursor of whoever reads the log.
+check("control characters", " a=\"x\\u001b[2J\" b=\"p\\rq\" c=plain", Logger.text_fields({"a": "x\e[2J", "b": "p\rq", "c": "plain"}))
+
 def handle(request, context)
   context["query_timer"].query("a")
   context["query_timer"].prepare("b").query([2])

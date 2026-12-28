@@ -123,9 +123,11 @@ send no `signal` messages then, and publish tracks with LiveKit's own sources to
 camera from a screen.
 
 A token lasts a minute, long enough to connect. When a connection to the call ends, for any
-reason, the hub also removes that browser from LiveKit. LiveKit renews the tokens of
-connected browsers, so set `token_revocation: {enabled: true}` in its configuration to stop
-a removed one from coming back with a renewed token.
+reason, the hub also removes that browser from LiveKit. Set `token_revocation: {enabled: true}` in
+LiveKit's configuration, so that it refuses the tokens a removed browser still has. Every few seconds
+the hub also compares LiveKit's list of people with its own, and removes anyone it doesn't know.
+Recorders and agents may stay, but a program that joins these rooms as an ordinary participant is
+removed too.
 
 ## Watching and transmitting
 

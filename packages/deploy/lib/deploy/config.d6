@@ -121,7 +121,7 @@ module Deploy
     # nginx and systemd sizes: digits with an optional K, M or G.
     def self.size(table, key, where, fallback)
       value = Config.string(table, key, where, fallback)
-      unless /^[0-9]+[KMG]?$/.match?(value)
+      unless /\A[0-9]+[KMG]?\z/.match?(value)
         raise Deploy::ConfigError.new("#{where}: \"#{key}\" must be a size such as 512K, 192M or 1G")
       end
       value
@@ -131,7 +131,7 @@ module Deploy
       section = Config.table(raw, "runtime", "[runtime]")
       Config.refuse_unknown(section, ["archive"], "[runtime]")
       archive = section["archive"]
-      if archive != nil && !(archive.is_a?(String) && /^[A-Za-z0-9._-]+\.tar\.gz$/.match?(archive))
+      if archive != nil && !(archive.is_a?(String) && /\A[A-Za-z0-9._-]+\.tar\.gz\z/.match?(archive))
         raise Deploy::ConfigError.new("[runtime]: \"archive\" must be a .tar.gz file name")
       end
       {"archive": archive}
@@ -147,11 +147,11 @@ module Deploy
       end
       Config.refuse_unknown(section, ["package", "image", "programs", "tools"], where)
       package = Config.string(section, "package", where)
-      unless /^d6-lang_[0-9][0-9A-Za-z.~+-]*_(amd64|arm64)\.deb$/.match?(package)
+      unless /\Ad6-lang_[0-9][0-9A-Za-z.~+-]*_(amd64|arm64)\.deb\z/.match?(package)
         raise Deploy::ConfigError.new("#{where}: \"package\" must be a d6-lang .deb file name from a d6 release, such as d6-lang_2.1.0-1_amd64.deb")
       end
       image = Config.string(section, "image", where)
-      unless /^[a-z0-9][a-z0-9._\/-]*:[A-Za-z0-9._-]+$/.match?(image)
+      unless /\A[a-z0-9][a-z0-9._\/-]*:[A-Za-z0-9._-]+\z/.match?(image)
         raise Deploy::ConfigError.new("#{where}: \"image\" must be a container image with a tag, such as docker.io/library/ubuntu:26.04")
       end
       programs = {}
@@ -218,14 +218,14 @@ module Deploy
       credentials = {}
       Config.table(section, "credentials", where).each() do |name, path|
         expanded = path.is_a?(String) ? Config.expand(path, vars, "[service.credentials]") : ""
-        unless /^[a-z0-9][a-z0-9_.-]*$/.match?(name) && /^\/[A-Za-z0-9._\/-]+$/.match?(expanded)
+        unless /\A[a-z0-9][a-z0-9_.-]*\z/.match?(name) && /\A\/[A-Za-z0-9._\/-]+\z/.match?(expanded)
           raise Deploy::ConfigError.new("[service.credentials]: \"#{name}\" must map a credential name to an absolute file path")
         end
         credentials[name] = expanded
       end
       env = Config.expand_values(Config.table(section, "env", where), vars, "[service.env]")
       env.each() do |key, value|
-        unless /^[A-Za-z_][A-Za-z0-9_]*$/.match?(key)
+        unless /\A[A-Za-z_][A-Za-z0-9_]*\z/.match?(key)
           raise Deploy::ConfigError.new("[service.env]: \"#{key}\" is not a variable name")
         end
         if value.include?("\n") || value.include?("\"") || value.include?("\\")
@@ -256,7 +256,7 @@ module Deploy
       end
       Config.refuse_unknown(entry, ["location", "websocket", "body_limit", "timeout", "nginx"], where)
       location = Config.string(entry, "location", where)
-      unless /^(= |\^~ )?\/[A-Za-z0-9._~\/-]*$/.match?(location)
+      unless /\A(= |\^~ )?\/[A-Za-z0-9._~\/-]*\z/.match?(location)
         raise Deploy::ConfigError.new("#{where}: \"location\" must be a path, optionally after \"= \" or \"^~ \" (got \"#{location}\")")
       end
       timeout = entry["timeout"] || 60
@@ -285,7 +285,7 @@ module Deploy
       end
       headers = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}
       Config.table(section, "headers", where).each() do |name, value|
-        unless /^[A-Za-z][A-Za-z0-9-]*$/.match?(name) && value.is_a?(String) && !value.include?("\"") && !value.include?("\n")
+        unless /\A[A-Za-z][A-Za-z0-9-]*\z/.match?(name) && value.is_a?(String) && !value.include?("\"") && !value.include?("\n")
           raise Deploy::ConfigError.new("[web.headers]: \"#{name}\" must be a header name with a string value without quotes")
         end
         headers[name] = value
@@ -294,7 +294,7 @@ module Deploy
       # More single-page apps under the root, each with its own index.html: "/developer"
       # serves ROOT/developer/index.html for any path below /developer/.
       spa_paths = Config.strings(section, "spa_paths", where).map() do |path|
-        unless /^(\/[a-z0-9][a-z0-9_-]*)+$/.match?(path)
+        unless /\A(\/[a-z0-9][a-z0-9_-]*)+\z/.match?(path)
           raise Deploy::ConfigError.new("#{where}: spa_paths entry \"#{path}\" must be a path such as /developer, without a trailing slash")
         end
         path
@@ -319,7 +319,7 @@ module Deploy
       end
       directories = Config.strings(section, "directories", where).map() do |path|
         expanded = Config.expand(path, vars, "[backup] directories").delete_suffix("/")
-        unless /^\/[A-Za-z0-9._\/-]+$/.match?(expanded)
+        unless /\A\/[A-Za-z0-9._\/-]+\z/.match?(expanded)
           raise Deploy::ConfigError.new("[backup]: \"#{path}\" must be an absolute path such as {state}/uploads")
         end
         expanded
@@ -380,22 +380,22 @@ module Deploy
     def self.from_hash(raw)
       Config.refuse_unknown(raw, ["name", "host", "domain", "aliases", "port", "acme_webroot", "runtime", "binary", "build", "service", "web", "backup", "telemetry", "check"], "deploy.toml")
       name = Config.string(raw, "name", "deploy.toml")
-      unless /^[a-z][a-z0-9-]{0,30}$/.match?(name)
+      unless /\A[a-z][a-z0-9-]{0,30}\z/.match?(name)
         raise Deploy::ConfigError.new("deploy.toml: \"name\" must be lower-case letters, digits and dashes, starting with a letter")
       end
       host = Config.string(raw, "host", "deploy.toml")
-      unless /^[A-Za-z0-9_.@:-]+$/.match?(host)
+      unless /\A[A-Za-z0-9_.@:-]+\z/.match?(host)
         raise Deploy::ConfigError.new("deploy.toml: \"host\" must be an ssh destination such as root@example.com")
       end
       domain = Config.string(raw, "domain", "deploy.toml")
-      unless /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.match?(domain)
+      unless /\A[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+\z/.match?(domain)
         raise Deploy::ConfigError.new("deploy.toml: \"domain\" must be a lower-case host name such as app.example.com")
       end
       # More names for the same site, served as they are rather than redirected (a client
       # such as facet may not follow redirects), and covered by the same certificate.
       aliases = Config.strings(raw, "aliases", "deploy.toml")
       aliases.each() do |name|
-        unless /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.match?(name) && name != domain
+        unless /\A[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+\z/.match?(name) && name != domain
           raise Deploy::ConfigError.new("deploy.toml: alias \"#{name}\" must be a lower-case host name other than the domain")
         end
       end
@@ -404,7 +404,7 @@ module Deploy
         raise Deploy::ConfigError.new("deploy.toml: \"port\" must be an integer from 1024 to 65535")
       end
       acme = Config.string(raw, "acme_webroot", "deploy.toml", "/var/www/letsencrypt")
-      unless acme.start_with?("/") && /^[A-Za-z0-9._\/-]+$/.match?(acme)
+      unless acme.start_with?("/") && /\A[A-Za-z0-9._\/-]+\z/.match?(acme)
         raise Deploy::ConfigError.new("deploy.toml: \"acme_webroot\" must be an absolute directory path")
       end
       vars = {"name": name, "domain": domain, "port": port.to_s(), "state": "/var/lib/#{name}",
