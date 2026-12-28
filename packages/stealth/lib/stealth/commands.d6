@@ -63,7 +63,7 @@ module Stealth
       text = options[name]
       return default if text == nil
       return nil if name == "--uses" && text == "unlimited"
-      raise ArgumentError.new("#{name} needs a number") unless Regexp.new("^[0-9]{1,9}$").match?(text)
+      raise ArgumentError.new("#{name} needs a number") unless Regexp.new("\\A[0-9]{1,9}\\z").match?(text)
       text.to_i()
     end
 

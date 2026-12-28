@@ -173,6 +173,15 @@ def http_parse_request(conn, limits = nil)
   {"method": method, "path": path, "headers": headers, "body": body}
 end
 
+# One header as it is sent. A line break in it would start another header, or the body.
+def http_header_line(name, value) -> String
+  line = "#{name}: #{value}"
+  if line.include?("\n") || line.include?("\r")
+    raise ArgumentError.new("the #{name.inspect()} header has a line break in it")
+  end
+  line + "\r\n"
+end
+
 ## Writes `[status, headers, body]` to `conn` as an HTTP/1.1 response, with the status
 ## line, the reason phrase from `http_status_text`, a `Content-Length`, your headers and
 ## the body. A header whose value is an Array is written once per element, for several
@@ -181,6 +190,9 @@ end
 ##
 ## It doesn't add `Connection` or close the connection; that's up to your loop. See
 ## `http_parse_request` for a loop that uses it.
+##
+## A line break in a header's name or value would let whoever wrote it add headers of their own,
+## so it raises `ArgumentError`, before anything is written.
 ##
 ## ```ruby
 ## require_cut "http"
@@ -193,7 +205,6 @@ end
 ## ```
 def http_write_response(conn, response, send_body: Bool = true)
   [status, headers, body] = response
-  conn.write("HTTP/1.1 #{status} #{http_status_text(status)}\r\n")
   # A header value is ordinarily a single String, written as one line --
   # but some headers (Set-Cookie chief among them) legitimately need
   # several distinct lines with the same name in one response, and
@@ -203,18 +214,17 @@ def http_write_response(conn, response, send_body: Bool = true)
   # writes one line per element instead of one line for the whole thing;
   # every existing caller only ever puts a String in `headers`, so this
   # is purely additive.
-  def write_header(name, value)
+  lines = []
+  headers.each() do |name, value|
     case value
-    when [*lines]
-      def write_line(line)
-        conn.write("#{name}: #{line}\r\n")
-      end
-      lines.each(write_line)
+    when [*values]
+      values.each() do |one| lines.push(http_header_line(name, one)) end
     else
-      conn.write("#{name}: #{value}\r\n")
+      lines.push(http_header_line(name, value))
     end
   end
-  headers.each(write_header)
+  conn.write("HTTP/1.1 #{status} #{http_status_text(status)}\r\n")
+  conn.write(lines.join(""))
   conn.write("Content-Length: #{body.bytesize()}\r\n")
   conn.write("\r\n")
   conn.write(body) if send_body
@@ -307,7 +317,13 @@ def http_serve(port, handler: Callable[1], host = nil, ready = nil, stop = nil)
       end
       response_headers["Connection"] = "close"
       # A HEAD response never carries a body, whatever the handler returned.
-      http_write_response(conn, [status, response_headers, body], request["method"] != "HEAD")
+      begin
+        http_write_response(conn, [status, response_headers, body], request["method"] != "HEAD")
+      rescue error: ArgumentError
+        # A header with a line break in it. Nothing has been written yet.
+        warn("http_serve: #{error.message()}")
+        http_write_response(conn, [500, {"Content-Type": "text/plain", "Connection": "close"}, "Internal Server Error"], request["method"] != "HEAD")
+      end
     end
     conn.close()
   end

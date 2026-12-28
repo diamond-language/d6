@@ -40,7 +40,7 @@ module Heimdall
   def self.clean_address(value)
     if value == nil then return nil end
     trimmed = value.strip()
-    if trimmed.length() < 2 || trimmed.length() > 45 || !Regexp.new("^[0-9a-fA-F:.]+$").match?(trimmed) then return nil end
+    if trimmed.length() < 2 || trimmed.length() > 45 || !Regexp.new("\\A[0-9a-fA-F:.]+\\z").match?(trimmed) then return nil end
     trimmed.downcase()
   end
 end
