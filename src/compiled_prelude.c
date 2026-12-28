@@ -70,6 +70,7 @@ static bool write_function_image(FILE *file, const DiamondFunction *function) {
     image.strings = nullptr;
     image.type_sets = nullptr;
     image.metadata = nullptr;
+    image.tables = nullptr;
     image.parameter_names = nullptr;
     image.type_variables = nullptr;
     image.register_known_class = nullptr;
@@ -1134,6 +1135,7 @@ static bool functions_identical(const DiamondFunction *a, const DiamondFunction 
     left.strings = right.strings = nullptr;
     left.type_sets = right.type_sets = nullptr;
     left.metadata = right.metadata = nullptr;
+    left.tables = right.tables = nullptr;
     left.parameter_names = right.parameter_names = nullptr;
     left.type_variables = right.type_variables = nullptr;
     left.register_known_class = right.register_known_class = nullptr;
