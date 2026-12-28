@@ -69,6 +69,21 @@ stays. Last, `ship` requests each `[[check]]` over HTTPS from your machine.
 | `deploy render DIR` | Writes the generated unit, nginx site and settings to `DIR`, so you can review them. |
 | `deploy run [NAME=value...] ARGS...` | Runs the current release's `d6` with `ARGS` (in a `[binary]` release, the program the first of `ARGS` names, such as `bin/backup`), after setting any leading `NAME=value` variables, on the host as the service runs: its user, state, settings, credentials and sandbox (so `/tmp` is private). Use it for operator scripts in the release; a plain shell can't reach a dynamic user's state. Exits with the script's status. |
 
+## Monitoring
+
+A service that sends its numbers with an [OpenTelemetry](https://opentelemetry.io) library, such as the
+[`opentelemetry`](https://github.com/diamond-language/d6/tree/main/packages/opentelemetry) cut, gets two things without any code:
+
+- **Versions.** The unit sets `OTEL_RESOURCE_ATTRIBUTES` with `service.version`, the full commit, and
+  `process.runtime.version`, the full d6 version, such as `3.0.0-rc2`. Everything the service sends carries them, so
+  you can compare one release with the next.
+- **Deploys.** `ship` and `rollback` send a trace named after them, also when they fail. It has the versions, a
+  `deployment.status` of `succeeded` or `failed`, and a step for the upload, the backup, the install and the rest, each with its time.
+
+The host sends the trace, with the `OTEL_EXPORTER_OTLP_*` settings in `/etc/NAME/NAME.env` or `[service.env]`, so the
+service's key stays there. Without an address nothing is sent. If the monitoring service can't be reached, the deploy
+says so and still counts.
+
 ## deploy.toml
 
 ```toml
@@ -241,6 +256,9 @@ Each table and its keys:
   - `keep` is how many backups stay. The default is 14. Only the backups the cut made are
     counted and removed: other files and directories in `/var/backups/NAME` are left alone.
   - `daily` turns the nightly timer off when set to false.
+- `[telemetry]` says how deploys are reported, if the service has a monitoring service.
+  - `service` is the name the service reports under. The default is `name`.
+  - `environment` is the default `production`, or another name.
 - `[[check]]` takes a `path`, an optional `post` JSON body, an expected `status` (default
   200) and text the answer must contain. A `post` body may not start with `@`, which curl
   would read as a file name.

@@ -13,8 +13,10 @@ module Deploy
       raise Deploy::Failure.new(message)
     end
 
-    def self.say(text)
+    # Announces a step, which `report` times.
+    def self.say(text, report = nil)
       puts("== #{text}")
+      if report != nil then report.step(text) end
     end
 
     # Runs a command and returns its standard output, or fails with its standard error.
@@ -26,8 +28,9 @@ module Deploy
       result.stdout()
     end
 
-    # Runs a command with its output shown as it comes, indented, and returns its exit code.
-    def self.stream(argv, options = {})
+    # Runs a command with its output shown as it comes, indented, and returns its exit code. The steps
+    # host.sh announces go in `report`.
+    def self.stream(argv, options = {}, report = nil)
       handle = Process.spawn(argv, options.merge({"stderr_to_stdout": true}))
       output = handle.stdout()
       loop do
@@ -36,13 +39,14 @@ module Deploy
           break
         end
         puts("  #{line.chomp()}")
+        if report != nil && line.start_with?("== ") then report.step(line.delete_prefix("== ")) end
       end
       handle.wait()
     end
 
     def self.ssh_command(config) = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", config["host"]]
 
-    def self.on_host(config, command) = Local.stream(Local.ssh_command(config) + [command])
+    def self.on_host(config, command, report = nil) = Local.stream(Local.ssh_command(config) + [command], {}, report)
 
     # The commit a build may use: committed, and (unless allowed) already on the main branch.
     def self.revision(directory, allow_unmerged)
@@ -232,10 +236,6 @@ module Deploy
 
       deploy = File.join(release, "deploy")
       Dir.mkdir_p(deploy)
-      Deploy::Render.files(config).each() do |name, text|
-        File.write(File.join(deploy, name), text)
-      end
-      File.copy(host_script, File.join(deploy, "host.sh"))
       File.write(File.join(release, "REVISION"), revision + "\n")
       if tarball != nil
         version = Local.capture([File.join(release, "runtime", "bin", "d6"), "--version"]).strip()
@@ -246,6 +246,11 @@ module Deploy
         File.write(File.join(release, "RUNTIME"),
           "#{built_version} (built into the programs, in #{binary["image"]})\n#{File.sha256(package)}  #{binary["package"]}\n")
       end
+      versions = Deploy::Report.versions(revision, Local.release_d6(release))
+      Deploy::Render.files(config, versions).each() do |name, text|
+        File.write(File.join(deploy, name), text)
+      end
+      File.copy(host_script, File.join(deploy, "host.sh"))
       Local.capture(["chmod", "-R", "u+rwX,go+rX,go-w", release])
       Local.write_manifest(release)
       puts("built #{release}")
@@ -261,9 +266,12 @@ module Deploy
       line.strip().delete_prefix("NAME=").delete_prefix("'").delete_suffix("'")
     end
 
+    # The d6 version a release was built with, or nil.
+    def self.release_d6(release) = Deploy::Report.d6_version(File.read(File.join(release, "RUNTIME")))
+
     ## Requests each [[check]] from outside, over HTTPS. Returns the number that failed.
-    def self.check(config)
-      Local.say("checks from outside")
+    def self.check(config, report = nil)
+      Local.say("checks from outside", report)
       failed = 0
       config["checks"].each() do |check|
         url = "https://#{config["domain"]}#{check["path"]}"
@@ -292,14 +300,59 @@ module Deploy
       failed
     end
 
+    # Runs the block, which makes a deploy's steps, and sends `report` to the monitoring service
+    # whether or not it fails. Without `release` the versions are those of what the host now runs.
+    def self.reported(config, report, release, &block)
+      failure = nil
+      begin
+        block()
+      rescue error: StandardError
+        failure = error
+      end
+      Local.send_report(config, report, release, failure != nil)
+      if failure != nil then raise failure end
+    end
+
+    # Telling the service is a courtesy: whatever goes wrong here is shown and the deploy stands.
+    def self.send_report(config, report, release, failed)
+      begin
+        live = "/opt/#{config["name"]}/current"
+        if release == nil
+          texts = Local.capture(Local.ssh_command(config) + ["cat #{live}/REVISION #{live}/RUNTIME"]).split("\n")
+          revision = texts[0]
+          d6 = Deploy::Report.d6_version(texts[1])
+        else
+          revision = File.read(File.join(release, "REVISION")).strip()
+          d6 = Local.release_d6(release)
+        end
+        payload = report.finish(config, revision, d6, failed)
+        sent = Process.run(Local.ssh_command(config) + ["bash #{live}/deploy/host.sh report"], {"stdin": payload})
+        lines = (sent.stdout() + sent.stderr()).strip().split("\n")
+        puts(if sent.success?() then lines.last_or("reported") else "not reported to the monitoring service: #{lines.last_or("no answer")}" end)
+      rescue error: StandardError
+        puts("not reported to the monitoring service: #{error.message()}")
+      end
+      nil
+    end
+
     ## Uploads a built release and installs it with its own host.sh, then runs the checks.
+    ## Reports how it went to the service's OpenTelemetry endpoint, if it has one.
     def self.ship(config_path, release)
       config = Deploy::Config.load(config_path)
       release = File.expand_path(release)
       unless Local.release_name(release) == config["name"]
         Local.fail("#{release} was built for #{Local.release_name(release)}, not #{config["name"]}")
       end
-      Local.say("verify #{release}")
+      report = Deploy::Report.new("deploy")
+      Local.reported(config, report, release) do
+        Local.install(config, release, report)
+      end
+      revision = File.read(File.join(release, "REVISION")).strip()
+      puts("#{config["name"]} #{revision.slice(0, 12)} is live at https://#{config["domain"]}")
+    end
+
+    def self.install(config, release, report)
+      Local.say("verify #{release}", report)
       Local.capture(["sha256sum", "--quiet", "-c", "SHA256SUMS"], {"cwd": release})
       revision = File.read(File.join(release, "REVISION")).strip()
       name = config["name"]
@@ -308,19 +361,18 @@ module Deploy
       unless /^\/opt\/[a-z0-9-]+\/\.incoming\.[A-Za-z0-9]+$/.match?(stage)
         Local.fail("unexpected staging directory from the host: #{stage}")
       end
-      Local.say("upload #{revision.slice(0, 12)} to #{config["host"]}")
+      Local.say("upload #{revision.slice(0, 12)} to #{config["host"]}", report)
       code = Local.stream(["rsync", "-rlt", "-z", "--chmod=Du=rwx,Dgo=rx,Fu=rwX,Fgo=rX", "#{release}/", "#{config["host"]}:#{stage}/"])
       if code == 0
-        code = Local.on_host(config, "bash #{stage}/deploy/host.sh install #{stage}")
+        code = Local.on_host(config, "bash #{stage}/deploy/host.sh install #{stage}", report)
       end
       Process.run(Local.ssh_command(config) + ["rm -rf -- #{stage}"])
       unless code == 0
         Local.fail("the install on #{config["host"]} stopped (exit #{code}); see above")
       end
-      if Local.check(config) > 0
+      if Local.check(config, report) > 0
         Local.fail("#{name} is installed but its checks failed; `deploy rollback` goes back")
       end
-      puts("#{name} #{revision.slice(0, 12)} is live at https://#{config["domain"]}")
     end
 
     ## Runs the current release's d6 (or, in a release without one, a program of its own) on the
@@ -337,8 +389,20 @@ module Deploy
       unless code == 0
         Local.fail("host.sh #{command} failed (exit #{code})")
       end
-      if command == "rollback" && Local.check(config) > 0
-        Local.fail("rolled back, but the checks failed")
+    end
+
+    ## Goes back to the previous release, runs the checks, and reports it as `ship` does.
+    def self.rollback(config_path)
+      config = Deploy::Config.load(config_path)
+      report = Deploy::Report.new("rollback")
+      Local.reported(config, report, nil) do
+        code = Local.on_host(config, "bash /opt/#{config["name"]}/current/deploy/host.sh rollback", report)
+        unless code == 0
+          Local.fail("host.sh rollback failed (exit #{code})")
+        end
+        if Local.check(config, report) > 0
+          Local.fail("rolled back, but the checks failed")
+        end
       end
     end
 

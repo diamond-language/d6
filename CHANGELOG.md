@@ -7,6 +7,11 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Added
+
+- The `deploy` cut 0.6.0 reports each deploy and rollback to the service's OpenTelemetry endpoint as a trace, with a timed
+  step for each part and whether it succeeded. The service itself reports its full commit and d6 version.
+
 ## 3.0.0-rc2
 
 ### Added

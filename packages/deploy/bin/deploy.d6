@@ -68,7 +68,9 @@ def main()
       Deploy::Local.build(config, words[1], runtime, archive, allow_unmerged, host_script)
     elsif command == "ship" && words.length() == 2
       Deploy::Local.ship(config, words[1])
-    elsif ["rollback", "status", "backup"].include?(command) && words.length() == 1
+    elsif command == "rollback" && words.length() == 1
+      Deploy::Local.rollback(config)
+    elsif ["status", "backup"].include?(command) && words.length() == 1
       Deploy::Local.host_command(config, command)
     elsif command == "check" && words.length() == 1
       if Deploy::Local.check(Deploy::Config.load(config)) > 0

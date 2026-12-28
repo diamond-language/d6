@@ -247,4 +247,29 @@ if bash "$stage/deploy/host.sh" install "$stage" > "$work/out" 2>&1; then cat "$
 grep -q "does not cover: shop.example.co;" "$work/out" || { cat "$work/out"; fail "no message for the prefix alias"; }
 pass "certificate names are compared whole"
 
+
+# report starts itself without root, with the service's settings and nothing else of its unit.
+bash "$DEPLOY_ROOT/opt/shop/current/deploy/host.sh" report < /dev/null > "$work/out" 2>&1 || { cat "$work/out"; fail "report"; }
+sent=$(cat "$STUB/run")
+[[ "$sent" == *$'--\n/bin/bash\n/opt/shop/current/deploy/host.sh\npost' && "$sent" == *DynamicUser=yes* && "$sent" != *ExecStart* && "$sent" != *LoadCredential* ]] ||
+    { echo "$sent"; fail "report passed the wrong properties"; }
+# post sends standard input where the service sends its traces, with its headers decoded and not shown.
+stub curl '
+printf "%s\n" "$*" > "$STUB/curl"
+for argument; do if [[ "$argument" == @/* ]]; then cat "${argument#@}" > "$STUB/headers"; fi; done
+cat > "$STUB/body"
+printf "%s" "$(cat "$STUB/code")"'
+echo 202 > "$STUB/code"
+post() { printf 'a trace' | env "$@" bash "$host_script" post > "$work/out" 2>&1; }
+post OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.example.com/ OTEL_EXPORTER_OTLP_HEADERS='api-key=a%20secret,x-team=dice' || { cat "$work/out"; fail "post"; }
+[[ "$(cat "$STUB/headers")" == $'api-key: a secret\nx-team: dice' && "$(cat "$STUB/body")" == "a trace" ]] || fail "post sent the wrong headers or body"
+grep -q "https://otlp.example.com/v1/traces$" "$STUB/curl" || fail "post used the wrong address"
+! grep -q "secret" "$STUB/curl" "$work/out" || fail "post showed the key"
+echo 403 > "$STUB/code"
+if post OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.example.com OTEL_EXPORTER_OTLP_HEADERS=api-key=secret; then fail "a refused report counted as sent"; fi
+grep -q "answered HTTP 403" "$work/out" || { cat "$work/out"; fail "no message for a refused report"; }
+rm "$STUB/curl"
+post OTEL_EXPORTER_OTLP_ENDPOINT= && post OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.example.com OTEL_TRACES_EXPORTER=none || fail "post without a service"
+[[ ! -e "$STUB/curl" ]] || fail "sent a report nobody asked for"
+pass "a deploy's trace goes where the service sends its own, and the key stays out of sight"
 echo "$passed host checks passed"

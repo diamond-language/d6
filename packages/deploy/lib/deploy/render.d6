@@ -19,9 +19,17 @@ module Deploy
 
     def self.upgrade_variable(config) = "$#{config["name"].gsub("-", "_")}_connection_upgrade"
 
-    ## The service unit. It runs as a dynamic user that owns only /var/lib/NAME and
+    # OTEL_RESOURCE_ATTRIBUTES, which every OpenTelemetry library reads: the full version of the
+    # application and of d6. What deploy.toml sets there comes last, and wins.
+    def self.resource_attributes(versions, own)
+      pairs = versions.map() do |name, value| "#{name}=#{value}" end
+      if own != nil then pairs.push(own) end
+      pairs.join(",")
+    end
+
+    ## The service unit. `versions` is Report.versions for the release, or empty in a preview. It runs as a dynamic user that owns only /var/lib/NAME and
     ## /var/log/NAME, with the rest of the system read-only.
-    def self.unit(config)
+    def self.unit(config, versions = {})
       service = config["service"]
       name = config["name"]
       lines = ["# Written by the deploy cut from deploy.toml; change that file, not this one.",
@@ -30,6 +38,9 @@ module Deploy
                "LogsDirectory=#{name}", "LogsDirectoryMode=0700",
                "WorkingDirectory=#{service["directory"]}"]
       env = {"DIAMOND_NO_CACHE": "1"}.merge(service["env"])
+      unless versions.empty?()
+        env["OTEL_RESOURCE_ATTRIBUTES"] = Render.resource_attributes(versions, env["OTEL_RESOURCE_ATTRIBUTES"])
+      end
       env.each() do |key, value|
         lines.push("Environment=\"#{key}=#{Render.systemd_escape(value)}\"")
       end
@@ -211,9 +222,9 @@ module Deploy
     end
 
     ## Every generated file, by its path inside the release's deploy/ directory.
-    def self.files(config)
+    def self.files(config, versions = {})
       name = config["name"]
-      files = {"#{name}.service": Render.unit(config), "nginx.conf": Render.nginx(config), "settings.sh": Render.settings(config),
+      files = {"#{name}.service": Render.unit(config, versions), "nginx.conf": Render.nginx(config), "settings.sh": Render.settings(config),
                "logrotate.conf": Render.logrotate(config)}
       if config["backup"]["daily"]
         files["#{name}-backup.service"] = Render.backup_unit(config)

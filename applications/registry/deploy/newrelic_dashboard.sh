@@ -66,6 +66,11 @@ Overview|line|6|Worker delay, 95th percentile (s)|SELECT percentile(worker.delay
 Overview|line|4|Server errors|SELECT filter(count(http.server.request.duration), WHERE numeric(http.response.status_code) >= 500) FROM Metric FACET service.name TIMESERIES
 Overview|line|4|Memory (MB)|SELECT latest(process.memory.usage) / 1e6 FROM Metric FACET service.name TIMESERIES
 Overview|line|4|CPU seconds a minute|SELECT rate(sum(process.cpu.time), 1 minute) FROM Metric FACET service.name TIMESERIES
+Deploys|table|12|Deploys and rollbacks|SELECT service.name, name, deployment.status, service.version, process.runtime.version, duration.ms / 1000 AS 'seconds', trace.id FROM Span WHERE deployment.status IS NOT NULL SINCE 1 week ago LIMIT 100
+Deploys|table|12|Running now|SELECT latest(service.version) AS 'application', latest(process.runtime.version) AS 'd6', latest(process.uptime) / 3600 AS 'hours up' FROM Metric WHERE service.version IS NOT NULL FACET service.name SINCE 10 minutes ago
+Deploys|line|6|Request time by version, 95th percentile (s)|SELECT percentile(http.server.request.duration, 95) FROM Metric FACET service.name, service.version TIMESERIES SINCE 1 day ago
+Deploys|line|6|Server errors by version|SELECT filter(count(http.server.request.duration), WHERE numeric(http.response.status_code) >= 500) FROM Metric FACET service.name, service.version TIMESERIES SINCE 1 day ago
+Deploys|bar|12|Time by step, average (s)|SELECT average(duration.ms) / 1000 FROM Span WHERE deployment.name IS NOT NULL AND deployment.status IS NULL FACET name SINCE 1 week ago
 GraphQL|table|12|Operations|SELECT count(http.server.request.duration) AS 'requests', average(http.server.request.duration) * 1000 AS 'average ms', percentile(http.server.request.duration, 95) * 1000 AS 'p95 ms' FROM Metric WHERE graphql.root_field IS NOT NULL FACET service.name, graphql.root_field LIMIT 50 SINCE 1 day ago
 GraphQL|line|6|Time by stage (s)|SELECT average(graphql.stage.duration) FROM Metric FACET graphql.stage TIMESERIES
 GraphQL|bar|6|Errors by code|SELECT count(http.server.request.duration) FROM Metric WHERE graphql.error_code IS NOT NULL FACET service.name, graphql.error_code SINCE 1 day ago
@@ -73,7 +78,7 @@ GraphQL|table|6|SQL queries in one request|SELECT average(graphql.request.querie
 GraphQL|line|6|SQL statement time, 95th percentile (s)|SELECT percentile(db.client.operation.duration, 95) FROM Metric FACET service.name, db.operation.name TIMESERIES
 Traces|table|12|Slowest requests|SELECT duration.ms, service.name, name, request_id, trace.id FROM Span WHERE span.kind = 'server' AND service.name != 'nginx' AND duration.ms > 100 SINCE 1 day ago LIMIT 100
 Traces|line|6|At nginx, 95th percentile (ms)|SELECT percentile(duration.ms, 95) FROM Span WHERE service.name = 'nginx' FACET name TIMESERIES
-Traces|table|6|Steps that take the most time|SELECT sum(duration.ms) AS 'total ms', average(duration.ms) AS 'average ms', count(*) FROM Span WHERE span.kind != 'server' FACET service.name, name LIMIT 50 SINCE 1 day ago
+Traces|table|6|Steps that take the most time|SELECT sum(duration.ms) AS 'total ms', average(duration.ms) AS 'average ms', count(*) FROM Span WHERE span.kind != 'server' AND deployment.name IS NULL FACET service.name, name LIMIT 50 SINCE 1 day ago
 Contents|table|3|Accounts|SELECT latest(goblin.accounts) AS 'Goblin', latest(summit.accounts) AS 'Summit' FROM Metric SINCE 1 hour ago
 Contents|table|3|WhatUp|SELECT latest(whatup.accounts) AS 'accounts', latest(whatup.events) AS 'events', latest(whatup.attendances) AS 'going' FROM Metric SINCE 1 hour ago
 Contents|bar|3|Skindicate accounts|SELECT latest(skindicate.accounts) FROM Metric FACET origin SINCE 1 hour ago
