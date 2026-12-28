@@ -147,6 +147,16 @@ come only in minor releases, marked **Breaking** here.
   Ubuntu); `make NO_FFI=1` does without. The static
   tarball and the browser build can't load libraries, so there FFI reaches only the SQLite inside d6.
 
+## 2.6.3
+
+Released 2026-12-28. See the [release notes](docs/release-2.6.3.md) and
+[download packages](https://github.com/diamond-language/d6/releases/tag/v2.6.3).
+
+### Security
+
+- `d6-window`, the helper behind the `window` cut: a page shown in a frame can't call the app's d6 functions. It could before,
+  whichever site it came from. Install the new `d6-lang-window` package too.
+
 ## 2.6.2
 
 Released 2026-12-27. See the [release notes](docs/release-2.6.2.md) and
