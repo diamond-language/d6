@@ -1,5 +1,6 @@
 {
   "accounts": "0.1.0",
+  "app_scripts": "0.1.0",
   "active_record": "0.21.6",
   "arel": "0.35.14",
   "blobs": "0.2.0",

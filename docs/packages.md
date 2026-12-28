@@ -415,6 +415,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `active_record` | SQL repositories, models, validation, and migrations |
 | `active_social` | Follower relationships backed by ActiveRecord (not published) |
 | `active_tagging` | Normalized tags and tagging relationships (not published) |
+| `app_scripts` | Scripts to copy into an app: run its local stack, run its tests, generate GraphQL types |
 | `arel` | Immutable SQL builder with dialect visitors and a [prepared statement cache](databases.md#reusable-postgresql-and-mysql-statements) |
 | `blobs` | Content-addressed file storage for uploads: atomic writes, deduplication, type sniffing and a grace-period sweep |
 | `calls` | Voice and video calls: WebRTC signaling over WebSocket for rooms the app chooses, across gremlin workers |

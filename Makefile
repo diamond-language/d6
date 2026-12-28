@@ -771,6 +771,10 @@ test-accounts-package:
 test-graphql-server-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/graphql_server/test.sh
 
+.PHONY: test-app-scripts-package
+test-app-scripts-package: $(TARGET)
+	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/app_scripts/test.sh
+
 .PHONY: test-opentelemetry-package
 test-opentelemetry-package: $(TARGET)
 	DIAMOND_BIN=$(CURDIR)/$(BUILD_DIR)/d6 bash packages/opentelemetry/test.sh
@@ -1442,6 +1446,7 @@ test-integration:
 	$(MAKE) test-minitest-package
 	$(MAKE) test-stealth-package
 	$(MAKE) test-opentelemetry-package
+	$(MAKE) test-app-scripts-package
 	$(MAKE) test-graphql-server-package
 	$(MAKE) test-mysql-package
 	$(MAKE) test-postgresql-package
