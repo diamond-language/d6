@@ -156,11 +156,17 @@ class {{Name}}
     if command == nil then {{Name}}.print_mail else Heimdall::Mailer.command_sender(command, ENV["MAIL_FROM"] || "{{name}}@localhost") end
   end
 
+  def self.database() = ENV["DATABASE"] || "{{name}}.sqlite3"
+
+  # The mailer that sends. It runs on a thread of its own (see main.d6), because a mail service can
+  # take seconds to answer. The workers' mailers only queue.
+  def self.mailer() = AppState.new({{Name}}.database(), {{Name}}.sender()).mailer()
+
   # This worker's state. A test puts "database" and "mail_sender" in the context first.
   def self.state(context)
     if context["state"] == nil
-      database = context["database"] || ENV["DATABASE"] || "{{name}}.sqlite3"
-      sender = if context.has_key?("mail_sender") then context["mail_sender"] else {{Name}}.sender() end
+      database = context["database"] || {{Name}}.database()
+      sender = if context.has_key?("mail_sender") then context["mail_sender"] else :queue end
       context["state"] = AppState.new(database, sender)
     end
     context["state"]
@@ -196,9 +202,6 @@ class {{Name}}
       [404, {"Content-Type": "text/plain; charset=utf-8"}, "Not found\n"]
     end
   end
-
-  # Runs on every worker about once a second: sends the mail that is due.
-  def self.tick(context) = {{Name}}.state(context).mailer().deliver_due()
 
   # Middleware runs in the order listed, outermost first. SecurityHeaders
   # adds nosniff, frame and referrer headers the route did not set.

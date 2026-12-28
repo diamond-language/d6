@@ -32,9 +32,9 @@ def run_tests()
     result["data"]["signUp"]
   end
 
-  # The token in the newest message, after the tick has sent it.
+  # The token in the newest message, once it has been sent.
   def mailed_token(context)
-    {{Name}}.tick(context)
+    {{Name}}.state(context).mailer().deliver_due()
     body = context["sent"][-1]["body"]
     Regexp.new("\\): ([a-z_]+[0-9a-f]{64})").match(body)[1]
   end
@@ -82,7 +82,7 @@ def run_tests()
   def test_password_reset_signs_out_everywhere()
     context = fresh_context()
     token = sign_up(context)["token"]
-    {{Name}}.tick(context)
+    {{Name}}.state(context).mailer().deliver_due()
     asked = query(context, "mutation { requestPasswordReset(email: \"ada@example.com\") }")
     Minitest.assert(asked["data"]["requestPasswordReset"])
     reset = mailed_token(context)
@@ -97,7 +97,7 @@ def run_tests()
     context = fresh_context()
     result = query(context, "mutation { requestPasswordReset(email: \"nobody@example.com\") }")
     Minitest.assert(result["data"]["requestPasswordReset"])
-    {{Name}}.tick(context)
+    {{Name}}.state(context).mailer().deliver_due()
     Minitest.assert_equal(0, context["sent"].length())
   end
 

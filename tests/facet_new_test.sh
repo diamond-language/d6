@@ -150,6 +150,12 @@ reply="$(curl -s --max-time 10 "http://127.0.0.1:$port/graphql" \
 token="$(grep -oE 'ust_[0-9a-f]{64}' <<<"$reply")" || fail "graphql --auth signUp: $reply"
 reply="$(curl -s --max-time 5 "http://127.0.0.1:$port/graphql" -H "authorization: Bearer $token" -d '{"query": "{ me { name } }"}')"
 [[ "$reply" == '{"data":{"me":{"name":"Ada"}}}' ]] || fail "graphql --auth me: $reply"
+# The mail thread prints the verification message within a couple of seconds.
+for _ in {1..50}; do
+    grep -q "^mail to ada@example.com" "$work/demo_auth.log" && break
+    sleep 0.1
+done
+grep -q "^mail to ada@example.com" "$work/demo_auth.log" || fail "graphql --auth sent no mail"
 stop_server
 ok
 
