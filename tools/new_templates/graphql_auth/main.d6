@@ -7,5 +7,6 @@ require "lib/{{name}}"
 port = ENV["PORT"] == nil ? 8080 : ENV["PORT"].to_i()
 host = ENV["HOST"] == nil ? "127.0.0.1" : ENV["HOST"]
 puts("{{name}} serving GraphQL at http://#{host}:#{port}/graphql")
-# The tick sends queued mail (reset and verification messages) about once a second.
-gremlin_serve(port, {{Name}}.call, host: host, tick_interval: 1.0, on_tick: {{Name}}.tick)
+# Sends queued mail (reset and verification messages) while the workers answer requests.
+Heimdall::Mailer.start({{Name}}.mailer)
+gremlin_serve(port, {{Name}}.call, host: host)

@@ -1,6 +1,6 @@
 module Heimdall
-  ## A mail outbox. A request never sends mail itself: it adds a row to `mail_outbox`, and a
-  ## worker calls `deliver_due`, so a slow or broken mail service can't hold up a request.
+  ## A mail outbox. A request never sends mail itself: it adds a row to `mail_outbox`, and
+  ## the mail thread (`Mailer.start`) sends it, so a slow or broken mail service can't hold up a request.
   ## Failed messages are retried with growing pauses (1, 4, 9, ... minutes), then dropped
   ## after `max_attempts`.
   ##
@@ -67,8 +67,8 @@ module Heimdall
     end
 
     ## Sends up to 20 due messages, oldest first, and returns how many were sent. Each message
-    ## is claimed before sending, so several workers never send the same one. Call it from a
-    ## worker tick, such as a recurring `jobs` job:
+    ## is claimed before sending, so several workers never send the same one. `start` calls it on a
+    ## thread of its own; a recurring `jobs` job can too:
     ##
     ## ```ruby
     ## require_cut "heimdall"
@@ -84,13 +84,14 @@ module Heimdall
     ## mailer.deliver_due()   # => 1
     ## mailer.deliver_due()   # => 0
     ## ```
-    def deliver_due(now = nil)
+    def deliver_due(now = nil, token = nil)
       if !self.sends?() then return 0 end
       at = if now == nil then Heimdall.now() else now end
       repo = @store.repo()
       sent = 0
       due = repo.all(@schema.query().where(@schema.column("next_attempt_at").lteq(at)).order_by("created_at").limit(20))
       due.each() do |row|
+        if !Mailer.wait(0, token) then return sent end
         attempts = row["attempts"] + 1
         claim = @schema.query().where({"id": row["id"], "next_attempt_at": row["next_attempt_at"]})
         if repo.update_all(claim, {"attempts": attempts, "next_attempt_at": at + 60 * attempts * attempts}) == 1
@@ -113,6 +114,95 @@ module Heimdall
         end
       end
       sent
+    end
+
+    ## Sends the mail on a thread of its own, for as long as the program runs, and returns the
+    ## thread. Mail services can take seconds to answer. A worker that calls `deliver_due` itself
+    ## answers no requests meanwhile, so start this before the server instead and give the
+    ## workers' own mailers the `:queue` sender.
+    ##
+    ## `build` runs on the new thread and returns its Mailer, on a database connection of its own.
+    ## It can't use variables from around it. A pass that fails is logged, and the next one
+    ## builds a new mailer. Passes are `seconds` apart. `after`, if given, runs after each one,
+    ## such as `OpenTelemetry.tick`.
+    ##
+    ## With a `token` from the `cancellation` cut, the thread ends once that is cancelled, after the
+    ## message it is sending. A program that runs on after its server stops needs one, since d6 waits
+    ## for its threads before it exits.
+    ##
+    ## ```ruby
+    ## require_cut "heimdall"
+    ##
+    ## def build_mailer()
+    ##   store = Heimdall::Store.new(Mjolnir::Repo.new(Mjolnir.open_sqlite("shop.sqlite3")), :int)
+    ##   Heimdall::Mailer.new(store, Heimdall::Mailer.directory_sender("tmp/mail"))
+    ## end
+    ## ```
+    def self.start(build, seconds: Int = 2, after = nil, token = nil) -> Thread
+      Thread.new(Mailer.run, build, seconds, after, token)
+    end
+
+    def self.run(build, seconds: Int, after, token)
+      mailer = nil
+      running = true
+      while running
+        mailer = Mailer.pass(mailer, build, token)
+        Mailer.finish_pass(after)
+        running = Mailer.wait(seconds, token)
+      end
+      if mailer != nil then mailer.close() end
+      nil
+    end
+
+    def self.finish_pass(after)
+      if after == nil then return nil end
+      begin
+        after()
+      rescue error: StandardError
+        STDERR.puts("heimdall: the mail thread's after failed: #{error.class()}: #{error.message()}")
+      end
+      nil
+    end
+
+    # Whether to go on: false once the token is cancelled, which also ends the wait.
+    def self.wait(seconds: Int, token) -> Bool
+      begin
+        if token != nil
+          token.sleep(seconds)
+        elsif seconds > 0
+          sleep(seconds)
+        end
+        true
+      rescue StandardError
+        false
+      end
+    end
+
+    # Sends what is due and returns the mailer for the next pass, or nil when that needs a new one.
+    def self.pass(mailer, build, token)
+      begin
+        if mailer == nil then mailer = build() end
+        mailer.deliver_due(nil, token)
+        mailer
+      rescue error: StandardError
+        problem = "#{error.class()}: #{error.message()}"
+        if mailer == nil
+          STDERR.puts("heimdall: the mail thread could not start: #{problem}")
+        else
+          mailer.log("error", "mail.pass_failed", {"error": problem})
+          mailer.close()
+        end
+        nil
+      end
+    end
+
+    # Closes the database connection, which may already be unusable.
+    def close()
+      begin
+        @store.repo().db().close()
+      rescue StandardError
+        nil
+      end
     end
 
     def log(level, event, fields)

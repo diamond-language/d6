@@ -1,5 +1,6 @@
 require_cut "sqlite3"
 require_cut "postgresql"
+require_cut "cancellation"
 require "../../packages/heimdall/lib/heimdall"
 require "../../lib/minitest"
 
@@ -73,6 +74,25 @@ end
 def token_from(body)
   match = Regexp.new("usable once\\): ([a-z_]+[0-9a-f]{64})").match(body)
   if match == nil then Regexp.new("three days\\): ([a-z_]+[0-9a-f]{64})").match(body)[1] else match[1] end
+end
+
+# A thread can't use the test's variables, so both sides work out this directory.
+def mail_test_dir() = "/tmp/heimdall-mail-#{Process.pid()}"
+
+def build_thread_mailer()
+  dir = mail_test_dir()
+  store = Heimdall::Store.new(Mjolnir::Repo.new(Mjolnir.open_sqlite("#{dir}/app.sqlite3")), :int)
+  Heimdall::Mailer.new(store, Heimdall::Mailer.directory_sender("#{dir}/sent"))
+end
+
+def count_pass() = File.write("#{mail_test_dir()}/passes", "one")
+
+def wait_for(&block)
+  100.times() do
+    if block() then return nil end
+    sleep(0.1)
+  end
+  raise "waited ten seconds for the mail thread"
 end
 
 def run_tests()
@@ -367,6 +387,27 @@ def run_tests()
       def build() = Heimdall::Housekeeping.new(bad[0], bad[1])
       Minitest.assert_raises[ArgumentError](build)
     end
+  end
+
+  suite.test("the mail thread sends what workers queue, and starts over after a failure") do
+    dir = mail_test_dir()
+    Dir.mkdir_p(dir)
+    db = Mjolnir.open_sqlite("#{dir}/app.sqlite3")
+    queue = Heimdall::Mailer.new(Heimdall::Store.new(Mjolnir::Repo.new(db), :int), :queue)
+    source = Cancellation::Source.new()
+    # The outbox isn't there yet, so the first pass fails.
+    thread = Heimdall::Mailer.start(build_thread_mailer, seconds: 1, after: count_pass, token: source.token())
+    wait_for() do File.exist?("#{dir}/passes") end
+    Mjolnir::Migrations.run(db, [["001", Heimdall::Migrations.statements("sqlite", :int, {})]])
+    queue.enqueue("ada@example.com", "Hello", "From a worker")
+    Minitest.assert_equal(0, queue.deliver_due())
+    wait_for() do File.directory?("#{dir}/sent") && Dir.entries("#{dir}/sent").length() == 1 end
+    message = JSON.parse(File.read("#{dir}/sent/#{Dir.entries("#{dir}/sent")[0]}"))
+    Minitest.assert_equal(["ada@example.com", "From a worker"], [message["to"], message["body"]])
+    source.cancel()
+    thread.join()
+    db.close()
+    Dir.delete_tree(dir)
   end
 
   suite.run!()

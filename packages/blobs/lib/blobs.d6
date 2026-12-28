@@ -1,3 +1,4 @@
 # blobs: content-addressed files for uploads. See README.md.
 require "./blobs/sniff"
 require "./blobs/store"
+require "./blobs/metadata"

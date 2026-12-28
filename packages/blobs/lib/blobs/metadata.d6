@@ -1,0 +1,147 @@
+module Blobs
+
+  ## A picture's bytes without the notes cameras and editors leave in it: where and when it was
+  ## taken, which camera took it, and anything after the picture's end. A phone writes the place
+  ## into every photo, so clean an upload before anyone else can download it. The picture itself
+  ## is never decoded, so it loses no quality; its color profile and which way up it goes stay.
+  ##
+  ## It cleans JPEG, PNG and WebP. Bytes of any other type, HEIC photos and videos among them,
+  ## come back as they are. The answer is `nil` when a JPEG, PNG or WebP is too damaged to
+  ## clean: refuse such an upload.
+  ##
+  ## ```ruby
+  ## require_cut "blobs"
+  ##
+  ## def chunk(kind, body) = [body.bytesize()].pack("N") + kind + body + "sum."
+  ## start = [137].pack("C") + "PNG\r\n" + [26].pack("C") + "\n"
+  ## photo = start + chunk("tEXt", "taken at home") + chunk("IDAT", "pixels") + chunk("IEND", "")
+  ## Blobs.without_metadata(photo).include?("home")    # => false
+  ## Blobs.without_metadata(photo).include?("pixels")  # => true
+  ## Blobs.without_metadata("%PDF-1.7")                # => "%PDF-1.7"
+  ## Blobs.without_metadata(start + "cut short")       # => nil
+  ## ```
+  def self.without_metadata(bytes: String) -> String | Nil
+    case Blobs.sniff(bytes)
+    when "image/jpeg" then Metadata.jpeg(bytes)
+    when "image/png" then Metadata.png(bytes)
+    when "image/webp" then Metadata.webp(bytes)
+    else bytes
+    end
+  end
+
+  # How each format is taken apart, for Blobs.without_metadata.
+  module Metadata
+    JPEG_START = [0xFF, 0xD8].pack("C*")
+    JPEG_END = [0xFF, 0xD9].pack("C*")
+    # Written by editors and cameras for programs, never needed to show the picture.
+    PNG_NOTES = ["eXIf", "tEXt", "zTXt", "iTXt", "tIME"]
+
+    def self.jpeg(bytes: String) -> String | Nil
+      size = bytes.bytesize()
+      head = []
+      orientation = 1
+      at = 2
+      while at + 4 <= size && bytes.getbyte(at) == 0xFF
+        marker = bytes.getbyte(at + 1)
+        # Any number of 0xFF may stand before a marker.
+        if marker == 0xFF
+          at += 1
+          next
+        end
+        if marker == 0xDA
+          # The scans. Data inside them never holds an end marker, so the first one ends the picture;
+          # what follows can be a second picture with metadata of its own.
+          scans = bytes.byteslice(at, size - at)
+          # One without an end marker was cut short, and gets one: most of it still shows.
+          pieces = scans.split(JPEG_END)
+          turned = if orientation == 1 then "" else Metadata.orientation_segment(orientation) end
+          return JPEG_START + turned + head.join("") + pieces[0] + JPEG_END
+        end
+        length = bytes.byteslice(at + 2, 2).unpack1("n")
+        if length < 2 || at + 2 + length > size then return nil end
+        segment = bytes.byteslice(at, 2 + length)
+        if marker == 0xE1 then orientation = Metadata.orientation(segment) || orientation end
+        if Metadata.keep_segment?(marker, segment) then head.push(segment) end
+        at += 2 + length
+      end
+      nil
+    end
+
+    # Everything needed to decode it, plus the color profile and Adobe's color transform.
+    def self.keep_segment?(marker: Int, segment: String) -> Bool
+      if marker == 0xE2 then return segment.byteslice(4, 11) == "ICC_PROFILE" end
+      if marker >= 0xE0 && marker <= 0xEF then return marker == 0xE0 || marker == 0xEE end
+      marker != 0xFE
+    end
+
+    # The orientation, 1 to 8, in an Exif segment, or nil.
+    def self.orientation(segment: String) -> Int | Nil
+      if segment.bytesize() < 18 || segment.byteslice(4, 4) != "Exif" then return nil end
+      tiff = segment.byteslice(10, segment.bytesize() - 10)
+      little = tiff.byteslice(0, 2) == "II"
+      short = if little then "v" else "n" end
+      long = if little then "V" else "N" end
+      directory = tiff.byteslice(4, 4).unpack1(long)
+      if directory + 2 > tiff.bytesize() then return nil end
+      count = tiff.byteslice(directory, 2).unpack1(short)
+      count.times() do |number|
+        entry = directory + 2 + number * 12
+        if entry + 12 > tiff.bytesize() then return nil end
+        if tiff.byteslice(entry, 2).unpack1(short) == 0x0112
+          value = tiff.byteslice(entry + 8, 2).unpack1(short)
+          return if value >= 1 && value <= 8 then value else nil end
+        end
+      end
+      nil
+    end
+
+    # An Exif segment that holds only the orientation.
+    def self.orientation_segment(orientation: Int) -> String
+      tiff = "MM" + [42].pack("n") + [8].pack("N") + [1, 0x0112, 3].pack("n*") + [1].pack("N") + [orientation, 0].pack("n*") + [0].pack("N")
+      body = "Exif" + [0, 0].pack("C*") + tiff
+      [0xFF, 0xE1].pack("C*") + [body.bytesize() + 2].pack("n") + body
+    end
+
+    def self.png(bytes: String) -> String | Nil
+      size = bytes.bytesize()
+      kept = [bytes.byteslice(0, 8)]
+      at = 8
+      while at + 12 <= size
+        length = bytes.byteslice(at, 4).unpack1("N")
+        kind = bytes.byteslice(at + 4, 4)
+        if at + 12 + length > size then return nil end
+        if !PNG_NOTES.include?(kind) then kept.push(bytes.byteslice(at, 12 + length)) end
+        if kind == "IEND" then return kept.join("") end
+        at += 12 + length
+      end
+      nil
+    end
+
+    def self.webp(bytes: String) -> String | Nil
+      if bytes.bytesize() < 20 then return nil end
+      ends = 8 + bytes.byteslice(4, 4).unpack1("V")
+      if ends > bytes.bytesize() then return nil end
+      kept = ["WEBP"]
+      at = 12
+      while at + 8 <= ends
+        kind = bytes.byteslice(at, 4)
+        length = bytes.byteslice(at + 4, 4).unpack1("V")
+        # Chunks are padded to an even length.
+        whole = 8 + length + length % 2
+        # Some programs leave out the padding after the last one.
+        unpadded = whole == 9 + length && at + 8 + length == ends
+        if at + whole > ends && !unpadded then return nil end
+        chunk = if unpadded then bytes.byteslice(at, 8 + length) + [0].pack("C") else bytes.byteslice(at, whole) end
+        # The header's flags say which chunks to expect; 8 is Exif and 4 is XMP.
+        if kind == "VP8X" && length >= 10
+          flags = chunk.getbyte(8) & (0xFF - 12)
+          chunk = chunk.byteslice(0, 8) + [flags].pack("C") + chunk.byteslice(9, whole - 9)
+        end
+        if kind != "EXIF" && kind != "XMP " then kept.push(chunk) end
+        at += whole
+      end
+      body = kept.join("")
+      if body.bytesize() < 12 then nil else "RIFF" + [body.bytesize()].pack("V") + body end
+    end
+  end
+end
