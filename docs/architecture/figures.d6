@@ -158,11 +158,11 @@ def production()
   d.arrow([170, 350, 253, 350])
   d.arrow([170, 444, 253, 444])
   d.label(211, 154, "HTTPS")
-  apps = [["Skindicate", "4 workers, port 18250", "+ skin files"], ["Goblin", "port 18230", "files inside"], ["Pheint", "port 18200, JIT on", "+ replay files"],
-    ["Summit", "port 18240", "files inside"], ["WhatUp", "port 18260", "+ photo files"], ["Registry", "port 18120", "+ cut archives"]]
+  apps = [["Skindicate", "4 workers", "+ skin files"], ["Goblin", "", "files inside"], ["Pheint", "JIT on", "+ replay files"],
+    ["Summit", "", "files inside"], ["WhatUp", "", "+ photo files"], ["Registry", "", "+ cut archives"]]
   apps.each_with_index() do |app, i|
     y = 60 + i * 78
-    d.box(490, y, 170, 52, app[0], [app[1]], if i < 5 then "key" else "box" end)
+    d.box(490, y, 170, 52, app[0], if app[1] == "" then [] else [app[1]] end, if i < 5 then "key" else "box" end)
     d.box(725, y, 125, 52, "SQLite", [app[2]])
     d.arrow([405, 126 + i * 58, 445, 126 + i * 58, 445, y + 26, 488, y + 26])
     d.arrow([660, y + 26, 723, y + 26])
@@ -173,9 +173,9 @@ def production()
   d.label(410, 558, "joining a call")
   d.arrow([660, 630, 690, 630, 690, 566, 662, 566])
   d.arrow([95, 130, 95, 60, 12, 60, 12, 580, 488, 580], "d")
-  d.label(130, 572, "sound and pictures, UDP 49200", "start")
+  d.label(130, 572, "sound and pictures, over UDP", "start")
   d.arrow([12, 580, 12, 630, 488, 630], "d")
-  d.label(130, 622, "when UDP is blocked, port 3478", "start")
+  d.label(130, 622, "when UDP is blocked", "start")
   d.box(725, 540, 125, 114, "Nightly backups", ["databases and", "file folders, in", "/var/backups"])
   d.arrow([787, 502, 787, 538])
   d.box(940, 130, 140, 64, "New Relic", ["metrics, traces"], "out")
