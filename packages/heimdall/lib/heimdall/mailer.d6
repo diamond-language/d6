@@ -84,13 +84,14 @@ module Heimdall
     ## mailer.deliver_due()   # => 1
     ## mailer.deliver_due()   # => 0
     ## ```
-    def deliver_due(now = nil)
+    def deliver_due(now = nil, token = nil)
       if !self.sends?() then return 0 end
       at = if now == nil then Heimdall.now() else now end
       repo = @store.repo()
       sent = 0
       due = repo.all(@schema.query().where(@schema.column("next_attempt_at").lteq(at)).order_by("created_at").limit(20))
       due.each() do |row|
+        if !Mailer.wait(0, token) then return sent end
         attempts = row["attempts"] + 1
         claim = @schema.query().where({"id": row["id"], "next_attempt_at": row["next_attempt_at"]})
         if repo.update_all(claim, {"attempts": attempts, "next_attempt_at": at + 60 * attempts * attempts}) == 1
@@ -123,7 +124,11 @@ module Heimdall
     ## `build` runs on the new thread and returns its Mailer, on a database connection of its own.
     ## It can't use variables from around it. A pass that fails is logged, and the next one
     ## builds a new mailer. Passes are `seconds` apart. `after`, if given, runs after each one,
-    ## such as `OpenTelemetry.tick`. The thread ends once `token`, from the `cancellation` cut, is cancelled.
+    ## such as `OpenTelemetry.tick`.
+    ##
+    ## With a `token` from the `cancellation` cut, the thread ends once that is cancelled, after the
+    ## message it is sending. A program that runs on after its server stops needs one, since d6 waits
+    ## for its threads before it exits.
     ##
     ## ```ruby
     ## require_cut "heimdall"
@@ -141,7 +146,7 @@ module Heimdall
       mailer = nil
       running = true
       while running
-        mailer = Mailer.pass(mailer, build)
+        mailer = Mailer.pass(mailer, build, token)
         Mailer.finish_pass(after)
         running = Mailer.wait(seconds, token)
       end
@@ -162,7 +167,11 @@ module Heimdall
     # Whether to go on: false once the token is cancelled, which also ends the wait.
     def self.wait(seconds: Int, token) -> Bool
       begin
-        if token == nil then sleep(seconds) else token.sleep(seconds) end
+        if token != nil
+          token.sleep(seconds)
+        elsif seconds > 0
+          sleep(seconds)
+        end
         true
       rescue StandardError
         false
@@ -170,10 +179,10 @@ module Heimdall
     end
 
     # Sends what is due and returns the mailer for the next pass, or nil when that needs a new one.
-    def self.pass(mailer, build)
+    def self.pass(mailer, build, token)
       begin
         if mailer == nil then mailer = build() end
-        mailer.deliver_due()
+        mailer.deliver_due(nil, token)
         mailer
       rescue error: StandardError
         problem = "#{error.class()}: #{error.message()}"

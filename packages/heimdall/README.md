@@ -106,6 +106,9 @@ gremlin_serve(8080, handler)
 The workers' own mailers then only queue: give them the `:queue` sender. Calling `mailer.deliver_due()` from a
 worker's tick works too, but that worker answers no requests until each message is sent.
 
+A program that does more after `gremlin_serve` returns should give `start` a `token:` from the `cancellation` cut and
+cancel it then: d6 waits for every thread before it exits.
+
 An app with several kinds of account builds one Realm per kind. Each needs its
 own sessions table and token prefix; the realms share the rest. For example,
 Pheint has developers (`pdt_`) and players (`ppt_`).
