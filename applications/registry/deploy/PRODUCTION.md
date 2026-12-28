@@ -1483,3 +1483,29 @@ d6 main `a41b4044` (#866). The archive SHA-256s are, in that order,
 (`~/diamond-registry-backups/cutbackup-2026-12-28-043339-pre-accounts-app_scripts-graphql_server-opentelemetry`). We shredded the
 local file and revoked credential 132 (30 minutes, publishing only these cuts) immediately after publication. The archives were
 verified after upload, and `tools/verify_registry_launch.d6` passed for all 46 public cuts.
+
+On 2026-12-28 UTC we published these cuts from d6 main `5bb945c0` (#867), with their archive SHA-256s:
+
+- `http` 0.2.15: `446b6991b50c9a8a7363e0cf6a3abd6ebafbff93b4f5aafee3929dcad5de4489`
+- `heimdall` 0.3.1: `53263b19150e65ddb4f5f9ff2d3a09fd51b40c597534add374a1249100541559`
+- `stealth` 0.1.1: `801b3aae345f3492c26317b62157bd5570a06cff469e68f44c952d0778bf4f84`
+
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-28-072410-pre-heimdall-http-stealth`). We shredded the local file and revoked credential
+133 immediately after publication. All 46 public cuts resolved, matched their digests and loaded afterwards.
+
+On 2026-12-28 UTC we published these cuts from d6 main `cedee974` (#868), with their archive SHA-256s:
+
+- `blobs` 0.2.1: `fe843ddcf7789f74aabf2aa8ab65f3a802d1e6213a858ec3ed14390ad53b4821`
+- `calls` 0.4.1: `af95350e5e83f2a95829cfe5c0f47608120941961fed505d0a38ffa545a7f9ec`
+- `mysql` 1.2.0: `8928d2445c542eec1caa70d67b88e88570900b06ff2a7bad2b954798624b8306`
+- `postgresql` 1.1.1: `6bbfb5caeda5ebddf4b0d21381c34fbc9dc26379edc6c87ef4eaf16bc0d2dc30`
+- `deploy` 0.6.1: `258f4d148d0ff382095f5dc273a821ed60c010dc49817e800d1cae5fdb54aceb`
+- `heimdall` 0.3.2: `b7501cf24329adbbc0a5bbb6f5141e1f074e09cd943c8a9bc922667596a99baf`
+- `logger` 0.6.8: `d616563eaa4246a3c4f8e91fa464f3088ae014df1c41b40ef66246631fc9d32e`
+- `live` 0.2.2: `65679bda0ff811826894dc4adb8f779d40f760894c4b3ff2490f2a695cb6aa20`
+- `window` 0.1.1: `2a77d000d93e98ed6008c77d44e38997dfeae44d999da912d37cef01cd3d13fc`
+
+The pre-publication snapshot passed restore verification
+(`~/diamond-registry-backups/cutbackup-2026-12-28-075635-pre-heimdall-logger-blobs-live-calls-deploy-mysql-postgresql-window`). We shredded the local file and revoked credential
+134 immediately after publication. All 46 public cuts resolved, matched their digests and loaded afterwards.
