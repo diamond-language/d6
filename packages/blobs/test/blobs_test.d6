@@ -57,6 +57,52 @@ def run_tests()
     Minitest.assert_nil(Blobs.refusal(zip(), 100, ["application/zip"]))
   end
 
+  def bytes(*numbers) = numbers.pack("C*")
+  def segment(marker, body) = bytes(0xFF, marker) + [body.bytesize() + 2].pack("n") + body
+
+  # As much of a JPEG as a phone writes: Exif with an orientation and a place, a color profile, and a
+  # second picture after the end. It is cleaned by its structure, so the picture itself can be nonsense.
+  def phone_jpeg(orientation = 6)
+    tiff = "II" + [42].pack("v") + [8].pack("V") + [2].pack("v") +
+      [0x010F, 2].pack("v*") + [4].pack("V") + "Fone" +
+      [0x0112, 3].pack("v*") + [1].pack("V") + [orientation, 0].pack("v*") + [0].pack("V") + "SECRET-PLACE"
+    exif = segment(0xE1, "Exif" + bytes(0, 0) + tiff)
+    bytes(0xFF, 0xD8) + segment(0xE0, "JFIF" + bytes(0)) + exif + segment(0xE2, "ICC_PROFILE" + bytes(0) + "colors") +
+      segment(0xE2, "MPF" + bytes(0) + "SECRET-LIST") + segment(0xFE, "SECRET-NOTE") + segment(0xDB, "tables") +
+      bytes(0xFF, 0xDA, 0, 4, 1, 2) + "picture" + bytes(0xFF, 0, 200) + bytes(0xFF, 0xD9) +
+      bytes(0xFF, 0xD8) + exif + bytes(0xFF, 0xD9)
+  end
+
+  suite.test("a JPEG loses its notes and keeps its picture") do
+    clean = Blobs.without_metadata(phone_jpeg(6))
+    ["SECRET", "Fone"].each() do |gone| Minitest.assert(!clean.include?(gone), gone) end
+    ["JFIF", "ICC_PROFILE", "tables", "picture"].each() do |kept| Minitest.assert_equal(2, clean.split(kept).length(), kept) end
+    Minitest.assert_equal(6, Blobs::Metadata.orientation(clean.byteslice(2, 36)))
+    Minitest.assert_equal(clean, Blobs.without_metadata(clean))
+    Minitest.assert(!Blobs.without_metadata(phone_jpeg(1)).include?("Exif"))
+    Minitest.assert_nil(Blobs.without_metadata(phone_jpeg().byteslice(0, 60)))
+    # Cut short in the picture itself, and with spare 0xFF bytes between its parts.
+    whole = bytes(0xFF, 0xD8, 0xFF) + segment(0xDB, "tables") + bytes(0xFF, 0xDA, 0, 4, 1, 2) + "pict"
+    Minitest.assert_equal(bytes(0xFF, 0xD8) + segment(0xDB, "tables") + bytes(0xFF, 0xDA, 0, 4, 1, 2) + "pict" + bytes(0xFF, 0xD9),
+      Blobs.without_metadata(whole))
+  end
+
+  suite.test("a PNG and a WebP lose their notes too, and other files are left alone") do
+    def chunk(kind, body) = [body.bytesize()].pack("N") + kind + body + "csum"
+    start = bytes(137) + "PNG" + bytes(13, 10, 26, 10)
+    noted = start + chunk("IHDR", "head") + chunk("tEXt", "SECRET") + chunk("eXIf", "SECRET") + chunk("IDAT", "data") + chunk("IEND", "") + "SECRET"
+    Minitest.assert_equal(start + chunk("IHDR", "head") + chunk("IDAT", "data") + chunk("IEND", ""), Blobs.without_metadata(noted))
+
+    def riff(kind, body) = kind + [body.bytesize()].pack("V") + body + (if body.bytesize() % 2 == 1 then bytes(0) else "" end)
+    def webp(body) = "RIFF" + [body.bytesize() + 4].pack("V") + "WEBP" + body
+    header = bytes(0, 0, 0, 1, 0, 0, 1, 0, 0)
+    clean = webp(riff("VP8X", bytes(0x30) + header) + riff("VP8 ", "odd"))
+    dirty = webp(riff("VP8X", bytes(0x3C) + header) + riff("VP8 ", "odd") + riff("EXIF", "SECRET") + riff("XMP ", "SECRET"))
+    Minitest.assert_equal(clean, Blobs.without_metadata(dirty))
+    Minitest.assert_equal(webp(riff("VP8 ", "odd")), Blobs.without_metadata(webp("VP8 " + [3].pack("V") + "odd")))
+    ["GIF89a...", zip(), "plain text", ""].each() do |other| Minitest.assert_equal(other, Blobs.without_metadata(other)) end
+  end
+
   suite.test("put stores bytes under their SHA-256 and get reads them back") do
     store = fresh_store()
     stored = store.put(png())

@@ -67,6 +67,20 @@ end
 
 Raise gremlin's body limit to match (`limits: {"body_bytes": 8 * 1024 * 1024}`; it is 1 MiB by default).
 
+### Photos
+
+A phone writes where it was into every photo it takes. Take that out before anyone else can download the file:
+
+<!-- doc-check: skip -->
+```ruby
+clean = Blobs.without_metadata(bytes)
+if clean == nil then return App.error(422, "BAD_USER_INPUT", "that picture is damaged") end
+stored = App.store(context).put(clean)
+```
+
+It cleans JPEG, PNG and WebP by their structure, so the picture loses no quality. Everything else comes back as it was,
+including HEIC photos and videos, which can hold a place too.
+
 ### Serving files
 
 `store.path(sha256)` is the full path and `store.relative_path(sha256)` the part below the

@@ -1,7 +1,7 @@
 {
   "active_record": "0.21.6",
   "arel": "0.35.14",
-  "blobs": "0.1.1",
+  "blobs": "0.2.0",
   "calls": "0.4.0",
   "cancellation": "0.7.5",
   "cookies": "0.2.11",
@@ -14,7 +14,7 @@
   "graphsql": "0.2.8",
   "gtk4": "0.4.0",
   "gremlin": "0.5.17",
-  "heimdall": "0.2.2",
+  "heimdall": "0.3.0",
   "http": "0.2.14",
   "html": "0.1.4",
   "jobs": "0.2.6",

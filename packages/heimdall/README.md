@@ -89,7 +89,22 @@ queues messages and another process delivers them, such as a timer job with
 its own Mailer on the same table. `Mailer.log_sender(logger)` and
 `Mailer.directory_sender(dir)` help in development. A sender is any function
 that takes the outbox row and returns true once the message is handed off.
-Call `mailer.deliver_due()` from a worker tick.
+
+Mail services can take seconds to answer, so send from a thread of its own. Start it before the server:
+
+<!-- doc-check: skip -->
+```ruby
+def build_mailer()
+  store = Heimdall::Store.new(Mjolnir::Repo.new(Mjolnir.open_sqlite("shop.sqlite3")), :int)
+  Heimdall::Mailer.new(store, Heimdall::Mailer.command_sender("sendmail -t", "Shop <hello@shop.example>"))
+end
+
+Heimdall::Mailer.start(build_mailer)
+gremlin_serve(8080, handler)
+```
+
+The workers' own mailers then only queue: give them the `:queue` sender. Calling `mailer.deliver_due()` from a
+worker's tick works too, but that worker answers no requests until each message is sent.
 
 An app with several kinds of account builds one Realm per kind. Each needs its
 own sessions table and token prefix; the realms share the rest. For example,

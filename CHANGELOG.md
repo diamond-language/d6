@@ -11,6 +11,8 @@ come only in minor releases, marked **Breaking** here.
 
 - The `deploy` cut 0.6.0 reports each deploy and rollback to the service's OpenTelemetry endpoint as a trace, with a timed
   step for each part and whether it succeeded. The service itself reports its full commit and d6 version.
+- `blobs` 0.2.0: `Blobs.without_metadata` takes the place, time and camera out of a JPEG, PNG or WebP without touching the picture.
+- `heimdall` 0.3.0: `Heimdall::Mailer.start` sends mail on a thread of its own, so a slow mail service holds up no requests.
 
 ## 3.0.0-rc2
 
