@@ -1,0 +1,7 @@
+require_cut "graphql"
+require_cut "heimdall"
+require_cut "logger"
+require_cut "opentelemetry"
+require_cut "rack"
+require "./graphql_server/routes"
+require "./graphql_server/server"

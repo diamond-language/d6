@@ -427,6 +427,7 @@ published: `active_auth`, `active_discussion`, `active_karma`, `active_social`,
 | `div` | Compile view templates into d6 source |
 | `ffi` | Call functions in C libraries |
 | `graphql` | GraphQL schema, query execution, and a `POST /graphql` endpoint |
+| `graphql_server` | The server around a GraphQL API with accounts: routes, sign-in, rate limits, a request log and OpenTelemetry |
 | `graphsql` | GraphQL-aware SQL selection and association preloading |
 | `gremlin` | Concurrent fiber-based HTTP server with [keep-alive and timing events](networking.md#gremlin-http-and-timing) |
 | `http` | HTTP server and client with reusable sessions and [custom transports](networking.md#http-and-websocket-client-transports) |

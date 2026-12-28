@@ -15,6 +15,9 @@ come only in minor releases, marked **Breaking** here.
 - `heimdall` 0.3.0: `Heimdall::Mailer.start` sends mail on a thread of its own, so a slow mail service holds up no requests.
 - `accounts` 0.1.0, a new cut: the browser side of `heimdall`, with a session, a GraphQL client and the pages for signing in and up,
   a forgotten password and verifying an email. It holds React files for a web app to copy.
+- `graphql_server` 0.1.0, a new cut: the server around a GraphQL API with accounts. `GraphQL::Server` signs in, rate limits, logs and
+  measures each request, and serves the schema, a health check and routes of the app's own. `facet new graphql --auth` uses it.
+- `opentelemetry` 0.3.0: `OpenTelemetry.configure_app` names the service, its environment and the release it runs from.
 
 ## 3.0.0-rc2
 

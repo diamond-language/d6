@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "dependencies": {
     "graphql": {"registry": "https://cuts.rolld6.codes", "version": "^0.4.0"},
+    "graphql_server": {"registry": "https://cuts.rolld6.codes", "version": "^0.1.0"},
+    "logger": {"registry": "https://cuts.rolld6.codes", "version": "^0.6.7"},
     "gremlin": {"registry": "https://cuts.rolld6.codes", "version": "^0.5.11"},
     "rack": {"registry": "https://cuts.rolld6.codes", "version": "^0.4.0"},
     "mjolnir": {"registry": "https://cuts.rolld6.codes", "version": "^0.7.0"},

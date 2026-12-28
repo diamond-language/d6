@@ -1,0 +1,280 @@
+module GraphQL
+  ## The server around a GraphQL API whose accounts are `heimdall`'s. It answers `POST /graphql`,
+  ## `GET /schema.graphql` and `GET /health`, and any routes of the app's own. Every GraphQL request
+  ## is held to the rate limits, signed in and logged with its timings, and measured when
+  ## OpenTelemetry is set up.
+  ##
+  ## The app says three things: its schema, how to build a worker's state, and its routes.
+  ##
+  ## ```ruby
+  ## require_cut "graphql_server"
+  ## require_cut "sqlite3"
+  ##
+  ## class NotesState
+  ##   def initialize(db)
+  ##     store = Heimdall::Store.new(Mjolnir::Repo.new(db), :int)
+  ##     users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+  ##     limiter = Heimdall::RateLimiter.new(store)
+  ##     @limits = Heimdall::RequestLimits.new(limiter)
+  ##     @realm = Heimdall::Realm.new("user", users, Heimdall::Sessions.new(store, "user_sessions", "ust_"),
+  ##       Heimdall::AccountTokens.new(store), limiter)
+  ##   end
+  ##   def limits() = @limits
+  ##   def realm() = @realm
+  ## end
+  ##
+  ## class NotesQuery
+  ##   def hello(_, args, context) = "hi"
+  ## end
+  ##
+  ## class Notes
+  ##   SCHEMA_TEXT = "type Query { hello: String! }"
+  ##
+  ##   def self.schema() = GraphQL::App.new(SCHEMA_TEXT).resolvers("Query", NotesQuery.new()).build()
+  ##
+  ##   def self.state(context)
+  ##     db = Mjolnir.open_sqlite(":memory:")
+  ##     Mjolnir::Migrations.run(db, [
+  ##       ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)"]],
+  ##       ["002_heimdall", Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"})]
+  ##     ])
+  ##     NotesState.new(db)
+  ##   end
+  ##
+  ##   def self.about(request, context) = [200, {"Content-Type": "text/plain"}, "about #{request["params"]["topic"]}"]
+  ##
+  ##   def self.server() -> GraphQL::Server
+  ##     @@server ||= GraphQL::Server.new("notes", Notes.schema, Notes.state, logger: Logger.new("notes", "error"))
+  ##       .route("GET", "/about/{topic}", Notes.about)
+  ##   end
+  ##
+  ##   # The handler for gremlin_serve(8080, Notes.call).
+  ##   def self.call(request, context) = Notes.server().call(request, context)
+  ## end
+  ##
+  ## worker = {}
+  ## query = {"method": "POST", "path": "/graphql", "headers": {}, "body": JSON.stringify({"query": "{ hello }"})}
+  ## Notes.call(query, worker)[2]   # => "{\"data\":{\"hello\":\"hi\"}}"
+  ## Notes.call({"method": "GET", "path": "/about/us", "headers": {}}, worker)[2]   # => "about us"
+  ## ```
+  ##
+  ## Each gremlin worker runs in its own VM, so `@@server` is one server per worker, built on its
+  ## first request.
+  class Server
+    ## `name` is the service's name in metrics.
+    ##
+    ## `build_schema` is called once and returns the `GraphQL` schema. `build_state` is called with
+    ## the worker's context on its first request and returns the worker's state, which needs two
+    ## methods: `limits()`, a `Heimdall::RequestLimits`, and `realm()`, the `Heimdall::Realm` whose
+    ## sessions sign people in. Resolvers find it in `context["state"]`.
+    ##
+    ## The rest are optional:
+    ##
+    ## - `schema_text`: what `/schema.graphql` serves. By default it prints the built schema.
+    ## - `logger`: where requests are logged. By default nothing is.
+    ## - `environment`: the deployment's name in metrics, such as `"production"`.
+    ## - `principal`: called with the request and the state in place of the realm lookup, for an app
+    ##   with several realms or keys of its own. It returns a principal, `nil` for a visitor, or a
+    ##   response that refuses the request.
+    ## - `prepare`: called with the request, the state and the caller once a request is let through, to
+    ##   add what the app's resolvers expect to find in their context.
+    ## - `middleware`: the app's own, run inside the request log and security headers.
+    ## - `max_body_bytes`: how large a request may be, 1 MiB by default. A route can set its own.
+    ## - `trust_proxy`: read the client's address from `X-Forwarded-For`. Only safe behind a proxy
+    ##   that overwrites it.
+    ## - `limit_loopback`: count requests from this machine too. A proxy on the same machine looks
+    ##   like that, so leave it off behind one.
+    def initialize(name: String, build_schema, build_state, schema_text = nil, logger = nil, environment: String = "development",
+        principal = nil, prepare = nil, middleware: Array = [], max_body_bytes: Int = 1048576, trust_proxy: Bool = false,
+        limit_loopback: Bool = false)
+      @name = name
+      @schema_text = schema_text
+      @build_schema = build_schema
+      @build_state = build_state
+      @logger = logger
+      @environment = environment
+      @principal = principal
+      @prepare = prepare
+      @middleware = middleware
+      @max_body_bytes = max_body_bytes
+      @trust_proxy = trust_proxy
+      @limit_loopback = limit_loopback
+      @routes = []
+      @schema = nil
+      @chain = nil
+    end
+
+    ## Adds a route and returns the server, so routes chain. `handler` is called with the request and
+    ## the worker's context and returns a response, or `nil` when it has taken over the connection.
+    ##
+    ## In `pattern`, `{id}` stands for one part of the path and `{path...}`, at the end, for all that
+    ## is left; the handler finds them in `request["params"]`. Metrics name the route by its pattern.
+    ## An app's routes come before the server's own, in the order they were added.
+    ##
+    ## With `admit`, the request goes through the rate limits and is signed in first, as a GraphQL
+    ## request does, and the handler finds the result in `request["caller"]`. `write` also counts it
+    ## against the limit on changes. `max_body` allows a larger body than the server's, for an upload.
+    ##
+    ## ```ruby
+    ## server.route("POST", "/photos", Photos.upload, admit: true, write: true, max_body: 8 * 1024 * 1024)
+    ##   .route("GET", "/photos/{id}", Photos.show)
+    ## ```
+    def route(method: String, pattern: String, handler, admit: Bool = false, write: Bool = false, max_body = nil) -> GraphQL::Server
+      @routes = @routes.concat([ServerRoute.new(method, pattern, handler, admit, write, max_body)])
+      self
+    end
+
+    ## The worker's state, built on first use.
+    def state(context: Hash)
+      if context["state"] == nil
+        build = @build_state
+        context["state"] = build(context)
+      end
+      context["state"]
+    end
+
+    ## The app's schema, built on first use.
+    def schema()
+      build = @build_schema
+      @schema ||= build()
+    end
+
+    ## Answers a request: the handler for `gremlin_serve`, behind a class method of the app's.
+    def call(request, context) = rack_run_chain(self.chain(), 0, request, context)
+
+    # RequestLogging first, so its timing covers everything after it. SecurityHeaders adds nosniff,
+    # frame and referrer headers the route did not set.
+    def chain() -> Array
+      if @chain == nil
+        OpenTelemetry.configure_app(@name, @environment)
+        outer = [OpenTelemetry::Http.call, SecurityHeaders.call]
+        if @logger != nil
+          RequestLogging.use(@logger)
+          # Pages poll: a request a client keeps repeating is logged every ten minutes, with a count.
+          RequestLogging.fold_repeats(600)
+          outer = [RequestLogging.call].concat(outer)
+        end
+        @chain = rack_compose(outer.concat(@middleware), self.dispatch)
+      end
+      @chain
+    end
+
+    ## Holds a request to the limits and signs it in, for a handler that admits only some requests.
+    ## Sets `request["caller"]` and returns `nil`, or returns the response that refuses it.
+    ##
+    ## The address is checked before the session lookup, so made-up tokens are limited too.
+    def admit(request, context: Hash, write: Bool = false)
+      caller = {}
+      refused = self.check_address(request, context, caller) || self.sign_in(request, caller)
+      if refused != nil then return refused end
+      cost = if write then {"operation_type": "mutation"} else nil end
+      refused = self.finish(request, caller, cost)
+      if refused != nil then return refused end
+      request["caller"] = caller
+      nil
+    end
+
+    def check_address(request, context: Hash, caller: Hash)
+      state = self.state(context)
+      caller["state"] = state
+      caller["client_ip"] = Heimdall.client_address(request, @trust_proxy, @limit_loopback)
+      state.limits().check_address(caller)
+    end
+
+    # Sets the caller's principal; an answer refuses the request.
+    def sign_in(request, caller: Hash)
+      state = caller["state"]
+      find = @principal
+      found = if find == nil then Heimdall.principal([state.realm()], request["headers"]["authorization"]) else find(request, state) end
+      if found is Array then return found end
+      caller["principal"] = found
+      nil
+    end
+
+    # The limits per account and on changes, then what the app adds.
+    def finish(request, caller: Hash, cost)
+      limits = caller["state"].limits()
+      refused = limits.check_principal(caller) || limits.check_write(cost, caller)
+      if refused != nil then return refused end
+      prepare = @prepare
+      if prepare != nil then prepare(request, caller["state"], caller) end
+      nil
+    end
+
+    # Runs one POST /graphql. The address limit comes before the body is read; the session lookup
+    # waits until the query is known to be one that will run.
+    def execute(request, context: Hash)
+      server = self
+      caller = {}
+      refused = self.check_address(request, context, caller)
+      if refused != nil then return refused end
+
+      def before(cost, caller) = server.sign_in(request, caller) || server.finish(request, caller, cost)
+
+      schema = self.schema()
+      limit = @max_body_bytes
+      response = OpenTelemetry::GraphQL.measure(request, caller) do
+        GraphQL::Endpoint.call(schema, request, caller, max_body_bytes: limit, before: before)
+      end
+      # What was asked for and where the time went, on the request's log line; never the query text
+      # or variables.
+      logged = GraphQL::Endpoint.log_fields(caller)
+      if logged != nil then RequestLogging.annotate(request, logged) end
+      response
+    end
+
+    def self.text(status: Int, body: String, headers: Hash = {}) -> Array
+      [status, headers.merge({"Content-Type": "text/plain; charset=utf-8"}), body]
+    end
+
+    def dispatch(request, context)
+      path = request["path"].split("?")[0]
+      method = request["method"]
+      parts = path.split("/")
+      known = nil
+      @routes.each() do |route|
+        params = route.match(parts)
+        if params != nil
+          known ||= route
+          if route.method() == method then return self.run_route(route, params, request, context) end
+        end
+      end
+      if known != nil
+        OpenTelemetry::Http.annotate(request, {"http.route": known.pattern()})
+      end
+      self.own_route(method, path, request, context) || GraphQL::Endpoint.error(404, "NOT_FOUND", "not found")
+    end
+
+    def run_route(route: ServerRoute, params: Hash, request, context)
+      OpenTelemetry::Http.annotate(request, {"http.route": route.pattern()})
+      if self.too_large?(request, route.max_body() || @max_body_bytes)
+        return GraphQL::Endpoint.error(413, "BAD_REQUEST", "the request body is too large")
+      end
+      request["params"] = params
+      if route.admit()
+        refused = self.admit(request, context, route.write())
+        if refused != nil then return refused end
+      end
+      handler = route.handler()
+      handler(request, context)
+    end
+
+    def too_large?(request, limit: Int) -> Bool
+      body = request["body"]
+      body != nil && body.bytesize() > limit
+    end
+
+    # The routes every server has. nil when the path is none of them.
+    def own_route(method: String, path: String, request, context)
+      if !["/graphql", "/schema.graphql", "/health"].include?(path) then return nil end
+      OpenTelemetry::Http.annotate(request, {"http.route": path})
+      if path == "/graphql"
+        if method == "POST" then return self.execute(request, context) end
+        return GraphQL::Server.text(405, "POST a JSON query to /graphql\n", {"Allow": "POST"})
+      end
+      if method != "GET" then return nil end
+      if path == "/health" then return [200, {"Content-Type": "application/json"}, "{\"status\": \"ok\"}\n"] end
+      GraphQL::Server.text(200, @schema_text || self.schema().to_sdl())
+    end
+  end
+end

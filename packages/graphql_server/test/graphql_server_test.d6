@@ -1,0 +1,223 @@
+require_cut "graphql_server"
+require_cut "sqlite3"
+require_cut "minitest"
+
+def one_minute(limit: Int) = [limit, 60]
+
+class TestState
+  def initialize(policies: Hash)
+    @db = Mjolnir.open_sqlite(":memory:")
+    Mjolnir::Migrations.run(@db, [
+      ["001_users", ["CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_digest TEXT NOT NULL, email_verified_at INTEGER)"]],
+      ["002_heimdall", Heimdall::Migrations.statements("sqlite", :int, {"user_sessions": "users"})]
+    ])
+    store = Heimdall::Store.new(Mjolnir::Repo.new(@db), :int)
+    users = store.schema("users", {"email": :string, "password_digest": :string, "email_verified_at": :int})
+    limiter = Heimdall::RateLimiter.new(store, policies)
+    @limits = Heimdall::RequestLimits.new(limiter)
+    @sessions = Heimdall::Sessions.new(store, "user_sessions", "ust_")
+    @realm = Heimdall::Realm.new("user", users, @sessions, Heimdall::AccountTokens.new(store), limiter)
+    @db.execute("INSERT INTO users (email, password_digest) VALUES ('ada@example.com', 'x')")
+  end
+
+  def limits() = @limits
+  def realm() = @realm
+  def token() = @realm.start_session({"id": 1, "email": "ada@example.com"})["token"]
+end
+
+class TestQuery
+  def me(_, args, context)
+    if context["principal"] == nil then nil else context["principal"]["account"]["email"] end
+  end
+
+  def address(_, args, context) = context["client_ip"]
+  def extra(_, args, context) = context["extra"]
+end
+
+class TestMutation
+  def touch(_, args, context) = true
+end
+
+class Tag
+  def self.call(request, context, forward)
+    response = forward(request, context)
+    [response[0], response[1].merge({"X-Tag": "on"}), response[2]]
+  end
+end
+
+class TestApp
+  SCHEMA_TEXT = "type Query { me: String address: String extra: String } type Mutation { touch: Boolean! }"
+
+  def self.schema() = GraphQL::App.new(SCHEMA_TEXT).resolvers("Query", TestQuery.new()).resolvers("Mutation", TestMutation.new()).build()
+  def self.state(context) = TestState.new(context["policies"] || {})
+  def self.file(request, context) = [200, {}, "file #{request["params"]["id"]}"]
+  def self.rest(request, context) = [200, {}, "rest #{request["params"]["path"]}"]
+  def self.own_health(request, context) = [200, {}, "fine"]
+  def self.taken(request, context) = nil
+
+  def self.upload(request, context)
+    principal = request["caller"]["principal"]
+    [201, {}, if principal == nil then "visitor" else principal["account"]["email"] end]
+  end
+
+  def self.prepare(request, state, caller)
+    caller["extra"] = "from #{request["path"]}"
+  end
+
+  def self.picky(request, state)
+    if request["headers"]["x-key"] == "bad" then return [401, {}, "bad key"] end
+    {"kind": "key", "account": {"id": 9, "email": "key"}, "session": nil}
+  end
+end
+
+def plain_server() -> GraphQL::Server = GraphQL::Server.new("test", TestApp.schema, TestApp.state, schema_text: TestApp::SCHEMA_TEXT)
+  .route("POST", "/files", TestApp.upload, admit: true, write: true, max_body: 2000000)
+  .route("GET", "/files/{id}", TestApp.file)
+  .route("GET", "/files/{id}/small", TestApp.own_health)
+  .route("GET", "/raw/{path...}", TestApp.rest)
+  .route("GET", "/socket", TestApp.taken)
+
+def get(path: String) = {"method": "GET", "path": path, "headers": {}, "body": ""}
+
+def post(query: String, headers: Hash = {}, path: String = "/graphql")
+  {"method": "POST", "path": path, "headers": headers, "peer_address": "203.0.113.5", "body": JSON.stringify({"query": query})}
+end
+
+def data(response) = JSON.parse(response[2])["data"]
+def code(response) = JSON.parse(response[2])["errors"][0]["extensions"]["code"]
+
+def file_upload(server, context, headers)
+  response = server.call(post("", headers, "/files"), context)
+  [response[0], response[2]]
+end
+
+def run_tests()
+  suite = Minitest.new()
+
+  suite.test("answers GraphQL with who is asking") do
+    context = {}
+    server = plain_server()
+    Minitest.assert_equal({"me": nil, "address": "203.0.113.5"}, data(server.call(post("{ me address }"), context)))
+    signed_in = {"authorization": "Bearer #{context["state"].token()}"}
+    Minitest.assert_equal({"me": "ada@example.com"}, data(server.call(post("{ me }", signed_in), context)))
+  end
+
+  suite.test("serves the usual routes") do
+    server = plain_server()
+    Minitest.assert_equal(200, server.call(get("/health"), {})[0])
+    schema = server.call(get("/schema.graphql"), {})
+    Minitest.assert_equal(TestApp::SCHEMA_TEXT, schema[2])
+    Minitest.assert_equal("nosniff", schema[1]["X-Content-Type-Options"])
+    refused = server.call(get("/graphql"), {})
+    Minitest.assert_equal([405, "POST"], [refused[0], refused[1]["Allow"]])
+    Minitest.assert_equal(404, server.call(get("/nothing"), {})[0])
+    Minitest.assert_equal(404, server.call(post("{ me }", path: "/health"), {})[0])
+  end
+
+  suite.test("matches routes by pattern") do
+    server = plain_server()
+    Minitest.assert_equal("file 12", server.call(get("/files/12"), {})[2])
+    Minitest.assert_equal("file 12", server.call(get("/files/12?size=big"), {})[2])
+    Minitest.assert_equal("fine", server.call(get("/files/12/small"), {})[2])
+    Minitest.assert_equal("rest a/b.png", server.call(get("/raw/a/b.png"), {})[2])
+    Minitest.assert_equal("rest ", server.call(get("/raw/"), {})[2])
+    ["/files/", "/files/1/large", "/files/1/small/x", "/raw", "/files"].each() do |path|
+      Minitest.assert_equal(404, server.call(get(path), {})[0], path)
+    end
+    Minitest.assert_equal(nil, server.call(get("/socket"), {}))
+  end
+
+  suite.test("prints the schema when it has no text of its own") do
+    server = GraphQL::Server.new("test", TestApp.schema, TestApp.state)
+    printed = server.call(get("/schema.graphql"), {})[2]
+    Minitest.assert(printed.include?("type Query {"), printed)
+  end
+
+  suite.test("an app's route wins over the server's") do
+    server = plain_server().route("GET", "/health", TestApp.own_health)
+    Minitest.assert_equal("fine", server.call(get("/health"), {})[2])
+  end
+
+  suite.test("admits a route and says who is asking") do
+    context = {}
+    server = plain_server()
+    Minitest.assert_equal([201, "visitor"], file_upload(server, context, {}))
+    signed_in = {"authorization": "Bearer #{context["state"].token()}"}
+    Minitest.assert_equal([201, "ada@example.com"], file_upload(server, context, signed_in))
+  end
+
+  suite.test("limits addresses accounts and changes") do
+    by_address = {"policies": {"request_ip": one_minute(2)}}
+    server = plain_server()
+    # A request that isn't GraphQL counts too.
+    Minitest.assert_equal(400, server.call(post("{ me }").merge({"body": "junk"}), by_address)[0])
+    Minitest.assert_equal(200, server.call(post("{ me }"), by_address)[0])
+    refused = server.call(post("{ me }"), by_address)
+    Minitest.assert_equal([429, "RATE_LIMITED"], [refused[0], code(refused)])
+
+    changes = {"policies": {"write_ip": one_minute(1)}}
+    Minitest.assert_equal(200, server.call(post("mutation { touch }"), changes)[0])
+    Minitest.assert_equal(429, server.call(post("mutation { touch }"), changes)[0])
+    Minitest.assert_equal(429, server.call(post("", {}, "/files"), changes)[0])
+    Minitest.assert_equal(200, server.call(post("{ me }"), changes)[0])
+
+    accounts = {"policies": {"request_principal": one_minute(1)}}
+    signed_in = {"authorization": "Bearer #{server.state(accounts).token()}"}
+    Minitest.assert_equal(200, server.call(post("{ me }", signed_in), accounts)[0])
+    Minitest.assert_equal(429, server.call(post("{ me }", signed_in), accounts)[0])
+  end
+
+  suite.test("holds bodies to a size") do
+    server = plain_server()
+    large = post("{ me }").merge({"body": "x" * 1100000})
+    Minitest.assert_equal([413, "BAD_REQUEST"], [server.call(large, {})[0], code(server.call(large, {}))])
+    Minitest.assert_equal(201, server.call(large.merge({"path": "/files"}), {})[0])
+    larger = large.merge({"path": "/files", "body": "x" * 2100000})
+    Minitest.assert_equal(413, server.call(larger, {})[0])
+    Minitest.assert_equal(413, server.call(get("/files/1").merge({"body": "x" * 1100000}), {})[0])
+  end
+
+  suite.test("an app adds its own parts") do
+    server = GraphQL::Server.new("test", TestApp.schema, TestApp.state, schema_text: TestApp::SCHEMA_TEXT,
+      principal: TestApp.picky, prepare: TestApp.prepare, middleware: [Tag.call], trust_proxy: true)
+    response = server.call(post("{ me extra address }", {"x-forwarded-for": "198.51.100.7"}), {})
+    Minitest.assert_equal({"me": "key", "extra": "from /graphql", "address": "198.51.100.7"}, data(response))
+    Minitest.assert_equal("on", response[1]["X-Tag"])
+    refused = server.call(post("{ me }", {"x-key": "bad"}), {})
+    Minitest.assert_equal([401, "bad key"], [refused[0], refused[2]])
+  end
+
+  suite.test("logs what was asked and never the query") do
+    path = "/tmp/graphql-server-test-#{Process.pid()}.log"
+    file = File.open(path, "w")
+    server = GraphQL::Server.new("test", TestApp.schema, TestApp.state, schema_text: TestApp::SCHEMA_TEXT, logger: Logger.new("test", "info", file, "json"))
+    server.call(post("query Mine { me }"), {})
+    file.close()
+    line = File.read(path)
+    File.delete(path)
+    logged = JSON.parse(line.split("\n")[0])
+    Minitest.assert_equal(["Mine", "query", 200], [logged["operation"], logged["operation_type"], logged["status"]])
+    Minitest.refute(line.include?("{ me }"))
+  end
+
+  suite.test("names routes by pattern in the metrics") do
+    server = plain_server()
+    request = get("/files/987654")
+    server.call(request, {})
+    Minitest.assert_equal("/files/{id}", request["otel_attributes"]["http.route"])
+    wrong_method = post("", {}, "/files/987654")
+    server.call(wrong_method, {})
+    Minitest.assert_equal("/files/{id}", wrong_method["otel_attributes"]["http.route"])
+    unknown = get("/wp-admin")
+    server.call(unknown, {})
+    Minitest.assert_equal(nil, unknown["otel_attributes"])
+  end
+
+  suite.test("refuses a pattern without a slash") do
+    Minitest.assert_raises[ArgumentError]() do plain_server().route("GET", "files", TestApp.file) end
+  end
+
+  suite.run!()
+end
+
+run_tests()
