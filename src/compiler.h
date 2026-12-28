@@ -37,6 +37,8 @@ typedef struct DiamondProgram {
     DiamondFunction **functions;
     size_t function_count;
     size_t function_capacity;
+    /* The bytecode of every function here made by diamond_function_share, or nullptr. */
+    uint8_t *code_arena;
     DiamondClass *classes[DIAMOND_MAX_CLASSES];
     size_t class_count;
     DiamondInterface *interfaces[DIAMOND_MAX_INTERFACES];
@@ -160,6 +162,12 @@ bool diamond_function_reserve_type_members(DiamondFunction *function,size_t inde
 bool diamond_function_copy_type_sets(DiamondFunction *destination,
     const DiamondFunction *source);
 void diamond_function_free_arrays(DiamondFunction *function);
+/* Makes `destination` use `source`'s tables, with its own copy of the bytecode at `code`, which must have
+ * room for source->code_count bytes and outlive it. `source` must have `tables`. */
+void diamond_function_share(DiamondFunction *destination,const DiamondFunction *source,uint8_t *code);
+/* Moves every function's tables into counted blocks, so that threads can share them. For a program that is done
+ * compiling and has not started running. Returns false if memory runs out; the program is still good then. */
+bool diamond_program_freeze_functions(DiamondProgram *program);
 bool diamond_function_copy(DiamondFunction *destination,
                            const DiamondFunction *source);
 bool diamond_compile(const char *source, DiamondProgram *program,

@@ -1530,22 +1530,14 @@ typedef struct DiamondFunction {
     /* Stable arena blocks for mutable compilation/ProgramBuilder metadata.
      * Immutable clones carry characters and members in their combined buffer. */
     struct DiamondMetadataBlock *metadata;
-    /* True only for a function built by diamond_function_copy (src/
-     * compiler_program.c) -- code/lines/columns/constants/strings/type_sets
-     * above all point into ONE combined malloc'd block instead of 6
-     * separate ones (that function's own comment explains why: cuts a
-     * clone from 6 small allocations to 1, which matters wherever many
-     * functions get cloned per call -- seed_program_from_template,
-     * clone_program_from_chunk for Thread.new, diamond_program_read_
-     * compiled). Only `code` is the block's real, freeable base pointer
-     * in that case; the other 5 are interior pointers realloc()/free()
-     * must never see directly. diamond_program_free checks this before
-     * freeing a function's arrays, and diamond_function_reserve_code/
-     * _constants/_strings/_type_sets assert it's false before ever
-     * growing one of these arrays in place -- a combined-allocated
-     * function is a fixed-size, immutable snapshot for its entire
-     * lifetime, never grown after diamond_function_copy returns. */
-    bool owns_combined_buffer;
+    /* Set for a function built by diamond_function_copy (src/compiler_program.c): the one counted
+     * block that holds its lines, columns, constants, strings, type sets and compile-time tables,
+     * which never change again. Threads share it: diamond_function_share adds a reference and
+     * diamond_function_free_arrays drops one. `code` is not shared, because running code rewrites
+     * itself: it is either in this block, for the function the block was made for, or in the
+     * code_arena of the program that owns this function. No pointer above may be passed to
+     * realloc() or free() while this is set, and diamond_function_reserve_* assert it is not. */
+    struct DiamondFunctionTables *tables;
     uint8_t arity;
     uint8_t required_arity;
     /* Set only by a `*name` parameter. It occupies the final slot unless a

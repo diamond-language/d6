@@ -1083,11 +1083,9 @@ DiamondVmStatus outlined_channel_new(DiamondVm *vm,const DiamondChunk *chunk,Dia
     }
     const bool rendezvous=registers[capacity_reg].as.integer==0;
     const size_t capacity=rendezvous?1:(size_t)registers[capacity_reg].as.integer;
-    /* Same clone_program_from_chunk call DIAMOND_OP_THREAD_NEW
-     * above already uses -- see DiamondChannel's own comment for
-     * why the channel needs its own permanent copy of these
-     * tables rather than borrowing the ambient chunk's. */
-    DiamondProgram *private_program=clone_program_from_chunk(chunk);
+    /* See DiamondChannel's own comment for why the channel needs its own permanent copy of the
+     * classes rather than borrowing the ambient chunk's. */
+    DiamondProgram *private_program=clone_classes_from_chunk(chunk);
     if(private_program==nullptr)VM_RETURN(DIAMOND_VM_OUT_OF_MEMORY);
     DiamondVm *private_vm=malloc(sizeof *private_vm);
     if(private_vm==nullptr) {

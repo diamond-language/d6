@@ -132,9 +132,9 @@ static inline int closure_pool_index(size_t count,size_t type_binding_count) {
  *
  * `private_vm`/`private_program` exist purely as GC-managed storage for
  * queued values, never to run bytecode: nothing ever calls run_chunk
- * against private_vm. private_program is a clone_program_from_chunk
- * clone of whatever program was ambient at Channel.new time (identical
- * shape to how Thread.new clones one for a spawned thread's own use) --
+ * against private_vm. private_program holds a copy of the classes
+ * of whatever program was ambient at Channel.new time, and no functions
+ * (clone_classes_from_chunk) --
  * send() rebases an incoming value from the sender's own ambient classes
  * into private_program's classes (via copy_value_into_vm, exactly like
  * Thread.new's own argument copy); receive() rebases the other direction
@@ -1173,6 +1173,7 @@ DIAMOND_INTERNAL int create_vm_thread(pthread_t *handle,
         void *(*entry)(void *), void *argument);
 
 DIAMOND_INTERNAL DiamondProgram *clone_program_from_chunk(const DiamondChunk *chunk);
+DIAMOND_INTERNAL DiamondProgram *clone_classes_from_chunk(const DiamondChunk *chunk);
 
 DIAMOND_INTERNAL void *thread_entry_trampoline(void *argument);
 
