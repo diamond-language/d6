@@ -7,6 +7,8 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+## 3.0.0-rc3
+
 ### Security
 
 - `heimdall` 0.3.1: an email address with a line break in it is refused. It used to pass, and with a sendmail-style command
