@@ -2,12 +2,15 @@
 
 # One SCRAM exchange. `first`, then `answer` with the server's reply, then `check` with its last.
 class PostgreSQLScram
+  MOST_ROUNDS = 10000000
+
   def initialize(password: String)
     @password = password
     @nonce = Base64.encode(SecureRandom.bytes(18))
     # The server takes the user name from the startup message, so it stays empty here.
     @first_bare = "n=,r=#{@nonce}"
     @server_signature = ""
+    @checked = false
   end
 
   # "n,," says this client does not bind the login to the TLS channel.
@@ -21,7 +24,10 @@ class PostgreSQLScram
     if nonce == nil || salt == nil || iterations == nil || !nonce.start_with?(@nonce) || nonce == @nonce
       raise PostgreSQLError.new("malformed SCRAM message from the server")
     end
-    salted = PBKDF2.sha256(@password, Base64.decode(salt), iterations.to_i())
+    # Each round costs time that nothing can interrupt. Servers ask for 4096 unless told otherwise.
+    rounds = iterations.to_i()
+    raise PostgreSQLError.new("the server asks for #{iterations} SCRAM rounds") if rounds < 1 || rounds > MOST_ROUNDS
+    salted = PBKDF2.sha256(@password, Base64.decode(salt), rounds)
     client_key = self.hmac(salted, "Client Key")
     stored_key = [Digest.sha256(client_key)].pack("H*")
     without_proof = "c=biws,r=#{nonce}"
@@ -31,6 +37,8 @@ class PostgreSQLScram
     "#{without_proof},p=#{Base64.encode(proof)}"
   end
 
+  def checked?() -> Bool = @checked
+
   # Raises unless the server proves it knows the password too.
   def check(final: String)
     fields = self.fields(final)
@@ -39,6 +47,7 @@ class PostgreSQLScram
     if @server_signature == "" || fields["v"] != Base64.encode(@server_signature)
       raise PostgreSQLError.new("incorrect server signature in SCRAM login")
     end
+    @checked = true
   end
 
   def fields(message) -> Hash

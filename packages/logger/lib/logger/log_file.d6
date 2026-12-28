@@ -35,7 +35,7 @@ module Logging
     ## JSON.parse(File.read("logs/test.log"))["port"]   # => 8080
     ## ```
     def self.in(environment: String, directory = nil) -> LogFile
-      unless environment.match?("^[A-Za-z0-9_-]+$")
+      unless environment.match?("\\A[A-Za-z0-9_-]+\\z")
         raise ArgumentError.new("LogFile: '#{environment}' can't name a log file -- use letters, digits, _ and -")
       end
       LogFile.new(File.join(directory || ENV["LOG_DIR"] || LogFile.directory(), "#{environment}.log"))

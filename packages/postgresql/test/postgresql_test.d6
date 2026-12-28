@@ -84,7 +84,9 @@ class PostgreSQLTest
     Minitest.assert(answer.start_with?("c=biws,r=#{nonce}more,p="))
     Minitest.assert_raises[PostgreSQLError]() do scram.check("v=" + Base64.encode("x" * 32)) end
     Minitest.assert_raises[PostgreSQLError]() do scram.check("e=invalid-proof") end
-    ["r=someone-else,s=#{salt},i=4096", "r=#{nonce},s=#{salt},i=4096", "r=#{nonce}more,i=4096", ""].each() do |bad|
+    Minitest.refute(scram.checked?())
+    ["r=someone-else,s=#{salt},i=4096", "r=#{nonce},s=#{salt},i=4096", "r=#{nonce}more,i=4096", "",
+        "r=#{nonce}more,s=#{salt},i=0", "r=#{nonce}more,s=#{salt},i=2000000000"].each() do |bad|
       Minitest.assert_raises[PostgreSQLError]() do scram.answer(bad) end
     end
     Minitest.assert_raises[PostgreSQLError]() do PostgreSQLScram.new("pencil").check("v=") end

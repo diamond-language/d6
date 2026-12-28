@@ -26,7 +26,7 @@ module Calls
     TRANSMIT = {"microphone": 1, "camera": 2, "screen": 4}
 
     def self.check_prefix!(prefix: String)
-      unless prefix.match?("^[A-Za-z_][A-Za-z0-9_]{0,40}$")
+      unless prefix.match?("\\A[A-Za-z_][A-Za-z0-9_]{0,40}\\z")
         raise ArgumentError.new("a table prefix is letters, digits and underscores, not #{prefix}")
       end
     end

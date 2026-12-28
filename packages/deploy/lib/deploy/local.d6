@@ -358,7 +358,7 @@ module Deploy
       name = config["name"]
       stage = Local.capture(Local.ssh_command(config) +
         ["install -d -m 0755 /opt/#{name} && mktemp -d /opt/#{name}/.incoming.XXXXXXXX"]).strip()
-      unless /^\/opt\/[a-z0-9-]+\/\.incoming\.[A-Za-z0-9]+$/.match?(stage)
+      unless /\A\/opt\/[a-z0-9-]+\/\.incoming\.[A-Za-z0-9]+\z/.match?(stage)
         Local.fail("unexpected staging directory from the host: #{stage}")
       end
       Local.say("upload #{revision.slice(0, 12)} to #{config["host"]}", report)

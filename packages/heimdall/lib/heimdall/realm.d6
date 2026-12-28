@@ -282,6 +282,8 @@ module Heimdall
       @limiter.clear_bucket("password_fail_account", bucket)
       self.update_account(account, {"password_digest": digest})
       id = Heimdall.field(account, "id")
+      # A reset link that is already out would undo this.
+      @tokens.revoke_all(@kind, id, "password_reset")
       if keep == nil then @sessions.end_all(id) else @sessions.end_others(id, keep) end
       true
     end

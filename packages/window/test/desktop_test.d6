@@ -29,7 +29,10 @@ window.on_load() do |url|
   window.emit("hello", {"n" => 7})
 end
 
-page = "<h1>test</h1><script>
+# A page in a frame reaches WebKit's message handler, but not d6.
+frame = "<script>window.webkit.messageHandlers.d6.postMessage(JSON.stringify(" +
+  "{event: 'call', id: 99, name: 'report', args: ['from the frame']}))</script>"
+page = "<h1>test</h1><iframe sandbox='allow-scripts' srcdoc=\"#{frame}\"></iframe><script>
 d6.on('hello', async (data) => {
   await d6.call('report', 'emit:' + data.n)
   await d6.call('report', 'add:' + await d6.call('add', 2, 3))

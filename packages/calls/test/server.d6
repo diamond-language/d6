@@ -88,6 +88,18 @@ def handler(request, context)
     db.execute("INSERT INTO removals (request) VALUES (?)", [JSON.stringify(seen)])
     return [200, {"Content-Type": "application/json"}, "{}"]
   end
+  # The media server's list of people: only those /ghost put there.
+  if path == "/twirp/livekit.RoomService/ListParticipants"
+    rows = db.query("SELECT person FROM ghosts WHERE room = ?", [JSON.parse(request["body"])["room"]])
+    people = rows.map() do |row| JSON.parse(row["person"]) end
+    return [200, {"Content-Type": "application/json"}, JSON.stringify({"participants": people})]
+  end
+  # The body is {"room", "person"}.
+  if path == "/ghost"
+    input = JSON.parse(request["body"])
+    db.execute("INSERT INTO ghosts (room, person) VALUES (?, ?)", [input["room"], JSON.stringify(input["person"])])
+    return text("added")
+  end
   if path == "/removals"
     rows = db.query("SELECT request FROM removals")
     return text(JSON.stringify(rows.map() do |row| JSON.parse(row["request"]) end))
@@ -125,6 +137,7 @@ def main()
   db.execute("CREATE TABLE IF NOT EXISTS revoked (room TEXT PRIMARY KEY)")
   db.execute("CREATE TABLE IF NOT EXISTS changes (room TEXT NOT NULL)")
   db.execute("CREATE TABLE IF NOT EXISTS removals (request TEXT NOT NULL)")
+  db.execute("CREATE TABLE IF NOT EXISTS ghosts (room TEXT NOT NULL, person TEXT NOT NULL)")
   db.execute("CREATE TABLE IF NOT EXISTS grants (user_id TEXT PRIMARY KEY, transmit TEXT NOT NULL)")
   db.execute("CREATE TABLE IF NOT EXISTS permits (request TEXT NOT NULL)")
   Calls::Rooms.reset(db)

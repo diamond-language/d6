@@ -42,12 +42,12 @@
     },
     {
       "archive": "blobs.tar",
-      "code_sha256": "2c6527018bf625bc3a4afe64a34eba86dcb52eb64c65ba3c4577e72c4f3b5d90",
+      "code_sha256": "8ebccd88d4235a1f095160b87115b11487c7caee6cb633216fb73f0b76447cee",
       "dependencies": {},
       "name": "blobs",
-      "sha256": "0ed1ce76525d4a9e2dbeb8d59601728cfb329fd39084ec6cd5e46d73a1adce3b",
+      "sha256": "fe843ddcf7789f74aabf2aa8ab65f3a802d1e6213a858ec3ed14390ad53b4821",
       "size": 26624,
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "archive": "http.tar",
@@ -69,15 +69,15 @@
     },
     {
       "archive": "calls.tar",
-      "code_sha256": "7e36c70a78ebeb385b8b9251fcc696501db5b77378992ffa85c4dc724c76227b",
+      "code_sha256": "731c503a867114c914e07504f2d78cbe964fd10d3416866788997d339511eab8",
       "dependencies": {
         "http": "^0.2.14",
         "websocket": "^0.2.8"
       },
       "name": "calls",
-      "sha256": "162bc41c0eedc7b5c3fddfabc8aec06e545f004291e2bdd22e03e5295a4fd3d9",
-      "size": 109568,
-      "version": "0.4.0"
+      "sha256": "af95350e5e83f2a95829cfe5c0f47608120941961fed505d0a38ffa545a7f9ec",
+      "size": 113664,
+      "version": "0.4.1"
     },
     {
       "archive": "cancellation.tar",
@@ -112,21 +112,21 @@
     },
     {
       "archive": "mysql.tar",
-      "code_sha256": "ed57f7bf9a0481b2e22aa608db9bd3e531287481a664670a85e703e74a0c1f9c",
+      "code_sha256": "7937b1a2e04d67bfb14c2dc3557a57db6db38950582ba8a617903a6c3c9c2146",
       "dependencies": {},
       "name": "mysql",
-      "sha256": "17a3328ed0ad83e079d0ad4a545da3afd7b41aa0001219f61de3974f1289e9c2",
-      "size": 36352,
-      "version": "1.1.0"
+      "sha256": "8928d2445c542eec1caa70d67b88e88570900b06ff2a7bad2b954798624b8306",
+      "size": 38400,
+      "version": "1.2.0"
     },
     {
       "archive": "postgresql.tar",
-      "code_sha256": "b67b858d2107e2b4b7bc462179fca4cefb7356fd8e763ef934edd5c2d43e2fae",
+      "code_sha256": "1c92c456e46ed73e6af4af07814c0352f69ddae41977a1d48b1bf95ce00fb3ce",
       "dependencies": {},
       "name": "postgresql",
-      "sha256": "161e16f77f2c8e1f4f537bcaf604ae525b7088a45c0cf63a286bb682efe45c82",
+      "sha256": "6bbfb5caeda5ebddf4b0d21381c34fbc9dc26379edc6c87ef4eaf16bc0d2dc30",
       "size": 44544,
-      "version": "1.1.0"
+      "version": "1.1.1"
     },
     {
       "archive": "ffi.tar",
@@ -185,15 +185,15 @@
     },
     {
       "archive": "deploy.tar",
-      "code_sha256": "35906e52ad8f5ff95bc97d455bef96f2331b84ed13b9bf2e958bab644439c346",
+      "code_sha256": "9a2d27664b4e3c79f4fe3a0df778092b9a328dd420f74ec0141af5d74602bf46",
       "dependencies": {
         "opentelemetry": "^0.2.1",
         "toml": "^0.1.4"
       },
       "name": "deploy",
-      "sha256": "4cd93693f5d9c50cfbcb5f6a77781a419c454d99870f6ce1f18fbe91051e5505",
-      "size": 103936,
-      "version": "0.6.0"
+      "sha256": "258f4d148d0ff382095f5dc273a821ed60c010dc49817e800d1cae5fdb54aceb",
+      "size": 104448,
+      "version": "0.6.1"
     },
     {
       "archive": "div.tar",
@@ -231,24 +231,24 @@
     },
     {
       "archive": "heimdall.tar",
-      "code_sha256": "dcbeb7387182b3b15e80964d85b3b60da1b6b360e04f9b8d0f58a548a5152d6c",
+      "code_sha256": "a03fa93cf57127bd80dbc2d7d155ad4c19b060abbbfc98adc856b3f855394c7f",
       "dependencies": {
         "graphql": ">=0.4.0 <0.5.0",
         "mjolnir": ">=0.4.4 <0.8.0"
       },
       "name": "heimdall",
-      "sha256": "53263b19150e65ddb4f5f9ff2d3a09fd51b40c597534add374a1249100541559",
-      "size": 115200,
-      "version": "0.3.1"
+      "sha256": "b7501cf24329adbbc0a5bbb6f5141e1f074e09cd943c8a9bc922667596a99baf",
+      "size": 115712,
+      "version": "0.3.2"
     },
     {
       "archive": "logger.tar",
-      "code_sha256": "3bb1ac282432b985da242a5694be7551df2976e17d17a01bd60c55e6b6156385",
+      "code_sha256": "3b67dd214b9a6752dbdbc76fb12f295d245953ae3358b5bb101ee0711c30e6fd",
       "dependencies": {},
       "name": "logger",
-      "sha256": "aed229197a467e277a6edddd976a648e5b4410241523672e7e8db427aa8b5af9",
+      "sha256": "d616563eaa4246a3c4f8e91fa464f3088ae014df1c41b40ef66246631fc9d32e",
       "size": 51200,
-      "version": "0.6.7"
+      "version": "0.6.8"
     },
     {
       "archive": "rack.tar",
@@ -335,14 +335,14 @@
     },
     {
       "archive": "live.tar",
-      "code_sha256": "1ccbecf1549c5a4eaf3c4e2c374e9666c30139958bd59ec30b783871461d82c0",
+      "code_sha256": "5774f9ef07b4abbc4bcffb866ac487c6f0137c715dcc7a617f40ca572b6909f1",
       "dependencies": {
         "websocket": "^0.2.8"
       },
       "name": "live",
-      "sha256": "8f185b4d6f266abf93bf5a74cfe96b0508e1b24357bb91af458487a2640e7cfe",
+      "sha256": "65679bda0ff811826894dc4adb8f779d40f760894c4b3ff2490f2a695cb6aa20",
       "size": 22016,
-      "version": "0.2.1"
+      "version": "0.2.2"
     },
     {
       "archive": "log_viewer.tar",
@@ -480,12 +480,12 @@
     },
     {
       "archive": "window.tar",
-      "code_sha256": "8701100e016cc66e03c077a8bcaa2124af542853cc640c2bbcf399fca8291d1a",
+      "code_sha256": "5a91187d1cfa9dc43397c95b18a763e60e40bcbe13d3374248f8f94d1ef79a2d",
       "dependencies": {},
       "name": "window",
-      "sha256": "56a21e41574f4dba1343551d641fc4b67d11ec447d5fb6070399602623700628",
-      "size": 18944,
-      "version": "0.1.0"
+      "sha256": "2a77d000d93e98ed6008c77d44e38997dfeae44d999da912d37cef01cd3d13fc",
+      "size": 19456,
+      "version": "0.1.1"
     }
   ],
   "format": 1

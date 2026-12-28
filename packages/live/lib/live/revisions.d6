@@ -23,7 +23,7 @@ module Live
     def self.default_table() = "live_revisions"
 
     def self.check_table!(table: String)
-      unless table.match?("^[A-Za-z_][A-Za-z0-9_]*$")
+      unless table.match?("\\A[A-Za-z_][A-Za-z0-9_]*\\z")
         raise ArgumentError.new("a table name is letters, digits and underscores, not #{table}")
       end
     end

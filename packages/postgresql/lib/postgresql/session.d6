@@ -66,7 +66,7 @@ class PostgreSQLSession
     socket.write([8, SSL_REQUEST].pack("NN"))
     if socket.read(1) == "S"
       begin
-        return self.start_tls(socket, settings.certificate_name(host), settings.tls_options())
+        return self.start_tls(socket, settings.certificate_name(host), settings.tls_options(), options["connect_timeout_ms"] || 30000)
       rescue error: IOError
         raise error if mode != "prefer"
       end
@@ -78,11 +78,13 @@ class PostgreSQLSession
     raise PostgreSQLError.new("server does not support SSL, but SSL was required")
   end
 
-  def start_tls(socket, name, options)
+  def start_tls(socket, name, options, limit)
+    deadline = Time.monotonic() + limit / 1000.0
     connection = TLSSocket.start_handshake(socket, name, options)
     while true
       direction = connection.finish_handshake()
       return connection if direction == nil
+      raise IOError.new("TLS took more than #{limit} ms to start") if Time.monotonic() > deadline
       IO.poll(direction == "read" ? [connection] : [], direction == "write" ? [connection] : [], 1000)
     end
   end
@@ -121,6 +123,8 @@ class PostgreSQLSession
           raise PostgreSQLError.new("authentication method #{request} is not supported")
         end
       elsif type == "Z"
+        # A server that skips the end of SCRAM hasn't shown that it knows the password.
+        raise PostgreSQLError.new("the server did not finish the SCRAM login") if scram != nil && !scram.checked?()
         @busy = false
         return nil
       end

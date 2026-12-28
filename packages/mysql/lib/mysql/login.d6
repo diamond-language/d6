@@ -34,6 +34,7 @@ class MySQLLogin
 
   # The password for a connection others can read, locked with the server's public key.
   def self.sealed(password, challenge, key) -> String
+    raise MySQLError.new("the server sent no random bytes to log in with") if challenge.bytesize() < 20
     __diamond_rsa_encrypt(key, MySQLLogin.xor(password + NUL, challenge))
   end
 

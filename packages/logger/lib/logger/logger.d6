@@ -68,7 +68,7 @@ class Logger
     if value is Hash || value is Array then return JSON.stringify(value) end
     text = value.to_s()
     plain = text != "" && !text.include?(" ") && !text.include?("\"") && !text.include?("=") &&
-      !text.include?("\n") && !text.include?("\t")
+      !text.match?("[[:cntrl:]]")
     if plain then text else JSON.stringify(text) end
   end
 

@@ -13,7 +13,8 @@ require "mysql/session"
 
 ## An open connection.
 class MySQL
-  OPTIONS = ["tls", "ca_file", "ca_path", "cert", "key", "connect_timeout_ms", "read_timeout_ms"]
+  OPTIONS = ["tls", "ca_file", "ca_path", "cert", "key", "server_public_key", "get_server_public_key",
+    "connect_timeout_ms", "read_timeout_ms"]
 
   ## Connects and logs in. `"localhost"` means the server's Unix socket if it has one, and a
   ## `host` that starts with `/` is the path of a socket.
@@ -21,6 +22,11 @@ class MySQL
   ## `options` is a Hash: `"tls" => true` encrypts the connection and checks the server's
   ## certificate against the system's authorities, or against `"ca_file"`. `"cert"` and `"key"`
   ## give a client certificate, and `"connect_timeout_ms"` and `"read_timeout_ms"` limit waits.
+  ##
+  ## Without TLS, a server that needs the password itself gets it locked with its public key: the one
+  ## in the file `"server_public_key"`, or, with `"get_server_public_key" => true`, the one it sends.
+  ## Someone in the middle can send their own, so that is only for a network you trust. On this
+  ## machine the key is asked for without the option.
   def self.open(host: String, user: String, password: String, database: String, port: Int, options = nil) -> MySQL
     raise TypeError.new("MySQL.open's port argument out of range") if port < 0 || port > 65535
     options = {} if options == nil
