@@ -5,6 +5,17 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Security
+
+- `JSON.parse` could return wrong data, or read freed memory, for an object that repeats a key (`{"a": 1, "a": [...]}`). It took a
+  garbage collection while the second value was being parsed. Update anything that parses JSON from outside.
+
+### Performance
+
+- `JSON.parse` on large documents: garbage collections no longer revisit every array and object parsed so far.
+
 ## 2.6.3
 
 Released 2026-12-28. See the [release notes](docs/release-2.6.3.md) and
