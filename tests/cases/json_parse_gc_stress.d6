@@ -1,0 +1,31 @@
+# JSON.parse keeps a container rooted only while it is being filled; after that its parent has to
+# keep it alive. Stress GC collects at every allocation, so a container dropped too early is freed.
+text = "[" + (0...60).to_a().map() do |i|
+  "{\"id\":#{i},\"tags\":[\"t#{i}\",[\"u#{i}\",{\"deep\":[[#{i}],\"v#{i}\"]}]],\"empty\":[{},[]],\"owner\":{\"login\":\"user#{i}\"}}"
+end.join(",") + "]"
+
+records = JSON.parse(text)
+puts(records.length())
+puts(JSON.stringify(records) == text)
+puts(records[41]["tags"][1][1]["deep"][1])
+
+# The second value replaces the first, which is garbage from then on.
+repeated = JSON.parse("{\"a\":[[1],{\"b\":\"lost\"}],\"a\":[[2],{\"b\":\"kept\"}],\"c\":[\"after\"]}")
+puts(JSON.stringify(repeated))
+
+# An error partway leaves nothing behind that a later parse trips over.
+begin
+  JSON.parse("[[1,{\"a\":[2,")
+rescue e: JSONError
+  puts(e.message())
+end
+puts(JSON.stringify(JSON.parse("[[1,{\"a\":[2]}],[3]]")))
+values = []
+JSON.each("[[1],[2]] {\"a\":[{\"b\":[3]}]}") do |value| values.push(value) end
+puts(JSON.stringify(values))
+
+# In a longer document, objects share the String for a key they have in common.
+row = "{\"id\":1,\"\":2,\"line\\nbreak\":3,\"di\":4,\"id\":[\"last\",{\"id\":5}]}"
+rows = JSON.parse("[" + (0...40).to_a().map() do |i| row end.join(",") + "]")
+expected = "{\"id\":[\"last\",{\"id\":5}],\"\":2,\"line\\nbreak\":3,\"di\":4}"
+puts(rows.all?() do |parsed| JSON.stringify(parsed) == expected end)

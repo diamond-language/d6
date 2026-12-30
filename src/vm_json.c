@@ -22,22 +22,24 @@
  * \uXXXX escapes are the one place UTF-8 encoding happens, matching
  * json_codec.d6's own utf8_encode exactly.
  *
- * GC safety: only *containers* (Array/Hash) are ever gc_protect'd, once
- * each, for the life of the whole top-level parse (unprotected together,
- * once, by the String#parse_json call site below) -- a leaf String/Int/
- * Float/Bool/nil value is never protected individually, since every
+ * GC safety: only *containers* (Array/Hash) are ever gc_protect'd, and
+ * only while they are being filled: once a finished container is stored in
+ * its parent, the parent keeps it alive and its own root is dropped. The
+ * roots are thus one per open level, not one per container in the
+ * document. Every minor collection walks all of them, so keeping each one
+ * until the end made a large parse quadratic. The outermost root (and
+ * whatever an error leaves behind) is dropped by the String#parse_json call
+ * site. A leaf String/Int/Float/Bool/nil value is not protected, since every
  * call site that receives one immediately either returns it straight up
  * the recursion (no allocation in between) or pushes/sets it into an
  * already-protected container with no allocation in between (array_push/
  * hash_set's own growth uses realloc, never a GC-tracked allocate_*
- * call, so neither can trigger a collection mid-push/set). The one real
+ * call, so neither can trigger a collection mid-push/set). The one
  * exception is an object's own key: it must survive its *value*'s
- * parse, which can allocate arbitrarily many times before returning --
- * json_parse_object roots it as a placeholder entry in the
- * already-protected Hash first (nil needs no protection of its own),
- * the same pattern DIAMOND_OP_IO_POLL's own Hash result and
- * method_missing_helper's own args[]-building already use, overwritten
- * once the real value is ready. */
+ * parse, which can allocate arbitrarily many times before returning, so
+ * json_parse_object protects it until the pair is stored. Storing it in the
+ * Hash early with a placeholder value is not enough: when the key repeats an
+ * earlier one, the Hash keeps the earlier String and drops this one. */
 typedef struct JsonParser {
     DiamondVm *vm;
     const char *source;
@@ -311,11 +313,13 @@ static DiamondVmStatus json_parse_array_body(JsonParser *parser,DiamondValue *ou
         *out=DIAMOND_OBJECT(array);
         return DIAMOND_VM_OK;
     }
+    const size_t mark=parser->vm->gc_protected_count;
     while(true) {
         DiamondValue element=DIAMOND_NIL;
         const DiamondVmStatus status=json_parse_value(parser,&element);
         if(status!=DIAMOND_VM_OK)return status;
         if(!array_push(parser->vm,array,element))return DIAMOND_VM_OUT_OF_MEMORY;
+        gc_unprotect(parser->vm,mark);
         json_skip_whitespace(parser);
         if(parser->pos>=parser->length) {
             snprintf(parser->vm->error,sizeof parser->vm->error,"unterminated array");
@@ -361,6 +365,7 @@ static DiamondVmStatus json_parse_object_body(JsonParser *parser,DiamondValue *o
         *out=DIAMOND_OBJECT(hash);
         return DIAMOND_VM_OK;
     }
+    const size_t mark=parser->vm->gc_protected_count;
     while(true) {
         json_skip_whitespace(parser);
         if(parser->pos>=parser->length||parser->source[parser->pos]!='"') {
@@ -371,7 +376,7 @@ static DiamondVmStatus json_parse_object_body(JsonParser *parser,DiamondValue *o
         DiamondValue key=DIAMOND_NIL;
         DiamondVmStatus status=json_parse_string(parser,&key);
         if(status!=DIAMOND_VM_OK)return status;
-        if(!hash_set(parser->vm,hash,key,DIAMOND_NIL))return DIAMOND_VM_OUT_OF_MEMORY;
+        if(!gc_protect(parser->vm,key))return DIAMOND_VM_OUT_OF_MEMORY;
         json_skip_whitespace(parser);
         if(parser->pos>=parser->length||parser->source[parser->pos]!=':') {
             snprintf(parser->vm->error,sizeof parser->vm->error,
@@ -384,6 +389,7 @@ static DiamondVmStatus json_parse_object_body(JsonParser *parser,DiamondValue *o
         status=json_parse_value(parser,&value);
         if(status!=DIAMOND_VM_OK)return status;
         if(!hash_set(parser->vm,hash,key,value))return DIAMOND_VM_OUT_OF_MEMORY;
+        gc_unprotect(parser->vm,mark);
         json_skip_whitespace(parser);
         if(parser->pos>=parser->length) {
             snprintf(parser->vm->error,sizeof parser->vm->error,"unterminated object");
