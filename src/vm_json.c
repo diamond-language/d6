@@ -22,22 +22,24 @@
  * \uXXXX escapes are the one place UTF-8 encoding happens, matching
  * json_codec.d6's own utf8_encode exactly.
  *
- * GC safety: only *containers* (Array/Hash) are ever gc_protect'd, once
- * each, for the life of the whole top-level parse (unprotected together,
- * once, by the String#parse_json call site below) -- a leaf String/Int/
- * Float/Bool/nil value is never protected individually, since every
+ * GC safety: only *containers* (Array/Hash) are ever gc_protect'd, and
+ * only while they are being filled: once a finished container is stored in
+ * its parent, the parent keeps it alive and its own root is dropped. The
+ * roots are thus one per open level, not one per container in the
+ * document. Every minor collection walks all of them, so keeping each one
+ * until the end made a large parse quadratic. The outermost root (and
+ * whatever an error leaves behind) is dropped by the String#parse_json call
+ * site. A leaf String/Int/Float/Bool/nil value is not protected, since every
  * call site that receives one immediately either returns it straight up
  * the recursion (no allocation in between) or pushes/sets it into an
  * already-protected container with no allocation in between (array_push/
  * hash_set's own growth uses realloc, never a GC-tracked allocate_*
- * call, so neither can trigger a collection mid-push/set). The one real
+ * call, so neither can trigger a collection mid-push/set). The one
  * exception is an object's own key: it must survive its *value*'s
- * parse, which can allocate arbitrarily many times before returning --
- * json_parse_object roots it as a placeholder entry in the
- * already-protected Hash first (nil needs no protection of its own),
- * the same pattern DIAMOND_OP_IO_POLL's own Hash result and
- * method_missing_helper's own args[]-building already use, overwritten
- * once the real value is ready. */
+ * parse, which can allocate arbitrarily many times before returning, so
+ * json_parse_object protects it until the pair is stored. Storing it in the
+ * Hash early with a placeholder value is not enough: when the key repeats an
+ * earlier one, the Hash keeps the earlier String and drops this one. */
 typedef struct JsonParser {
     DiamondVm *vm;
     const char *source;
@@ -49,7 +51,17 @@ typedef struct JsonParser {
      * a bound that is safe for calls is safe here. */
     size_t depth;
     size_t max_depth;
+    /* Whether there is a key cache, and where it starts in
+     * vm->gc_protected (json_parse_key). */
+    bool caches_keys;
+    size_t key_cache;
 } JsonParser;
+
+/* Slots in the key cache: a power of two, enough for the distinct keys of
+ * most documents' records, few enough that rooting them costs nothing. A
+ * document shorter than the minimum repeats too few keys to pay for
+ * reserving them. */
+enum { JSON_KEY_CACHE_SLOTS = 32, JSON_KEY_CACHE_MIN_LENGTH = 1024 };
 
 /* How many levels of nesting the parser and writer may recurse: what is left
  * of this thread's call-depth limit (diamond_call_depth_limit, ~9,600 on the
@@ -159,8 +171,30 @@ static DiamondVmStatus json_unicode_escape(JsonParser *parser,StringBuilder *bui
     return json_utf8_append(builder,code)?DIAMOND_VM_OK:DIAMOND_VM_OUT_OF_MEMORY;
 }
 
+/* The length of the string starting at `pos` (just after its opening quote)
+ * when it has no escapes, so its bytes are the source's own; -1 when it has
+ * one or never ends, for json_parse_string's general path to handle. */
+static ptrdiff_t json_plain_length(const JsonParser *parser,size_t pos) {
+    const char *const start=parser->source+pos;
+    const char *const end=parser->source+parser->length;
+    for(const char *at=start;at<end;at++) {
+        if(*at=='"')return at-start;
+        if(*at=='\\')return -1;
+    }
+    return -1;
+}
+
 static DiamondVmStatus json_parse_string(JsonParser *parser,DiamondValue *out) {
     parser->pos++;
+    const ptrdiff_t plain=json_plain_length(parser,parser->pos);
+    if(plain>=0) {
+        DiamondString *result=allocate_string(parser->vm,
+            parser->source+parser->pos,(size_t)plain);
+        if(result==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+        parser->pos+=(size_t)plain+1;
+        *out=DIAMOND_OBJECT(result);
+        return DIAMOND_VM_OK;
+    }
     StringBuilder builder={};
     while(true) {
         if(parser->pos>=parser->length) {
@@ -217,6 +251,43 @@ static DiamondVmStatus json_parse_string(JsonParser *parser,DiamondValue *out) {
             parser->pos++;
         }
     }
+}
+
+/* An object's key. Records in one document repeat the same few keys, and a
+ * String never changes, so they share one: the last key seen in each cache
+ * slot is reused when its bytes match. The slots are entries of
+ * vm->gc_protected, which keeps the cached Strings alive. */
+static DiamondVmStatus json_parse_key(JsonParser *parser,DiamondValue *out) {
+    if(!parser->caches_keys)return json_parse_string(parser,out);
+    const char *const chars=parser->source+parser->pos+1;
+    const ptrdiff_t plain=json_plain_length(parser,parser->pos+1);
+    if(plain<=0)return json_parse_string(parser,out);
+    const size_t length=(size_t)plain;
+    const size_t slot=parser->key_cache+
+        ((length*7+(unsigned char)chars[0]*3+(unsigned char)chars[length-1])&
+         (JSON_KEY_CACHE_SLOTS-1));
+    const DiamondValue cached=parser->vm->gc_protected[slot];
+    if(cached.kind==DIAMOND_VALUE_OBJECT) {
+        const DiamondString *key=(const DiamondString *)cached.as.object;
+        if(key->length==length&&memcmp(key->chars,chars,length)==0) {
+            parser->pos+=length+2;
+            *out=cached;
+            return DIAMOND_VM_OK;
+        }
+    }
+    const DiamondVmStatus status=json_parse_string(parser,out);
+    if(status==DIAMOND_VM_OK)parser->vm->gc_protected[slot]=*out;
+    return status;
+}
+
+/* Reserves the key cache's slots. The caller that saved gc_protected_count
+ * before the parse drops them with the rest. */
+static bool json_key_cache_open(JsonParser *parser) {
+    parser->caches_keys=true;
+    parser->key_cache=parser->vm->gc_protected_count;
+    for(size_t index=0;index<JSON_KEY_CACHE_SLOTS;index++)
+        if(!gc_protect(parser->vm,DIAMOND_NIL))return false;
+    return true;
 }
 
 static DiamondVmStatus json_parse_number(JsonParser *parser,DiamondValue *out) {
@@ -311,11 +382,13 @@ static DiamondVmStatus json_parse_array_body(JsonParser *parser,DiamondValue *ou
         *out=DIAMOND_OBJECT(array);
         return DIAMOND_VM_OK;
     }
+    const size_t mark=parser->vm->gc_protected_count;
     while(true) {
         DiamondValue element=DIAMOND_NIL;
         const DiamondVmStatus status=json_parse_value(parser,&element);
         if(status!=DIAMOND_VM_OK)return status;
         if(!array_push(parser->vm,array,element))return DIAMOND_VM_OUT_OF_MEMORY;
+        gc_unprotect(parser->vm,mark);
         json_skip_whitespace(parser);
         if(parser->pos>=parser->length) {
             snprintf(parser->vm->error,sizeof parser->vm->error,"unterminated array");
@@ -361,6 +434,7 @@ static DiamondVmStatus json_parse_object_body(JsonParser *parser,DiamondValue *o
         *out=DIAMOND_OBJECT(hash);
         return DIAMOND_VM_OK;
     }
+    const size_t mark=parser->vm->gc_protected_count;
     while(true) {
         json_skip_whitespace(parser);
         if(parser->pos>=parser->length||parser->source[parser->pos]!='"') {
@@ -369,9 +443,9 @@ static DiamondVmStatus json_parse_object_body(JsonParser *parser,DiamondValue *o
             return DIAMOND_VM_JSON_ERROR;
         }
         DiamondValue key=DIAMOND_NIL;
-        DiamondVmStatus status=json_parse_string(parser,&key);
+        DiamondVmStatus status=json_parse_key(parser,&key);
         if(status!=DIAMOND_VM_OK)return status;
-        if(!hash_set(parser->vm,hash,key,DIAMOND_NIL))return DIAMOND_VM_OUT_OF_MEMORY;
+        if(!gc_protect(parser->vm,key))return DIAMOND_VM_OUT_OF_MEMORY;
         json_skip_whitespace(parser);
         if(parser->pos>=parser->length||parser->source[parser->pos]!=':') {
             snprintf(parser->vm->error,sizeof parser->vm->error,
@@ -384,6 +458,7 @@ static DiamondVmStatus json_parse_object_body(JsonParser *parser,DiamondValue *o
         status=json_parse_value(parser,&value);
         if(status!=DIAMOND_VM_OK)return status;
         if(!hash_set(parser->vm,hash,key,value))return DIAMOND_VM_OUT_OF_MEMORY;
+        gc_unprotect(parser->vm,mark);
         json_skip_whitespace(parser);
         if(parser->pos>=parser->length) {
             snprintf(parser->vm->error,sizeof parser->vm->error,"unterminated object");
@@ -437,6 +512,8 @@ DiamondVmStatus json_parse_document(DiamondVm *vm,const char *source,
         size_t length,size_t call_depth,DiamondValue *out) {
     JsonParser parser={.vm=vm,.source=source,.length=length,.pos=0,
         .max_depth=json_depth_budget(vm,call_depth)};
+    if(length>=JSON_KEY_CACHE_MIN_LENGTH&&!json_key_cache_open(&parser))
+        return DIAMOND_VM_OUT_OF_MEMORY;
     const DiamondVmStatus status=json_parse_value(&parser,out);
     if(status!=DIAMOND_VM_OK)return status;
     json_skip_whitespace(&parser);

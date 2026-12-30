@@ -7,6 +7,16 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Security
+
+- `JSON.parse` could return wrong data, or read freed memory, for an object that repeats a key (`{"a": 1, "a": [...]}`). It took a
+  garbage collection while the second value was being parsed. Update anything that parses JSON from outside.
+
+### Performance
+
+- `JSON.parse` on large documents is up to about twice as fast: garbage collections no longer revisit every array and object
+  parsed so far. Strings without escapes are copied in one step, and the objects in a document share the Strings of their keys.
+
 ## 3.0.0-rc4
 
 ### Performance

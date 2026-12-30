@@ -1,0 +1,9 @@
+60
+true
+v41
+{"a":[[2],{"b":"kept"}],"c":["after"]}
+unexpected end of input
+[[1,{"a":[2]}],[3]]
+[[[1],[2]],{"a":[{"b":[3]}]}]
+true
+nil

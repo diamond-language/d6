@@ -509,16 +509,18 @@ dropped = websocket_connect("ws://127.0.0.1:$port/echo")
 dropped.send_text("going away")
 dropped.receive()
 dropped.force_close()
+# One connection asks every time: the server counts a closed probe too, so a new
+# one for each question could push the count past 2 before it is ever read as 2.
+probe = websocket_connect("ws://127.0.0.1:$port/echo")
 ended = ""
 attempts = 0
 while ended != "2" && attempts < 100
-  probe = websocket_connect("ws://127.0.0.1:$port/echo")
   probe.send_text("ended?")
   ended = probe.receive()["data"]
-  probe.force_close()
   attempts += 1
   Channel.new(1).wait_readable([], Time.monotonic() + 0.02) if ended != "2"
 end
+probe.force_close()
 raise "server saw #{ended} ended connections, expected 2" unless ended == "2"
 refused = false
 begin
