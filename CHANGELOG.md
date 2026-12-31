@@ -165,6 +165,20 @@ come only in minor releases, marked **Breaking** here.
   Ubuntu); `make NO_FFI=1` does without. The static
   tarball and the browser build can't load libraries, so there FFI reaches only the SQLite inside d6.
 
+## 2.6.4
+
+Released 2026-12-30. See the [release notes](docs/release-2.6.4.md) and
+[download packages](https://github.com/diamond-language/d6/releases/tag/v2.6.4).
+
+### Security
+
+- `JSON.parse` could return wrong data, or read freed memory, for an object that repeats a key (`{"a": 1, "a": [...]}`). It took a
+  garbage collection while the second value was being parsed. Update anything that parses JSON from outside.
+
+### Performance
+
+- `JSON.parse` on large documents: garbage collections no longer revisit every array and object parsed so far.
+
 ## 2.6.3
 
 Released 2026-12-28. See the [release notes](docs/release-2.6.3.md) and
