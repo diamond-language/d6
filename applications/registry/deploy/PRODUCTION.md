@@ -21,7 +21,15 @@ The trimmed seed contained websocket 0.2.10 (`cfe5ed1dcd6a6ea3`) and calls 0.1.0
 reinstalled with the same lock. Credential 94 was revoked and its local file deleted.
 
 
-Runtime: none on the host. Since 2026-12-27 10:57 UTC the release is built from
+Runtime: none on the host. Since 2026-12-31 08:08 UTC the release is built from
+`d6-lang_2.6.4-1_amd64.deb` (sha256 `b4035f0c61eb798590bdbfaea60df1db86d6c47d8bf38926b548f446ab3f0417`), which fixes a
+read of freed memory in `JSON.parse`, at `ce1b5a64` (#877) on the `2.6` branch, in
+`/opt/diamond-registry/releases/ce1b5a648a59-*`. The ship followed a verified snapshot
+(`~/diamond-registry-backups/ship-2.6.4/cutbackup-2026-12-31-080801-pre-ship`); the cut backed up the host data
+(`20261231T080828Z-before-ce1b5a648a59`). It came up healthy at 26 MB resident, the outside checks passed, and
+`verify_registry_launch.d6` from `main` passed for all 46 public cuts.
+
+Previously, from 2026-12-27 10:57 UTC, the release was built from
 `d6-lang_2.6.1-1_amd64.deb` (sha256 `8c72371d3891f825f0170b2cfaf583fbc7c86bf58a27a796c5e7a356cb5316ab`)
 at `6bec2e95` (#858) on the `2.6` branch, in `/opt/diamond-registry/releases/6bec2e959018-*`. The ship followed a
 verified snapshot (`~/diamond-registry-backups/cutbackup-2026-12-27-105658-pre-ship`); the cut backed up the host data
