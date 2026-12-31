@@ -8,7 +8,7 @@ them checked. It compiles to bytecode for a small VM written in C23, with an opt
 JIT, and `d6 build` turns a program into one executable. Try it in your browser at
 [rolld6.codes](https://rolld6.codes). It used to be called Diamond.
 
-The latest release is [2.6.3](docs/release-2.6.3.md). `main` is on its way to
+The latest release is [2.6.4](docs/release-2.6.4.md). `main` is on its way to
 [3.0](https://github.com/diamond-language/d6/blob/main/docs/release-3.0.0.md), which moves the database drivers into cuts and lets every build
 call C libraries. The [changelog](CHANGELOG.md) has the rest.
 
