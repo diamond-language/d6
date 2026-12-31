@@ -5,6 +5,14 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Performance
+
+- Every Array and Hash takes 280 bytes less memory: the element types a container has been checked against are stored apart from
+  it, and only once there are any. Parsing a 15 MB JSON file peaks at 203 MB instead of 293 MB, and a program that keeps many
+  small Arrays needs less than half the memory.
+
 ## 3.0.0-rc5
 
 ### Security

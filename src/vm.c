@@ -338,11 +338,13 @@ static void free_object_list(const DiamondVm *vm,DiamondObject *object) {
             DiamondHash *hash=(DiamondHash *)object;
             for(size_t index=0;index<hash->constraint_count;index++)
                 free(hash->constraints[index].type_variable_bindings);
+            free(hash->constraints);
             free(hash->entries);free(hash->buckets);free(hash->dirty_cards);
         } else if(object->kind==DIAMOND_OBJECT_ARRAY) {
             DiamondArray *array=(DiamondArray *)object;
             for(size_t index=0;index<array->constraint_count;index++)
                 free(array->constraints[index].type_variable_bindings);
+            free(array->constraints);
             free(array->values);free(array->dirty_cards);
         } else if(object->kind==DIAMOND_OBJECT_CLOSURE) {
             free(((DiamondClosure *)object)->type_bindings);
@@ -925,7 +927,8 @@ DiamondArray *allocate_array_uninitialized(DiamondVm *vm,size_t count) {
     array->values=capacity==0?nullptr:malloc(capacity*sizeof(DiamondValue));
     if(capacity>0&&array->values==nullptr){free(array);return nullptr;}
     array->object=(DiamondObject){.next=vm->young_objects,.kind=DIAMOND_OBJECT_ARRAY};
-    array->count=count;array->capacity=capacity;array->constraint_count=0;
+    array->count=count;array->capacity=capacity;
+    array->constraints=nullptr;array->constraint_count=0;
     array->dirty_cards=nullptr;array->dirty_card_capacity=0;
     vm->young_objects=&array->object;vm->bytes_allocated+=size;return array;
 }

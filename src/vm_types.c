@@ -1151,6 +1151,59 @@ static bool constraint_already_implies(const DiamondChunk *chunk,
     return runtime_set_satisfies(chunk,held_sets,held_set,chunk->type_sets,wanted_set);
 }
 
+/* A copy of the type-variable bindings `chunk` is running with, for a constraint that outlives the
+ * call: *copy is nullptr when there are none. False only when out of memory. */
+static bool copy_type_variable_bindings(const DiamondChunk *chunk,DiamondTypeBinding **copy) {
+    *copy=nullptr;
+    if(chunk->type_variable_count==0||chunk->type_variable_bindings==nullptr)return true;
+    const size_t size=chunk->type_variable_count*sizeof(DiamondTypeBinding);
+    *copy=malloc(size);
+    if(*copy==nullptr)return false;
+    memcpy(*copy,chunk->type_variable_bindings,size);
+    return true;
+}
+
+/* Records that every later write to `array` must satisfy `member`'s element type. The caller has
+ * checked the current elements. Storage grows one constraint at a time: nearly every checked Array
+ * has exactly one. */
+static bool attach_array_constraint(const DiamondChunk *chunk,DiamondArray *array,
+                                    const DiamondTypeMember *member) {
+    if(array->constraint_count==DIAMOND_CONTAINER_CONSTRAINT_LIMIT)return false;
+    DiamondArrayConstraint *constraints=realloc(array->constraints,
+        (array->constraint_count+1u)*sizeof *constraints);
+    if(constraints==nullptr)return false;
+    array->constraints=constraints;
+    DiamondTypeBinding *bindings;
+    if(!copy_type_variable_bindings(chunk,&bindings))return false;
+    constraints[array->constraint_count++]=(DiamondArrayConstraint){
+        .type_sets=chunk->type_sets,.type_set_count=chunk->type_set_count,
+        .classes=chunk->classes,.class_count=chunk->class_count,
+        .interfaces=chunk->interfaces,.interface_count=chunk->interface_count,
+        .type_variable_bindings=bindings,.set_index=member->argument_set,
+        .type_variable_count=chunk->type_variable_count};
+    return true;
+}
+
+/* attach_array_constraint for a Hash's key and value types. */
+static bool attach_hash_constraint(const DiamondChunk *chunk,DiamondHash *hash,
+                                   const DiamondTypeMember *member) {
+    if(hash->constraint_count==DIAMOND_CONTAINER_CONSTRAINT_LIMIT)return false;
+    DiamondHashConstraint *constraints=realloc(hash->constraints,
+        (hash->constraint_count+1u)*sizeof *constraints);
+    if(constraints==nullptr)return false;
+    hash->constraints=constraints;
+    DiamondTypeBinding *bindings;
+    if(!copy_type_variable_bindings(chunk,&bindings))return false;
+    constraints[hash->constraint_count++]=(DiamondHashConstraint){
+        .type_sets=chunk->type_sets,.type_set_count=chunk->type_set_count,
+        .classes=chunk->classes,.class_count=chunk->class_count,
+        .interfaces=chunk->interfaces,.interface_count=chunk->interface_count,
+        .type_variable_bindings=bindings,.key_set=member->argument_set,
+        .value_set=member->second_argument_set,
+        .type_variable_count=chunk->type_variable_count};
+    return true;
+}
+
 static bool value_matches_member(const DiamondChunk *chunk,DiamondValue value,
                                  const DiamondTypeMember *member,bool attach) {
     if(member->id==DIAMOND_TYPE_NATIVE)
@@ -1248,25 +1301,7 @@ static bool value_matches_member(const DiamondChunk *chunk,DiamondValue value,
         for(size_t index=0;index<array->count;index++)
             if(!value_matches_set(chunk,array->values[index],member->argument_set,true))
                 return false;
-        if(array->constraint_count==4)return false;
-        array->constraints[array->constraint_count++]=(typeof(array->constraints[0])){
-            .type_sets=chunk->type_sets,.type_set_count=chunk->type_set_count,
-            .set_index=member->argument_set,.classes=chunk->classes,
-            .class_count=chunk->class_count,.interfaces=chunk->interfaces,
-            .interface_count=chunk->interface_count,
-            .type_variable_count=chunk->type_variable_count};
-        typeof(array->constraints[0]) *constraint=
-            &array->constraints[array->constraint_count-1];
-        if(chunk->type_variable_count>0&&chunk->type_variable_bindings!=nullptr) {
-            constraint->type_variable_bindings=malloc(
-                chunk->type_variable_count*sizeof(DiamondTypeBinding));
-            if(constraint->type_variable_bindings==nullptr) {
-                array->constraint_count--;return false;
-            }
-            memcpy(constraint->type_variable_bindings,chunk->type_variable_bindings,
-                   chunk->type_variable_count*sizeof(DiamondTypeBinding));
-        }
-        return true;
+        return attach_array_constraint(chunk,array,member);
     }
     if(member->id!=DIAMOND_TYPE_HASH||member->second_argument_set==DIAMOND_NO_TYPE_SET||
        (size_t)member->second_argument_set>=chunk->type_set_count)return false;
@@ -1300,27 +1335,7 @@ static bool value_matches_member(const DiamondChunk *chunk,DiamondValue value,
         if(!value_matches_set(chunk,hash->entries[index].key,member->argument_set,true)||
            !value_matches_set(chunk,hash->entries[index].value,
                               member->second_argument_set,true))return false;
-    if(hash->constraint_count==4)return false;
-    hash->constraints[hash->constraint_count++]=(typeof(hash->constraints[0])){
-        .type_sets=chunk->type_sets,.type_set_count=chunk->type_set_count,
-        .key_set=member->argument_set,.value_set=member->second_argument_set,
-        .classes=chunk->classes,.class_count=chunk->class_count};
-    hash->constraints[hash->constraint_count-1].interfaces=chunk->interfaces;
-    hash->constraints[hash->constraint_count-1].interface_count=chunk->interface_count;
-    hash->constraints[hash->constraint_count-1].type_variable_count=
-        chunk->type_variable_count;
-    if(chunk->type_variable_count>0&&chunk->type_variable_bindings!=nullptr) {
-        hash->constraints[hash->constraint_count-1].type_variable_bindings=malloc(
-            chunk->type_variable_count*sizeof(DiamondTypeBinding));
-        if(hash->constraints[hash->constraint_count-1].
-           type_variable_bindings==nullptr) {
-            hash->constraint_count--;return false;
-        }
-        memcpy(hash->constraints[hash->constraint_count-1].type_variable_bindings,
-               chunk->type_variable_bindings,
-               chunk->type_variable_count*sizeof(DiamondTypeBinding));
-    }
-    return true;
+    return attach_hash_constraint(chunk,hash,member);
 }
 
 /* -1 requires the full matcher. Handle each member in declaration order:
@@ -2070,7 +2085,7 @@ void infer_from_value(const DiamondChunk *chunk,DiamondValue value,
         if(member.id==DIAMOND_TYPE_ARRAY&&member.argument_set!=DIAMOND_NO_TYPE_SET) {
             const DiamondArray *array=(const DiamondArray *)value.as.object;
             for(size_t constraint=0;constraint<array->constraint_count;constraint++) {
-                const typeof(array->constraints[0]) *known=
+                const DiamondArrayConstraint *known=
                     &array->constraints[constraint];
                 const DiamondChunk context={.type_sets=known->type_sets,
                     .type_set_count=known->type_set_count,.classes=known->classes,
@@ -2088,7 +2103,7 @@ void infer_from_value(const DiamondChunk *chunk,DiamondValue value,
                   member.second_argument_set!=DIAMOND_NO_TYPE_SET) {
             const DiamondHash *hash=(const DiamondHash *)value.as.object;
             for(size_t constraint=0;constraint<hash->constraint_count;constraint++) {
-                const typeof(hash->constraints[0]) *known=
+                const DiamondHashConstraint *known=
                     &hash->constraints[constraint];
                 const DiamondChunk context={.type_sets=known->type_sets,
                     .type_set_count=known->type_set_count,.classes=known->classes,
