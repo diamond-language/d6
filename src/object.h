@@ -206,21 +206,46 @@ typedef struct DiamondInstance {
     DiamondValue fields[];
 } DiamondInstance;
 
+/* An element type an Array has been checked against, which every later write
+ * must also satisfy (attach_array_constraint, src/vm_types.c). */
+typedef struct DiamondArrayConstraint {
+    const DiamondTypeSet *type_sets;
+    size_t type_set_count;
+    DiamondClass *const *classes;
+    size_t class_count;
+    DiamondInterface *const *interfaces;
+    size_t interface_count;
+    DiamondTypeBinding *type_variable_bindings;
+    uint16_t set_index;
+    uint8_t type_variable_count;
+} DiamondArrayConstraint;
+
+/* The same for a Hash's keys and values. */
+typedef struct DiamondHashConstraint {
+    const DiamondTypeSet *type_sets;
+    size_t type_set_count;
+    DiamondClass *const *classes;
+    size_t class_count;
+    DiamondInterface *const *interfaces;
+    size_t interface_count;
+    DiamondTypeBinding *type_variable_bindings;
+    uint16_t key_set;
+    uint16_t value_set;
+    uint8_t type_variable_count;
+} DiamondHashConstraint;
+
+/* The most constraints one Array or Hash can carry. */
+constexpr uint8_t DIAMOND_CONTAINER_CONSTRAINT_LIMIT = 4;
+
 typedef struct DiamondArray {
     DiamondObject object;
     size_t count;
     size_t capacity;
-    struct {
-        const DiamondTypeSet *type_sets;
-        size_t type_set_count;
-        uint16_t set_index;
-        DiamondClass *const *classes;
-        size_t class_count;
-        DiamondInterface *const *interfaces;
-        size_t interface_count;
-        DiamondTypeBinding *type_variable_bindings;
-        uint8_t type_variable_count;
-    } constraints[4];
+    /* nullptr until a typed place first checks this Array: most never are, and
+     * holding the constraints here made every header 288 bytes larger. Attaching
+     * another one can move them, so don't keep a pointer to one across a type
+     * check. Like dirty_cards, not counted in vm->bytes_allocated. */
+    DiamondArrayConstraint *constraints;
     uint8_t constraint_count;
     DiamondValue *values;
     /* Generational GC card table: one byte per DIAMOND_GC_CARD_SIZE-
@@ -256,18 +281,8 @@ typedef struct DiamondHash {
     DiamondValue default_value;
     size_t *buckets;
     size_t bucket_capacity;
-    struct {
-        const DiamondTypeSet *type_sets;
-        size_t type_set_count;
-        uint16_t key_set;
-        uint16_t value_set;
-        DiamondClass *const *classes;
-        size_t class_count;
-        DiamondInterface *const *interfaces;
-        size_t interface_count;
-        DiamondTypeBinding *type_variable_bindings;
-        uint8_t type_variable_count;
-    } constraints[4];
+    /* As DiamondArray's own constraints. */
+    DiamondHashConstraint *constraints;
     uint8_t constraint_count;
     /* Same scheme as DiamondArray's own dirty_cards -- one card per
      * DIAMOND_GC_CARD_SIZE entries of `entries`, keyed by entry index

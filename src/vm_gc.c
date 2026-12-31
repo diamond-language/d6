@@ -420,6 +420,7 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
             size=sizeof(DiamondArray)+array->capacity*sizeof(DiamondValue);
             for(size_t index=0;index<array->constraint_count;index++)
                 free(array->constraints[index].type_variable_bindings);
+            free(array->constraints);
             free(array->values);free(array->dirty_cards);
             /* The header is kept for allocate_array_uninitialized to reuse
              * (DiamondVm.array_pool). */
@@ -437,6 +438,7 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
                 hash->bucket_capacity*sizeof(size_t);
             for(size_t index=0;index<hash->constraint_count;index++)
                 free(hash->constraints[index].type_variable_bindings);
+            free(hash->constraints);
             free(hash->entries);free(hash->buckets);free(hash->dirty_cards);
         } else if(unreached->kind==DIAMOND_OBJECT_CELL) {
             size=sizeof(DiamondCell);

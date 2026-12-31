@@ -1,0 +1,74 @@
+# The element types an Array or Hash has been checked against are stored apart from it, and
+# attaching another can move them. These attach several, some of them while another is being
+# checked, and then make sure every one still holds.
+def texts(list: Array[String]) -> Int = list.length()
+def texts_or_numbers(list: Array[String | Int]) -> Int = list.length()
+def lists(list: Array[Array[Array] | Int]) -> Int = list.length()
+def scores(table: Hash[String, Int]) -> Int = table.length()
+def tables(table: Hash[Hash[Hash | String, Hash | Int] | String | Float, Hash | Int]) -> Int = table.length()
+
+def refused(message, &attempt)
+  begin
+    attempt()
+    puts("#{message}: accepted")
+  rescue error: TypeError
+    puts("#{message}: refused")
+  end
+end
+
+names = ["ada"]
+puts(texts_or_numbers(names) + texts(names))
+names.push("grace")
+refused("Int in Array[String]") do
+  names.push(5)
+end
+
+# An Array that becomes its own element: it may hold Arrays and Ints, but as an element it has to
+# be an Array of Arrays, so checking it attaches that to the very Array whose constraints are being
+# read.
+nested = [[]]
+puts(lists(nested))
+nested.push(nested)
+puts(nested.length())
+refused("String in Array[Array]") do
+  nested.push("text")
+end
+refused("Int, now that it is an Array of Arrays") do
+  nested.push(5)
+end
+
+# The same for a Hash that is its own key: the key's check attaches, then the value's check runs.
+table = {"a": 1}
+puts(tables(table))
+table[table] = table
+puts(table.length())
+refused("Float key, now that it is a key itself") do
+  table[2.5] = 1
+end
+refused("Float value") do
+  table["b"] = 1.5
+end
+refused("Int key") do
+  table[7] = 1
+end
+
+ages = {"ada": 36}
+puts(scores(ages))
+refused("String value in Hash[String, Int]") do
+  ages["grace"] = "old"
+end
+
+# Headers are reused: a new Array or Hash must not inherit an old one's types.
+round = 0
+while round < 3000
+  short = ["x", "y"]
+  texts(short)
+  scores({"n": round})
+  plain = [round]
+  plain.push("mixed")
+  loose = {round: round}
+  loose["k"] = nil
+  raise "lost an element" if plain.length() != 2 || loose.length() != 2
+  round += 1
+end
+puts("done")

@@ -1275,7 +1275,7 @@ DiamondVmStatus numeric_invoke_helper(DiamondVm *vm,const DiamondChunk *chunk,si
 bool array_value_satisfies_constraints(DiamondArray *array,
                                                DiamondValue value) {
     for(size_t index=0;index<array->constraint_count;index++) {
-        const typeof(array->constraints[0]) *constraint=&array->constraints[index];
+        const DiamondArrayConstraint *constraint=&array->constraints[index];
         const DiamondChunk context={.type_sets=constraint->type_sets,
             .type_set_count=constraint->type_set_count,.classes=constraint->classes,
             .class_count=constraint->class_count,.interfaces=constraint->interfaces,
@@ -1380,15 +1380,17 @@ static bool hash_entry_satisfies_constraints(DiamondHash *hash,
                                               DiamondValue key,
                                               DiamondValue value) {
     for(size_t index=0;index<hash->constraint_count;index++) {
-        const typeof(hash->constraints[0]) *constraint=&hash->constraints[index];
-        const DiamondChunk context={.type_sets=constraint->type_sets,
-            .type_set_count=constraint->type_set_count,.classes=constraint->classes,
-            .class_count=constraint->class_count,.interfaces=constraint->interfaces,
-            .interface_count=constraint->interface_count,
-            .type_variable_count=constraint->type_variable_count,
-            .type_variable_bindings=constraint->type_variable_bindings};
-        if(!value_matches_set(&context,key,constraint->key_set,true)||
-           !value_matches_set(&context,value,constraint->value_set,true))return false;
+        /* A copy: when the key is this Hash itself, checking it can attach
+         * another constraint and move them. */
+        const DiamondHashConstraint constraint=hash->constraints[index];
+        const DiamondChunk context={.type_sets=constraint.type_sets,
+            .type_set_count=constraint.type_set_count,.classes=constraint.classes,
+            .class_count=constraint.class_count,.interfaces=constraint.interfaces,
+            .interface_count=constraint.interface_count,
+            .type_variable_count=constraint.type_variable_count,
+            .type_variable_bindings=constraint.type_variable_bindings};
+        if(!value_matches_set(&context,key,constraint.key_set,true)||
+           !value_matches_set(&context,value,constraint.value_set,true))return false;
     }
     return true;
 }

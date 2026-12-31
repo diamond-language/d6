@@ -1,0 +1,15 @@
+2
+Int in Array[String]: refused
+1
+2
+String in Array[Array]: refused
+Int, now that it is an Array of Arrays: refused
+1
+2
+Float key, now that it is a key itself: refused
+Float value: refused
+Int key: refused
+1
+String value in Hash[String, Int]: refused
+done
+nil
