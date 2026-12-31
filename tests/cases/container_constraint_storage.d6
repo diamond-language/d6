@@ -3,9 +3,9 @@
 # checked, and then make sure every one still holds.
 def texts(list: Array[String]) -> Int = list.length()
 def texts_or_numbers(list: Array[String | Int]) -> Int = list.length()
-def lists(list: Array[Array[Array]]) -> Int = list.length()
+def lists(list: Array[Array[Array] | Int]) -> Int = list.length()
 def scores(table: Hash[String, Int]) -> Int = table.length()
-def tables(table: Hash[Hash[Hash | String, Hash | Int] | String, Hash[Hash | String, Hash | Int] | Int]) -> Int = table.length()
+def tables(table: Hash[Hash[Hash | String, Hash | Int] | String | Float, Hash | Int]) -> Int = table.length()
 
 def refused(message, &attempt)
   begin
@@ -23,8 +23,9 @@ refused("Int in Array[String]") do
   names.push(5)
 end
 
-# An Array that becomes its own element: checking the new element attaches a constraint to the
-# very Array whose constraints are being read.
+# An Array that becomes its own element: it may hold Arrays and Ints, but as an element it has to
+# be an Array of Arrays, so checking it attaches that to the very Array whose constraints are being
+# read.
 nested = [[]]
 puts(lists(nested))
 nested.push(nested)
@@ -32,12 +33,18 @@ puts(nested.length())
 refused("String in Array[Array]") do
   nested.push("text")
 end
+refused("Int, now that it is an Array of Arrays") do
+  nested.push(5)
+end
 
-# The same for a Hash that is its own key and value.
+# The same for a Hash that is its own key: the key's check attaches, then the value's check runs.
 table = {"a": 1}
 puts(tables(table))
 table[table] = table
 puts(table.length())
+refused("Float key, now that it is a key itself") do
+  table[2.5] = 1
+end
 refused("Float value") do
   table["b"] = 1.5
 end
