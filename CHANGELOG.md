@@ -5,7 +5,10 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
-## Unreleased
+## 2.6.4
+
+Released 2026-12-30. See the [release notes](docs/release-2.6.4.md) and
+[download packages](https://github.com/diamond-language/d6/releases/tag/v2.6.4).
 
 ### Security
 
