@@ -19,6 +19,7 @@ come only in minor releases, marked **Breaking** here.
 
 - `JSON.parse` could return wrong data, or read freed memory, for an object that repeats a key (`{"a": 1, "a": [...]}`). It took a
   garbage collection while the second value was being parsed. Update anything that parses JSON from outside.
+  Security advisory: [GHSA-cf39-crqv-8q6w](https://github.com/diamond-language/d6/security/advisories/GHSA-cf39-crqv-8q6w).
 
 ### Performance
 
@@ -182,6 +183,7 @@ Released 2026-12-30. See the [release notes](docs/release-2.6.4.md) and
 
 - `JSON.parse` could return wrong data, or read freed memory, for an object that repeats a key (`{"a": 1, "a": [...]}`). It took a
   garbage collection while the second value was being parsed. Update anything that parses JSON from outside.
+  Security advisory: [GHSA-cf39-crqv-8q6w](https://github.com/diamond-language/d6/security/advisories/GHSA-cf39-crqv-8q6w).
 
 ### Performance
 
