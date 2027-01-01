@@ -206,10 +206,6 @@ Beyond the feature-test macros, Alpine surfaced four issues:
    fails on this project's `{...}` blocks with "unterminated {"), `bash`, `coreutils` and
    `procps`. Install them with `apk add tzdata sed bash coreutils procps`.
 
-In a container with no init process to reap orphans, the "zombie processes left behind"
-test can fail for reasons unrelated to d6 or musl. Run such containers with
-`podman run --init` or `docker run --init`.
-
 ## macOS
 
 Checked against a GitHub-hosted `macos-latest` runner (arm64, Xcode 26.6, Darwin 25).

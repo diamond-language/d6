@@ -15,7 +15,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #ifndef DIAMOND_NO_ZLIB
 #include <zlib.h>
@@ -543,23 +542,9 @@ static void sweep_list(DiamondVm *vm, DiamondObject **list_head,
             if(fd>=0)close(fd);
         } else if(unreached->kind==DIAMOND_OBJECT_PROCESS_HANDLE) {
             size=sizeof(DiamondProcessHandle);
-            /* Non-blocking reap only -- a handle the caller dropped
-             * without ever calling #wait must not stall this GC pass on
-             * some unrelated, possibly long-lived child. If the child
-             * hasn't exited yet, it's simply left running, detached from
-             * any Diamond-level handle from this point on (same as a
-             * shell backgrounding a job and then exiting) -- not
-             * reachable for #wait/#kill any more, but not killed either.
-             * If it already exited, this reaps it so it doesn't sit
-             * around as a zombie forever just because nothing ever
-             * called #wait/#running? on its own handle. */
-            DiamondProcessHandle *handle=(DiamondProcessHandle *)unreached;
-            if(!handle->reaped) {
-                int reap_status=0;
-                pid_t reap_result=0;
-                do {reap_result=waitpid(handle->pid,&reap_status,WNOHANG);}
-                while(reap_result<0&&errno==EINTR);
-            }
+            /* Never waits for the child: one that is still running is left to
+             * run, with no handle any more, and reaped after it exits. */
+            process_handle_dropped((DiamondProcessHandle *)unreached);
         } else if(unreached->kind==DIAMOND_OBJECT_TENSOR) {
             /* No owned OS resource, no separate allocation -- payload is
              * the struct's own flexible array member, one malloc, freed
@@ -741,6 +726,7 @@ static void diamond_vm_collect_impl(DiamondVm *vm) {
     sweep_list(vm, &vm->young_objects, nullptr);
     sweep_list(vm, &vm->old_objects, nullptr);
     reap_finished_workers(vm);
+    process_reap_dropped();
     vm->next_gc = vm->bytes_allocated < 1024
         ? 2048 : vm->bytes_allocated * 2;
     vm->bytes_allocated_at_last_minor_gc = vm->bytes_allocated;
@@ -760,6 +746,7 @@ static void diamond_vm_collect_minor_impl(DiamondVm *vm) {
     mark_roots(vm, true);
     sweep_list(vm, &vm->young_objects, &vm->old_objects);
     reap_finished_workers(vm);
+    process_reap_dropped();
     vm->bytes_allocated_at_last_minor_gc = vm->bytes_allocated;
 }
 

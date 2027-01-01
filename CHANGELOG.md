@@ -5,6 +5,15 @@ implementation step; the Git history remains the authoritative fine-grained
 record. Releases follow the [compatibility policy](docs/compatibility.md): breaking changes
 come only in minor releases, marked **Breaking** here.
 
+## Unreleased
+
+### Fixes
+
+- A program started with `Process.spawn` whose handle was dropped while it was still running is cleaned up once it exits, as
+  documented. It used to stay in the process table as a zombie until the d6 program ended.
+- A `Process.spawn` that failed, such as for a command that doesn't exist, could make `wait()` on another handle raise `IOError`
+  ("No child processes") instead of returning its exit code.
+
 ## 3.0.0-rc6
 
 ### Performance

@@ -43,7 +43,6 @@
 #include <arpa/inet.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -379,13 +378,8 @@ static void free_object_list(const DiamondVm *vm,DiamondObject *object) {
             const int fd=((DiamondProcessStream *)object)->fd;
             if(fd>=0)close(fd);
         } else if(object->kind==DIAMOND_OBJECT_PROCESS_HANDLE) {
-            /* Same non-blocking reap as the GC sweep: an exited child is collected, a running one is left. */
-            DiamondProcessHandle *handle=(DiamondProcessHandle *)object;
-            if(!handle->reaped) {
-                pid_t reap_result=0;
-                do {reap_result=waitpid(handle->pid,nullptr,WNOHANG);}
-                while(reap_result<0&&errno==EINTR);
-            }
+            /* As in the GC sweep: an exited child is reaped, and a running one is left to run. */
+            process_handle_dropped((DiamondProcessHandle *)object);
         } else if(object->kind==DIAMOND_OBJECT_REGEXP) {
             reginold_regex_free(((DiamondRegexp *)object)->handle);
             free(((DiamondRegexp *)object)->source);
