@@ -8,11 +8,11 @@ APPS = [production(), cuts(), request(), live(), deploying()]
 
 # What each app adds to what they all share. From its backend/lib, Cutfile and deploy.toml.
 APP_ROWS = [
-  ["Goblin", "Chat servers, direct messages, voice", "2.6.1", "WebSocket for messages and activity; LiveKit calls", "In SQLite", "Web, terminal"],
-  ["Pheint", "Scores, achievements and friends for games", "2.6.2, JIT on", "Asks again on a timer", "In a folder: replays", "Player web app, developer web app, C SDK"],
-  ["Skindicate", "Winamp skin archive", "2.6.1", "None", "In a folder: skins", "Web, with Webamp to play skins"],
-  ["Summit", "Projects: messages, to-dos, chat, files", "3.0.0-rc2", "WebSocket chat; LiveKit calls", "In SQLite", "Web"],
-  ["WhatUp", "Events, venues and live stages", "3.0.0-rc2", "LiveKit stages", "In a folder: photos", "Web"]
+  ["Goblin", "Chat servers, direct messages, voice", "3.0.0-rc6", "WebSocket for messages and activity; LiveKit calls", "In SQLite", "Web, terminal"],
+  ["Pheint", "Scores, achievements and friends for games", "3.0.0-rc6, JIT on", "Asks again on a timer", "In a folder: replays", "Player web app, developer web app, C SDK"],
+  ["Skindicate", "Winamp skin archive", "3.0.0-rc6", "None", "In a folder: skins", "Web, with Webamp to play skins"],
+  ["Summit", "Projects: messages, to-dos, chat, files", "3.0.0-rc6", "WebSocket chat; LiveKit calls", "In SQLite", "Web"],
+  ["WhatUp", "Events, venues and live stages", "3.0.0-rc6", "LiveKit stages", "In a folder: photos", "Web"]
 ]
 
 def figure(d: Drawing) -> String =

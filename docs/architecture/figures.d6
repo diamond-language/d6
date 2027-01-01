@@ -63,7 +63,7 @@ def runtime()
   d.arrow([220, 144, 220, 176, 427, 176, 427, 248])
   d.label(436, 194, "allocates", "start")
   d.zone(880, 20, 200, 460, "Another VM")
-  d.box(900, 60, 160, 84, "Thread.new", ["its own interpreter,", "JIT and fibers"])
+  d.box(900, 60, 160, 84, "Thread.new", ["its own interpreter, JIT", "and fibers; the compiled", "program is shared"])
   d.box(900, 250, 160, 74, "Its own heap", ["collected on its own"])
   d.arrow([740, 102, 898, 102], "k")
   d.label(812, 94, "arguments: copied")
@@ -143,7 +143,7 @@ def cuts()
   d
 end
 
-# nginx, systemd, LiveKit and coturn settings on the server, read 2026-12-28; each app's deploy.toml
+# nginx, systemd, LiveKit and coturn settings on the server, read 2027-01-01; each app's deploy.toml
 def production()
   d = Drawing.new("production", 1100, 690, "The server in production",
     "Everything runs on one small server: one CPU and 1 GB of memory. nginx is the only way in to the apps, and each app is one process with its own SQLite database.")
@@ -152,14 +152,14 @@ def production()
   d.box(20, 318, 150, 64, "Games", ["the Pheint C SDK"], "out")
   d.box(20, 412, 150, 64, "facet", ["installs, publishes"], "out")
   d.zone(230, 20, 640, 650, "rolld6.codes: one server, 1 CPU, 1 GB")
-  d.box(255, 100, 150, 400, "nginx", ["HTTPS", "the built web pages", "the d6 site and docs", "", "adds a start time, so", "queueing is measured"])
+  d.box(255, 100, 150, 400, "nginx", ["HTTPS", "the built web pages", "the d6 site and docs", "9180labs.com", "", "adds a start time, so", "queueing is measured"])
   d.arrow([170, 162, 253, 162])
   d.arrow([170, 256, 253, 256])
   d.arrow([170, 350, 253, 350])
   d.arrow([170, 444, 253, 444])
   d.label(211, 154, "HTTPS")
-  apps = [["Skindicate", "4 workers", "+ skin files"], ["Goblin", "", "files inside"], ["Pheint", "JIT on", "+ replay files"],
-    ["Summit", "", "files inside"], ["WhatUp", "", "+ photo files"], ["Registry", "", "+ cut archives"]]
+  apps = [["Skindicate", "", "+ skin files"], ["Goblin", "", "files inside"], ["Pheint", "JIT on", "+ replay files"],
+    ["Summit", "", "files inside"], ["WhatUp", "", "+ photo files"], ["Registry", "JIT on", "+ cut archives"]]
   apps.each_with_index() do |app, i|
     y = 60 + i * 78
     d.box(490, y, 170, 52, app[0], if app[1] == "" then [] else [app[1]] end, if i < 5 then "key" else "box" end)
