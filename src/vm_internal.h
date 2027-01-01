@@ -519,6 +519,10 @@ DIAMOND_INTERNAL DiamondVmStatus process_handle_dispatch_helper(DiamondVm *vm, D
 DIAMOND_INTERNAL DiamondVmStatus process_result_dispatch_helper(DiamondVm *vm, DiamondProcessResult *target,const DiamondStringConstant *method_name, DiamondValue *registers,uint8_t argc,uint16_t dest);
 DIAMOND_INTERNAL DiamondVmStatus process_run_helper(DiamondVm *vm, DiamondArray *argv_array,DiamondProcessResult *result,DiamondValue options_value);
 DIAMOND_INTERNAL DiamondVmStatus process_spawn_helper(DiamondVm *vm, DiamondArray *argv_array,DiamondProcessHandle *handle,DiamondValue options_value);
+/* A handle is being freed: reaps its child, now or (if it is still running) once it exits. */
+DIAMOND_INTERNAL void process_handle_dropped(const DiamondProcessHandle *handle);
+/* Reaps dropped children that have exited since. Cheap when there are none. */
+DIAMOND_INTERNAL void process_reap_dropped(void);
 DIAMOND_INTERNAL DiamondVmStatus process_stream_dispatch_helper(DiamondVm *vm, DiamondProcessStream *target,const DiamondStringConstant *method_name, DiamondValue *registers,uint8_t argc,uint16_t base,uint16_t dest);
 
 /* Shared primitives that stay in vm.c (needed by vm_process_io.c) */

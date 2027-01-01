@@ -1,0 +1,19 @@
+# Collecting the handle of a spawn that failed must not reap another handle's child.
+def fail_to_spawn()
+  begin
+    Process.spawn(["/no/such/program"])
+  rescue error: IOError
+    nil
+  end
+end
+
+child = Process.spawn(["sh", "-c", "exit 7"])
+child.stdout().read(1) if IO.poll([child.stdout()], [], 5000)["readable"].length() > 0
+sleep(0.2)
+fail_to_spawn()
+i = 0
+while i < 50
+  "garbage #{i}"
+  i += 1
+end
+puts(child.wait())

@@ -1,0 +1,35 @@
+# A handle dropped while its child is still running must not leave a zombie once the child exits.
+# A zombie still answers `kill -0`; a child that has been reaped doesn't.
+def unreaped(pids: Array) -> Int
+  script = "n=0; for pid in \"$@\"; do kill -0 $pid 2>/dev/null && n=$((n+1)); done; echo $n"
+  command = ["sh", "-c", script, "sh"]
+  pids.each() do |pid| command.push(pid.to_s()) end
+  Process.run(command).stdout().to_i()
+end
+
+def spawn_and_drop(count: Int) -> Array
+  pids = []
+  i = 0
+  while i < count
+    handle = Process.spawn(["sh", "-c", "sleep 0.1"])
+    pids.push(handle.pid())
+    if i % 4 == 0
+      handle.wait()
+    end
+    i += 1
+  end
+  pids
+end
+
+pids = spawn_and_drop(12)
+
+# Another thread's children can outlive the thread and its heap.
+Thread.new(spawn_and_drop, 3).join().each() do |pid| pids.push(pid) end
+puts("spawned: #{pids.length()}")
+
+tries = 0
+while unreaped(pids) > 0 && tries < 100
+  sleep(0.05)
+  tries += 1
+end
+puts("left: #{unreaped(pids)}")

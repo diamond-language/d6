@@ -8,8 +8,10 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1149,6 +1151,7 @@ static DiamondVmStatus process_spawn_with_options(DiamondVm *vm,
 
 DiamondVmStatus process_spawn_helper(DiamondVm *vm,
         DiamondArray *argv_array,DiamondProcessHandle *handle,DiamondValue options_value) {
+    process_reap_dropped();
     DiamondProcessOptions options;
     const DiamondVmStatus options_status=
         process_parse_options(vm,"Process.spawn",true,options_value,&options);
@@ -1156,6 +1159,58 @@ DiamondVmStatus process_spawn_helper(DiamondVm *vm,
     const DiamondVmStatus status=process_spawn_with_options(vm,argv_array,handle,&options);
     process_options_free(&options);
     return status;
+}
+
+/* Children whose handle was collected while they were still running. Nothing in the program can
+ * wait for them any more, so they are kept here and reaped once they exit: after each collection
+ * and before each spawn. The list belongs to the process, not to a VM, because a thread's children
+ * can outlive the thread. */
+static pthread_mutex_t dropped_children_lock=PTHREAD_MUTEX_INITIALIZER;
+static pid_t *dropped_children=nullptr;
+static size_t dropped_child_capacity=0;
+static _Atomic size_t dropped_child_count=0;
+
+/* True while `pid` is a child of ours that is still running; reaps it if it has exited. */
+static bool child_still_running(pid_t pid) {
+    pid_t reap_result=0;
+    do {reap_result=waitpid(pid,nullptr,WNOHANG);}
+    while(reap_result<0&&errno==EINTR);
+    return reap_result==0;
+}
+
+void process_handle_dropped(const DiamondProcessHandle *handle) {
+    /* A spawn that failed leaves pid 0, and waitpid(0) would reap some other handle's child. */
+    if(handle->reaped||handle->pid<=0)return;
+    if(!child_still_running(handle->pid))return;
+    pthread_mutex_lock(&dropped_children_lock);
+    const size_t count=atomic_load(&dropped_child_count);
+    if(count==dropped_child_capacity) {
+        const size_t grown_capacity=dropped_child_capacity==0?8:dropped_child_capacity*2;
+        pid_t *grown=realloc(dropped_children,grown_capacity*sizeof *grown);
+        if(grown!=nullptr) {
+            dropped_children=grown;
+            dropped_child_capacity=grown_capacity;
+        }
+    }
+    /* Out of memory: the child stays a zombie after it exits, until this process does. */
+    if(count<dropped_child_capacity) {
+        dropped_children[count]=handle->pid;
+        atomic_store(&dropped_child_count,count+1);
+    }
+    pthread_mutex_unlock(&dropped_children_lock);
+}
+
+void process_reap_dropped(void) {
+    if(atomic_load(&dropped_child_count)==0)return;
+    pthread_mutex_lock(&dropped_children_lock);
+    const size_t count=atomic_load(&dropped_child_count);
+    size_t kept=0;
+    for(size_t index=0;index<count;index++) {
+        const pid_t pid=dropped_children[index];
+        if(child_still_running(pid))dropped_children[kept++]=pid;
+    }
+    atomic_store(&dropped_child_count,kept);
+    pthread_mutex_unlock(&dropped_children_lock);
 }
 
 /* Reaps `handle`'s child exactly once -- every dispatch path that needs
