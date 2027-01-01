@@ -22,21 +22,21 @@
 <rect class="zone" x="230" y="20" width="640" height="650" rx="10"/>
 <text class="z" x="244" y="40" text-anchor="start">rolld6.codes: one server, 1 CPU, 1 GB</text>
 <rect class="box" x="255" y="100" width="150" height="400" rx="6"/>
-<text class="t" x="330" y="257" text-anchor="middle">nginx</text>
-<text class="s" x="330" y="273" text-anchor="middle">HTTPS</text>
-<text class="s" x="330" y="289" text-anchor="middle">the built web pages</text>
-<text class="s" x="330" y="305" text-anchor="middle">the d6 site and docs</text>
-<text class="s" x="330" y="321" text-anchor="middle"></text>
-<text class="s" x="330" y="337" text-anchor="middle">adds a start time, so</text>
-<text class="s" x="330" y="353" text-anchor="middle">queueing is measured</text>
+<text class="t" x="330" y="249" text-anchor="middle">nginx</text>
+<text class="s" x="330" y="265" text-anchor="middle">HTTPS</text>
+<text class="s" x="330" y="281" text-anchor="middle">the built web pages</text>
+<text class="s" x="330" y="297" text-anchor="middle">the d6 site and docs</text>
+<text class="s" x="330" y="313" text-anchor="middle">9180labs.com</text>
+<text class="s" x="330" y="329" text-anchor="middle"></text>
+<text class="s" x="330" y="345" text-anchor="middle">adds a start time, so</text>
+<text class="s" x="330" y="361" text-anchor="middle">queueing is measured</text>
 <polyline class="a " points="170,162 253,162" marker-end="url(#production-head)"/>
 <polyline class="a " points="170,256 253,256" marker-end="url(#production-head)"/>
 <polyline class="a " points="170,350 253,350" marker-end="url(#production-head)"/>
 <polyline class="a " points="170,444 253,444" marker-end="url(#production-head)"/>
 <text class="l halo" x="211" y="154" text-anchor="middle">HTTPS</text>
 <rect class="key" x="490" y="60" width="170" height="52" rx="6"/>
-<text class="t" x="575" y="83" text-anchor="middle">Skindicate</text>
-<text class="s" x="575" y="99" text-anchor="middle">4 workers</text>
+<text class="t" x="575" y="91" text-anchor="middle">Skindicate</text>
 <rect class="box" x="725" y="60" width="125" height="52" rx="6"/>
 <text class="t" x="787" y="83" text-anchor="middle">SQLite</text>
 <text class="s" x="787" y="99" text-anchor="middle">+ skin files</text>
@@ -72,7 +72,8 @@
 <polyline class="a " points="405,358 445,358 445,398 488,398" marker-end="url(#production-head)"/>
 <polyline class="a " points="660,398 723,398" marker-end="url(#production-head)"/>
 <rect class="box" x="490" y="450" width="170" height="52" rx="6"/>
-<text class="t" x="575" y="481" text-anchor="middle">Registry</text>
+<text class="t" x="575" y="473" text-anchor="middle">Registry</text>
+<text class="s" x="575" y="489" text-anchor="middle">JIT on</text>
 <rect class="box" x="725" y="450" width="125" height="52" rx="6"/>
 <text class="t" x="787" y="473" text-anchor="middle">SQLite</text>
 <text class="s" x="787" y="489" text-anchor="middle">+ cut archives</text>

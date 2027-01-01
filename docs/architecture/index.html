@@ -21,7 +21,7 @@ figure{margin:36px 0 0} figcaption{margin-top:10px;max-width:75ch} .scroll{overf
 table{border-collapse:collapse;min-width:860px;font-size:14.5px;margin-top:20px} th,td{text-align:left;vertical-align:top;padding:9px 16px 9px 0;border-bottom:1px solid var(--line)} td:first-child{font-weight:600}
 </style></head><body>
 <header><h1>d6 architecture</h1><button id="theme" type="button"></button></header>
-<p>The language, and the five apps that run on it, as they were on 2026-12-28. The highlighted box is the part each figure is about. Dashed arrows are fallbacks or side paths.</p>
+<p>The language, and the five apps that run on it, as they were on 2027-01-01. The highlighted box is the part each figure is about. Dashed arrows are fallbacks or side paths.</p>
 <nav><div><p>The language</p><ul><li><a href="#running">From source to a running program</a></li><li><a href="#runtime">Inside the runtime</a></li><li><a href="#registry">How a package gets from its author to your project</a></li></ul></div><div><p>The apps</p><ul><li><a href="#production">The server in production</a></li><li><a href="#cuts">The cuts under the five apps</a></li><li><a href="#request">One GraphQL request</a></li><li><a href="#live">Live updates and calls</a></li><li><a href="#deploying">From a commit to the live site</a></li></ul></div></nav>
 <h2>The language</h2><figure id="running"><h3>From source to a running program</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 440" role="img" aria-label="d6 joins a program's files, compiles them straight to bytecode unless a cached copy matches, and runs that. d6 build, the editor tools and the REPL use the same compiler."><defs><marker id="running-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="running-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="440"/><rect class="box" x="20" y="40" width="160" height="68" rx="6"/>
 <text class="t" x="100" y="63" text-anchor="middle">Your program</text>
@@ -131,9 +131,10 @@ table{border-collapse:collapse;min-width:860px;font-size:14.5px;margin-top:20px}
 <rect class="zone" x="880" y="20" width="200" height="460" rx="10"/>
 <text class="z" x="894" y="40" text-anchor="start">Another VM</text>
 <rect class="box" x="900" y="60" width="160" height="84" rx="6"/>
-<text class="t" x="980" y="91" text-anchor="middle">Thread.new</text>
-<text class="s" x="980" y="107" text-anchor="middle">its own interpreter,</text>
-<text class="s" x="980" y="123" text-anchor="middle">JIT and fibers</text>
+<text class="t" x="980" y="83" text-anchor="middle">Thread.new</text>
+<text class="s" x="980" y="99" text-anchor="middle">its own interpreter, JIT</text>
+<text class="s" x="980" y="115" text-anchor="middle">and fibers; the compiled</text>
+<text class="s" x="980" y="131" text-anchor="middle">program is shared</text>
 <rect class="box" x="900" y="250" width="160" height="74" rx="6"/>
 <text class="t" x="980" y="284" text-anchor="middle">Its own heap</text>
 <text class="s" x="980" y="300" text-anchor="middle">collected on its own</text>
@@ -183,7 +184,7 @@ table{border-collapse:collapse;min-width:860px;font-size:14.5px;margin-top:20px}
 <polyline class="a " points="815,134 885,198" marker-end="url(#registry-head)"/>
 <text class="l halo" x="868" y="170" text-anchor="start">writes, then follows</text></svg>
 </div><figcaption>A published version of a cut never changes, and the lock file records its digest, so everyone installs the same bytes.</figcaption></figure>
-<h2>The apps</h2><div class="scroll"><table><thead><tr><th>App</th><th>What it is</th><th>d6</th><th>Live updates</th><th>Uploaded files</th><th>Clients</th></tr></thead><tbody><tr><td>Goblin</td><td>Chat servers, direct messages, voice</td><td>2.6.1</td><td>WebSocket for messages and activity; LiveKit calls</td><td>In SQLite</td><td>Web, terminal</td></tr><tr><td>Pheint</td><td>Scores, achievements and friends for games</td><td>2.6.2, JIT on</td><td>Asks again on a timer</td><td>In a folder: replays</td><td>Player web app, developer web app, C SDK</td></tr><tr><td>Skindicate</td><td>Winamp skin archive</td><td>2.6.1</td><td>None</td><td>In a folder: skins</td><td>Web, with Webamp to play skins</td></tr><tr><td>Summit</td><td>Projects: messages, to-dos, chat, files</td><td>3.0.0-rc2</td><td>WebSocket chat; LiveKit calls</td><td>In SQLite</td><td>Web</td></tr><tr><td>WhatUp</td><td>Events, venues and live stages</td><td>3.0.0-rc2</td><td>LiveKit stages</td><td>In a folder: photos</td><td>Web</td></tr></tbody></table></div><figure id="production"><h3>The server in production</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 690" role="img" aria-label="Everything runs on one small server: one CPU and 1 GB of memory. nginx is the only way in to the apps, and each app is one process with its own SQLite database."><defs><marker id="production-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="production-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="690"/><rect class="out" x="20" y="130" width="150" height="64" rx="6"/>
+<h2>The apps</h2><div class="scroll"><table><thead><tr><th>App</th><th>What it is</th><th>d6</th><th>Live updates</th><th>Uploaded files</th><th>Clients</th></tr></thead><tbody><tr><td>Goblin</td><td>Chat servers, direct messages, voice</td><td>3.0.0-rc6</td><td>WebSocket for messages and activity; LiveKit calls</td><td>In SQLite</td><td>Web, terminal</td></tr><tr><td>Pheint</td><td>Scores, achievements and friends for games</td><td>3.0.0-rc6, JIT on</td><td>Asks again on a timer</td><td>In a folder: replays</td><td>Player web app, developer web app, C SDK</td></tr><tr><td>Skindicate</td><td>Winamp skin archive</td><td>3.0.0-rc6</td><td>None</td><td>In a folder: skins</td><td>Web, with Webamp to play skins</td></tr><tr><td>Summit</td><td>Projects: messages, to-dos, chat, files</td><td>3.0.0-rc6</td><td>WebSocket chat; LiveKit calls</td><td>In SQLite</td><td>Web</td></tr><tr><td>WhatUp</td><td>Events, venues and live stages</td><td>3.0.0-rc6</td><td>LiveKit stages</td><td>In a folder: photos</td><td>Web</td></tr></tbody></table></div><figure id="production"><h3>The server in production</h3><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 690" role="img" aria-label="Everything runs on one small server: one CPU and 1 GB of memory. nginx is the only way in to the apps, and each app is one process with its own SQLite database."><defs><marker id="production-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker><marker id="production-khead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="khead" d="M0 0L10 5L0 10z"/></marker></defs><rect class="page" width="1100" height="690"/><rect class="out" x="20" y="130" width="150" height="64" rx="6"/>
 <text class="t" x="95" y="159" text-anchor="middle">Browsers</text>
 <text class="s" x="95" y="175" text-anchor="middle">the web apps</text>
 <rect class="out" x="20" y="224" width="150" height="64" rx="6"/>
@@ -198,21 +199,21 @@ table{border-collapse:collapse;min-width:860px;font-size:14.5px;margin-top:20px}
 <rect class="zone" x="230" y="20" width="640" height="650" rx="10"/>
 <text class="z" x="244" y="40" text-anchor="start">rolld6.codes: one server, 1 CPU, 1 GB</text>
 <rect class="box" x="255" y="100" width="150" height="400" rx="6"/>
-<text class="t" x="330" y="257" text-anchor="middle">nginx</text>
-<text class="s" x="330" y="273" text-anchor="middle">HTTPS</text>
-<text class="s" x="330" y="289" text-anchor="middle">the built web pages</text>
-<text class="s" x="330" y="305" text-anchor="middle">the d6 site and docs</text>
-<text class="s" x="330" y="321" text-anchor="middle"></text>
-<text class="s" x="330" y="337" text-anchor="middle">adds a start time, so</text>
-<text class="s" x="330" y="353" text-anchor="middle">queueing is measured</text>
+<text class="t" x="330" y="249" text-anchor="middle">nginx</text>
+<text class="s" x="330" y="265" text-anchor="middle">HTTPS</text>
+<text class="s" x="330" y="281" text-anchor="middle">the built web pages</text>
+<text class="s" x="330" y="297" text-anchor="middle">the d6 site and docs</text>
+<text class="s" x="330" y="313" text-anchor="middle">9180labs.com</text>
+<text class="s" x="330" y="329" text-anchor="middle"></text>
+<text class="s" x="330" y="345" text-anchor="middle">adds a start time, so</text>
+<text class="s" x="330" y="361" text-anchor="middle">queueing is measured</text>
 <polyline class="a " points="170,162 253,162" marker-end="url(#production-head)"/>
 <polyline class="a " points="170,256 253,256" marker-end="url(#production-head)"/>
 <polyline class="a " points="170,350 253,350" marker-end="url(#production-head)"/>
 <polyline class="a " points="170,444 253,444" marker-end="url(#production-head)"/>
 <text class="l halo" x="211" y="154" text-anchor="middle">HTTPS</text>
 <rect class="key" x="490" y="60" width="170" height="52" rx="6"/>
-<text class="t" x="575" y="83" text-anchor="middle">Skindicate</text>
-<text class="s" x="575" y="99" text-anchor="middle">4 workers</text>
+<text class="t" x="575" y="91" text-anchor="middle">Skindicate</text>
 <rect class="box" x="725" y="60" width="125" height="52" rx="6"/>
 <text class="t" x="787" y="83" text-anchor="middle">SQLite</text>
 <text class="s" x="787" y="99" text-anchor="middle">+ skin files</text>
@@ -248,7 +249,8 @@ table{border-collapse:collapse;min-width:860px;font-size:14.5px;margin-top:20px}
 <polyline class="a " points="405,358 445,358 445,398 488,398" marker-end="url(#production-head)"/>
 <polyline class="a " points="660,398 723,398" marker-end="url(#production-head)"/>
 <rect class="box" x="490" y="450" width="170" height="52" rx="6"/>
-<text class="t" x="575" y="481" text-anchor="middle">Registry</text>
+<text class="t" x="575" y="473" text-anchor="middle">Registry</text>
+<text class="s" x="575" y="489" text-anchor="middle">JIT on</text>
 <rect class="box" x="725" y="450" width="125" height="52" rx="6"/>
 <text class="t" x="787" y="473" text-anchor="middle">SQLite</text>
 <text class="s" x="787" y="489" text-anchor="middle">+ cut archives</text>

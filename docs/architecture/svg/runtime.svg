@@ -57,9 +57,10 @@
 <rect class="zone" x="880" y="20" width="200" height="460" rx="10"/>
 <text class="z" x="894" y="40" text-anchor="start">Another VM</text>
 <rect class="box" x="900" y="60" width="160" height="84" rx="6"/>
-<text class="t" x="980" y="91" text-anchor="middle">Thread.new</text>
-<text class="s" x="980" y="107" text-anchor="middle">its own interpreter,</text>
-<text class="s" x="980" y="123" text-anchor="middle">JIT and fibers</text>
+<text class="t" x="980" y="83" text-anchor="middle">Thread.new</text>
+<text class="s" x="980" y="99" text-anchor="middle">its own interpreter, JIT</text>
+<text class="s" x="980" y="115" text-anchor="middle">and fibers; the compiled</text>
+<text class="s" x="980" y="131" text-anchor="middle">program is shared</text>
 <rect class="box" x="900" y="250" width="160" height="74" rx="6"/>
 <text class="t" x="980" y="284" text-anchor="middle">Its own heap</text>
 <text class="s" x="980" y="300" text-anchor="middle">collected on its own</text>
