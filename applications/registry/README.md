@@ -203,8 +203,9 @@ Logs go to the journal. The template is not an automatic deployment.
 
 Configure your HTTPS proxy to preserve the path prefix, allow the configured
 upload size, and use timeouts appropriate to archive verification. Restrict port
-18120 to the proxy with host/network firewall rules **before** starting the service:
-Gremlin binds all interfaces. Configure TLS certificates, proxy rate limits,
+18120 to the proxy with host/network firewall rules **before** starting the service.
+It listens on `127.0.0.1` unless `REGISTRY_HOST` names another address, such as
+`0.0.0.0` for a proxy on another machine. Configure TLS certificates, proxy rate limits,
 monitoring, and backup scheduling for your host. No public service, proxy, firewall,
 or certificate configuration is installed by this repository.
 
