@@ -4,6 +4,13 @@ The public registry is live at **https://cuts.rolld6.codes** (launched 2026-09-2
 The corrected A record is **142.93.192.149**. External health and catalog
 requests succeeded. Since 2026-09-25 nginx terminates TLS with certbot
 certificates (see "Proxy and certificates" below); Caddy was retired.
+Published http 0.2.17 (`a8780c36ffb15a7c`), websocket 0.2.11 (`875c844319edcd89`), cookies 0.2.12
+(`ea937a55c20f5b5b`), rack 0.4.1 (`48a14842116b42a8`), heimdall 0.3.4 (`bae55b899bc236aa`) and postgresql
+1.2.0 (`e42e3244a502085e`) on 2027-01-02 from `2d4fe45a` (security fixes, #888). The pre-publication snapshot is
+`~/diamond-registry-backups/cutbackup-2027-01-02-071007-pre-http-websocket-cookies-rack-heimdall-postgresql/snapshot`.
+All 46 public cuts resolved, matched their digests, loaded and reinstalled with the same lock. Credential 136
+was revoked.
+
 Published http 0.2.16 (`8922899187cdba09`), graphql 0.4.6 (`703da3006b6c33bf`), heimdall 0.3.3
 (`6574c1f68851857a`) and stealth 0.1.2 (`f3cf1c820effd174`) on 2027-01-02 from `7bc0ba4b` (security fixes,
 #886). The pre-publication snapshot is
