@@ -11,8 +11,9 @@ module Stealth
 
     # Counts one attempt. False once there have been too many. A visitor without an address
     # isn't counted: one shared count would let anybody lock out everybody.
-    def allow?(visitor, now: Int = Time.now().to_i()) -> Bool
-      return true if visitor == nil
+    def allow?(address, now: Int = Time.now().to_i()) -> Bool
+      return true if address == nil
+      visitor = Stealth.visitor_key(address)
       window = @windows[visitor]
       if window == nil || window[0] + @seconds <= now
         self.forget(now) if @windows.length() >= MOST_VISITORS

@@ -398,12 +398,12 @@ end
 # (301/302/303) downgrades to a bodyless GET unless the original request
 # was already GET/HEAD, matching curl -L and every browser rather than
 # a strict reading of the spec (which technically leaves 301/302 body
-# handling to the client). Authorization is dropped when the redirect
-# target's host differs from the original request's -- a credential
+# handling to the client). Credentials (see http_credential_header?) are
+# dropped when the redirect target's origin differs from the original request's -- a credential
 # meant for one server has no business being replayed against whatever
 # host a 3xx response points at, a known real vulnerability class
-# (a compromised or malicious server redirecting to itself an
-# Authorization header meant for someone else).
+# (a compromised or malicious server redirecting to itself a
+# credential meant for someone else).
 def http_should_follow(status)
   status == 301 || status == 302 || status == 303 || status == 307 || status == 308
 end
@@ -431,16 +431,21 @@ def http_origin(parsed)
   "#{parsed["scheme"]}://#{parsed["host"]}:#{parsed["port"]}"
 end
 
+# Whether a header's name says its value is a credential: Authorization, Cookie, and the
+# names APIs give their own, such as X-Api-Key and X-Auth-Token. Other headers can't be
+# told apart from ordinary ones, so they follow a redirect to any site.
+def http_credential_header?(name)
+  lowered = name.downcase()
+  ["authorization", "x-auth-", "cookie", "api-key", "apikey", "token", "secret", "password"].any?() do |word| lowered.include?(word) end
+end
+
 def http_next_request_for_redirect(status, method, body, original_host, target_host, headers)
   next_headers = headers
   unless target_host == original_host
     stripped = {}
-    def keep_non_auth(name, value)
-      unless name.downcase() == "authorization"
-        stripped[name] = value
-      end
+    headers.each() do |name, value|
+      stripped[name] = value unless http_credential_header?(name)
     end
-    headers.each(keep_non_auth)
     next_headers = stripped
   end
   if status == 307 || status == 308
@@ -473,7 +478,7 @@ end
 ## | `"multipart_fields"`, `"multipart_files"` | sends a `multipart/form-data` body: fields are `{name: value}`, files are `{name: {"filename", "content_type", "data"}}` |
 ## | `"bearer_token"` | sends `Authorization: Bearer TOKEN` |
 ## | `"basic_auth"` | `{"user", "password"}`, sent as `Authorization: Basic ...` |
-## | `"follow_redirects"` | `true` follows 301, 302, 303, 307 and 308 (default `false`). 303, and 301 or 302 after anything but GET or HEAD, continue as a bodiless `GET`. Credentials are dropped when a redirect leaves the origin. |
+## | `"follow_redirects"` | `true` follows 301, 302, 303, 307 and 308 (default `false`). 303, and 301 or 302 after anything but GET or HEAD, continue as a bodiless `GET`. When a redirect leaves the origin, credentials are dropped: `bearer_token`, `basic_auth`, `Authorization`, `Cookie`, and headers whose name contains `X-Auth-`, `Api-Key`, `Token`, `Secret` or `Password`. Other headers are sent on. |
 ## | `"max_redirects"` | how many redirects to follow before raising `IOError` (default 5) |
 ## | `"connect_timeout_ms"`, `"read_timeout_ms"`, `"write_timeout_ms"` | socket timeouts |
 ## | `"max_body_bytes"` | the largest response body to read (default 25 MiB); a longer one raises `IOError` |

@@ -189,7 +189,8 @@ Your API's own `location` needs no change, since those requests go through the g
 
 ## Limits
 
-- Wrong keys are limited to 10 in 15 minutes for each address, and invite requests to 5 an hour. Each
+- Wrong keys are limited to 10 in 15 minutes for each address, and invite requests to 5 an hour. An
+  IPv6 address counts as its /64 network, since one visitor normally has all of it. Each
   worker counts by itself. Behind a proxy on the same machine, the proxy must send `X-Real-IP` or
   `X-Forwarded-For`, or attempts aren't limited.
 - Addresses on the waitlist aren't verified. The key you mail goes only to the address's owner.

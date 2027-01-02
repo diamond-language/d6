@@ -1,0 +1,47 @@
+module Stealth
+  # What a visitor's attempts are counted by: their address, or for IPv6 its /64 network, since
+  # one visitor normally has a whole /64 to take addresses from. The same as
+  # `Heimdall.address_key`, which this cut doesn't depend on.
+  def self.visitor_key(address)
+    if address == nil || !address.include?(":") then return address end
+    groups = Stealth.ipv6_groups(address)
+    if groups == nil then return address end
+    mapped = groups[5] == 0xffff && groups.slice(0, 5).all?() do |group| group == 0 end
+    if mapped
+      high = groups[6]
+      low = groups[7]
+      return "#{high >> 8}.#{high & 255}.#{low >> 8}.#{low & 255}"
+    end
+    network = groups.slice(0, 4).map() do |group| "%x".format(group) end
+    "#{network.join(":")}::/64"
+  end
+
+  # The eight 16-bit groups of an IPv6 address as Ints, or nil when it isn't one.
+  def self.ipv6_groups(address)
+    text = address
+    # A dotted IPv4 ending stands for the last two groups.
+    quad = Regexp.new("\\A(.*:)(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\z").match(address)
+    if quad != nil
+      high = quad[2].to_i() * 256 + quad[3].to_i()
+      low = quad[4].to_i() * 256 + quad[5].to_i()
+      text = quad[1] + "%x:%x".format([high, low])
+    end
+    gap = text.index_of("::")
+    groups = []
+    if gap == nil
+      groups = text.split(":")
+    else
+      front = text.slice(0, gap)
+      back = text.slice(gap + 2, text.length())
+      before = if front == "" then [] else front.split(":") end
+      after = if back == "" then [] else back.split(":") end
+      missing = 8 - before.length() - after.length()
+      if missing < 1 then return nil end
+      groups = before + ["0"] * missing + after
+    end
+    if groups.length() != 8 then return nil end
+    hex = Regexp.new("\\A[0-9a-fA-F]{1,4}\\z")
+    if !groups.all?() do |group| hex.match?(group) end then return nil end
+    groups.map() do |group| group.to_i(16) end
+  end
+end

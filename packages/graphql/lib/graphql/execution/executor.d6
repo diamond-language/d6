@@ -70,6 +70,8 @@ module GraphQL
       # (Endpoint) put one there.
       def execute(query_string, raw_variables = {}, context = {}, root_value = nil, operation_name = nil)
         @trace = context["graphql_trace"]
+        too_large = @schema.text_too_large(query_string)
+        if too_large != nil then return {"errors": [{"message": "query is too large: #{too_large}"}]} end
         started = Time.monotonic()
         begin
           document = GraphQL::Language::Parser.parse(query_string)

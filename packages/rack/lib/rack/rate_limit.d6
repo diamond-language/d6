@@ -69,6 +69,10 @@ class RateLimit
   ## `X-Forwarded-For` can be forged unless your proxy overwrites it. For an API, count by
   ## API key. For one global limit, return a constant.
   ##
+  ## One IPv6 visitor normally has a whole /64 network and can change address for every
+  ## request, so if your server has an IPv6 address, count the network instead of the address:
+  ## `Heimdall.address_key` from the `heimdall` cut turns one into the other.
+  ##
   ## Login attempts limited to 5 a minute for each client address, behind nginx:
   ##
   ## ```ruby

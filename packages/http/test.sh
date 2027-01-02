@@ -671,7 +671,8 @@ origin_b_src="$(cat <<'HTTPEOF'
 require "./lib/http"
 def run()
   def handler(request)
-    [200, {}, "b-saw:#{request["headers"]["authorization"]}"]
+    seen = ["authorization", "cookie", "x-api-key", "x-auth-token", "accept-language"].map() do |name| request["headers"][name] end
+    [200, {}, "b-saw:#{seen.compact().join(",")}"]
   end
   http_serve(ORIGIN_B, handler)
 end
@@ -695,6 +696,9 @@ puts(http_get("http://127.0.0.1:$origin_a_port/cross", {}, options)["body"])
 puts(http_get("http://127.0.0.1:$origin_a_port/same", {}, options)["body"])
 session = HttpSession.new(options)
 puts(session.get("http://127.0.0.1:$origin_a_port/cross")["body"])
+named = {"Cookie": "id=1", "X-Api-Key": "k", "x-auth-token": "t", "AUTHORIZATION": "a", "Accept-Language": "en"}
+puts(http_get("http://127.0.0.1:$origin_a_port/cross", named, {"follow_redirects": true})["body"])
+puts(session.get("http://127.0.0.1:$origin_a_port/cross", named)["body"])
 session.close()
 begin
   http_get("http://127.0.0.1:$origin_a_port/loop", {}, {"follow_redirects": true, "max_redirects": 3})
@@ -714,7 +718,7 @@ CLIENTEOF
 )" 2>&1)"
 kill "$origin_a_pid" "$origin_b_pid" 2>/dev/null || true
 wait "$origin_a_pid" "$origin_b_pid" 2>/dev/null || true
-[[ "$origin_response" == $'b-saw:nil\na-saw:Bearer secret\nb-saw:nil\nplain: IOError\nsession: IOError\n{}' ]]
+[[ "$origin_response" == $'b-saw:\na-saw:Bearer secret\nb-saw:\nb-saw:en\nb-saw:en\nplain: IOError\nsession: IOError\n{}' ]] || { echo "origin test: $origin_response" >&2; exit 1; }
 rm -f "$origin_a_out" "$origin_b_out"
 
 # Client: a body with no Content-Length runs until the server closes the
@@ -766,13 +770,30 @@ rm -f "$eof_out"
 # program (a test, say) can run a server on a thread of its own and end it.
 inprocess_response="$(timeout 15 "$diamond" -e "$(cat <<'CLIENTEOF'
 require "./lib/http"
-def hello(request) = [200, {"Content-Type": "text/plain"}, "hello #{request["path"]}"]
+def hello(request)
+  body = if request["path"] == "/big" then "x" * 20_000_000 else "hello #{request["path"]}" end
+  [200, {"Content-Type": "text/plain"}, body]
+end
 ready = Channel.new(1)
 stop = Channel.new(1)
 server = Thread.new(http_serve, 0, hello, "127.0.0.1", ready, stop)
 port = ready.receive()
 puts(port > 0)
 puts(http_get("http://127.0.0.1:#{port}/a")["body"])
+# Nothing a client sends, or leaves out, ends the server.
+["foo\r\n\r\n", "GET /\r\n\r\n", " \r\n\r\n", "\r\n", "GET / HTTP/1.1\r\nContent-Length: -5\r\n\r\n",
+    "GET / HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n", "GET / HTTP/1.1\r\nContent-Length: 50\r\n\r\nshort",
+    "\xff\xfe / HTTP/1.1\r\n\xff: \xfe\r\n\r\n"].each() do |bytes|
+  client = TCPSocket.connect("127.0.0.1", port)
+  client.write(bytes)
+  client.close()
+end
+3.times() do
+  client = TCPSocket.connect("127.0.0.1", port)
+  client.write("GET /big HTTP/1.1\r\n\r\n")
+  client.close()
+end
+puts(http_get("http://127.0.0.1:#{port}/still")["body"])
 stop.close()
 server.join()
 begin
@@ -783,7 +804,7 @@ rescue e
 end
 CLIENTEOF
 )" 2>&1)"
-[[ "$inprocess_response" == $'true\nhello /a\nstopped\nnil' ]] || { echo "in-process server test: $inprocess_response" >&2; exit 1; }
+[[ "$inprocess_response" == $'true\nhello /a\nhello /still\nstopped\nnil' ]] || { echo "in-process server test: $inprocess_response" >&2; exit 1; }
 
 "$diamond" test/client_retry.d6 "$diamond" "$PWD/test/client_retry.d6"
 "$diamond" test/client_transport.d6

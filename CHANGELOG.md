@@ -7,6 +7,16 @@ come only in minor releases, marked **Breaking** here.
 
 ## Unreleased
 
+### Security
+
+- `graphql` 0.4.6: a query's text may be at most 16,384 bytes (`schema.max_query_bytes(n)` changes it; variables don't count), and a
+  block string of blank lines no longer takes quadratic time. A server read the whole query before checking any limit, so one
+  request without signing in could keep a worker busy for many seconds. Update every GraphQL server.
+- `heimdall` 0.3.3 and `stealth` 0.1.2: limits per client address count an IPv6 address as its /64 network. One visitor normally has
+  a whole /64, so a new address for each request avoided the limits. `Heimdall.address_key` does the same for your own.
+- `http` 0.2.16: a redirect to another origin no longer sends on `Cookie`, `X-Api-Key` and other headers named as credentials.
+  `Authorization` was already dropped. `http_serve` no longer ends when a client sends a malformed request or disconnects halfway.
+
 ### Fixes
 
 - A program started with `Process.spawn` whose handle was dropped while it was still running is cleaned up once it exits, as

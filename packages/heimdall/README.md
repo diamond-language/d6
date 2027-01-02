@@ -142,6 +142,9 @@ To limit requests as a whole, not just the account flows, put a
 against its address (300 a minute) and its account (600 a minute), and
 mutations against a tighter write limit (120 a minute per account, 60 per
 address signed out), answering `429` with `RATE_LIMITED` and `Retry-After`.
+An IPv6 address counts as its /64 network, here and in the account flows,
+because one visitor normally has all of it. `Heimdall.address_key(address)`
+gives the same for a limit of your own.
 Each limit counts the last full period, minute or hour, as a sliding window would, so a
 burst that straddles the turn of a period still adds up. `Retry-After` and the lockout
 messages give the real wait:

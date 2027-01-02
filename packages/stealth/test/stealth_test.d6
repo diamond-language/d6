@@ -243,6 +243,10 @@ def run_tests()
     Minitest.assert(throttle.allow?("a", 100))
     Minitest.refute(throttle.allow?("a", 159))
     Minitest.assert(throttle.allow?("a", 160))
+    # Another address in the same IPv6 /64 is the same visitor.
+    Minitest.assert(throttle.allow?("2001:db8:0:7::1", 200))
+    Minitest.refute(throttle.allow?("2001:db8:0:7:a:b:c:d", 201))
+    Minitest.assert(throttle.allow?("2001:db8:0:8::1", 202))
   end
 
   def test_other_sites_cannot_send_the_forms()

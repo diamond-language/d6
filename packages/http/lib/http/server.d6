@@ -91,7 +91,9 @@ end
 ## closed before sending a request line, as health checks and port scanners do. Use it,
 ## with `http_write_response`, to write your own accept loop.
 ##
-## Without `limits` the parser is lenient, which suits trusted clients. With a `limits`
+## Without `limits` the parser is lenient, which suits trusted clients, and also returns
+## `nil` for a request it can't make sense of: a request line without a method and a path,
+## a negative `Content-Length`, or a body over 25 MiB. With a `limits`
 ## Hash it is strict: CRLF line endings, at most one of each header, no
 ## `Transfer-Encoding`, a body no longer than its `Content-Length`, and
 ## `Expect: 100-continue` answered once the length is checked. The request also gets
@@ -132,9 +134,11 @@ def http_parse_request(conn, limits = nil)
     return nil
   end
   method_end = request_line.index_of(" ")
+  return nil if method_end == nil
   method = request_line.slice(0, method_end)
   after_method = request_line.slice(method_end + 1, request_line.length())
   path_end = after_method.index_of(" ")
+  return nil if path_end == nil
   path = after_method.slice(0, path_end)
 
   headers = {}
@@ -160,11 +164,9 @@ def http_parse_request(conn, limits = nil)
     length = content_length.to_i()
     # Treated like the "connection closed before sending a request
     # line" case above (return nil, connection closed, server moves on
-    # to the next accept()) rather than raised -- http_serve's own
-    # accept loop has no rescue around this call, so raising here would
-    # crash the whole server on a single oversized request instead of
-    # just refusing this one connection.
-    if length > http_max_body_size()
+    # to the next accept()) rather than raised, so that an accept loop
+    # with no rescue around this call doesn't end on one bad request.
+    if length < 0 || length > http_max_body_size()
       return nil
     end
     body = conn.read(length)
@@ -248,7 +250,7 @@ end
 ## The server adds `Content-Length` and `Connection: close`. A `HEAD` response is sent
 ## without its body. A header value that is an Array is sent once per element, which is
 ## how to set several cookies. A request body over 25 MiB closes the connection
-## unanswered.
+## unanswered, as does a malformed request.
 ##
 ## - `host`: the address to listen on; all of them by default, `"127.0.0.1"` for local only
 ## - `ready`: a Channel that receives the port once the server is listening. Pass port `0`
@@ -308,7 +310,12 @@ def http_serve(port, handler: Callable[1], host = nil, ready = nil, stop = nil)
       next unless IO.poll([server], [], 100)["readable"][0]
     end
     conn = server.accept()
-    request = http_parse_request(conn)
+    request = nil
+    begin
+      request = http_parse_request(conn)
+    rescue error: IOError
+      # The client went away in the middle of its request.
+    end
     unless request == nil
       status, headers, body = handler(request)
       response_headers = {}
@@ -322,7 +329,12 @@ def http_serve(port, handler: Callable[1], host = nil, ready = nil, stop = nil)
       rescue error: ArgumentError
         # A header with a line break in it. Nothing has been written yet.
         warn("http_serve: #{error.message()}")
-        http_write_response(conn, [500, {"Content-Type": "text/plain", "Connection": "close"}, "Internal Server Error"], request["method"] != "HEAD")
+        begin
+          http_write_response(conn, [500, {"Content-Type": "text/plain", "Connection": "close"}, "Internal Server Error"], request["method"] != "HEAD")
+        rescue gone: IOError
+        end
+      rescue error: IOError
+        # The client went away before the whole response was written.
       end
     end
     conn.close()
