@@ -1,0 +1,24 @@
+ljust: RangeError: String#ljust result is too large
+rjust: RangeError: String#rjust result is too large
+rjust 3 GB: RangeError: String#rjust result is too large
+center: RangeError: String#rjust result is too large
+repeat: RangeError: String#repeat result is too large
+repeat 1 TB: RangeError: String#repeat result is too large
+repeat nothing: made 0
+width: RangeError: String#format result is too large
+string width: RangeError: String#format result is too large
+precision: RangeError: String#format result is too large
+wide int: made 600
+wide binary: made 701
+wide float: made 602
+00042|ab    |1.00|ff
+date: TypeError: Time value out of range
+interpolated date: TypeError: Time value out of range
+negative date: TypeError: Time value out of range
+utc date: TypeError: Time value out of range
+infinite date: TypeError: Time.at epoch must be a finite number
+date in an array: TypeError: Time value out of range
+joined dates: TypeError: Time value out of range
+iso8601: TypeError: Time value out of range
+1970-01-01 00:00:00 UTC
+nil

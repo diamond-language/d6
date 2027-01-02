@@ -671,8 +671,18 @@ bool builder_format_value(StringBuilder *builder,DiamondValue value) {
         return length>=0&&(size_t)length<sizeof scalar&&
             builder_append(builder,scalar,(size_t)length);
     }
-    if(object->kind==DIAMOND_OBJECT_TIME)
-        return format_time_default((const DiamondTime *)object,builder);
+    if(object->kind==DIAMOND_OBJECT_TIME) {
+        const DiamondTime *time=(const DiamondTime *)object;
+        struct tm parts;
+        if(!time_struct_tm(time,&parts)) {
+            FormatContext *context=builder->format_context;
+            if(context==nullptr)return builder_append(builder,"#<Time>",7);
+            snprintf(context->vm->error,sizeof context->vm->error,"Time value out of range");
+            context->status=DIAMOND_VM_TYPE_ERROR;
+            return false;
+        }
+        return format_time_default(time,builder);
+    }
     if(object->kind==DIAMOND_OBJECT_REGEXP) {
         size_t text_length=0;
         char *text=diamond_regexp_inspect((const DiamondRegexp *)object,&text_length);

@@ -141,6 +141,8 @@ DiamondVmStatus time_relative_now_helper(DiamondVm *vm,DiamondValue duration_val
  * any 64-bit system, but checked rather than left as UB. */
 bool time_struct_tm(const DiamondTime *target,struct tm *out) {
     double calendar_epoch=floor(target->epoch);
+    /* Past what an int64_t can hold (NaN too) the conversions below are undefined. */
+    if(!(fabs(calendar_epoch)<0x1p62))return false;
     if(target->zone_mode==DIAMOND_TIME_NAMED) {
         const DiamondZoneInfo info=diamond_time_zone_at(target->zone,(int64_t)calendar_epoch);
         const time_t seconds=(time_t)(calendar_epoch+(double)info.offset);

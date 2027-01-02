@@ -1,0 +1,41 @@
+# A size or a date that is out of range raises an error a program can rescue. Each of these
+# used to end the whole program as "out of memory", which nothing can rescue.
+def attempt(name: String, work: Callable[0])
+  result = begin
+    made = work()
+    "made #{made.length()}"
+  rescue error: RangeError
+    "RangeError: #{error.message()}"
+  rescue error: TypeError
+    "TypeError: #{error.message()}"
+  end
+  puts("#{name}: #{result}")
+end
+
+HUGE = 9223372036854775807
+attempt("ljust") do "a".ljust(HUGE) end
+attempt("rjust") do "a".rjust(HUGE, "é") end
+attempt("rjust 3 GB") do "a".rjust(3_000_000_000) end
+attempt("center") do "a".center(1_000_000_000_000) end
+attempt("repeat") do "ab" * HUGE end
+attempt("repeat 1 TB") do "a" * 1_000_000_000_000 end
+attempt("repeat nothing") do "" * HUGE end
+attempt("width") do "%99999999999999999999d".format(1) end
+attempt("string width") do "%3000000000s".format("x") end
+attempt("precision") do "%.99999999999f".format(1.5) end
+
+# A width past the 511 characters that once were the most still works.
+attempt("wide int") do "%600d".format(7) end
+attempt("wide binary") do "%-700b|".format(5) end
+attempt("wide float") do "%.600f".format(0.5) end
+puts("%05d|%-6s|%.2f|%x".format([42, "ab", 1.005, 255]))
+
+attempt("date") do Time.at(HUGE).to_s() end
+attempt("interpolated date") do "#{Time.at(HUGE)}" end
+attempt("negative date") do Time.at(-HUGE).to_s() end
+attempt("utc date") do Time.at(HUGE).utc().to_s() end
+attempt("infinite date") do Time.at(1.0 / 0.0).to_s() end
+attempt("date in an array") do [Time.at(HUGE)].inspect() end
+attempt("joined dates") do [Time.at(HUGE)].join(",") end
+attempt("iso8601") do Time.at(HUGE).iso8601() end
+puts(Time.at(0).utc().to_s())

@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdckdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,6 +71,50 @@ static DiamondVmStatus tr_expand_spec(const DiamondString *spec,
     return DIAMOND_VM_OK;
 }
 
+/* The longest String the methods that take a size build: repeat, ljust, rjust, center and
+ * format. A bigger one is a mistake, or a number somebody else chose, and not a machine out
+ * of memory, so it raises a RangeError the program can rescue. DIAMOND_VM_OUT_OF_MEMORY ends
+ * the whole program, such as a server with other requests to answer. The same goes for an
+ * allocation of that size that fails. */
+#define STRING_MAX_BUILT ((size_t)1<<31)
+enum { STRING_MAX_FORMAT_WIDTH=100000000 };
+
+static DiamondVmStatus string_too_large(DiamondVm *vm,const char *method) {
+    snprintf(vm->error,sizeof vm->error,"String#%s result is too large",method);
+    return DIAMOND_VM_INTEGER_OVERFLOW;
+}
+
+/* The digits at *index as a width or precision, or -1 past STRING_MAX_FORMAT_WIDTH. */
+static int format_directive_number(const DiamondString *format,size_t *index) {
+    int number=0;
+    while(*index<format->length&&isdigit((unsigned char)format->chars[*index])) {
+        number=number*10+(format->chars[*index]-'0');
+        if(number>STRING_MAX_FORMAT_WIDTH)return -1;
+        (*index)++;
+    }
+    return number;
+}
+
+/* Appends one printf conversion, however wide. False when memory ran out. */
+__attribute__((format(printf,2,3)))
+static bool builder_append_format(StringBuilder *builder,const char *spec,...) {
+    char piece[512];
+    va_list args;
+    va_start(args,spec);
+    const int length=vsnprintf(piece,sizeof piece,spec,args);
+    va_end(args);
+    if(length<0)return false;
+    if((size_t)length<sizeof piece)return builder_append(builder,piece,(size_t)length);
+    char *wide=malloc((size_t)length+1);
+    if(wide==nullptr)return false;
+    va_start(args,spec);
+    (void)vsnprintf(wide,(size_t)length+1,spec,args);
+    va_end(args);
+    const bool ok=builder_append(builder,wide,(size_t)length);
+    free(wide);
+    return ok;
+}
+
 /* String#format's real body -- kept out of run_chunk's own INVOKE case
  * for the same stack-frame-budget reason array_join_helper/
  * time_dispatch_helper already are (see array_join_helper's own
@@ -124,17 +169,13 @@ static DiamondVmStatus string_format_helper(DiamondVm *vm,const DiamondChunk *ch
             if(format->chars[index]=='-')left_justify=true;else zero_pad=true;
             index++;
         }
-        int width=0;
-        while(index<format->length&&isdigit((unsigned char)format->chars[index])) {
-            width=width*10+(format->chars[index]-'0');index++;
-        }
+        const int width=format_directive_number(format,&index);
         int precision=-1;
         if(index<format->length&&format->chars[index]=='.') {
-            index++;precision=0;
-            while(index<format->length&&isdigit((unsigned char)format->chars[index])) {
-                precision=precision*10+(format->chars[index]-'0');index++;
-            }
+            index++;precision=format_directive_number(format,&index);
+            if(precision<0) {status=string_too_large(vm,"format");break;}
         }
+        if(width<0) {status=string_too_large(vm,"format");break;}
         if(index>=format->length) {
             snprintf(vm->error,sizeof vm->error,
                 "String#format: incomplete directive at end of format string");
@@ -147,8 +188,7 @@ static DiamondVmStatus string_format_helper(DiamondVm *vm,const DiamondChunk *ch
             status=DIAMOND_VM_ARITY_ERROR;break;
         }
         const DiamondValue arg=args[arg_index++];
-        char piece[512];
-        int piece_length=-1;
+        bool appended=false;
         if(conversion=='d'||conversion=='i') {
             if(arg.kind!=DIAMOND_VALUE_INT&&arg.kind!=DIAMOND_VALUE_FLOAT) {
                 snprintf(vm->error,sizeof vm->error,
@@ -157,10 +197,10 @@ static DiamondVmStatus string_format_helper(DiamondVm *vm,const DiamondChunk *ch
             }
             const int64_t value=arg.kind==DIAMOND_VALUE_FLOAT?
                 (int64_t)arg.as.real:arg.as.integer;
-            char spec[16];
+            char spec[32];
             snprintf(spec,sizeof spec,"%%%s%s%dlld",
                 left_justify?"-":"",zero_pad?"0":"",width);
-            piece_length=snprintf(piece,sizeof piece,spec,(long long)value);
+            appended=builder_append_format(&builder,spec,(long long)value);
         } else if(conversion=='f') {
             if(arg.kind!=DIAMOND_VALUE_INT&&arg.kind!=DIAMOND_VALUE_FLOAT) {
                 snprintf(vm->error,sizeof vm->error,
@@ -169,10 +209,10 @@ static DiamondVmStatus string_format_helper(DiamondVm *vm,const DiamondChunk *ch
             }
             const double value=arg.kind==DIAMOND_VALUE_FLOAT?
                 arg.as.real:(double)arg.as.integer;
-            char spec[24];
+            char spec[48];
             snprintf(spec,sizeof spec,"%%%s%s%d.%df",
                 left_justify?"-":"",zero_pad?"0":"",width,precision<0?6:precision);
-            piece_length=snprintf(piece,sizeof piece,spec,value);
+            appended=builder_append_format(&builder,spec,value);
         } else if(conversion=='x'||conversion=='X'||conversion=='o'||conversion=='b') {
             if(arg.kind!=DIAMOND_VALUE_INT) {
                 snprintf(vm->error,sizeof vm->error,
@@ -187,15 +227,15 @@ static DiamondVmStatus string_format_helper(DiamondVm *vm,const DiamondChunk *ch
                 char reversed[65];
                 for(size_t i=0;i<digit_count;i++)reversed[i]=digits[digit_count-1-i];
                 reversed[digit_count]='\0';
-                char spec[16];
+                char spec[32];
                 snprintf(spec,sizeof spec,"%%%s%s%ds",
                     left_justify?"-":"",zero_pad?"0":"",width);
-                piece_length=snprintf(piece,sizeof piece,spec,reversed);
+                appended=builder_append_format(&builder,spec,reversed);
             } else {
-                char spec[16];
+                char spec[32];
                 snprintf(spec,sizeof spec,"%%%s%s%d%c",
                     left_justify?"-":"",zero_pad?"0":"",width,conversion);
-                piece_length=snprintf(piece,sizeof piece,spec,
+                appended=builder_append_format(&builder,spec,
                     (unsigned long long)arg.as.integer);
             }
         } else if(conversion=='s') {
@@ -221,18 +261,15 @@ static DiamondVmStatus string_format_helper(DiamondVm *vm,const DiamondChunk *ch
             if(pad>0&&left_justify)
                 for(size_t i=0;i<pad&&ok;i++)ok=builder_append(&builder," ",1);
             if(!ok){status=DIAMOND_VM_OUT_OF_MEMORY;break;}
+            if(builder.length>STRING_MAX_BUILT) {status=string_too_large(vm,"format");break;}
             continue;
         } else {
             snprintf(vm->error,sizeof vm->error,
                 "String#format: unknown directive '%%%c'",conversion);
             status=DIAMOND_VM_TYPE_ERROR;break;
         }
-        if(piece_length<0||(size_t)piece_length>=sizeof piece) {
-            status=DIAMOND_VM_OUT_OF_MEMORY;break;
-        }
-        if(!builder_append(&builder,piece,(size_t)piece_length)) {
-            status=DIAMOND_VM_OUT_OF_MEMORY;break;
-        }
+        if(!appended) {status=DIAMOND_VM_OUT_OF_MEMORY;break;}
+        if(builder.length>STRING_MAX_BUILT) {status=string_too_large(vm,"format");break;}
     }
     if(status!=DIAMOND_VM_OK) {free(builder.chars);return status;}
     DiamondString *formatted=allocate_string(vm,
@@ -400,14 +437,11 @@ static DiamondVmStatus string_repeat_method(DiamondVm *vm,DiamondValue *register
         return DIAMOND_VM_INTEGER_OVERFLOW;
     }
     size_t total_length=0;
-    if(ckd_mul(&total_length,source->length,(size_t)count)) {
-        snprintf(vm->error,sizeof vm->error,
-            "String#repeat result is too large");
-        return DIAMOND_VM_INTEGER_OVERFLOW;
-    }
+    if(ckd_mul(&total_length,source->length,(size_t)count)||total_length>STRING_MAX_BUILT)
+        return string_too_large(vm,"repeat");
     char *buffer=malloc(total_length+1);
-    if(buffer==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
-    for(size_t copy=0;copy<(size_t)count;copy++)
+    if(buffer==nullptr)return string_too_large(vm,"repeat");
+    for(size_t copy=0;total_length>0&&copy<(size_t)count;copy++)
         memcpy(buffer+copy*source->length,source->chars,
                source->length);
     DiamondString *repeated=
@@ -940,9 +974,13 @@ static DiamondVmStatus string_justify_method(DiamondVm *vm,DiamondValue *registe
     const size_t pad_chars=string_char_count(pad);
     const size_t whole=pad_needed/pad_chars;
     const size_t partial=string_byte_offset(pad,pad_needed%pad_chars);
-    const size_t pad_bytes=whole*pad->length+partial;
-    char *buffer=malloc(source->length+pad_bytes+1);
-    if(buffer==nullptr)return DIAMOND_VM_OUT_OF_MEMORY;
+    const char *method=ljust_method?"ljust":"rjust";
+    size_t pad_bytes=0,total_length=0;
+    if(ckd_mul(&pad_bytes,whole,pad->length)||ckd_add(&pad_bytes,pad_bytes,partial)||
+       ckd_add(&total_length,source->length,pad_bytes)||total_length>STRING_MAX_BUILT)
+        return string_too_large(vm,method);
+    char *buffer=malloc(total_length+1);
+    if(buffer==nullptr)return string_too_large(vm,method);
     char *padding=ljust_method?buffer+source->length:buffer;
     for(size_t index=0;index<whole;index++)
         memcpy(padding+index*pad->length,pad->chars,pad->length);

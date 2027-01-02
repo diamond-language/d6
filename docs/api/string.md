@@ -256,7 +256,8 @@ does the same. The directives are `%d`/`%i`, `%f` (with `.N` precision), `%x`,
 `%X`, `%o`, `%b`, `%s` (with `.N` keeping the first N characters) and `%%`,
 with `-` to left-justify and `0` to zero-pad inside a width; a `%s` width counts
 characters. A value of the wrong type for its directive raises
-`TypeError`, and too few values raise `ArgumentError`.
+`TypeError`, too few values raise `ArgumentError`, and a width or precision over
+100,000,000 raises `RangeError`.
 
 ```ruby
 "Name: %s, Age: %d".format(["Alice", 30])   # => "Name: Alice, Age: 30"
@@ -373,7 +374,7 @@ The lines, each with its newline.
 ### `ljust(width, padding = " ") -> String`
 
 The receiver padded on the right to `width` characters. A negative `width` or an
-empty `padding` raises `ArgumentError`.
+empty `padding` raises `ArgumentError`, and a result over 2 GiB `RangeError`.
 
 ```ruby
 "abc".ljust(6, "-")   # => "abc---"
@@ -455,7 +456,8 @@ The first character's code point as an `Int`. An empty string raises `IndexError
 
 ### `repeat(n) -> String`
 
-The receiver repeated `n` times. A negative `n` raises `RangeError`.
+The receiver repeated `n` times. A negative `n`, or a result over 2 GiB, raises
+`RangeError`.
 
 ```ruby
 "ab".repeat(3)   # => "ababab"
