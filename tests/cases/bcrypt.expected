@@ -5,6 +5,8 @@ false
 true
 true
 false
+BCrypt.hash password cannot contain a NUL character
+false
 ArgumentError raised
 ArgumentError raised
 bcrypt smoke ok

@@ -21,6 +21,11 @@ def cookie_session_merge_header(existing, value)
   merged
 end
 
+# An empty secret is a setting somebody forgot, and a cookie made with it can be made by anybody.
+def cookie_check_secret(secret: String)
+  raise ArgumentError.new("the cookie secret is empty") if secret.strip().empty?()
+end
+
 # The actual Rack cookie-session middleware: reads a named cookie,
 # decrypts+JSON-parses it into request["session"] (a plain mutable Hash,
 # {} if missing/tampered/wrong secret) before calling `forward`; after
@@ -61,7 +66,8 @@ class CookieSession
   ## `RackChain.get`, so every gremlin worker is configured.
   ##
   ## - `secret`: the encryption key. Use a long random value kept out of your source, such
-  ##   as `openssl rand -hex 32` in an environment variable.
+  ##   as `openssl rand -hex 32` in an environment variable. An empty one raises
+  ##   `ArgumentError`, since anybody could then make a session.
   ## - `cookie_name`: default `"_session"`. Use different names if two apps share a domain.
   ## - `secure`: send the cookie only over HTTPS. Defaults to `true` when `DIAMOND_ENV` is
   ##   `production`. Behind nginx terminating TLS, keep it `true`: the browser sees HTTPS
@@ -83,6 +89,7 @@ class CookieSession
   ## end
   ## ```
   def self.configure(secret: String, cookie_name: String = "_session", secure: Bool = ENV["DIAMOND_ENV"] == "production")
+    cookie_check_secret(secret)
     @@secret = secret
     @@cookie_name = cookie_name
     @@secure = secure

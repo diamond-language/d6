@@ -426,6 +426,38 @@ wait "$upload_pid" 2>/dev/null || true
 [[ "$upload_response" == $'200\nname=alice file=hello.txt:text/plain:file contents\nnil' ]]
 rm -f "$upload_out"
 
+# A quote or line break in a multipart name or filename can't start a header or part of its own, and one in a content type or
+# the method is refused.
+encoded_multipart="$("$diamond" -e "$(cat <<'CLIENTEOF'
+require "./lib/http"
+encoded = http_encode_multipart({"a\"\r\nX-Evil: 1": "v\r\nkept"}, {"f\n": {"filename": "x\".txt\r\n\r\nbody", "data": "d"}})
+encoded["body"].split("\r\n").each() do |line| puts(line.inspect()) unless line.start_with?("------Diamond") end
+begin
+  http_encode_multipart({}, {"f": {"filename": "x", "content_type": "text/plain\r\nX-Evil: 1", "data": "d"}})
+rescue error: ArgumentError
+  puts(error.message())
+end
+begin
+  http_request("GET / HTTP/1.1\r\nX-Evil: 1\r\nA:", "http://127.0.0.1:1/")
+rescue error: ArgumentError
+  puts(error.message())
+end
+CLIENTEOF
+)")"
+expected_multipart='"Content-Disposition: form-data; name=\"a%22%0D%0AX-Evil: 1\""
+""
+"v"
+"kept"
+"Content-Disposition: form-data; name=\"f%0A\"; filename=\"x%22.txt%0D%0A%0D%0Abody\""
+"Content-Type: application/octet-stream"
+""
+"d"
+""
+the "Content-Type" header has a line break in it
+the HTTP method has a line break in it
+nil'
+[[ "$encoded_multipart" == "$expected_multipart" ]] || { echo "multipart: $encoded_multipart" >&2; exit 1; }
+
 # Client: options["gzip"] (the default) transparently decompresses a
 # Content-Encoding: gzip response -- Gzip.compress produces the body,
 # http_serve treats it as any other opaque String body (already

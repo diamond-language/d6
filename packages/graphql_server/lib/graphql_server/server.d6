@@ -80,8 +80,8 @@ module GraphQL
     ##   add what the app's resolvers expect to find in their context.
     ## - `middleware`: the app's own, run inside the request log and security headers.
     ## - `max_body_bytes`: how large a request may be, 1 MiB by default. A route can set its own.
-    ## - `trust_proxy`: read the client's address from `X-Forwarded-For`. Only safe behind a proxy
-    ##   that overwrites it.
+    ## - `trust_proxy`: read the client's address from `X-Real-IP` or `X-Forwarded-For`. Only safe
+    ##   behind a proxy that sets them: see `Heimdall.client_address`.
     ## - `limit_loopback`: count requests from this machine too. A proxy on the same machine looks
     ##   like that, so leave it off behind one.
     def initialize(name: String, build_schema, build_state, schema_text = nil, logger = nil, environment: String = "development",

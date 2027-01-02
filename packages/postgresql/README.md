@@ -40,6 +40,11 @@ Passwords work with SCRAM-SHA-256, MD5 and in the clear.
 | `prefer` (the default) | TLS if the server offers it with a certificate that verifies, otherwise none |
 | `require`, `verify-ca`, `verify-full` | TLS, or the connection fails |
 
+Use `require` or `verify-full` for a server on another machine. With `prefer`, somebody between you
+and the server can turn TLS off. It won't send them the password, though: without TLS it refuses a
+server on another machine that wants the password itself (`password` in `pg_hba.conf`). `disable`
+sends it.
+
 d6 never skips checking a certificate. A server with a private or self-signed one needs
 `sslrootcert=/path/to/ca.pem`.
 

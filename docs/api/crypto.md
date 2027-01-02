@@ -71,13 +71,14 @@ key.bytesize()   # => 32
 ### `BCrypt.hash(password, cost) -> String`
 
 A `$2b$` bcrypt hash of `password`. `cost` runs from `4` to `31`, each step
-doubling the work; outside that range raises `ArgumentError`. A password is
-cut at its first NUL byte.
+doubling the work; outside that range raises `ArgumentError`, and so does a
+password with a NUL byte in it. bcrypt reads only the first 72 bytes of a
+password.
 
 ### `BCrypt.verify(password, digest) -> Bool`
 
-Whether `password` matches `digest`. A `digest` that is not a bcrypt hash
-gives `false`.
+Whether `password` matches `digest`. A `digest` that is not a bcrypt hash, or
+a `password` with a NUL byte in it, gives `false`.
 
 ```ruby
 digest = BCrypt.hash("hunter2", 4)

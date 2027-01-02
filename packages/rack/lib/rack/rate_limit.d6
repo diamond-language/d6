@@ -121,6 +121,8 @@ class RateLimit
     max_keys = options["max_keys"]
     @@max_keys = if max_keys == nil then 100000 else max_keys end
     @@buckets = {}
+    @@sweep_size = @@max_keys + 1
+    @@swept_at = Time.monotonic()
   end
 
   # Once more than `max_keys` distinct keys are held, drop the buckets whose window has ended (they would start a fresh count anyway). A flood of
@@ -129,14 +131,20 @@ class RateLimit
     @@buckets.length()
   end
 
+  # A sweep reads the whole table, so after one the next waits until the table has doubled or a window has passed. Otherwise a flood
+  # of more than `max_keys` live keys would make every request pay for a sweep that drops nothing.
   def self.sweep(now)
-    return nil if @@buckets.length() <= @@max_keys
+    size = @@buckets.length()
+    return nil if size <= @@max_keys
+    return nil if size < @@sweep_size && now - @@swept_at < @@window
     live = {}
     @@buckets.keys().each() do |held|
       kept = @@buckets[held]
       live[held] = kept if now - kept["start"] < @@window
     end
     @@buckets = live
+    @@sweep_size = [@@max_keys + 1, live.length() * 2].max()
+    @@swept_at = now
     nil
   end
 

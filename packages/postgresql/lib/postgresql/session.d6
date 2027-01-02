@@ -42,6 +42,7 @@ class PostgreSQLSession
     # on the socket, has an unknown reply on its way and can't be used again.
     @busy = true
     @closed = false
+    @exposed = false
     @shapes = {}
     # Statements closed or dropped by the program, to release along with the next request.
     @releases = __diamond_statement_release(nil, nil)
@@ -63,6 +64,8 @@ class PostgreSQLSession
     socket = TCPSocket.connect(host, port, options)
     mode = settings.ssl_mode()
     return socket if mode == "disable" || mode == "allow"
+    # Until TLS starts. Whoever is between us and the server can stop it, and then ask for the password.
+    @exposed = !["localhost", "::1"].include?(host) && !host.start_with?("127.")
     socket.write([8, SSL_REQUEST].pack("NN"))
     if socket.read(1) == "S"
       begin
@@ -83,7 +86,10 @@ class PostgreSQLSession
     connection = TLSSocket.start_handshake(socket, name, options)
     while true
       direction = connection.finish_handshake()
-      return connection if direction == nil
+      if direction == nil
+        @exposed = false
+        return connection
+      end
       raise IOError.new("TLS took more than #{limit} ms to start") if Time.monotonic() > deadline
       IO.poll(direction == "read" ? [connection] : [], direction == "write" ? [connection] : [], 1000)
     end
@@ -105,6 +111,10 @@ class PostgreSQLSession
         request = body.unpack1("N")
         data = body.byteslice(4, body.bytesize())
         if request == 3
+          if @exposed
+            raise PostgreSQLError.new("the server wants the password in the clear, and this connection isn't encrypted: " +
+              "connect with sslmode=require, or with sslmode=disable to send it anyway")
+          end
           self.send("p", settings.password() + NUL)
         elsif request == 5
           self.send("p", PostgreSQLMd5.answer(settings.user(), self.password(settings), data) + NUL)

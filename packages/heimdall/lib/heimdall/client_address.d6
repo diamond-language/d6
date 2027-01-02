@@ -6,9 +6,11 @@ module Heimdall
   ## - By default it's the TCP peer (`request["peer_address"]`). A loopback peer gives `nil`
   ##   unless `limit_loopback`, since behind a local proxy every request comes from
   ##   `127.0.0.1`.
-  ## - With `trust_proxy`, it's `X-Real-IP` or the first `X-Forwarded-For` entry. Only use
-  ##   this behind a reverse proxy that overwrites those headers; otherwise clients choose
-  ##   their own address.
+  ## - With `trust_proxy`, it's `X-Real-IP`, or without that header the last `X-Forwarded-For`
+  ##   entry that isn't a private address. Each proxy adds the address it was called from at
+  ##   the end, so what a client puts in the header itself comes earlier and isn't used. Only
+  ##   use this behind a reverse proxy that sets `X-Real-IP`, or that removes it and adds to
+  ##   `X-Forwarded-For`; otherwise clients choose their own address.
   ##
   ## ```ruby
   ## require_cut "heimdall"
@@ -26,7 +28,7 @@ module Heimdall
       value = headers["x-real-ip"]
       if value == nil
         forwarded = headers["x-forwarded-for"]
-        if forwarded != nil then value = forwarded.split(",")[0] end
+        if forwarded != nil then value = Heimdall.forwarded_client(forwarded) end
       end
       return Heimdall.clean_address(value)
     end
@@ -34,6 +36,20 @@ module Heimdall
     if peer == nil then return nil end
     if (peer.start_with?("127.") || peer == "::1") && !limit_loopback then return nil end
     peer
+  end
+
+  # The client in an X-Forwarded-For value: the last entry that isn't one of your own proxies, which have private addresses.
+  # When every entry is private, the client is on your network too, and it's the first.
+  def self.forwarded_client(forwarded: String) -> String
+    entries = forwarded.split(",")
+    entries.reverse().find() do |entry| !Heimdall.private_address?(entry) end || entries[0]
+  end
+
+  def self.private_address?(value: String) -> Bool
+    address = value.strip().downcase()
+    address = address.slice(7, address.length()) if address.start_with?("::ffff:")
+    ipv4 = "10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\."
+    Regexp.new("\\A(#{ipv4}|::1\\z|f[cd][0-9a-f][0-9a-f]:|fe80:)").match?(address)
   end
 
   # The address lowercased if it looks like an IPv4 or IPv6 address, else nil.

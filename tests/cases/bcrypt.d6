@@ -17,6 +17,15 @@ other_digest = BCrypt.hash("hunter2", 4)
 puts(digest != other_digest)
 puts(BCrypt.verify("hunter2", other_digest))
 
+# bcrypt would stop at a NUL byte, so "hunter2\0anything" would match "hunter2".
+puts(BCrypt.verify("hunter2\0anything", digest))
+begin
+  BCrypt.hash("hunter2\0anything", 4)
+  puts("no raise")
+rescue error: ArgumentError
+  puts(error.message())
+end
+
 # A malformed/foreign digest is an ordinary non-match, not an exception.
 puts(BCrypt.verify("hunter2", "not a real digest"))
 

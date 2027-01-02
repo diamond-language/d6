@@ -658,7 +658,8 @@ real `$2b$` bcrypt from the system's `libxcrypt`.
   compares in constant time.
 - A malformed or non-bcrypt `digest` makes `.verify` return `false`, not raise.
   Checking a password against a bad hash is a normal outcome.
-- A password is cut at its first NUL byte, as in every C `crypt`-based binding.
+- A password with a NUL byte in it raises `ArgumentError` from `.hash` and never
+  matches in `.verify`. bcrypt itself reads only the first 72 bytes of a password.
 
 ```ruby
 digest = BCrypt.hash("hunter2", 12)   # => "$2b$12$..."
