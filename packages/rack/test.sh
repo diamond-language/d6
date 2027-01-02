@@ -703,6 +703,18 @@ RateLimit.call({"who": "z"}, {}, app)
 [[ "$actual" == "5|1" ]]
 count=$((count + 1))
 
+# --- RateLimit: with more live keys than "max_keys", a sweep waits until the table has doubled, instead of running for every request ---
+actual="$(run_case '
+def app(request, context) = [200, {}, "ok"]
+def identify(request) = request["who"]
+RateLimit.configure({"limit": 5, "window": 600, "key": identify, "max_keys": 1000})
+started = Time.monotonic()
+20000.times() do |who| RateLimit.call({"who": "#{who}"}, {}, app) end
+"#{RateLimit.tracked_keys()}|#{Time.monotonic() - started < 10}"
+')"
+[[ "$actual" == "20000|true" ]]
+count=$((count + 1))
+
 # --- HeadAsGet: HEAD reaches GET routes with request["head"] set and the
 # --- method restored afterwards; other methods pass through untouched ---
 actual="$(run_case '

@@ -86,6 +86,7 @@ end
 gremlin_serve(8080, app)
 ```
 
+- An empty secret raises `ArgumentError`, here and in the two classes above.
 - `CookieSession.configure(secret:, cookie_name: "_session", secure:)` must run inside the
   per-worker `build_chain`, as above, because each `gremlin_serve` worker has its own VM.
   The session cookie is sent with `Path=/`, and with `Secure` when `DIAMOND_ENV=production`

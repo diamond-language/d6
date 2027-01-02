@@ -16,6 +16,18 @@ come only in minor releases, marked **Breaking** here.
   a whole /64, so a new address for each request avoided the limits. `Heimdall.address_key` does the same for your own.
 - `http` 0.2.16: a redirect to another origin no longer sends on `Cookie`, `X-Api-Key` and other headers named as credentials.
   `Authorization` was already dropped. `http_serve` no longer ends when a client sends a malformed request or disconnects halfway.
+- `heimdall` 0.3.4: with `trust_proxy` and no `X-Real-IP`, `Heimdall.client_address` uses the last public address in
+  `X-Forwarded-For`, which the proxy added. It used the first, which a client can write itself to avoid the limits.
+- `http` 0.2.17 and `websocket` 0.2.11: a line break or quote in a multipart name or filename is percent-encoded, and a line break in
+  a multipart content type, the HTTP method, or a `websocket_connect` URL or header raises `ArgumentError`. It could add a header.
+- `cookies` 0.2.12: an empty secret raises `ArgumentError` from `CookieSession.configure`, `EncryptedCookies` and `SignedCookies`.
+  With a forgotten setting, anybody could have made a valid session.
+- `rack` 0.4.1: `RateLimit` no longer reads its whole table for every request while more than `max_keys` clients are active.
+- `postgresql` 1.2.0: with `sslmode=prefer` and no TLS, a server on another machine that asks for the password itself is refused.
+  `sslmode=disable` still sends it.
+- `BCrypt.hash` raises `ArgumentError` for a password with a NUL byte in it, and `BCrypt.verify` never matches one. bcrypt stops there,
+  so the rest of the password wasn't checked. `heimdall` already refused such passwords.
+- The registry listens on `127.0.0.1` unless `REGISTRY_HOST` names another address.
 - A date or size out of range raises an error a program can rescue: `TypeError` for a `Time` no calendar reaches, such as
   `Time.at(9223372036854775807).to_s()`, and `RangeError` for a String over 2 GiB from `*`, `ljust`, `rjust`, `center` or `format`.
   They used to end the program as "out of memory", and with it every other request a server was answering.

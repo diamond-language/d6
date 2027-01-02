@@ -15,6 +15,7 @@
 ## address.
 class EncryptedCookies
   def self.key_from_secret(secret: String) -> String
+    cookie_check_secret(secret)
     hex_decode(Digest.sha256(secret))
   end
 
@@ -49,6 +50,7 @@ class EncryptedCookies
   ## EncryptedCookies.decrypt(hidden, "wrong")   # => nil
   ## ```
   def self.decrypt(cookie_value: String, secret: String)
+    cookie_check_secret(secret)
     blob = base64url_decode(cookie_value)
     if blob == nil
       return nil

@@ -33,6 +33,7 @@ health = "/health"
 [service.env]
 REGISTRY_ROOT = "{state}"
 REGISTRY_FACET = "{current}/bin/facet"
+REGISTRY_HOST = "127.0.0.1"
 REGISTRY_PORT = "{port}"
 REGISTRY_BASE = ""
 REGISTRY_MAX_BODY_BYTES = "26214400"

@@ -36,9 +36,9 @@
  * mmapped) C stack safely, so it's heap-allocated per call rather than a
  * local, unlike the small fixed-size buffers elsewhere in this function.
  * `password->chars` is passed as a NUL-terminated C string (libcrypt's own
- * API shape) -- an embedded NUL byte in the password truncates what
- * actually gets hashed, the same inherent limitation every C-crypt-backed
- * bcrypt binding has; not otherwise validated against here. */
+ * API shape), which would end at an embedded NUL byte and leave the rest of
+ * the password unchecked. BCrypt.hash therefore refuses one, and
+ * BCrypt.verify never matches one. */
 DiamondVmStatus bcrypt_hash_helper(DiamondVm *vm,DiamondValue password_value,
         DiamondValue cost_value,DiamondValue *out_result) {
     if(password_value.kind!=DIAMOND_VALUE_OBJECT||
@@ -63,6 +63,11 @@ DiamondVmStatus bcrypt_hash_helper(DiamondVm *vm,DiamondValue password_value,
         return DIAMOND_VM_ARITY_ERROR;
     }
     const DiamondString *password=(const DiamondString *)password_value.as.object;
+    if(memchr(password->chars,'\0',password->length)!=nullptr) {
+        (void)snprintf(vm->error,sizeof vm->error,
+            "BCrypt.hash password cannot contain a NUL character");
+        return DIAMOND_VM_ARITY_ERROR;
+    }
 #ifdef CRYPT_GENSALT_IMPLEMENTS_AUTO_ENTROPY
     char salt[CRYPT_GENSALT_OUTPUT_SIZE];
     if(crypt_gensalt_rn("$2b$",(unsigned long)cost,nullptr,0,salt,sizeof salt)==nullptr) {
@@ -132,6 +137,10 @@ DiamondVmStatus bcrypt_verify_helper(DiamondVm *vm,DiamondValue password_value,
     }
     const DiamondString *password=(const DiamondString *)password_value.as.object;
     const DiamondString *digest=(const DiamondString *)digest_value.as.object;
+    if(memchr(password->chars,'\0',password->length)!=nullptr) {
+        *out_result=DIAMOND_BOOL(false);
+        return DIAMOND_VM_OK;
+    }
     /* struct crypt_data/crypt_r have no portable feature test the way
      * <crypt.h>'s own __has_include above does -- confirmed directly,
      * a real compile failure on macOS ("incomplete type 'struct

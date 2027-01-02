@@ -25,6 +25,7 @@ class SignedCookies
   ## SignedCookies.sign("7", "k")   # => "Nw.9c737d163bcd1315bb695b00262e3ba4487ae2670bb2b0e6b8ee7f6ad354215a"
   ## ```
   def self.sign(value: String, secret: String) -> String
+    cookie_check_secret(secret)
     "#{base64url_encode(value)}.#{HMAC.sha256(secret, value)}"
   end
 
@@ -55,6 +56,7 @@ class SignedCookies
   ## end
   ## ```
   def self.verify(cookie_value: String, secret: String)
+    cookie_check_secret(secret)
     dot = cookie_value.index_of(".")
     if dot == nil
       return nil

@@ -325,6 +325,17 @@ def run_tests()
     request = {"peer_address": "203.0.113.7", "headers": {"x-forwarded-for": "198.51.100.1, 10.0.0.1"}}
     Minitest.assert_equal("203.0.113.7", Heimdall.client_address(request))
     Minitest.assert_equal("198.51.100.1", Heimdall.client_address(request, trust_proxy: true))
+    # What the client wrote itself comes before the address its proxy added.
+    {
+      "1.1.1.1, 198.51.100.1": "198.51.100.1",
+      "1.1.1.1, 198.51.100.1, 172.16.0.1, 10.0.0.1": "198.51.100.1",
+      "1.1.1.1, 2001:db8::1, fd00::1, ::ffff:10.0.0.1": "2001:db8::1",
+      "10.0.0.5, 10.0.0.1": "10.0.0.5",
+      "1.1.1.1, unknown, 10.0.0.1": nil,
+      "": nil
+    }.each() do |forwarded, client|
+      Minitest.assert_equal(client, Heimdall.client_address({"headers": {"x-forwarded-for": forwarded}}, trust_proxy: true))
+    end
     Minitest.assert_nil(Heimdall.client_address({"peer_address": "127.0.0.1", "headers": {}}))
     Minitest.assert_nil(Heimdall.client_address({"peer_address": "not an address", "headers": {}}))
   end

@@ -73,6 +73,19 @@ raise "clean EOF did not close the stream" unless socket.receive() == nil && cle
   end
 end
 
+def refuse_to_connect(url, headers)
+  def connector(host, port, tls, options) = raise("connected anyway")
+  begin
+    websocket_connect(url, headers, nil, connector: connector)
+    raise "a line break was accepted"
+  rescue error: ArgumentError
+    raise "wrong line break error: #{error.message()}" unless error.message().include?("line break")
+  end
+end
+refuse_to_connect("ws://example.test/a HTTP/1.1\r\nX-Evil: 1\r\nA: ", {})
+refuse_to_connect("ws://example.test/", {"Cookie": "a=b\r\nX-Evil: 1"})
+refuse_to_connect("ws://example.test/", {"X\nEvil": "1"})
+
 class NoPayloadStream
   def read(count) = nil
 end

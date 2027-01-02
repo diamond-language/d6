@@ -295,6 +295,26 @@ off = attributes()
 ')"
 [[ "$actual" == "Path=/,HttpOnly,Secure,SameSite=Lax|Path=/,HttpOnly,SameSite=Lax" ]]
 count=$((count + 1))
+# --- An empty secret is refused everywhere: anybody could make a cookie with it ---
+actual="$(run_case '
+def refused(action) -> String
+  begin
+    action()
+    "accepted"
+  rescue error: ArgumentError
+    error.message()
+  end
+end
+def session() = CookieSession.configure(secret: "")
+def blank() = CookieSession.configure(secret: " ")
+def encrypt() = EncryptedCookies.encrypt("v", "")
+def decrypt() = EncryptedCookies.decrypt("v", "")
+def sign() = SignedCookies.sign("v", "")
+def verify() = SignedCookies.verify("v.s", "")
+[session, blank, encrypt, decrypt, sign, verify].map() do |action| refused(action) end.uniq().join("|")
+')"
+[[ "$actual" == "the cookie secret is empty" ]]
+count=$((count + 1))
 default_off="$(run_case '
 def handler(request, context) = [200, {}, "ok"]
 CookieSession.configure(secret: "s")

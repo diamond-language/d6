@@ -88,9 +88,11 @@ def registry_setting(name, fallback, maximum)
   value
 end
 port = registry_setting("REGISTRY_PORT", 18120, 65535)
+# The proxy in front is the way in, so only this machine can connect. "0.0.0.0" lets others.
+host = ENV["REGISTRY_HOST"] || "127.0.0.1"
 limits = {"line_bytes": 8192, "header_bytes": 32768, "header_count": 100,
   "body_bytes": registry_setting("REGISTRY_MAX_BODY_BYTES", 26214400, 58720256),
   "connections": registry_setting("REGISTRY_MAX_CONNECTIONS", 8, 1024),
   "timeout_seconds": registry_setting("REGISTRY_TIMEOUT_SECONDS", 30, 3600)}
-Logger.new("registry", "info", nil, "json").info("server.starting", {"port": port, "limits": limits})
-gremlin_serve(port, handle_registry, 1, nil, nil, limits)
+Logger.new("registry", "info", nil, "json").info("server.starting", {"host": host, "port": port, "limits": limits})
+gremlin_serve(port, handle_registry, 1, nil, nil, limits, host: host)

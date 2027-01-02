@@ -105,12 +105,19 @@ end
 # request bodies), and an encoder is a different enough concern (~20
 # lines) that coupling the two packages together over facet isn't worth
 # it for this.
+#
+# A quote or line break in a name or filename is percent-encoded, as browsers
+# do: as it is, it would end the value and start another header or part.
+def http_multipart_name(value) -> String
+  "#{value}".gsub("\r", "%0D").gsub("\n", "%0A").gsub("\"", "%22")
+end
+
 def http_encode_multipart(fields, files)
   boundary = "----DiamondFormBoundary#{SecureRandom.hex(16)}"
   builder = StringBuilder.new()
   def append_field(name, value)
     builder.append("--#{boundary}\r\n")
-    builder.append("Content-Disposition: form-data; name=\"#{name}\"\r\n\r\n")
+    builder.append("Content-Disposition: form-data; name=\"#{http_multipart_name(name)}\"\r\n\r\n")
     builder.append("#{value}\r\n")
   end
   fields.each(append_field)
@@ -118,8 +125,9 @@ def http_encode_multipart(fields, files)
     content_type = file["content_type"]
     content_type = if content_type == nil then "application/octet-stream" else content_type end
     builder.append("--#{boundary}\r\n")
-    builder.append("Content-Disposition: form-data; name=\"#{name}\"; filename=\"#{file["filename"]}\"\r\n")
-    builder.append("Content-Type: #{content_type}\r\n\r\n")
+    filename = http_multipart_name(file["filename"])
+    builder.append("Content-Disposition: form-data; name=\"#{http_multipart_name(name)}\"; filename=\"#{filename}\"\r\n")
+    builder.append(http_header_line("Content-Type", content_type) + "\r\n")
     builder.append("#{file["data"]}\r\n")
   end
   files.each(append_file)
@@ -332,6 +340,10 @@ def http_maybe_decompress(body, response_headers, options)
   body
 end
 
+def http_check_method(method)
+  raise ArgumentError.new("the HTTP method has a line break in it") if method.include?("\n") || method.include?("\r")
+end
+
 # Writes one request and reads back one response over an already-open
 # `conn` -- doesn't open or close anything itself, so both the plain
 # one-shot functions below and HttpSession's connection-reuse path can
@@ -522,6 +534,7 @@ end
 ## is responsible for TLS and certificate checks on `https://`. The client still does
 ## the HTTP framing, redirects and cleanup.
 def http_request(method, url, headers = {}, body = "", options = {})
+  http_check_method(method)
   parsed = http_parse_url(url)
   prepared = http_prepare_headers_and_body(headers, body, options)
   conn = http_connect(parsed["scheme"], parsed["host"], parsed["port"], options)

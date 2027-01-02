@@ -238,9 +238,25 @@ def websocket_split_url(url)
   [tls, host, port, authority, path]
 end
 
+# The upgrade request. A line break in the URL or a header would start another header, or another request.
+def websocket_upgrade_request(authority, path, key, headers) -> String
+  raise ArgumentError.new("the WebSocket URL has a line break in it") if "#{authority}#{path}".match?(/[\r\n]/)
+  request = StringBuilder.new()
+  request.append("GET #{path} HTTP/1.1\r\nHost: #{authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n")
+  request.append("Sec-WebSocket-Key: #{key}\r\nSec-WebSocket-Version: 13\r\n")
+  headers.each() do |name, value|
+    line = "#{name}: #{value}"
+    raise ArgumentError.new("the #{name.inspect()} header has a line break in it") if line.match?(/[\r\n]/)
+    request.append(line + "\r\n")
+  end
+  request.append("\r\n")
+  request.to_s()
+end
+
 ## Connects to a `ws://` or `wss://` URL and returns a client `WebSocketConnection`, with
 ## the same `send_text`, `receive` and `close` as on the server. Raises `IOError` if the
-## server doesn't accept the upgrade.
+## server doesn't accept the upgrade, and `ArgumentError` for a line break in the URL or a
+## header.
 ##
 ## - `headers`: extra request headers. Servers that check origins need an `"Origin"`; send
 ##   a `"Cookie"` or `"Authorization"` to authenticate.
@@ -268,6 +284,8 @@ end
 ## ```
 def websocket_connect(url, headers = {}, options = nil, connector = nil)
   [tls, host, port, authority, path] = websocket_split_url(url)
+  key = Base64.encode(SecureRandom.bytes(16))
+  request = websocket_upgrade_request(authority, path, key, headers)
   socket = if connector != nil
     connector(host, port, tls, options)
   elsif tls
@@ -275,16 +293,8 @@ def websocket_connect(url, headers = {}, options = nil, connector = nil)
   else
     TCPSocket.connect(host, port, options)
   end
-  key = Base64.encode(SecureRandom.bytes(16))
-  request = StringBuilder.new()
-  request.append("GET #{path} HTTP/1.1\r\nHost: #{authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n")
-  request.append("Sec-WebSocket-Key: #{key}\r\nSec-WebSocket-Version: 13\r\n")
-  headers.each() do |name, value|
-    request.append("#{name}: #{value}\r\n")
-  end
-  request.append("\r\n")
   begin
-    socket.write(request.to_s())
+    socket.write(request)
     socket.flush() if socket is File
     # The response head, a byte at a time so no frame bytes after it are taken.
     head = StringBuilder.new()

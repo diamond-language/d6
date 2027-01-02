@@ -198,6 +198,51 @@ class PostgreSQLTest
 end
 
 suite = Minitest.new()
+# A server without TLS that asks for the password itself. Returns what it was sent after the startup message.
+def ask_for_password(server)
+  socket = server.accept()
+  first = socket.read(8)
+  # An SSLRequest, which `sslmode=disable` doesn't send.
+  if first == [8, 80877103].pack("NN")
+    socket.write("N")
+    first = socket.read(8)
+  end
+  socket.read(first.unpack1("N") - 8)
+  socket.write(message("R", [3].pack("N")))
+  got = socket.read(7)
+  socket.close()
+  got
+end
+
+def try_password(host, mode) -> Array
+  server = TCPServer.listen(0)
+  reader = Thread.new(log_in_for_password, host, server.port(), mode)
+  got = ask_for_password(server)
+  server.close()
+  [got, reader.join()]
+end
+
+def log_in_for_password(host, port, mode) -> String
+  begin
+    PostgreSQL.open("host=#{host} port=#{port} user=u password=s sslmode=#{mode}")
+    "connected"
+  rescue error: PostgreSQLError
+    error.message()
+  end
+end
+
+class PostgreSQLPasswordTest
+  # 0.0.0.0 reaches this machine, but isn't an address that only this machine can have.
+  def self.test_in_the_clear()
+    refused = try_password("0.0.0.0", "prefer")
+    Minitest.assert_equal("", refused[0].to_s())
+    Minitest.assert(refused[1].include?("this connection isn't encrypted"), refused[1])
+    Minitest.assert_equal(message("p", "s" + NUL), try_password("0.0.0.0", "disable")[0])
+    Minitest.assert_equal(message("p", "s" + NUL), try_password("127.0.0.1", "prefer")[0])
+  end
+end
+
+suite.test("a password in the clear", PostgreSQLPasswordTest.test_in_the_clear)
 suite.test("words", PostgreSQLTest.test_words)
 suite.test("uris", PostgreSQLTest.test_uris)
 suite.test("refused settings", PostgreSQLTest.test_refused_settings)
