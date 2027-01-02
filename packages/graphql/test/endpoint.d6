@@ -119,6 +119,19 @@ def run_endpoint_tests()
   check("fields code", "QUERY_TOO_COMPLEX", code(wide[1]))
   schema.max_query_nodes(10000)
 
+  # The text's own limit is checked before parsing, so this one needn't even be a query.
+  unparsed = post(schema, JSON.stringify({"query": "{" * 16385}))
+  check("long text", [400, "QUERY_TOO_COMPLEX"], [unparsed[0], code(unparsed[1])])
+  check("at the limit", 200, post(schema, JSON.stringify({"query": "{" * 16384}))[0])
+  check("long variables", 200, post(schema, JSON.stringify({"query": "{ hello(name: \"Bo\") }", "variables": {"x": "y" * 20000}}))[0])
+  check("execute checks it too", true, schema.execute("{" * 16385)["errors"][0]["message"].include?("longer than 16384 bytes"))
+
+  # A block string of blank lines once took seconds: removing them was quadratic.
+  blank = "{ hello(name: \"\"\"" + "\n" * 16000 + "Bo" + "\n" * 300 + "\"\"\") }"
+  started = Time.monotonic()
+  check("blank lines", true, post(schema, JSON.stringify({"query": blank}))[1].inspect().include?("Bo"))
+  check("blank lines are quick", true, Time.monotonic() - started < 2.0)
+
   # The before hook sees the cost and can refuse.
   def no_mutations(cost, context)
     if cost != nil && cost["operation_type"] == "mutation"

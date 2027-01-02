@@ -180,6 +180,8 @@ Fragments let a small document expand into an enormous one: `fragment F0 on Quer
 
 It also rejects a document whose fields, fragment spreads and inline fragments nest more than `schema.max_query_levels()` deep together (default 30). Each level is a recursive call while a query is checked and run, and a server's worker threads have much smaller call stacks than the main thread: without this limit, a chain of about 80 fragments that spread each other overflows one. The measurement stops at the first selection past the limit, so refusing a hostile document costs no more than the limit.
 
+A query's text may be at most `schema.max_query_bytes()` long (default 16,384 bytes). A longer one is refused before it is parsed. Send long values in variables, which don't count.
+
 `GraphQL::QueryCost.measure(query_text, operation_name, schema)` gives the same measurement without running anything: the operation's name and type, its field count and depth, and `"too_large"`, the reason the schema would refuse it (or nil).
 
 ## Serving over HTTP

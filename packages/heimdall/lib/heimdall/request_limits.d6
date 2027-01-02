@@ -73,7 +73,7 @@ module Heimdall
     def check_address(context: Hash)
       address = context["client_ip"]
       if address == nil then return nil end
-      self.check("request_ip", "req:ip:#{address}")
+      self.check("request_ip", "req:ip:#{Heimdall.address_key(address)}")
     end
 
     ## Counts the request against its signed-in account (`request_principal`). Returns the
@@ -98,7 +98,7 @@ module Heimdall
       if key != nil then return self.check("write_principal", "write:#{key}") end
       address = context["client_ip"]
       if address == nil then return nil end
-      self.check("write_ip", "write:ip:#{address}")
+      self.check("write_ip", "write:ip:#{Heimdall.address_key(address)}")
     end
 
     ## `check_write` as a `before` hook for `GraphQL::Endpoint.call`.

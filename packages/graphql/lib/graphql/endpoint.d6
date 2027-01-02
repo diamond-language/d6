@@ -23,7 +23,8 @@ module GraphQL
     ## nil or the reason the schema would refuse it; or nil when the document doesn't parse
     ## or names no such operation (executing it reports that error). Fragments are measured
     ## once each, and the walk stops at the nesting limit, so measuring costs about as much
-    ## as reading the document, whatever it would expand to.
+    ## as reading the document, whatever it would expand to. A text over `schema`'s
+    ## `max_query_bytes` isn't read at all: only `too_large` is set then.
     ##
     ## ```ruby
     ## require_cut "graphql"
@@ -37,6 +38,12 @@ module GraphQL
     ## GraphQL::QueryCost.measure("query {")   # => nil
     ## ```
     def self.measure(query_text: String, operation_name = nil, schema = nil)
+      if schema != nil
+        too_large = schema.text_too_large(query_text)
+        if too_large != nil
+          return {"operation": nil, "operation_type": nil, "depth": 0, "fields": 0, "too_large": too_large, "root_field": nil}
+        end
+      end
       document = nil
       begin
         document = GraphQL::Language::Parser.parse(query_text)

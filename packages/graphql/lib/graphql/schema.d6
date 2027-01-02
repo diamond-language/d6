@@ -29,6 +29,7 @@ module GraphQL
       @max_query_depth = 20
       @max_query_nodes = 10000
       @max_query_levels = 30
+      @max_query_bytes = 16384
       @directives = []
     end
 
@@ -197,6 +198,35 @@ module GraphQL
     def max_query_levels(limit = nil)
       @max_query_levels = limit unless limit == nil
       if limit == nil then @max_query_levels else self end
+    end
+
+    ## Sets how long a query's text may be, in bytes (default 16384), and returns the schema;
+    ## without an argument, returns the current limit. A longer one is refused before it is
+    ## parsed, which takes time in proportion to its length. Variables don't count: send long
+    ## values, such as an uploaded file, in them and not in the query's text.
+    ##
+    ## ```ruby
+    ## require_cut "graphql"
+    ##
+    ## class ByteResolvers
+    ##   def ping(_, args, ctx) = "pong"
+    ## end
+    ##
+    ## schema = GraphQL::App.new("type Query { ping: String! }").resolvers("Query", ByteResolvers.new()).build()
+    ## schema.max_query_bytes()   # => 16384
+    ## schema.max_query_bytes(10)
+    ## schema.execute("query Ping { ping }")   # => {"errors": [{"message": "query is too large: its text is longer than 10 bytes"}]}
+    ## schema.execute("{ ping }")              # => {"data": {"ping": "pong"}}
+    ## ```
+    def max_query_bytes(limit = nil)
+      @max_query_bytes = limit unless limit == nil
+      if limit == nil then @max_query_bytes else self end
+    end
+
+    # Why `query_text` is too long to parse, or nil.
+    def text_too_large(query_text)
+      if query_text.bytesize() <= @max_query_bytes then return nil end
+      "its text is longer than #{@max_query_bytes} bytes"
     end
 
     def query_type() = @query_type
