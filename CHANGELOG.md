@@ -16,6 +16,9 @@ come only in minor releases, marked **Breaking** here.
   a whole /64, so a new address for each request avoided the limits. `Heimdall.address_key` does the same for your own.
 - `http` 0.2.16: a redirect to another origin no longer sends on `Cookie`, `X-Api-Key` and other headers named as credentials.
   `Authorization` was already dropped. `http_serve` no longer ends when a client sends a malformed request or disconnects halfway.
+- A date or size out of range raises an error a program can rescue: `TypeError` for a `Time` no calendar reaches, such as
+  `Time.at(9223372036854775807).to_s()`, and `RangeError` for a String over 2 GiB from `*`, `ljust`, `rjust`, `center` or `format`.
+  They used to end the program as "out of memory", and with it every other request a server was answering.
 
 ### Fixes
 
